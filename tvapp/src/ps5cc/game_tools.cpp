@@ -459,7 +459,7 @@ void GameTools::init(const ui::Theme &theme)
     prompt_.set_title("Name der Ausgabe");
     prompt_.field.set_placeholder("Name des Ordners");
     prompt_.keyboard.style.bindings = ui::KeyboardBindings::standard();
-    prompt_.keyboard.style.space_label = "Leer";
+    prompt_.keyboard.style.space_label = "Leerzeichen"; // "Leer" reads "Empty"
     prompt_.keyboard.style.done_label = "Fertig";
     prompt_.keyboard.set_layouts(german_layouts());
 

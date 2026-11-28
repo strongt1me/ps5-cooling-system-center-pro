@@ -3,6 +3,7 @@
 // Copyright (C) 2026 strongt1me
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ps5cc/delete_ask.hpp"
 #include "ps5cc/look.hpp"
 #include "ps5cc/pages.hpp"
 
@@ -66,6 +67,21 @@ std::string pair(int a, int b, const char *unit)
 std::string single(int v, const char *unit)
 {
     return v < 0 ? "–" : std::to_string(v) + unit;
+}
+
+// Everything a row or the right card shows of a game's answer: a change of any of it redraws them.
+std::string suggestion_key(const CoolSuggestion &s)
+{
+    const auto stats = [](const CoolStats &c)
+    {
+        return std::to_string(c.n) + "," + std::to_string(c.over_min_h) + "," +
+               std::to_string(c.jumps_h) + "," + std::to_string(c.hot_c) + "," +
+               std::to_string(c.fan_avg);
+    };
+    return s.id + ":" + s.name + ":" + s.state + ":" + s.kind + ":" + s.profile + ":" +
+           std::to_string(s.target_c) + (s.hidden ? ":h:" : "::") + std::to_string(s.n) + ":" +
+           std::to_string(s.over_n) + ":" + std::to_string(s.warn_n) + ":" + stats(s.now) + ":" +
+           stats(s.before) + ":" + stats(s.after);
 }
 
 constexpr float kSaveDelay = 0.6f;
@@ -141,7 +157,11 @@ class SettingsPage final : public Page
         info_.set_bounds({kRightX + 30.0f, kTop + 200.0f, kRightW - 60.0f, 220.0f});
 
         game_info_.style = info_.style;
+        // the values are short ("16 → 4 Min./Std."), the labels are not in every language
+        // ("Самая высокая температура" was cut at 0.4)
+        game_info_.style.label_share = 0.55f;
         game_info_.set_bounds({kRightX + 30.0f, kTop + 180.0f, kRightW - 60.0f, 260.0f});
+        ask_.init(theme);
 
         chart_.style.theme = theme;
         chart_.style.readout = false;
@@ -171,11 +191,7 @@ class SettingsPage final : public Page
                 rules += "|" + r.title_id + ":" + r.title_name + ":" + std::to_string(r.target_c) +
                          ":" + r.profile;
             for (const CoolSuggestion &s : data.suggestions)
-                rules += "|" + s.id + ":" + s.state + ":" + s.profile + ":" +
-                         std::to_string(s.target_c) + (s.hidden ? ":h" : ":") +
-                         std::to_string(s.after.n) + ":" + std::to_string(s.before.n) + ":" +
-                         std::to_string(s.now.over_min_h) + ":" + std::to_string(s.now.jumps_h) +
-                         ":" + std::to_string(s.after.over_min_h);
+                rules += "|" + suggestion_key(s);
             if (rules != rules_key_)
             {
                 rules_key_ = rules;
@@ -191,6 +207,14 @@ class SettingsPage final : public Page
                 applied_.clear();
                 if (keep >= 0 && form_.row(keep) != nullptr)
                     form_.focus_row(keep);
+                else if (keep > kSuggestBase && form_.row(keep - 1) != nullptr)
+                    form_.focus_row(keep - 1); // the last suggestion went: the one before it
+                else if (keep >= kSuggestBase)
+                    // the only suggestion went (kept or hidden): onto the newest profile (the one
+                    // just kept shows its effect; its X button asks before anything goes)
+                    form_.focus_row(rules_.empty()
+                                        ? kRuleSave
+                                        : kRuleBase + static_cast<int>(rules_.size()) - 1);
                 else if (keep >= kRuleBase)
                     form_.focus_row(rules_.empty()
                                         ? kRuleSave
@@ -222,8 +246,21 @@ class SettingsPage final : public Page
         chart_.enter();
     }
 
+    bool modal() const override
+    {
+        return ask_.is_open();
+    }
+
     void handle(const InputFrame &input, ui::Feedback &feedback) override
     {
+        if (ask_.is_open())
+        {
+            // only "Löschen" in the question removes the profile (every delete asks, 06.11.2026;
+            // for game profiles the user's choice of 28.11.2026)
+            if (ask_.handle(input, feedback) && !ask_id_.empty())
+                source().remove_game_rule(ask_id_);
+            return;
+        }
         // Square hides the focused suggestion (nothing is deleted, so nothing is asked)
         if (input.is_pressed(Action::west))
         {
@@ -265,16 +302,25 @@ class SettingsPage final : public Page
         }
         else if (event == ui::Event::activated && form_.changed_id() >= kRuleBase)
         {
-            // at once, nothing asked twice
+            // a delete: asked first, with the game and what the profile kept
             const std::size_t index = static_cast<std::size_t>(form_.changed_id() - kRuleBase);
             if (index < rules_.size())
-                source().remove_game_rule(rules_[index].title_id);
+            {
+                const GameRule &r = rules_[index];
+                ask_id_ = r.title_id;
+                ask_.open("Profil löschen?",
+                          {DeleteAsk::line(r.title_name.empty() ? r.title_id : r.title_name,
+                                           std::to_string(r.target_c) + " °C · " +
+                                               profile_word(r.profile))},
+                          {}, feedback);
+            }
         }
     }
 
     void update(float dt) override
     {
         form_.update(dt);
+        ask_.update(dt);
         info_.update(dt);
         show_game(form_.focus_id());
         game_info_.update(dt);
@@ -322,6 +368,11 @@ class SettingsPage final : public Page
         info_.draw(canvas);
         if (!test_.samples.empty())
             chart_.draw(canvas);
+    }
+
+    void draw_overlay(ui::Canvas &canvas) const override
+    {
+        ask_.draw(canvas);
     }
 
     int hints(ui::Hint *out) const override
@@ -386,10 +437,8 @@ class SettingsPage final : public Page
     void show_game(int focus)
     {
         const CoolSuggestion *g = game_at(focus);
-        std::string key = g == nullptr ? std::string() : g->id + ":" + g->state;
-        if (g != nullptr)
-            key += ":" + std::to_string(g->now.over_min_h) + ":" + std::to_string(g->after.n) +
-                   ":" + std::to_string(g->before.n);
+        const std::string key =
+            g == nullptr ? std::string() : suggestion_key(*g) + ":" + std::to_string(min_after_);
         if (key == game_key_)
             return;
         game_key_ = key;
@@ -421,7 +470,7 @@ class SettingsPage final : public Page
             add("Lüftersprünge", single(g->now.jumps_h, " pro Std."));
             add("Heißeste Stelle", single(g->now.hot_c, " °C"));
             if (g->warn_n > 0)
-                add("Temperaturwarnung",
+                add("Warnung", // "Temperaturwarnung" ran out of the card in Russian
                     "in " + std::to_string(g->warn_n) + " von " + std::to_string(g->n));
             game_note_ = g->kind == "peaks"
                              ? "„Kühl“ reagiert früher und kräftiger: weniger Zeit über dem Ziel, "
@@ -586,7 +635,7 @@ class SettingsPage final : public Page
                                                 r.title_name.empty() ? r.title_id : r.title_name);
             row.text = std::to_string(r.target_c) + " °C · " + profile_word(r.profile) +
                        (r.title_id == active_rule_ ? " · aktiv" : "");
-            row.description = r.title_id + " · Die X-Taste entfernt das Profil sofort.";
+            row.description = r.title_id + " · Die X-Taste fragt, ob das Profil gelöscht wird.";
         }
         if (rules_.empty() && rules_loaded_)
             form_.add_value(kRuleNone, "Noch keine Spielprofile gespeichert", "");
@@ -798,6 +847,8 @@ class SettingsPage final : public Page
     bool rules_loaded_ = false;
     std::string test_key_;
     SelfTest test_;
+    DeleteAsk ask_;      // asked before a game profile is removed
+    std::string ask_id_; // ... the game it is about
 };
 
 } // namespace

@@ -29,6 +29,7 @@ constexpr int kRankTag = 1000;    // + index into the ranking
 constexpr int kSessionTag = 2000; // + index into the sessions, newest first
 constexpr int kLiveTag = 999;
 constexpr int kMoreTag = 998;
+constexpr int kAllRanksTag = 997; // "Alle … anzeigen" (kRankTag - 1 was kLiveTag)
 constexpr int kReset = 1;
 constexpr int kReload = 2;
 
@@ -111,7 +112,7 @@ class PlaytimePage final : public Page
                 shown_ += 30;
                 rebuild();
             }
-            else if (focused_tag() == kRankTag - 1)
+            else if (focused_tag() == kAllRanksTag)
             {
                 feedback.play(audio::Cue::select);
                 all_ranks_ = !all_ranks_;
@@ -241,7 +242,7 @@ class PlaytimePage final : public Page
         const int tag = focused_tag();
         if (tag == kMoreTag)
             out[n++] = {ui::Button::cross, "Mehr anzeigen"};
-        else if (tag == kRankTag - 1)
+        else if (tag == kAllRanksTag)
             out[n++] = {ui::Button::cross, all_ranks_ ? "Weniger anzeigen" : "Alle anzeigen"};
         out[n++] = {ui::Button::triangle, "Mehr"};
         return n;
@@ -362,7 +363,7 @@ class PlaytimePage final : public Page
             ui::ListItem more;
             more.title = all_ranks_ ? "Weniger anzeigen"
                                     : "Alle " + std::to_string(rank_.size()) + " anzeigen";
-            more.tag = kRankTag - 1;
+            more.tag = kAllRanksTag;
             out.push_back(more);
         }
         out.push_back(header("LETZTE SITZUNGEN"));

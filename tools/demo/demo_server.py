@@ -207,6 +207,8 @@ class Demo(BaseHTTPRequestHandler):
             self.rfile.read(n)
         return self.send(200, '{"ok":true,"message":"Im Demo-Modus nicht ausgeführt."}')
 
+    do_PUT = do_POST                 # /api/v1/games, /api/v1/config …: the page uses PUT too (without it: HTTP 501, "Die Konsole meldet einen Fehler")
+
 
 def main():
     ap = argparse.ArgumentParser()

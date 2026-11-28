@@ -854,10 +854,10 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.6f, 0, Direction::none, "einstellungen-lichtleiste"},
             {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
             {0.6f, 0, Direction::none, "einstellungen-spielprofile"},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
             // the suggestions from the measured sessions (28.11.2026), then a kept profile's effect
             {0.2f, 0, Direction::down},
             {0.8f, 0, Direction::none, "einstellungen-vorschlag"},

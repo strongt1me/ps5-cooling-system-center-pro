@@ -90,6 +90,7 @@
 #define PT_RESUME_S     180       /* a restarted payload takes the old session on
                                      if it was seen this recently                 */
 #define PT_MIN_PLAY_S   30
+#define PT_SETTLE_PASSES 3        /* passes a setting must be reported in a row to count (add_measure) */
 #define PT_KEEP_LINES   3000
 #define PT_RING         3500      /* rows a read of the file holds at most        */
 #define PT_TRIM_BYTES   450000    /* the file grows past this: cut it back        */
@@ -130,7 +131,9 @@ typedef struct {
   uint64_t auto_ms, over_ms;      /* under it / of that 1 K or more above the target */
   unsigned jumps;                 /* the fan moved PS5TM_PT_JUMP_PCT points from its level */
   int      level;                 /* the level the next jump is counted from, -1 none */
-  int      target_c, profile, rule; /* in force on the last pass, -1 none          */
+  int      target_c, profile, rule; /* in force, -1 none (taken once settled)         */
+  int      cand_target, cand_profile, cand_rule;   /* the setting the last passes reported */
+  int      cand_n;                /* ... on how many passes in a row (0: start anew) */
 } session_t;
 
 static pthread_mutex_t g_lock      = PTHREAD_MUTEX_INITIALIZER;   /* the session   */
@@ -603,27 +606,47 @@ finish_locked(unsigned extra) {
    the controller sees it; 1 K, because the controller's dead band is that wide), and the fan's jumps: a move of
    PS5TM_PT_JUMP_PCT points away from the level it was counted from. A slow climb of 30 points is three of them (the
    ear hears each), and a fan that swings up and down collects them fastest. A change of target, profile or rule
-   within the session marks it, so that it counts for neither setting. */
+   within the session marks it, so that it counts for neither setting.
+
+   The setting comes from the fan thread's snapshot, and that thread applies a game's rule only in its own next pass
+   after the game came to the front (it reads the game state at the start of a pass and publishes at the end). The
+   first pass here can therefore still carry the setting of before (the global one, rule 0), the next one the rule:
+   taken as it comes, nearly every session with a rule would be "mixed" and the effect of a kept profile never shown
+   (audit 28.11.2026). So a setting counts only once it was reported on PT_SETTLE_PASSES passes in a row, and until
+   then the time above the target and the jumps are not counted either (the target they are measured against is not
+   known yet). A real change (the night mode starting mid-game) lasts and is marked all the same. */
 static void
 add_measure(session_t *s, const ps5tm_playtime_sample_t *p, uint64_t step_ms) {
-  if(!p->automatic) { s->level = -1; return; }   /* the console regulates: no jump to count on the way back */
+  if(!p->automatic) { s->level = -1; s->cand_n = 0; return; }   /* the console regulates: start anew on the way back */
   s->auto_ms += step_ms;
-  if(p->avg_c10 >= 0 && p->target_c > 0 && p->avg_c10 >= (p->target_c + 1) * 10) s->over_ms += step_ms;
+  if(p->target_c <= 0) return;
+
+  int rule = p->rule ? 1 : 0;
+  if(s->cand_n > 0 && s->cand_target == p->target_c && s->cand_profile == p->profile && s->cand_rule == rule) {
+    if(s->cand_n < PT_SETTLE_PASSES) s->cand_n++;
+  } else {
+    s->cand_target = p->target_c; s->cand_profile = p->profile; s->cand_rule = rule; s->cand_n = 1;
+  }
+  if(s->cand_n < PT_SETTLE_PASSES) {
+    if(p->fan_pct >= 0) s->level = p->fan_pct;   /* follow the fan, count nothing */
+    return;
+  }
+
+  if(s->target_c >= 0 &&
+     (s->target_c != s->cand_target || s->profile != s->cand_profile || s->rule != s->cand_rule))
+    s->flags |= PS5TM_PT_F_MIXED;
+  s->target_c = s->cand_target;
+  s->profile  = s->cand_profile;
+  s->rule     = s->cand_rule;
+  if(s->rule) s->flags |= PS5TM_PT_F_RULE;
+
+  if(p->avg_c10 >= 0 && p->avg_c10 >= (s->target_c + 1) * 10) s->over_ms += step_ms;
   if(p->fan_pct >= 0) {
     if(s->level < 0) s->level = p->fan_pct;
     else if(p->fan_pct >= s->level + PS5TM_PT_JUMP_PCT || p->fan_pct <= s->level - PS5TM_PT_JUMP_PCT) {
       s->jumps++;
       s->level = p->fan_pct;
     }
-  }
-  if(p->target_c > 0) {
-    if(s->target_c >= 0 &&
-       (s->target_c != p->target_c || s->profile != p->profile || s->rule != (p->rule ? 1 : 0)))
-      s->flags |= PS5TM_PT_F_MIXED;
-    s->target_c = p->target_c;
-    s->profile  = p->profile;
-    s->rule     = p->rule ? 1 : 0;
-    if(p->rule) s->flags |= PS5TM_PT_F_RULE;
   }
 }
 
@@ -727,7 +750,11 @@ ps5tm_playtime_step(int64_t wall_s, uint64_t mono_ms, int fresh,
        ring has scrolled past the last one). The pad does not change hands without a new
        line, so what was true stays true; gamestate.c reasons the same way about its own
        remembered focus. */
+    int was_front = g_front;
     g_front = gs->foreground ? 1 : gs->suspended ? 0 : g_front;
+    /* Back in front (also the first time): what the fan did meanwhile is no jump in the game, and the fan thread's
+       snapshot may still be from before (add_measure). */
+    if(g_front && !was_front) { g_cur.level = -1; g_cur.cand_n = 0; }
     if(g_front) {
       uint64_t step = dt < PT_STEP_MAX_MS ? dt : PT_STEP_MAX_MS;
       g_cur.play_ms += step;

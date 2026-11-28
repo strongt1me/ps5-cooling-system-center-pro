@@ -62,6 +62,8 @@ figcaption{font-size:13px;color:var(--muted);margin-top:6px;text-align:center}
 font-size:13px}
 table{width:100%;border-collapse:collapse;margin:10px 0;font-size:14px}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--hair);vertical-align:top}
+/* phone width: long names in <code> (PS5-Sicherung/Spiele, the ELF file name) may break, the page does not scroll sideways */
+th,td,code{overflow-wrap:anywhere}
 th{color:#cfe0ff;background:var(--s1)}
 .back{position:sticky;top:0;z-index:5;display:inline-block;margin:0 0 10px;padding:9px 16px;border-radius:999px;background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0ff;text-decoration:none;font-weight:600}
 .back:hover{background:rgba(59,130,246,.25)}

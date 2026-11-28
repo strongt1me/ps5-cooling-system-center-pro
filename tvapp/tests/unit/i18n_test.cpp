@@ -63,12 +63,17 @@ TEST(I18n, ValueNeverSpansASeparator)
                      {"{0} Zusatzinhalte", "{0} add-ons"},
                      {"Spiel und {0} Zusatzinhalte", "Game and {0} add-ons"},
                      {"{0} Payloads", "{0} payloads"},
+                     {"{0} Ordner", "{0} folder(s)"},
+                     {"Ordner", "Folder"},
                  });
     // "{0} Min." and "{0} Zusatzinhalte" must not take "6 Payloads · Stand vor 40" as their value:
     // each piece is translated for itself
     EXPECT_EQ(t.translate("6 Payloads · Stand vor 40 Min."), "6 payloads · As of 40 min ago");
     EXPECT_EQ(t.translate("CUSA10001 · Spiel und 2 Zusatzinhalte"),
               "CUSA10001 · Game and 2 add-ons");
+    // nor end at one: the delete question's line names a folder, it does not count folders
+    EXPECT_EQ(t.translate("„homebrew“ · Ordner"), "„homebrew“ · Folder");
+    EXPECT_EQ(t.translate("3 Ordner"), "3 folder(s)");
     // a value without a separator still matches as before
     EXPECT_EQ(t.translate("12 Min."), "12 min");
 }

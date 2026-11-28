@@ -128,8 +128,16 @@
       if (!m) continue;
       /* Ein Wert, der über ein „ · “ reicht, ist kein Wert: „{0} Min.“ nähme sonst „6 Payloads · Stand vor 40“ als Zahl und ließe den Rest
          unübersetzt. Dann geht es über die Stücke (viaSegments), jedes für sich (19.11.2026; die Vollbild-App tut dasselbe, i18n.cpp). */
+      /* Auch keiner, der an einem endet oder mit einem beginnt (das Leerzeichen des Musters schluckt das des Trenners): „{0} Ordner“
+         nahm aus „„homebrew“ · Ordner“ den Wert „„homebrew“ ·“ und machte „folder(s)“ daraus (Prüfung 28.11.2026). */
       var spans = false;
-      for (var q = 1; q < m.length; q++) if (m[q] && m[q].indexOf(SEP) >= 0) { spans = true; break; }
+      for (var q = 1; q < m.length; q++) {
+        var v = m[q];
+        if (v && (v.indexOf(SEP) >= 0 || v.slice(-(SEP.length - 1)) === SEP.slice(0, -1) || v.slice(0, SEP.length - 1) === SEP.slice(1))) {
+          spans = true;
+          break;
+        }
+      }
       if (spans) continue;
       var tr = p.tr;
       if (tr.indexOf("|") > 0) {

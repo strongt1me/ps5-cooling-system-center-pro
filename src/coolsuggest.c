@@ -14,7 +14,8 @@
  * ── A game without a kept profile
  *
  * From PS5TM_CS_MIN_SESSIONS on, two findings:
- *   - "peaks": PS5TM_CS_OVER_PCT % or more of the time above the target, or the temperature warning in a session.
+ *   - "peaks": PS5TM_CS_OVER_PCT % or more of the time above the target, or the temperature warning (or the emergency
+ *     mode) in a session.
  *     Suggested: "Kühl" with the same target. It reacts sooner and harder (narrower band, shorter window, config.c),
  *     so the console spends less time above the target; the price is a louder fan, and the page says so.
  *   - "jumpy": PS5TM_CS_JUMPS_H jumps or more per hour, without "peaks". Suggested: "Leise". Its band is wider and
@@ -76,7 +77,7 @@ usable(const ps5tm_pt_row_t *r, int64_t now_s) {
 
 
 typedef struct {
-  int       n, over_n, warn_n;
+  int       n, over_n, warn_n, safety_n;
   long long auto_s, over_s, jumps, fan_w, fan_play;
   int       hot[PS5TM_CS_WINDOW];
   int       nhot;
@@ -91,9 +92,10 @@ acc_add(acc_t *a, const ps5tm_pt_row_t *r) {
   a->jumps  += r->jumps;
   if(r->fan_avg >= 0) { a->fan_w += (long long)r->fan_avg * r->play; a->fan_play += r->play; }
   int hot = r->cpu_max > r->soc_max ? r->cpu_max : r->soc_max;
-  if(hot >= 0 && a->nhot < PS5TM_CS_WINDOW) a->hot[a->nhot++] = hot;
+  if(hot >= 0 && hot <= 150 && a->nhot < PS5TM_CS_WINDOW) a->hot[a->nhot++] = hot;   /* 150: damage, not a reading */
   if(r->auto_s > 0 && (long long)r->over_s * 100 >= (long long)r->auto_s * PS5TM_CS_OVER_PCT) a->over_n++;
-  if(r->flags & (PS5TM_PT_F_WARNING | PS5TM_PT_F_SAFETY)) a->warn_n++;
+  if(r->flags & PS5TM_PT_F_WARNING) a->warn_n++;     /* what the page calls "Temperaturwarnung"            */
+  if(r->flags & PS5TM_PT_F_SAFETY)  a->safety_n++;   /* the emergency mode: above the safety limit, so peaks */
 }
 
 
@@ -148,19 +150,23 @@ ps5tm_cs_eval(const ps5tm_pt_row_t *rows, unsigned nrows,
   unsigned n = 0;
   if(!out || !max) return 0;
 
-  /* The games: every title with a row (the newest row gives its name and its place) and every kept rule. */
-  for(unsigned i = nrows; i-- > 0;) {
-    const ps5tm_pt_row_t *r = &rows[i];
-    ps5tm_cs_game_t *g = find_or_add(out, &n, max, r->title);
-    if(g && !g->name[0]) {
-      ps5tm_copy_utf8(g->name, sizeof(g->name), r->name[0] ? r->name : r->title);
-      g->last = r->end;
-    }
-  }
+  /* The games: every kept rule, then every title with a session that counts (the newest one gives its name and its
+     place). A row that does not count takes no place: a long history of older, unmeasured sessions would otherwise fill
+     all `max` of them and push out the games that have numbers, and the kept rules. */
   for(unsigned k = 0; k < nrules; k++) {
     ps5tm_cs_game_t *g = find_or_add(out, &n, max, rules[k].title_id);
     if(g && !g->name[0])
       ps5tm_copy_utf8(g->name, sizeof(g->name), rules[k].title_name[0] ? rules[k].title_name : rules[k].title_id);
+  }
+  for(unsigned i = nrows; i-- > 0;) {
+    const ps5tm_pt_row_t *r = &rows[i];
+    if(!usable(r, now_s)) continue;
+    ps5tm_cs_game_t *g = find_or_add(out, &n, max, r->title);
+    if(g && !g->last) {
+      if(r->name[0])        ps5tm_copy_utf8(g->name, sizeof(g->name), r->name);
+      else if(!g->name[0])  ps5tm_copy_utf8(g->name, sizeof(g->name), r->title);
+      g->last = r->end;
+    }
   }
 
   for(unsigned j = 0; j < n; j++) {
@@ -176,13 +182,14 @@ ps5tm_cs_eval(const ps5tm_pt_row_t *rows, unsigned nrows,
       if(strcmp(r->title, g->title) != 0 || !usable(r, now_s)) continue;
       int with_rule = (r->flags & PS5TM_PT_F_RULE) != 0;
       if(rule) {
-        if(with_rule && r->target_c == (int)rule->target_temp_c && r->profile == (int)rule->profile) {
+        int same = r->target_c == (int)rule->target_temp_c && r->profile == (int)rule->profile;
+        if(with_rule && same) {
           if(after.n < PS5TM_CS_WINDOW) acc_add(&after, r);
-        } else if(!with_rule) {
+        } else if(!with_rule && !same) {               /* "before": another setting than the kept one */
           if(before.n < PS5TM_CS_WINDOW) acc_add(&before, r);
         }
-      } else if(!with_rule && now.n < PS5TM_CS_WINDOW) {
-        acc_add(&now, r);
+      } else if(!with_rule && r->profile == global_profile && now.n < PS5TM_CS_WINDOW) {
+        acc_add(&now, r);                              /* measured under the profile in force now, which it would replace */
       }
     }
 
@@ -204,7 +211,7 @@ ps5tm_cs_eval(const ps5tm_pt_row_t *rows, unsigned nrows,
     if(now.n < PS5TM_CS_MIN_SESSIONS) { g->state = PS5TM_CS_COLLECTING; continue; }
 
     int peaks = now.auto_s > 0 && now.over_s * 100 >= now.auto_s * PS5TM_CS_OVER_PCT;
-    if(now.warn_n > 0) peaks = 1;
+    if(now.warn_n > 0 || now.safety_n > 0) peaks = 1;
     int jumpy = g->now.jumps_h >= PS5TM_CS_JUMPS_H;
     g->state = PS5TM_CS_FINE;
     if(peaks && global_profile != PS5TM_PROFILE_COOL) {

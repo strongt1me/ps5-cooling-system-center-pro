@@ -427,8 +427,13 @@ bool Translator::try_list(const std::vector<std::size_t> &list, std::string_view
         // a value that spans a " · " is no value ("{0} Min." would take "6 Payloads · Stand vor 40"
         // as its number and leave the rest German): the segments are translated one by one instead,
         // as web/i18n.js does
+        // Nor one that ends or starts at one, the pattern's own space taking the separator's:
+        // "{0} Ordner" took "„homebrew“ ·" from the delete question's "„homebrew“ · Ordner" and gave
+        // "folder(s)" / "папок".
         for (std::size_t k = 0; k < values.size() && ok; ++k)
-            ok = values[k].find(kSeparator) == std::string_view::npos;
+            ok = values[k].find(kSeparator) == std::string_view::npos &&
+                 !values[k].ends_with(kSeparator.substr(0, kSeparator.size() - 1)) &&
+                 !values[k].starts_with(kSeparator.substr(1));
         if (!ok)
             continue;
         const auto value_of = [&](int number) -> int

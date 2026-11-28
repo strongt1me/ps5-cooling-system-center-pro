@@ -144,6 +144,36 @@ part1(void) {
     cJSON_Delete(j);
   }
   unlink(PS5TM_DATA_DIR "/sessions.csv");
+
+  /* The fan thread applies a game's rule only in its own next pass: the first pass in front can still carry the global
+     setting (rule 0), the next the rule (audit 28.11.2026). Neither at the start nor after a visit to the home screen
+     may that mark the session as mixed, and the fan's fall in the menu is no jump in the game. */
+  ps5tm_playtime_sample_t stale = sample(650, 35, 66, 1, 0), ruled = sample(650, 60, 72, 2, 1);
+  run(1, &stale, "PPSA00005");
+  run(400, &ruled, "PPSA00005");
+  memset(&g_gs, 0, sizeof(g_gs));                          /* paused on the home screen: the fan falls to 35 */
+  snprintf(g_gs.title_id, sizeof(g_gs.title_id), "PPSA00005");
+  g_gs.suspended = 1;
+  for(int i = 0; i < 20; i++) {
+    g_now_ms += 1000;
+    ps5tm_playtime_step((int64_t)(g_now_ms / 1000), g_now_ms, 1, &g_gs, &stale);
+  }
+  stale.fan_pct = 45;
+  run(1, &stale, "PPSA00005");                             /* back in front, the snapshot still from before */
+  ruled.fan_pct = 45;
+  run(400, &ruled, "PPSA00005");
+  run(60, NULL, NULL);
+  rows = NULL;
+  n = ps5tm_playtime_rows(&rows, 100);
+  CHECK(n == 1, "eine Sitzung erwartet, %d", n);
+  if(n == 1) {
+    CHECK(!(rows[0].flags & PS5TM_PT_F_MIXED), "veraltete Momentaufnahme als Wechsel gewertet (%u)", rows[0].flags);
+    CHECK(rows[0].flags & PS5TM_PT_F_RULE, "Spielprofil nicht markiert (%u)", rows[0].flags);
+    CHECK(rows[0].target_c == 72 && rows[0].profile == 2, "Einstellung %d/%d statt 72/2", rows[0].target_c, rows[0].profile);
+    CHECK(rows[0].jumps == 0, "Lüfterfall im Menü als Sprung gezählt: %d", rows[0].jumps);
+  }
+  free(rows);
+  unlink(PS5TM_DATA_DIR "/sessions.csv");
 }
 
 
@@ -253,16 +283,52 @@ part2(void) {
   for(unsigned i = 1; i < n; i++)
     CHECK(out[i - 1].last >= out[i].last, "Reihenfolge: das neueste Spiel zuerst (%u)", i);
 
-  /* the global profile is "Kühl" already: no "peaks" suggestion, and "jumpy" stays */
+  /* "now" counts only sessions under the profile in force: after the global profile changed, the sessions of the old
+     one say nothing about it (audit 28.11.2026) — A and B were measured under "Ausgewogen" */
   n = ps5tm_cs_eval(g_rows, g_n, rules, 3, 66, C, now, out, PS5TM_CS_MAX_GAMES);
-  g = game(out, n, "PPSA00010");
+  CHECK(game(out, n, "PPSA00010") == NULL && game(out, n, "PPSA00011") == NULL,
+        "Sitzungen unter einer anderen Betriebsart zählen nicht");
+
+  /* the global profile is "Kühl" already, and measured under it: no "peaks" suggestion, "jumpy" stays */
+  unsigned keep_n = g_n;
+  for(int i = 0; i < 3; i++) row("PPSA00050", t += 3600, 1800, 1800, 900, 2, 84, 0, 66, C);
+  for(int i = 0; i < 3; i++) row("PPSA00051", t += 3600, 3600, 3600, 0, 30, 70, 0, 66, C);
+  for(int i = 0; i < 3; i++) row("PPSA00052", t += 3600, 3600, 3600, 0, 30, 70, 0, 66, PS5TM_PROFILE_COMFORT);
+  n = ps5tm_cs_eval(g_rows, g_n, rules, 3, 66, C, now, out, PS5TM_CS_MAX_GAMES);
+  g = game(out, n, "PPSA00050");
   CHECK(g && g->state == PS5TM_CS_FINE, "Kühl schon aktiv: kein Vorschlag");
-  g = game(out, n, "PPSA00011");
+  g = game(out, n, "PPSA00051");
   CHECK(g && g->state == PS5TM_CS_SUGGEST && g->kind == 2, "Leise bleibt");
   /* ... and "Leise" already: no "jumpy" */
   n = ps5tm_cs_eval(g_rows, g_n, rules, 3, 66, PS5TM_PROFILE_COMFORT, now, out, PS5TM_CS_MAX_GAMES);
-  g = game(out, n, "PPSA00011");
+  g = game(out, n, "PPSA00052");
   CHECK(g && g->state == PS5TM_CS_FINE, "Leise schon aktiv: kein Vorschlag");
+
+  /* the emergency mode without the warning: peaks, and the warning count stays 0 (the page says "Temperaturwarnung") */
+  for(int i = 0; i < 3; i++) row("PPSA00053", t += 3600, 1800, 1800, 90, 2, 79, i == 0 ? PS5TM_PT_F_SAFETY : 0, 66, B);
+  n = ps5tm_cs_eval(g_rows, g_n, rules, 3, 66, B, now, out, PS5TM_CS_MAX_GAMES);
+  g = game(out, n, "PPSA00053");
+  CHECK(g && g->state == PS5TM_CS_SUGGEST && g->kind == 1 && g->warn_n == 0, "Notbetrieb: Kühl, ohne Warnung gezählt");
+
+  /* "before" leaves out sessions that ran with exactly the kept setting before it was kept (as the global one) */
+  row("PPSA00014", t += 3600, 3600, 3600, 1800, 60, 90, 0, 66, C);
+  n = ps5tm_cs_eval(g_rows, g_n, rules, 3, 66, B, now, out, PS5TM_CS_MAX_GAMES);
+  g = game(out, n, "PPSA00014");
+  CHECK(g && g->before.n == 3 && g->before.over_min_h == 15, "vorher ohne die gleiche Einstellung: n=%d over=%d",
+        g ? g->before.n : -1, g ? g->before.over_min_h : -1);
+  g_n = keep_n;
+
+  /* 70 newer titles without measured sessions must not push out the measured games and the kept rules */
+  for(int i = 0; i < 70; i++) {
+    char id[16];
+    snprintf(id, sizeof(id), "PPSB%05d", i);
+    row(id, now - 600 + i, 1800, 1800, 0, 0, 60, 0, 66, B);
+    g_rows[g_n - 1].measured = 0;
+  }
+  n = ps5tm_cs_eval(g_rows, g_n, rules, 3, 66, B, now, out, PS5TM_CS_MAX_GAMES);
+  CHECK(game(out, n, "PPSA00030") != NULL && game(out, n, "PPSA00010") != NULL,
+        "Regel und gemessenes Spiel trotz vieler ungemessener Titel da (%u Spiele)", n);
+  g_n = keep_n;
 }
 
 

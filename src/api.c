@@ -2278,12 +2278,12 @@ static void
 query_param_decoded(const char *query, const char *key, char *out, size_t out_len) {
   char raw[1024];                                            /* 320 characters of a path with every byte escaped (%XX) need 960 (audit 18.11.2026, F-316) */
   query_param(query, key, raw, sizeof(raw));
-  size_t o = 0;
-  for(size_t i = 0; raw[i] && o + 1 < out_len; i++) {
+  size_t o = 0, i = 0;
+  for(; raw[i] && o + 1 < out_len; i++) {
     if(raw[i] == '%' && isxdigit((unsigned char)raw[i + 1]) && isxdigit((unsigned char)raw[i + 2])) {
       char h[3] = { raw[i + 1], raw[i + 2], 0 };
       const long c = strtol(h, NULL, 16);
-      if(c == 0) break;                                       /* %00 ends the value: it is no part of a path */
+      if(c == 0) { raw[i] = '\0'; break; }                    /* %00 ends the value: it is no part of a path */
       out[o++] = (char)c;
       i += 2;
     } else {
@@ -2291,6 +2291,9 @@ query_param_decoded(const char *query, const char *key, char *out, size_t out_le
     }
   }
   out[o] = '\0';
+  /* Too long for `out` (or already for `raw`): no value at all, as a POST with the same path gets. A shortened path would
+     be judged as another folder (audit 28.11.2026). */
+  if(raw[i] || strlen(raw) >= sizeof(raw) - 1) out[0] = '\0';
 }
 
 /* "Original danach" (origafter.c): what the person can choose for the original of a game after a conversion, a copy or an unpack. */

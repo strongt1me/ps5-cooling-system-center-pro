@@ -259,7 +259,7 @@ class FilesPage final : public Page
 
         keys_.style.theme = theme;
         keys_.style.bindings = ui::KeyboardBindings::standard();
-        keys_.style.space_label = "Leer";
+        keys_.style.space_label = "Leerzeichen"; // "Leer" reads "Empty"
         keys_.style.done_label = "Fertig";
         keys_.style.max_length = 120;
         keys_.set_layouts(german_layouts());

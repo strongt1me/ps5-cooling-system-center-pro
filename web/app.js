@@ -2308,11 +2308,12 @@
     const need = (state.sg && state.sg.min_after) || 2;
     if (a.n < need)
       return `<div class="sg-eff"><span class="sg-eff-h">Wirkung wird gemessen: ${a.n} von ${need} Sitzungen mit diesem Profil.</span></div>`;
+    const sgOne = (label, v, unit) => (v >= 0 ? `<span>${esc(label)} <b class="sg-v">${num(v)}${unit}</b></span>` : "");
     if (b.n < need)
       return `<div class="sg-eff"><span class="sg-eff-h">Mit diesem Profil (${a.n} Sitzungen):</span>
-        <span>Zeit über dem Ziel <b class="sg-v">${num(a.over_min_h)} Min./Std.</b></span>
-        <span>Lüftersprünge <b class="sg-v">${num(a.jumps_h)} pro Std.</b></span>
-        <span>heißeste Stelle <b class="sg-v">${num(a.hot_c)} °C</b></span>
+        ${sgOne("Zeit über dem Ziel", a.over_min_h, " Min./Std.")}
+        ${sgOne("Lüftersprünge", a.jumps_h, " pro Std.")}
+        ${sgOne("heißeste Stelle", a.hot_c, " °C")}
         <span class="sg-eff-h">Zum Vergleich fehlen Sitzungen ohne das Profil.</span></div>`;
     return `<div class="sg-eff"><span class="sg-eff-h">Wirkung, ${b.n} Sitzungen vorher, ${a.n} nachher:</span>
       ${sgPair("Zeit über dem Ziel", b.over_min_h, a.over_min_h, " Min./Std.")}
@@ -2328,7 +2329,7 @@
       const s = g.suggest, w = g.now || {};
       const why = [];
       if (s.kind === "peaks") {
-        why.push(`In ${g.over_n} von ${g.n} Sitzungen über dem Ziel, im Schnitt ${num(w.over_min_h)} Min. pro Stunde.`);
+        if (g.over_n > 0) why.push(`In ${g.over_n} von ${g.n} Sitzungen über dem Ziel, im Schnitt ${num(w.over_min_h)} Min. pro Stunde.`);
         if (g.warn_n > 0) why.push(`Die Temperaturwarnung kam in ${g.warn_n} von ${g.n} Sitzungen.`);
         why.push("„Kühl“ reagiert früher und kräftiger: weniger Zeit über dem Ziel, dafür ein etwas lauterer Lüfter.");
       } else {
@@ -2372,8 +2373,10 @@
     try { d = await api("/api/v1/games"); } catch { return; }
     const sg = await loadSuggest(quiet);
     state.rules = d.rules || [];
-    /* der Takt (quiet) baut die Liste nur neu, wenn sich etwas geändert hat */
-    const sig = JSON.stringify(d) + JSON.stringify(sg);
+    /* der Takt (quiet) baut die Liste nur neu, wenn sich etwas geändert hat; das laufende Spiel gehört dazu, sonst bliebe
+       der Kasten „Aktuelle Einstellung merken“ beim alten Spiel stehen, während der Knopf schon für das neue speichert */
+    const gNow = (state.status && state.status.game) || {};
+    const sig = JSON.stringify(d) + JSON.stringify(sg) + `|${gNow.title_id || ""}|${gNow.title_name || ""}`;
     if (quiet && sig === ruleSig) return;
     ruleSig = sig;
     sgRender();
@@ -2393,6 +2396,12 @@
 
     $$("#rule-list [data-remove]").forEach((b) =>
       b.addEventListener("click", async () => {
+        /* Löschen fragt zuerst und nennt, was weggeht (für Spielprofile seit 28.11.2026, Wunsch des Users) */
+        const r = state.rules.find((x) => x.title_id === b.dataset.remove);
+        const yes = await askDelete({ title: "Profil löschen?",
+          items: [{ name: r ? (r.title_name || r.title_id) : b.dataset.remove,
+                    info: r ? `${r.target_temp_c} °C · ${profileLabel[r.profile] || r.profile}` : "" }] });
+        if (!yes) return;
         try {
           await api("/api/v1/games", { method: "PUT",
             body: JSON.stringify({ title_id: b.dataset.remove, remove: true }) });
@@ -4851,7 +4860,7 @@
       ...(n.ssid ? [["Netzname", n.ssid]] : []),
       ...(n.ip ? [["IP-Adresse", n.ip]] : []),
       ...(n.signal_pct !== undefined ? [["Signalstärke", `${n.signal_pct} %`]] : []),
-      ...(n.band_ghz !== undefined ? [["Frequenzband", `${n.band_ghz} GHz`]] : []),
+      ...(n.band_ghz !== undefined ? [["Frequenzband", `${num(+n.band_ghz, n.band_ghz % 1 ? 1 : 0)} GHz`]] : []),
       ...(n.link_mbit !== undefined ? [["Geschwindigkeit", `${n.link_mbit} Mbit/s`]] : [])
     ]);
 
@@ -10338,8 +10347,9 @@
     const ver = p.version ? ` · Version ${esc(p.version)}` : "";
     const items = (p.items || []).map((t) => `<li>${esc(t)}</li>`).join("");
     const ok = !!p.can_delete;
-    $("#dl-body").innerHTML = `<p class="dl-name"><b>${esc(p.name || p.id)}</b><br>
-        <span class="muted">${esc(what)}${p.kind !== "backup" ? ` · ${esc(p.id)}` : ""}${ver}${size}</span></p>
+    const pid = p.id || dl.id || "";                    /* ein Plan ohne Kennung: die, nach der gefragt wurde */
+    $("#dl-body").innerHTML = `<p class="dl-name"><b>${esc(p.name || pid)}</b><br>
+        <span class="muted">${esc(what)}${p.kind !== "backup" && pid ? ` · ${esc(pid)}` : ""}${ver}${size}</span></p>
       ${p.path ? `<p class="muted">Ort: <code>${esc(p.path)}</code></p>` : ""}
       ${items ? `<p>Gelöscht wird:</p><ul class="dl-items">${items}</ul>` : ""}
       ${p.keeps ? `<p class="muted">Bleibt liegen: <code>${esc(p.keeps)}</code> – die Spieldaten, auf die das Spiel verweist. Welche Dateien dazugehören, weiß die App nicht sicher; sie lassen sich danach von Hand löschen.</p>` : ""}
@@ -10585,7 +10595,7 @@
     fm.places.forEach((p) => {
       if ((d.path === p.path || d.path.startsWith(p.path === "/" ? "/" : `${p.path}/`)) && p.path.length > cur.length) cur = p.path;
     });
-    $("#fm-places").innerHTML = fm.places.map((p, i) => `<button type="button" class="gm-chip${p.path === cur ? " active" : ""}" data-fm-place="${i}"${p.read_only_why ? ` title="${esc(p.read_only_why)}"` : ""}>${esc(p.label)}${p.writable && p.free_bytes > 0 ? ` <small>${esc(bytes(p.free_bytes))} frei</small>` : ""}${p.fs === "ntfs" && !p.writable ? " <small>nur lesbar</small>" : ""}</button>${p.ejectable ? `<button type="button" class="gm-chip fm-eject" data-fm-eject="${i}" ${(p.fs !== "ntfs" && usbEject.running) || fm.ejecting ? "disabled" : ""} title="${p.fs === "ntfs" ? "Sicher auswerfen: Die App schreibt alles Ausstehende auf den Stick und gibt ihn frei. Danach kann er abgezogen werden." : "Sicher auswerfen. Die App wechselt dazu auf System → Speicherplatz, wirft dort aus und liest davor nichts mehr vom Laufwerk. Läuft noch ein Auftrag der App, wird nicht ausgeworfen, und die App sagt, welcher Auftrag es ist."}">Auswerfen</button>` : ""}`).join("") +
+    $("#fm-places").innerHTML = fm.places.map((p, i) => `<span class="fm-place"><button type="button" class="gm-chip${p.path === cur ? " active" : ""}" data-fm-place="${i}"${p.read_only_why ? ` title="${esc(p.read_only_why)}"` : ""}>${esc(p.label)}${p.writable && p.free_bytes > 0 ? ` <small>${esc(bytes(p.free_bytes))} frei</small>` : ""}${p.fs === "ntfs" && !p.writable ? " <small>nur lesbar</small>" : ""}</button>${p.ejectable ? `<button type="button" class="gm-chip fm-eject" data-fm-eject="${i}" ${(p.fs !== "ntfs" && usbEject.running) || fm.ejecting ? "disabled" : ""} title="${p.fs === "ntfs" ? "Sicher auswerfen: Die App schreibt alles Ausstehende auf den Stick und gibt ihn frei. Danach kann er abgezogen werden." : "Sicher auswerfen. Die App wechselt dazu auf System → Speicherplatz, wirft dort aus und liest davor nichts mehr vom Laufwerk. Läuft noch ein Auftrag der App, wird nicht ausgeworfen, und die App sagt, welcher Auftrag es ist."}">Auswerfen</button>` : ""}</span>`).join("") +
       (fm.ejectBlocked ? ` <span class="muted fm-eject-blocked">Auswerfen ist gesperrt (die Konsole ist beim letzten Auswerfen abgestürzt).</span> <button type="button" class="gm-chip" data-fm-rearm>Wieder erlauben</button>` : "");
   };
 

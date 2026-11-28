@@ -519,6 +519,11 @@ class SystemPage final : public Page
             return 1 + std::min(n, 2);
         }
         const int tag = focused_tag();
+        if (tag == kSerialRow)
+        {
+            out[1] = {ui::Button::cross, "Umschalten"}; // whole number / four digits
+            return 2;
+        }
         if (tag == kSmpVersionRow || tag == kSmpUpdateRow)
         {
             out[1] = {ui::Button::cross, tag == kSmpVersionRow ? "Wählen" : "Umschalten"};

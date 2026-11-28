@@ -652,7 +652,9 @@ void HttpSource::files_search(const std::string &path, const std::string &term)
 }
 void HttpSource::watch(Watch page)
 {
-    watching_ = page;
+    // the settings page opens with its game profiles and suggestions, not up to 15 s later
+    if (watching_.exchange(page) != Watch::settings && page == Watch::settings)
+        config_wanted_ = true;
 }
 void HttpSource::save_config(const std::string &patch)
 {

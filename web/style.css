@@ -521,7 +521,8 @@ body.offline .offline-note { display: flex; }
 
 /* Legende als Pille, die Punkte leuchten in ihrer Farbe */
 .legend { display: flex; align-items: center; gap: 14px; padding: 7px 14px; border: 1px solid rgba(var(--glow-rgb),.26);
-  border-radius: 999px; background: rgba(8,16,40,.78); color: var(--ink); font-size: 12.5px; }
+  border-radius: 999px; background: rgba(8,16,40,.78); color: var(--ink); font-size: 12.5px;
+  flex-wrap: wrap; row-gap: 4px; max-width: 100%; }      /* phone width: russisch ab 375 px, alle Sprachen bei 320 px ragte sie über den Rand */
 .legend span { display: flex; align-items: center; gap: 6px; }
 .legend i { width: 11px; height: 11px; border-radius: 50%; }
 .legend i.s1 { box-shadow: 0 0 8px var(--s1); } .legend i.s2 { box-shadow: 0 0 8px var(--s2); }
@@ -799,9 +800,9 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 .rule { display: flex; align-items: center; justify-content: space-between;
   gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hairline); }
 .rule:last-child { border-bottom: 0; }
-.rule b { font-size: 13.5px; }
+.rule > div > b { font-size: 13.5px; }
 .rule small { display: block; margin-top: 2px; color: var(--ink-muted); font-size: 11.5px; }
-.rule.live b::before { content: "● "; color: var(--good); font-size: 11px; }
+.rule.live > div > b::before { content: "● "; color: var(--good); font-size: 11px; }
 .rule button { border: 0; padding: 7px 11px; border-radius: 8px; cursor: pointer;
   background: rgba(208,59,59,.15); color: #ffb3b3; font: inherit; font-size: 11.5px; }
 
@@ -1530,6 +1531,7 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 /* ── Dateien (06.10.2026): der Dateimanager ── */
 .fm-places { margin: 4px 0 10px; flex-wrap: wrap; }
 .fm-places small { color: var(--ink-muted); font-weight: 400; margin-left: 4px; }
+.fm-places .fm-place { display: inline-flex; gap: 6px; flex-wrap: nowrap; max-width: 100%; }
 .fm-places .fm-eject { margin-left: -2px; padding: 7px 10px; font-weight: 500; color: var(--ink-muted); }
 .fm-places .fm-eject:disabled { opacity: .5; cursor: default; }
 .fm-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0 0 12px; padding: 8px 10px;
@@ -2122,7 +2124,7 @@ button.apr-drive:disabled { cursor: default; }
   --folder: #c98a0a;
   --plane: #dfe5ee; --side: #e9eef5; --accent: #2f6fe0;
   --surface-1: #f3f6fa; --surface-2: #e9eef6; --inset: #e6ebf3;
-  --ink: #18212f; --ink-2: #303d55; --ink-muted: #5a6780;
+  --ink: #18212f; --ink-2: #303d55; --ink-muted: #4e5b73;   /* #5a6780 had 4.0:1 on the page ground (audit 28.11.2026), now 4.8:1 */
   --grid: #d1d8e4; --baseline: #bcc6d6; --hairline: rgba(24,44,84,.13);
   --s1: #2a6fcf; --s2: #cf531c; --s3: #11845d; --s4: #8352d6;
   --glow-rgb: 47,111,224;
@@ -2299,6 +2301,7 @@ button.apr-drive:disabled { cursor: default; }
 :root[data-theme="hell"] .cp-err { color: #8e0b0b; }
 :root[data-theme="hell"] .gm-more .gm-del, :root[data-theme="hell"] .bk-row .gm-del { color: #8e0b0b; }
 :root[data-theme="hell"] .btn.danger { color: #8e0b0b; }
+:root[data-theme="hell"] .btn.primary { color: #fff; }     /* --ink (#18212f) on the blue-violet gradient: 3.2-3.4:1; white: 4.7-5.1:1 */
 :root[data-theme="hell"] .dl-keep { color: #217821; }
 :root[data-theme="hell"] .cp-ok { color: #1e7b59; }
 :root[data-theme="hell"] .pl-ver { color: #0b3a8e; }
@@ -2309,6 +2312,8 @@ button.apr-drive:disabled { cursor: default; }
 :root[data-theme="hell"] .upd-diag-row .ok { color: #1e7b1e; }
 :root[data-theme="hell"] .upd-diag-row .bad { color: #9a6200; }
 :root[data-theme="hell"] .pt-note { color: #8e640b; }
+:root[data-theme="hell"] .sg-v.good { color: #217821; }
+:root[data-theme="hell"] .sg-v.bad { color: #8e640b; }
 :root[data-theme="hell"] .kl-rec[aria-pressed="true"] { color: #8e0b0b; }
 /* Kernel-Log live und „aktiv“-Marken auf hellem Grund: --warning 1,6:1, --good 2,9:1 (wie .hv-res oben) */
 :root[data-theme="hell"] { --critical-ink: #a31f1f; }     /* the same text red on light ground: at least 5.3:1 */

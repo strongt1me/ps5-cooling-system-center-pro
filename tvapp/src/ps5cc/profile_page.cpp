@@ -144,7 +144,7 @@ class ProfilePage final : public Page
 
         keys_.style.theme = theme;
         keys_.style.bindings = ui::KeyboardBindings::standard();
-        keys_.style.space_label = "Leer";
+        keys_.style.space_label = "Leerzeichen"; // "Leer" reads "Empty"
         keys_.style.done_label = "Fertig";
         keys_.style.max_length = 16;
         keys_.set_layouts(german_layouts());
@@ -395,7 +395,7 @@ class ProfilePage final : public Page
         int lines = 0;
         for (const std::string &line : fonts.regular.font->wrap(note, 20.0f, card.w - 60.0f))
         {
-            if (++lines > 6)
+            if (++lines > 9) // Russian needs 7 lines; the card has room for more
                 break;
             ui::text(list, fonts.regular, line, card.x + 30.0f, y, 20.0f, busy_ ? kBlue : kMuted);
             y += 28.0f;
