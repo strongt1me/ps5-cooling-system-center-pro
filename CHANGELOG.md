@@ -2,6 +2,12 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### FAQ und Schwellen der Profilvorschläge (Wunsch des Users, 29.11.2026)
+- **FAQ:** neue Frage „Welches Profil passt zu meinem Spiel?“ in der Kühlungs-Kategorie, in allen sieben Sprachen (was die App misst, wann sie Kühl oder Leise vorschlägt, Übernehmen, Wirkung vorher → nachher, Weg in der Vollbild-App); 46 statt 45 Fragen. PDFs im Ordner „Stand 2026-11-29 (v2.0.0)“ neu.
+- **`tools/cooling_thresholds.py`:** prüft die Schwellen der Vorschläge an den echten Sitzungen einer oder mehrerer Konsolen (nur lesend über `/api/v1/status`, `/api/v1/playtime`, `/api/v1/cooling/suggestions`): je Spiel die zählenden Sitzungen wie in `src/coolsuggest.c`, Anteil über dem Ziel, Sprünge pro Stunde, Warnungen, der Vorschlag – und eine Tabelle, wie viele Spiele bei 10–30 % und 10–30 Sprüngen/h einen Vorschlag bekämen. Die Schwellen bleiben, bis echte Sitzungen da sind (die Messung gibt es erst seit dem 28.11.2026).
+
 ## v2.0.0 – 29.11.2026
 
 ### Weitere Funde beim Erledigen der offenen Punkte (Wunsch des Users „mach was dir noch aufgefallen ist“, 29.11.2026)
