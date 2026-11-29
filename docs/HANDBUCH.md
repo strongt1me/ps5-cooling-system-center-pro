@@ -1022,6 +1022,11 @@ Konsole: `usb0`, `usb1` …
 - **Ändern geht überall**, auch in `/user` und im Ordner der App: **Neuer Ordner**, **Hochladen** (mehrere Dateien, am PC auch
   per Ziehen), **Ordner hochladen** (vorhandene Dateien werden übersprungen, nie überschrieben), **Umbenennen**, **Kopieren**,
   **Ausschneiden**, **Löschen**. Schreibgeschützte Bereiche der Konsole (`/system` u. a.) lehnen selbst ab.
+- **Warteschlange beim Hochladen** (nur Browser): Jede Auswahl ist ein Eintrag (beim Ziehen jeder Ordner für sich, lose Dateien
+  zusammen) mit Ziel, Dateizahl und Größe. Die Einträge laufen nacheinander, auch wenn man inzwischen den Ordner wechselt und
+  weitere dazulegt; oben Gesamtfortschritt, Tempo und Restzeit. **Entfernen** (wartende Einträge, löscht nichts), **Abbrechen**
+  (der laufende; fertige Dateien bleiben, die angefangene wird nicht gespeichert), **Alle abbrechen**. Ein gescheiterter Eintrag
+  hält die übrigen nicht auf. Die Seite muss offen bleiben; solange etwas hochlädt, fragt der Browser vor dem Schließen.
 - **Gesperrt** („Nur ansehen“) zum Schutz vor Unfällen: `/` selbst, `/mnt`, `/dev`, `/proc`; Verknüpfungen (nie verfolgt, liegt
   eine auf dem Weg, ist der ganze Pfad gesperrt); jeder Ordner direkt unter `/` und `/mnt` (auch ein leeres `/mnt/usb2`) und
   Ordner, unter denen etwas eingehängt ist; alles auf Gerätedateisystemen. Kopieren und Löschen gehen nie auf ein anderes

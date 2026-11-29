@@ -1553,6 +1553,10 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 .fm-job { margin: 0 0 12px; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--hairline);
   background: var(--surface-2); }
 .fm-job code { font-size: 12px; word-break: break-all; }
+/* Warteschlange beim Hochladen (29.11.2026): Zeilen wie die der Paket-Warteschlange */
+.fm-up-list { margin-top: 12px; }
+.fm-up-list .pq-ico svg { width: 24px; height: 24px; }
+.fm-up-list .pq-main small span { color: var(--ink-2); }
 .fm-list { border-top: 1px solid var(--hairline); border-radius: 0 0 var(--r-md) var(--r-md); }
 .fm-list.drop { outline: 2px dashed var(--accent); outline-offset: 4px; }
 .fm-row { display: grid; grid-template-columns: auto 28px 1fr auto; align-items: center; gap: 12px;

@@ -10434,7 +10434,8 @@
      „Ausschneiden“, in den Zielordner gehen, „Hier einfügen“. Löschen fragt zuerst und nennt, was weggeht
      (Plan mit Kennwort). Hochladen läuft je Datei über XMLHttpRequest, weil nur das den Fortschritt
      des Sendens meldet. Namen kommen von der Konsole und gehen durch esc(); Knöpfe tragen nur Nummern. */
-  const fm = { path: "", places: [], list: null, sel: new Set(), clip: null, poll: 0, xhr: null, upQueue: [],
+  const fm = { path: "", places: [], list: null, sel: new Set(), clip: null, poll: 0, xhr: null,
+               upJobs: [], upBusy: false, upCur: null, upRate: [],
                loaded: false, pick: null,
                sort: "name", desc: false, sorted: [], sizes: new Map(), sizing: false, viewSeq: 0,
                q: "", deep: false, search: null, searchSeq: 0, searchTimer: 0, flash: "" };
@@ -11342,57 +11343,62 @@
     fmFollow();
   };
 
-  /* Hochladen: eine Datei nach der anderen, mit Fortschritt */
+  /* Hochladen mit Warteschlange (29.11.2026, Wunsch des Users: mehrere Ordner nacheinander). Jede Auswahl wird ein Eintrag:
+     „Hochladen“ (eine oder mehrere Dateien), „Ordner hochladen“ (ein Ordner) und beim Hineinziehen jeder Ordner für sich, lose
+     Dateien zusammen. Die Einträge laufen nacheinander, Datei für Datei; was dazukommt, stellt sich hinten an, auch aus einem
+     anderen Ordner (jeder Eintrag merkt sich sein Ziel). Scheitert ein Eintrag oder wird er abgebrochen, geht es mit dem nächsten
+     weiter. Wartende Einträge lassen sich entfernen (das löscht nichts, deshalb ohne Rückfrage). Vorher leerte eine gescheiterte
+     Datei die ganze Warteschlange, der Zähler stimmte nach dem Nachlegen nicht („120 von 80“), und das Anlegen der Ordner eines
+     zweiten Ordners überschrieb die Anzeige des laufenden. Alles läuft im Browser: Die Seite muss offen bleiben. */
+  let fmUpSeq = 0, fmUpPainted = 0;
+  const fmUpWritable = () => {
+    if (fm.list && fm.list.writable) return true;
+    toast("Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", "error");
+    return false;
+  };
+  const fmUpAdd = (job) => {
+    if (!fm.upBusy) fm.upJobs = fm.upJobs.filter((j) => j.state === "wait");      /* die fertigen Einträge eines früheren Laufs gehen */
+    fm.upJobs.push({ ...job, id: ++fmUpSeq, state: "wait", files: job.items.length,
+                     bytes: job.items.reduce((s, it) => s + (it.f.size || 0), 0),
+                     done: 0, skipped: 0, doneBytes: 0, sentBytes: 0, loaded: 0, mk: 0, mkTotal: 0, cur: null,
+                     error: "", cancel: false, started: false });
+  };
+  const fmUpFilesJob = (list, dir, skipExisting) => ({
+    kind: "files", dir, dirs: [], name: list.length === 1 ? list[0].name : `${num(list.length)} Dateien`,
+    names: list.length > 1 ? list.slice(0, 3).map((f) => f.name).join(", ") + (list.length > 3 ? ", …" : "") : "",
+    items: list.map((f) => ({ f, dir, skipExisting })) });
   const fmUpload = (files) => {
-    if (!fm.list || !fm.list.writable) { toast("Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", "error"); return; }
-    const dir = fm.path;
-    [...files].forEach((f) => fm.upQueue.push({ f, dir }));
-    if (!fm.xhr) fmUpNext(0, fm.upQueue.length);
+    if (!fmUpWritable()) return;
+    const list = [...files];
+    if (!list.length) return;
+    fmUpAdd(fmUpFilesJob(list, fm.path, false));
+    fmUpRender();
+    fmUpPump();
   };
 
-  /* Ganze Ordner: erst legt die Konsole die Ordner an (von oben nach unten, ein schon vorhandener zählt als da), dann
-     laufen die Dateien durch dieselbe Warteschlange wie einzelne. Was es am Ziel schon gibt, wird übersprungen, nie
-     überschrieben. items: [{ f, rel: "Ordner/unter/datei" }], dirs: leere Ordner als relative Pfade. */
-  const fmUploadTree = async (items, dirs = []) => {
-    if (!fm.list || !fm.list.writable) { toast("Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", "error"); return; }
-    const base = fm.path;
-    const need = new Set(dirs.filter(Boolean));
-    items.forEach(({ rel }) => {
-      const parts = rel.split("/").slice(0, -1);
-      for (let i = 1; i <= parts.length; i++) need.add(parts.slice(0, i).join("/"));
+  /* Ganze Ordner: items [{ f, rel: "Ordner/unter/datei" }], dirs: leere Ordner als relative Pfade. Ein Eintrag je Ordner der
+     obersten Ebene; seine Ordner legt die Konsole an, wenn er an der Reihe ist (von oben nach unten, ein schon vorhandener zählt
+     als da). Was es am Ziel schon gibt, wird übersprungen, nie überschrieben. */
+  const fmUploadTree = (items, dirs = []) => {
+    if (!fmUpWritable()) return;
+    const base = fm.path, groups = new Map(), loose = [];
+    const group = (top) => {
+      if (!groups.has(top)) groups.set(top, { items: [], dirs: [] });
+      return groups.get(top);
+    };
+    items.forEach((it) => {
+      const cut = it.rel.indexOf("/");
+      if (cut < 0) loose.push(it.f);
+      else group(it.rel.slice(0, cut)).items.push(it);
     });
-    const sorted = [...need].sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
-    const box = $("#fm-uploads");
-    box.hidden = false;
-    let made = 0;
-    for (const rel of sorted) {
-      const parts = rel.split("/");
-      const parent = parts.slice(0, -1).reduce((p, s) => fmJoin(p, s), base);
-      box.innerHTML = `<p class="cp-num"><b>Ordner werden angelegt</b> · ${made + 1} von ${sorted.length}</p>
-        <p class="muted cp-cur"><code>${esc(rel)}</code></p>`;
-      try {
-        await api("/api/v1/files/mkdir", { method: "POST", body: JSON.stringify({ path: parent, name: parts[parts.length - 1] }) });
-      } catch (e) {
-        if (e.status !== 409) {
-          box.innerHTML = `<p class="cp-err">Ordner „${esc(rel)}“: ${esc(e.message)}</p>
-            <div class="cp-actions"><button type="button" class="btn ghost" id="fm-uphide">Ausblenden</button></div>`;
-          fmLoad(fm.path, true);
-          return;
-        }
-      }
-      made++;
-    }
-    items.forEach(({ f, rel }) => {
-      const dir = rel.split("/").slice(0, -1).reduce((p, s) => fmJoin(p, s), base);
-      fm.upQueue.push({ f, dir, rel, skipExisting: true });
-    });
-    if (!items.length) {
-      box.innerHTML = `<p class="dl-done">${made} ${made === 1 ? "Ordner" : "Ordner"} angelegt, keine Dateien darin.</p>
-        <div class="cp-actions"><button type="button" class="btn ghost" id="fm-uphide">Ausblenden</button></div>`;
-      fmLoad(fm.path, true);
-      return;
-    }
-    if (!fm.xhr) { fm.upSkipped = 0; fmUpNext(0, fm.upQueue.length); }
+    dirs.filter(Boolean).forEach((rel) => group(rel.split("/")[0]).dirs.push(rel));
+    if (loose.length) fmUpAdd(fmUpFilesJob(loose, base, true));
+    groups.forEach((g, top) => fmUpAdd({
+      kind: "tree", dir: base, name: top, names: "", dirs: g.dirs,
+      items: g.items.map(({ f, rel }) => ({ f, rel, skipExisting: true,
+                                            dir: rel.split("/").slice(0, -1).reduce((p, s) => fmJoin(p, s), base) })) }));
+    fmUpRender();
+    fmUpPump();
   };
 
   /* Beim Hineinziehen: Ordner über die Einträge des Browsers ablaufen (readEntries liefert in Portionen). */
@@ -11419,64 +11425,218 @@
     return { items, dirs };
   };
 
-  const fmUpNext = (done, total) => {
-    const box = $("#fm-uploads");
-    const it = fm.upQueue.shift();
-    if (!it) {
-      fm.xhr = null;
-      const sk = fm.upSkipped || 0;
-      fm.upSkipped = 0;
-      const up = done - sk;
-      box.innerHTML = `<p class="dl-done">${up} ${up === 1 ? "Datei" : "Dateien"} hochgeladen.${sk ? ` ${sk} übersprungen, weil es sie am Ziel schon gibt.` : ""}</p>
-        <div class="cp-actions"><button type="button" class="btn ghost" id="fm-uphide">Ausblenden</button></div>`;
-      fmLoad(fm.path, true);
-      return;
-    }
-    box.hidden = false;
+  /* Eine Datei: "ok", "skip" (gab es schon), "retry" (nach der Wahl im Fenster „Namen schon vorhanden“ noch einmal), "cancel"
+     oder { error }. */
+  const fmUpSend = (job, it) => new Promise((resolve) => {
     const x = new XMLHttpRequest();
     fm.xhr = x;
-    const show = (pc) => {
-      paintJob(box, `<p class="cp-num"><b>Hochladen ${done + 1} von ${total}</b> · ${pc} %</p>
-        <div class="cp-bar" role="progressbar" aria-label="Fortschritt beim Hochladen" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><div style="width:${pc}%"></div></div>
-        <p class="muted cp-cur"><code>${esc(it.rel || it.f.name)}</code> · ${esc(bytes(it.f.size))} nach ${esc(it.dir)}</p>`,
-        `<button type="button" class="btn" id="fm-upcancel">Abbrechen</button>`);
-    };
-    let shownPc = 0;
-    show(0);
-    /* nur bei einem neuen Prozentwert zeichnen: der Browser meldet den Fortschritt viel öfter (Durchsicht 19.10.2026) */
+    job.loaded = 0;
+    const end = (r) => { fm.xhr = null; job.loaded = 0; resolve(r); };
     x.upload.onprogress = (e) => {
       if (!e.lengthComputable) return;
-      const pc = Math.floor((e.loaded / e.total) * 100);
-      if (pc !== shownPc) { shownPc = pc; show(pc); }
-    };
-    const fail = (m) => {
-      fm.upQueue = [];
-      fm.xhr = null;
-      box.innerHTML = `<p class="cp-err">„${esc(it.f.name)}“: ${esc(m)}</p>
-        <div class="cp-actions"><button type="button" class="btn ghost" id="fm-uphide">Ausblenden</button></div>`;
-      fmLoad(fm.path, true);
+      job.loaded = Math.min(e.loaded, it.f.size || 0);
+      fmUpTick();
     };
     x.onload = async () => {
       let d = null;
       try { d = JSON.parse(x.responseText); } catch { /* keine Antwort */ }
-      if (x.status === 200 && d && d.ok && d.skipped) { fm.upSkipped = (fm.upSkipped || 0) + 1; fmUpNext(done + 1, total); }
-      else if (x.status === 200 && d && d.ok) fmUpNext(done + 1, total);
-      else if (it.skipExisting && x.status === 409 && d && d.code === "exists") { fm.upSkipped = (fm.upSkipped || 0) + 1; fmUpNext(done + 1, total); }
-      else if (!it.conflict && x.status === 409 && d && d.code === "exists") {
+      if (x.status === 200 && d && d.ok) { end(d.skipped ? "skip" : "ok"); return; }
+      if (x.status === 409 && d && d.code === "exists" && it.skipExisting) { end("skip"); return; }
+      if (x.status === 409 && d && d.code === "exists" && !it.conflict) {
+        fm.xhr = null;
         const choice = await fmAskConflict([it.f.name], fmIsNtfs(it.dir));
         fmClose();                                      /* das Fenster hat seine Aufgabe getan, mit oder ohne Wahl */
-        if (!choice) { fail("Abgebrochen."); return; }
-        fm.upQueue.unshift({ ...it, conflict: choice });
-        fmUpNext(done, total);
+        if (!choice) { end("cancel"); return; }
+        it.conflict = choice;
+        end("retry");
+        return;
       }
-      else fail((d && d.message) || `HTTP ${x.status}`);
+      end({ error: (d && d.message) || `HTTP ${x.status}` });
     };
-    x.onerror = () => fail("Die Verbindung brach ab.");
-    x.onabort = () => fail("Abgebrochen; nichts von dieser Datei wurde gespeichert.");
+    x.onerror = () => end({ error: "Die Verbindung brach ab." });
+    x.onabort = () => end("cancel");
     const conflictQ = it.conflict ? `&conflict=${it.conflict}` : "";
     x.open("POST", `/api/v1/files/upload?path=${encodeURIComponent(it.dir)}&name=${encodeURIComponent(it.f.name)}${conflictQ}`);
     x.send(it.f);
+  });
+
+  /* Ein Eintrag: erst seine Ordner, dann seine Dateien. Am Ende steht sein Zustand in job.state. */
+  const fmUpRun = async (job) => {
+    fm.upCur = job;
+    job.started = true;
+    if (job.kind === "tree") {
+      const need = new Set(job.dirs);
+      job.items.forEach(({ rel }) => {
+        const parts = rel.split("/").slice(0, -1);
+        for (let i = 1; i <= parts.length; i++) need.add(parts.slice(0, i).join("/"));
+      });
+      const sorted = [...need].sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
+      job.state = "mkdir";
+      job.mkTotal = sorted.length;
+      fmUpRender();
+      for (const rel of sorted) {
+        if (job.cancel) { job.state = "cancel"; return; }
+        const parts = rel.split("/");
+        const parent = parts.slice(0, -1).reduce((p, s) => fmJoin(p, s), job.dir);
+        try {
+          await api("/api/v1/files/mkdir", { method: "POST", body: JSON.stringify({ path: parent, name: parts[parts.length - 1] }) });
+        } catch (e) {
+          if (e.status !== 409) { job.state = "fail"; job.error = `Ordner „${rel}“: ${e.message}`; return; }
+        }
+        job.mk++;
+        fmUpTick();
+      }
+    }
+    job.state = "run";
+    fmUpRender();
+    for (let i = 0; i < job.items.length; i++) {
+      if (job.cancel) { job.state = "cancel"; return; }
+      const it = job.items[i];
+      job.cur = it;
+      fmUpTick();
+      const r = await fmUpSend(job, it);
+      if (r === "retry") { i--; continue; }
+      if (r === "cancel") { job.state = "cancel"; return; }
+      if (r === "ok" || r === "skip") {
+        job.done++;
+        job.doneBytes += it.f.size || 0;
+        if (r === "skip") job.skipped++;
+        else job.sentBytes += it.f.size || 0;
+        continue;
+      }
+      job.state = "fail";
+      job.error = `„${it.rel || it.f.name}“: ${r.error}`;
+      return;
+    }
+    job.cur = null;
+    job.state = "done";
   };
+
+  /* Arbeitet die Warteschlange ab, solange etwas wartet; nur eine Runde zur Zeit. */
+  const fmUpPump = async () => {
+    if (fm.upBusy) return;
+    fm.upBusy = true;
+    fm.upRate = [];
+    for (let job = fm.upJobs.find((j) => j.state === "wait"); job; job = fm.upJobs.find((j) => j.state === "wait")) {
+      await fmUpRun(job);
+      fm.upCur = null;
+      fmUpRender();
+      if (job.dir === fm.path) fmLoad(fm.path, true);      /* der neue Ordner zeigt sich, sobald er fertig ist */
+    }
+    fm.upBusy = false;
+    fmUpRender();
+    fmLoad(fm.path, true);
+  };
+
+  const fmUpCancel = (id) => {
+    const job = fm.upJobs.find((j) => j.id === id);
+    if (!job || (job.state !== "run" && job.state !== "mkdir")) return;
+    job.cancel = true;
+    if (fm.xhr) fm.xhr.abort();
+    fmUpRender();
+  };
+
+  /* Anzeige: Kopf mit Gesamtfortschritt, darunter ein Eintrag je Auswahl. Neu gezeichnet wird alles nur, wenn sich ein Zustand
+     ändert; dazwischen nur Kopf, Balken und der laufende Eintrag (sonst ginge ein Klick auf „Entfernen“ verloren, der in so einen
+     Wechsel fällt, siehe paintJob). */
+  const fmUpCount = (n) => `${num(n)} ${n === 1 ? "Datei" : "Dateien"}`;
+  const fmUpMbs = (bps) => (bps >= 1048576 ? `${num(bps / 1048576, bps >= 10485760 ? 0 : 1)}\xa0MB/s` : `${Math.max(1, Math.round(bps / 1024))}\xa0KB/s`);
+  const fmUpTotals = () => {
+    let total = 0, done = 0, sent = 0;
+    for (const j of fm.upJobs) {
+      const live = j === fm.upCur ? j.loaded : 0;
+      total += j.state === "fail" || j.state === "cancel" ? j.doneBytes : j.bytes;
+      done += j.doneBytes + live;
+      sent += j.sentBytes + live;
+    }
+    return { total, done, sent };
+  };
+  /* Tempo über die letzten 15 s des Laufs (nur wirklich gesendete Bytes, übersprungene Dateien zählen nicht); null, solange
+     weniger als 3 s gemessen sind. */
+  const fmUpSpeed = (sent) => {
+    const now = Date.now(), r = fm.upRate;
+    if (!r.length || now - r[r.length - 1].t >= 500) r.push({ t: now, b: sent });
+    while (r.length > 2 && now - r[0].t > 15000) r.shift();
+    const dt = (r[r.length - 1].t - r[0].t) / 1000;
+    return dt >= 3 ? (r[r.length - 1].b - r[0].b) / dt : null;
+  };
+  const fmUpHead = () => {
+    const jobs = fm.upJobs, { total, done, sent } = fmUpTotals();
+    const pc = total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 100;
+    if (fm.upBusy) {
+      const nth = Math.max(1, jobs.indexOf(fm.upCur) + 1);
+      const rate = fmUpSpeed(sent);
+      const eta = rate > 0 ? (total - done) / rate : 0;
+      return { pc, html: `<b>${esc(`Hochladen · Auftrag ${nth} von ${jobs.length}`)}</b> · ${esc(`gesamt ${pc} %`)}`
+        + `${rate > 0 ? ` · ${esc(fmUpMbs(rate))}` : ""}${eta >= 1 ? ` · ${esc(`noch ca. ${ptDur(eta)}`)}` : ""}` };
+    }
+    const sum = (k) => jobs.reduce((s, j) => s + j[k], 0);
+    const files = sum("done") - sum("skipped"), skipped = sum("skipped");
+    const failed = jobs.filter((j) => j.state === "fail").length, cancelled = jobs.filter((j) => j.state === "cancel").length;
+    return { pc, html: `<b>Hochladen fertig</b> · ${esc(fmUpCount(files))}${sum("sentBytes") > 0 ? ` · ${esc(bytes(sum("sentBytes")))}` : ""}`
+      + `${skipped ? ` · ${esc(`${num(skipped)} übersprungen`)}` : ""}${failed ? ` · ${esc(`${num(failed)} gescheitert`)}` : ""}`
+      + `${cancelled ? ` · ${esc(`${num(cancelled)} abgebrochen`)}` : ""}` };
+  };
+  const fmUpProg = (j) => {
+    if (j.state === "mkdir") return `<p class="cp-num"><b>${esc(`Lege Ordner an: ${num(j.mk)} von ${num(j.mkTotal)}`)}</b></p>`;
+    const done = j.doneBytes + (j === fm.upCur ? j.loaded : 0);
+    const pc = j.bytes > 0 ? Math.min(100, Math.floor((done / j.bytes) * 100)) : 100;
+    const cur = j.cur;
+    return `<p class="cp-num"><b>${esc(`Datei ${num(Math.min(j.done + 1, j.files))} von ${num(j.files)}`)}</b>`
+      + ` · ${esc(`${bytes(done) === "--" ? "0 B" : bytes(done)} von ${bytes(j.bytes)} hochgeladen`)} · ${pc} %</p>
+      <div class="cp-bar"><div style="width:${pc}%"></div></div>
+      ${cur ? `<p class="muted cp-cur"><code>${esc(cur.rel || cur.f.name)}</code> · ${esc(bytes(cur.f.size || 0) === "--" ? "0 B" : bytes(cur.f.size))}</p>` : ""}`;
+  };
+  const FM_UP_STATE = { wait: ["wait", "Wartet"], mkdir: ["run", "Läuft"], run: ["run", "Läuft"], done: ["done", "Fertig"],
+                        fail: ["fail", "Gescheitert"], cancel: ["cancel", "Abgebrochen"] };
+  const fmUpRow = (j) => {
+    const [cls, label] = FM_UP_STATE[j.state];
+    const live = j.state === "run" || j.state === "mkdir";
+    const count = j.files ? fmUpCount(j.files) : "keine Dateien, nur Ordner";
+    const sub = `${esc(`nach ${j.dir}`)} · ${esc(count)}${j.bytes ? ` · ${esc(bytes(j.bytes))}` : ""}`
+      + `${j.names ? ` · <span data-no-i18n>${esc(j.names)}</span>` : ""}`;
+    const own = j.kind === "files" && j.files > 1;            /* „3 Dateien“ wird übersetzt, ein Datei- oder Ordnername nicht */
+    const act = j.state === "wait" ? `<button type="button" class="btn ghost" data-up-remove="${j.id}">Entfernen</button>`
+      : live ? `<button type="button" class="btn ghost" data-up-cancel="${j.id}"${j.cancel ? " disabled" : ""}>${j.cancel ? "Wird abgebrochen …" : "Abbrechen"}</button>` : "";
+    const why = j.state === "fail" ? `<p class="pq-why bad">${esc(j.error)}</p>`
+      : j.state === "cancel" ? `<p class="pq-why">${esc(j.started ? `Abgebrochen nach ${num(j.done)} von ${num(j.files)} Dateien; die angefangene Datei wurde nicht gespeichert.` : "Nicht gestartet.")}</p>`
+      : j.state === "done" && j.skipped ? `<p class="pq-why">${esc(`${num(j.skipped)} übersprungen, weil es sie am Ziel schon gibt.`)}</p>` : "";
+    return `<li class="pq-row${live ? " pq-run" : ""}">
+      <span class="pq-ico fm-ico${j.kind === "tree" ? " dir" : ""}">${j.kind === "tree" ? FM_ICO.dir : FM_ICO.file}</span>
+      <div class="pq-main"><b title="${esc(j.name)}"${own ? "" : " data-no-i18n"}>${esc(j.name)}</b><small>${sub}</small></div>
+      <span class="pq-state ${cls}">${esc(label)}</span><span class="pq-act">${act}</span>
+      ${live ? `<div class="pq-prog" data-up-prog="${j.id}">${fmUpProg(j)}</div>` : why}
+    </li>`;
+  };
+  const fmUpRender = () => {
+    const box = $("#fm-uploads");
+    if (!box) return;
+    fmUpPainted = Date.now();
+    if (!fm.upJobs.length) { box.hidden = true; box.innerHTML = ""; box.__upKey = ""; return; }
+    box.hidden = false;
+    const head = fmUpHead();
+    const key = `${fm.upBusy}|${fm.upJobs.map((j) => `${j.id}:${j.state}:${j.cancel ? 1 : 0}`).join(",")}`;
+    if (box.__upKey !== key || !box.querySelector("[data-up-head]")) {
+      box.__upKey = key;
+      box.__cp = null;                                   /* paintJob der alten Anzeige gilt nicht mehr */
+      box.innerHTML = `<p class="cp-num" data-up-head>${head.html}</p>
+        <div class="cp-bar" role="progressbar" aria-label="Fortschritt beim Hochladen" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${head.pc}"><div data-up-bar style="width:${head.pc}%"></div></div>
+        <ul class="pq-list fm-up-list">${fm.upJobs.map(fmUpRow).join("")}</ul>
+        ${fm.upBusy ? `<p class="muted pq-foot">Weitere Dateien oder Ordner kommen hinten dazu, auch aus einem anderen Ordner. Scheitert ein Eintrag, geht es mit dem nächsten weiter. Diese Seite muss offen bleiben, bis alles hochgeladen ist.</p>` : ""}
+        <div class="cp-actions">${fm.upBusy ? `<button type="button" class="btn ghost" id="fm-upcancelall">Alle abbrechen</button>`
+          : `<button type="button" class="btn ghost" id="fm-uphide">Ausblenden</button>`}</div>`;
+      return;
+    }
+    box.querySelector("[data-up-head]").innerHTML = head.html;
+    const bar = box.querySelector("[data-up-bar]");
+    bar.style.width = `${head.pc}%`;
+    bar.parentNode.setAttribute("aria-valuenow", head.pc);
+    const prog = fm.upCur && box.querySelector(`[data-up-prog="${fm.upCur.id}"]`);
+    if (prog) prog.innerHTML = fmUpProg(fm.upCur);
+  };
+  /* Fortschritt meldet der Browser viel öfter als nötig: höchstens viermal je Sekunde zeichnen. */
+  const fmUpTick = () => { if (Date.now() - fmUpPainted >= 250) fmUpRender(); };
+  window.addEventListener("beforeunload", (e) => { if (fm.upBusy) { e.preventDefault(); e.returnValue = ""; } });
 
   /* Ordnergrößen: die Konsole zählt (höchstens 8 Sekunden je Ordner, dann „mindestens“). Je Ordner ein Knopf, oder
      alle Ordner dieser Ansicht nacheinander (höchstens 60). Ein Wechsel des Ordners bricht das Durchzählen ab. */
@@ -11652,8 +11812,15 @@
     else if (t.id === "fm-selnone") { fm.sel.clear(); fmRender(); }
     else if (t.id === "fm-cancel") { api("/api/v1/files/job/cancel", { method: "POST", body: "{}" }).catch((er) => toast(er.message, "error")); }
     else if (t.id === "fm-jobhide") $("#fm-job").hidden = true;
-    else if (t.id === "fm-upcancel") { if (fm.xhr) fm.xhr.abort(); }
-    else if (t.id === "fm-uphide") $("#fm-uploads").hidden = true;
+    else if (d.upCancel !== undefined) fmUpCancel(+d.upCancel);
+    else if (d.upRemove !== undefined) {               /* ein wartender Eintrag geht aus der Warteschlange; gelöscht wird nichts */
+      fm.upJobs = fm.upJobs.filter((j) => !(j.id === +d.upRemove && j.state === "wait"));
+      fmUpRender();
+    } else if (t.id === "fm-upcancelall") {
+      fm.upJobs.forEach((j) => { if (j.state === "wait") j.state = "cancel"; });
+      if (fm.upCur) fmUpCancel(fm.upCur.id);
+      fmUpRender();
+    } else if (t.id === "fm-uphide") { if (!fm.upBusy) { fm.upJobs = []; fmUpRender(); } }
   });
   $("#page-files").addEventListener("change", (e) => {
     const c = e.target;
