@@ -51,10 +51,10 @@ namespace
 constexpr int kPortApp = 8086;
 constexpr int kPortLoader = 9021;
 constexpr std::int64_t kStartLimitUs = 30 * 1000000LL;
-// The app went away while it ran: before the tile starts its own copy, the port must stay closed this
-// long. A newer app sent from a PC replaces the running one in a few seconds (it ends the old one,
-// waits for the port, then opens it); sending the tile's own, older copy into that gap made the
-// older app end the newer one (audit 26.11.2026).
+// The app went away while it ran: before the tile starts its own copy, the port must stay closed
+// this long. A newer app sent from a PC replaces the running one in a few seconds (it ends the old
+// one, waits for the port, then opens it); sending the tile's own, older copy into that gap made
+// the older app end the newer one (audit 26.11.2026).
 constexpr std::int64_t kRestartGraceUs = 15 * 1000000LL;
 constexpr std::size_t kMaxBody = 4u * 1024u * 1024u;
 
@@ -457,7 +457,8 @@ void HttpSource::disc_post(const std::string &route, const std::string &json)
 }
 void HttpSource::usb_eject(const std::string &mount)
 {
-    eject_pending_ = true; // before the request is queued: what the worker does from now on reads nothing from the drives
+    eject_pending_ = true; // before the request is queued: what the worker does from now on reads
+                           // nothing from the drives
     push({Request::Kind::eject, 0, mount, {}});
 }
 void HttpSource::usb_eject_rearm()
@@ -934,15 +935,17 @@ void HttpSource::handle_tool(const ToolRequest &request)
     }
     if (request.kind == 2)
     {
-        // The queue: the list, or one action whose answer is the list again. A list fetched while an action ran is older than the
-        // action's answer and is dropped (queue_seq_; review of 23.11.2026: a removed entry came back until the next poll).
+        // The queue: the list, or one action whose answer is the list again. A list fetched while
+        // an action ran is older than the action's answer and is dropped (queue_seq_; review
+        // of 23.11.2026: a removed entry came back until the next poll).
         const bool post = !request.body.empty();
         const unsigned seq = post ? ++queue_seq_ : queue_seq_.load();
         const Net net = exchange(post ? "POST" : "GET", "/api/v1/library/convert/queue",
                                  request.body, &status, &body, 130);
         const bool ok = net == Net::ok && status == 200;
         {
-            // the second count and every compare under the lock of the write: a list read across the action cannot land after its answer
+            // the second count and every compare under the lock of the write: a list read across
+            // the action cannot land after its answer
             std::lock_guard<std::mutex> lock(mutex_);
             if (post)
                 ++queue_seq_;
@@ -1264,7 +1267,8 @@ bool HttpSource::connect_phase()
     if (net == Net::refused && !payload_sent_)
     {
         if (lost_app_ && now - starting_since_us_ < kRestartGraceUs)
-            return false; // perhaps a newer app is taking over: give it the time (see kRestartGraceUs)
+            return false; // perhaps a newer app is taking over: give it the time (see
+                          // kRestartGraceUs)
         lost_app_ = false;
         payload_sent_ = true;
         if (!send_payload())
@@ -1312,8 +1316,9 @@ void HttpSource::run()
                 online_ = true;
                 orig_status_missing_ = false;
                 status_failures_ = 0;
-                // the app may be another one now (a newer ELF was sent while the tile stayed open): its
-                // version is read again, so that "Kachel x" shows without a restart of the tile (audit 26.11.2026)
+                // the app may be another one now (a newer ELF was sent while the tile stayed open):
+                // its version is read again, so that "Kachel x" shows without a restart of the tile
+                // (audit 26.11.2026)
                 console_language_read_ = false;
                 system_retry_us_ = 0;
                 set_link(Link::online, {});
@@ -1507,7 +1512,8 @@ void HttpSource::run()
             const bool storing = [&]
             {
                 std::lock_guard<std::mutex> lock(mutex_);
-                // not while nothing was ever loaded: without internet that would ask every 1.5 s for good
+                // not while nothing was ever loaded: without internet that would ask every 1.5 s
+                // for good
                 return data_.store_job.state == "running" || data_.store_fetching;
             }();
             if (now - last_store >= (storing ? 1500000 : 10000000))
@@ -1740,8 +1746,9 @@ void HttpSource::run()
             }
             if (eject_pending_ && files_open_)
             {
-                // asked for: nothing of the drives is asked, only the state of the eject - its end clears the mark (read_usb_eject); without
-                // this the page stayed at "Wird ausgeworfen" for good (review of 21.11.2026)
+                // asked for: nothing of the drives is asked, only the state of the eject - its end
+                // clears the mark (read_usb_eject); without this the page stayed at "Wird
+                // ausgeworfen" for good (review of 21.11.2026)
                 if (now - last_fs_job >= 800000)
                 {
                     last_fs_job = now;
@@ -2017,7 +2024,8 @@ void HttpSource::handle(const Request &request)
                    message_of(body, "Die App hat nicht geantwortet."));
         poll_config();
         poll_status();
-        // the System page reads the serial number from /api/v1/system: the new choice shows at once, not with the next round
+        // the System page reads the serial number from /api/v1/system: the new choice shows at
+        // once, not with the next round
         if (request.text.find("\"serial_full\"") != std::string::npos)
             poll_storage();
         break;
@@ -2147,7 +2155,8 @@ void HttpSource::handle(const Request &request)
             {
                 if (cJSON *plan = cJSON_Parse(body.c_str()))
                 {
-                    const std::string blocked = str(plan, "blocked"), warning = str(plan, "warning");
+                    const std::string blocked = str(plan, "blocked"),
+                                      warning = str(plan, "warning");
                     const std::string name = str(plan, "name");
                     cJSON_Delete(plan);
                     if (!blocked.empty())
@@ -2704,7 +2713,8 @@ void HttpSource::handle(const Request &request)
         break;
     }
     case Request::Kind::fs_open:
-        // no places while an eject is on its way: this request is sent right before it when the page leaves the drive
+        // no places while an eject is on its way: this request is sent right before it when the
+        // page leaves the drive
         if (request.id.empty() && !eject_pending_)
             poll_fs_places();
         poll_fs_list(request.id);
@@ -2767,7 +2777,8 @@ void HttpSource::handle(const Request &request)
             }
             notice(Notice::Kind::error, "Dateien", msg);
         }
-        if (request.id == "eject") // an NTFS stick (/ntfsN): answered at once, then gone from the places
+        if (request.id ==
+            "eject") // an NTFS stick (/ntfsN): answered at once, then gone from the places
         {
             if (net == Net::ok && status < 300)
                 notice(Notice::Kind::success, "Ausgeworfen",
@@ -2868,9 +2879,10 @@ void HttpSource::handle(const Request &request)
             break;
         }
         {
-            // accepted: "running" at once, so that the page and the polling every 0.7 s know of it even
-            // when the first question for its state below fails (audit 26.11.2026: the page then waited
-            // for an answer that never came, and its next search after a reload was held back)
+            // accepted: "running" at once, so that the page and the polling every 0.7 s know of it
+            // even when the first question for its state below fails (audit 26.11.2026: the page
+            // then waited for an answer that never came, and its next search after a reload was
+            // held back)
             std::lock_guard<std::mutex> lock(mutex_);
             FsSearch s;
             s.seq = data_.fs_search.seq + 1;
@@ -2926,12 +2938,15 @@ void HttpSource::handle(const Request &request)
     {
         if (request.value == 1)
         {
-            // the person allows ejecting again after an eject that did not come back (the console or the app crashed in it)
-            if (exchange("POST", "/api/v1/storage/eject", "{\"action\":\"rearm\"}", &status, &body, 10) == Net::ok &&
+            // the person allows ejecting again after an eject that did not come back (the console
+            // or the app crashed in it)
+            if (exchange("POST", "/api/v1/storage/eject", "{\"action\":\"rearm\"}", &status, &body,
+                         10) == Net::ok &&
                 status < 300)
                 notice(Notice::Kind::success, "Auswerfen", "Das Auswerfen ist wieder erlaubt.");
             else
-                notice(Notice::Kind::error, "Auswerfen", message_of(body, "Die App hat nicht geantwortet."));
+                notice(Notice::Kind::error, "Auswerfen",
+                       message_of(body, "Die App hat nicht geantwortet."));
             poll_storage();
             break;
         }
@@ -2939,7 +2954,8 @@ void HttpSource::handle(const Request &request)
         cJSON_AddStringToObject(root, "mount", request.id.c_str());
         char *text = cJSON_PrintUnformatted(root);
         cJSON_Delete(root);
-        // 40 s: before it asks the console the app waits for what still reads the drive, flushes it (sync) and asks ShadowMountPlus (up to 6 + 8 s)
+        // 40 s: before it asks the console the app waits for what still reads the drive, flushes it
+        // (sync) and asks ShadowMountPlus (up to 6 + 8 s)
         const Net net = exchange("POST", "/api/v1/storage/eject", text != nullptr ? text : "{}",
                                  &status, &body, 40);
         cJSON_free(text);
@@ -2959,7 +2975,8 @@ void HttpSource::handle(const Request &request)
         cJSON *root = cJSON_CreateObject();
         cJSON_AddStringToObject(root, "area", request.id.c_str());
         if (request.value == 1)
-            cJSON_AddBoolToObject(root, "delete", 1); // the area's own picture goes (asked before: DeleteAsk)
+            cJSON_AddBoolToObject(root, "delete",
+                                  1); // the area's own picture goes (asked before: DeleteAsk)
         else
             cJSON_AddStringToObject(root, "mode", request.text.c_str());
         char *text = cJSON_PrintUnformatted(root);
@@ -2979,18 +2996,23 @@ void HttpSource::handle(const Request &request)
         cJSON_AddStringToObject(root, "action", request.text.c_str());
         if (!request.id.empty())
             cJSON_AddStringToObject(root, "id", request.id.c_str());
-        // a file of the same name the store did not put there: the server answers 409 "press again to replace it" - the second press of
-        // the same entry says so, as in the browser (review of 21.11.2026)
-        const bool force = request.text == "install" && !request.id.empty() && store_force_id_ == request.id;
+        // a file of the same name the store did not put there: the server answers 409 "press again
+        // to replace it" - the second press of the same entry says so, as in the browser (review
+        // of 21.11.2026)
+        const bool force =
+            request.text == "install" && !request.id.empty() && store_force_id_ == request.id;
         if (force)
             cJSON_AddBoolToObject(root, "force", 1);
         store_force_id_.clear();
         char *text = cJSON_PrintUnformatted(root);
-        // refresh: the app loads two lists from GitHub one after the other (up to 45 s each). The worker does not wait for that (it would
-        // hold temperatures and every queued action): after 10 s the lists go on loading in the app, and poll_store follows them.
-        const Net net = exchange("POST", "/api/v1/paystore", text != nullptr ? text : "{}", &status, &body, 10);
-        // only the answer "a foreign file of that name" arms the second press; a 409 for a running download did too, and the next
-        // press replaced a file whose name was never shown (review of 23.11.2026)
+        // refresh: the app loads two lists from GitHub one after the other (up to 45 s each). The
+        // worker does not wait for that (it would hold temperatures and every queued action): after
+        // 10 s the lists go on loading in the app, and poll_store follows them.
+        const Net net =
+            exchange("POST", "/api/v1/paystore", text != nullptr ? text : "{}", &status, &body, 10);
+        // only the answer "a foreign file of that name" arms the second press; a 409 for a running
+        // download did too, and the next press replaced a file whose name was never shown (review
+        // of 23.11.2026)
         if (net == Net::ok && status == 409 && request.text == "install" && !force)
         {
             if (cJSON *reply = cJSON_Parse(body.c_str()))
@@ -3003,7 +3025,8 @@ void HttpSource::handle(const Request &request)
         cJSON_free(text);
         cJSON_Delete(root);
         if (net != Net::ok && request.text == "refresh")
-            notice(Notice::Kind::info, "Payload-Store", "Die Listen werden noch geladen; das kann bis zu eineinhalb Minuten dauern.");
+            notice(Notice::Kind::info, "Payload-Store",
+                   "Die Listen werden noch geladen; das kann bis zu eineinhalb Minuten dauern.");
         else if (net != Net::ok || status >= 300)
             notice(Notice::Kind::error, "Payload-Store",
                    message_of(body, "Die App hat nicht geantwortet."));
@@ -3655,7 +3678,8 @@ void HttpSource::poll_library()
         // installed (29.10.2026).
         if (g.format == "pkg" && flag(item, "ps4mount"))
             g.format = "ps4mount";
-        // A game Kraken Mount (KrakenMount) mounted, the same way (17.11.2026): shown as what it is.
+        // A game Kraken Mount (KrakenMount) mounted, the same way (17.11.2026): shown as what it
+        // is.
         else if ((g.format.empty() || g.format == "pkg") && flag(item, "fpkgmount"))
             g.format = "fpkgmount";
         g.path = str(item, "path");
@@ -4435,9 +4459,10 @@ void HttpSource::poll_own_pictures()
         {
             const std::string name = str(e, "name");
             const auto size = static_cast<std::uint64_t>(num(e, "size"));
-            // not over what exchange() takes whole (kMaxBody): a bigger one arrived cut off, failed, and was fetched again after every
-            // library poll (review of 23.11.2026)
-            if (str(e, "type") != "file" || !picture(name) || size == 0 || size > kMaxBody - 4096)   // the HTTP head counts too
+            // not over what exchange() takes whole (kMaxBody): a bigger one arrived cut off,
+            // failed, and was fetched again after every library poll (review of 23.11.2026)
+            if (str(e, "type") != "file" || !picture(name) || size == 0 ||
+                size > kMaxBody - 4096) // the HTTP head counts too
                 continue;
             OwnPicture pic;
             pic.path = folder + "/" + name;
@@ -4783,8 +4808,7 @@ void HttpSource::poll_system_extra(bool first)
         d.channels = std::move(channels);
     if (!diag.empty())
         d.diag = std::move(diag);
-    if (have_config &&
-        !keep_drives) // without this round's config the probe's state is not known
+    if (have_config && !keep_drives) // without this round's config the probe's state is not known
         d.drives = std::move(drives);
     if (!qr.empty())
         d.qr = std::move(qr);
@@ -4849,7 +4873,8 @@ bool HttpSource::read_usb_eject(UsbEject &e)
     e.blocked = flag(root, "blocked");
     e.running = flag(root, "running");
     if (!e.running)
-        eject_pending_ = false; // the eject is over (or was refused): the page asks the drives again
+        // the eject is over (or was refused): the page asks the drives again
+        eject_pending_ = false;
     e.state = str(root, "state");
     e.mount = str(root, "mount");
     e.message = str(root, "message");

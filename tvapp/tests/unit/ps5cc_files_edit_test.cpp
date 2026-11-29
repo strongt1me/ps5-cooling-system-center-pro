@@ -115,7 +115,8 @@ TEST(FilesEdit, OnlyTheAnswerForTheOpenFileIsTaken)
     EXPECT_FALSE(view_matches(FsView{}, "")); // nothing asked, nothing taken
 }
 
-// NTFS sticks (23.11.2026): /ntfs0 ... /ntfs7 and what is below them, nothing else that only looks alike
+// NTFS sticks (23.11.2026): /ntfs0 ... /ntfs7 and what is below them, nothing else that only looks
+// alike
 TEST(FilesEdit, KnowsTheNtfsSticks)
 {
     EXPECT_TRUE(is_ntfs_path("/ntfs0"));

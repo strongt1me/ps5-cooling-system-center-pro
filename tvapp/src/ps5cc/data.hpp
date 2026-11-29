@@ -56,9 +56,9 @@ struct Game
                              // "" when unknown
     std::string backport_fw; // PS5 with a backport applied: the firmware it carries (SDK of the
                              // eboot.bin), else ""
-    std::string run_sdk;     // the SDK the game is built with: the eboot.bin's when the app read it,
-                             // else the param.json's; "" when unknown (23.11.2026)
-    std::string console_fw;  // the console's firmware, from the same answer of the app
+    std::string run_sdk;    // the SDK the game is built with: the eboot.bin's when the app read it,
+                            // else the param.json's; "" when unknown (23.11.2026)
+    std::string console_fw; // the console's firmware, from the same answer of the app
     std::string path;
     std::string
         cover; // where the app serves its cover ("/api/v1/library/cover?id=…"), "" when none
@@ -221,13 +221,13 @@ struct Config
     int tz_offset_min = 0;  // minutes east of UTC: the console's zone, else the web page's
     int target_temp_c = 68; // what a game profile remembers
     int warning_cpu_c = 85; // 40..110; the chip's own limit is 5 °C more (config.c)
-    bool warning_follows_target =
-        true;                      // the limit is never below the target + 2 °C (automatic mode)
+    // the limit is never below the target + 2 °C (automatic mode)
+    bool warning_follows_target = true;
     int fan_cap_pct = 100;         // 30..100: the fan's ceiling in normal operation, 100 = none
     int warning_countdown_s = 120; // 30..900
     bool lightbar_enabled = false;
-    bool bg_pause =
-        true; // a game waiting in the background is paused at the home screen (bgpause.c)
+    // a game waiting in the background is paused at the home screen (bgpause.c)
+    bool bg_pause = true;
     int lightbar_warn_c = 70; // 55..90: yellow from here
     int lightbar_hot_c = 80;  // 56..95: red from here, always above yellow
     // The fullscreen app's language: "" follows the console, else de, en, es, fr, it, ru.
@@ -436,8 +436,8 @@ struct PackageSplit
 // GET /api/v1/packages/install/job
 struct PackageInstall
 {
-    std::string state =
-        "idle"; // idle, preparing, starting, installing, finishing, done, failed, cancelled
+    // idle, preparing, starting, installing, finishing, done, failed, cancelled
+    std::string state = "idle";
     bool active = false;
     bool can_cancel = false;
     bool cancelling = false;
@@ -500,8 +500,8 @@ inline std::string ps4_key(const std::string &title_id)
 
 struct Ps4MountConfig
 {
-    bool valid =
-        false; // a busy PS4Mount answers without its settings: never save defaults over them
+    // a busy PS4Mount answers without its settings: never save defaults over them
+    bool valid = false;
     bool batch = true;
     bool dlc = true;
     bool dlc_copy = false;
@@ -783,8 +783,8 @@ struct FsEntry
     // a hit of the search below folders: its whole path (it lies somewhere below the open folder);
     // "" for an entry of the open folder itself
     std::string full;
-    // the game a folder or image named after a title ID belongs to ("Lantern Pass" for PPSA01325; "" when none
-    // is known; 25.11.2026)
+    // the game a folder or image named after a title ID belongs to ("Lantern Pass" for PPSA01325;
+    // "" when none is known; 25.11.2026)
     std::string title;
 };
 
@@ -878,8 +878,8 @@ struct FsWrite
 // much.
 struct FsSize
 {
-    std::uint64_t seq =
-        0; // goes up with every measuring of this path ("Alle Größen messen" waits for it)
+    // goes up with every measuring of this path ("Alle Größen messen" waits for it)
+    std::uint64_t seq = 0;
     std::uint64_t bytes = 0;
     int files = 0;
     bool partial = false;
@@ -903,7 +903,8 @@ struct UsbEject
 {
     bool loaded = false;
     bool available = false; // ShadowMountPlus 1.7beta10 or newer runs
-    bool blocked = false; // the last eject did not come back (a crash): off until it is allowed again (in the browser)
+    bool blocked = false;   // the last eject did not come back (a crash): off until it is allowed
+                            // again (in the browser)
     bool running = false;
     std::string state; // "" never, running, done, failed
     std::string mount;
@@ -941,8 +942,9 @@ struct KrakenGame
     std::string title_id;
     std::string name;
     std::string version;
-    std::string path;    // the .pkg or the game folder
-    // Kraken Mount 0.4.2: an image game (.exfat, .ffpkg, .ffpfs, .ffpfsc) is a folder in its own mount
+    std::string path; // the .pkg or the game folder
+    // Kraken Mount 0.4.2: an image game (.exfat, .ffpkg, .ffpfs, .ffpfsc) is a folder in its own
+    // mount
     // (/mnt/krakenmount/...); image is then the image file on the drive, else ""
     std::string image;
     std::string kind;    // "pkg" or "folder"
@@ -956,11 +958,12 @@ struct KrakenGame
     std::uint64_t size = 0;
     std::uint64_t cache_size = 0;
     bool running = false; // a session of this game is live
-    // A rebuild was asked for and has not started yet (Kraken Mount 0.3.2, #115): Rebuild stays off.
+    // A rebuild was asked for and has not started yet (Kraken Mount 0.3.2, #115): Rebuild stays
+    // off.
     bool rebuild_queued = false;
-    // The PlayGo stub (Kraken Mount 0.3.1): playgo = the game's eboot.bin imports PlayGo, playgo_off = the
-    // stub is off for it, playgo_known = the answer carries the fields (an older Kraken Mount has none:
-    // no switch then).
+    // The PlayGo stub (Kraken Mount 0.3.1): playgo = the game's eboot.bin imports PlayGo,
+    // playgo_off = the stub is off for it, playgo_known = the answer carries the fields (an older
+    // Kraken Mount has none: no switch then).
     bool playgo = false;
     bool playgo_off = false;
     bool playgo_known = false;
@@ -996,8 +999,8 @@ struct KrakenState
     std::string waiting; // "kstuff" or "shadowmount": since v0.2.0 it mounts nothing before kstuff
                          // is loaded and while ShadowMountPlus runs
     bool low_space = false;
-    bool restart_needed =
-        false; // the running one is not the version the next start takes: off and on again
+    // the running one is not the version the next start takes: off and on again
+    bool restart_needed = false;
     std::string version; // the running one
     std::string embedded_version;
     std::string fetched_version;
@@ -1010,7 +1013,8 @@ struct KrakenState
     // or "unknown"; the list "app" (Kraken-Games), "app_smp" (with homebrew and etaHEN/games),
     // "old", "hand", "default" (its own defaults) or "unknown"; seconds until the app adds them
     // (-1: not waiting)
-    bool settings_known = false; // its settings came with the last answer (scanpaths is then theirs)
+    // its settings came with the last answer (scanpaths is then theirs)
+    bool settings_known = false;
     std::string smp;
     std::string smp_list;
     int smp_in_s = -1;
@@ -1038,8 +1042,8 @@ struct Ps4Dlc
 struct Ps4GameDetail
 {
     std::string id;
-    std::uint64_t seq =
-        0; // new with every answer, so a dialog never takes an older one for its own
+    // new with every answer, so a dialog never takes an older one for its own
+    std::uint64_t seq = 0;
     bool loaded = false;
     std::string error;
     int dlc_limit = 29;
@@ -1347,8 +1351,8 @@ struct Snapshot
     int console_language = -1; // locale.language of /api/v1/system; -1 until it was read
     std::string
         app_version; // app_version of /api/v1/system, shown after the title; "" until it was read
-    // The version of the app this tile carries (its embedded ELF's mark); "" when unknown. Older than
-    // app_version: the tile's own pages lack what the running app has (25.11.2026).
+    // The version of the app this tile carries (its embedded ELF's mark); "" when unknown. Older
+    // than app_version: the tile's own pages lack what the running app has (25.11.2026).
     std::string tile_version;
     Status status;
     std::vector<Game> games;
@@ -1359,8 +1363,9 @@ struct Snapshot
     std::vector<GameRule> game_rules;
     std::string active_rule; // the title id whose profile is in force, "" for none
     bool rules_loaded = false;
-    std::vector<CoolSuggestion> suggestions; // per game: a suggested profile, or a kept one's effect
-    int suggest_min_after = 2;               // sessions with a profile before its effect is shown
+    std::vector<CoolSuggestion>
+        suggestions;           // per game: a suggested profile, or a kept one's effect
+    int suggest_min_after = 2; // sessions with a profile before its effect is shown
     bool suggestions_loaded = false;
     SelfTest selftest;
     std::vector<PayloadFile> payload_files;
@@ -1538,7 +1543,8 @@ class Source
     // A USB drive ejected through ShadowMountPlus ("/mnt/usb0"); the app refuses while one of its
     // jobs runs.
     virtual void usb_eject(const std::string &mount) = 0;
-    // POST /api/v1/storage/eject {"action":"rearm"}: ejecting allowed again after an eject that did not come back.
+    // POST /api/v1/storage/eject {"action":"rearm"}: ejecting allowed again after an eject that did
+    // not come back.
     virtual void usb_eject_rearm() = 0;
     // Spielzeit: the recorded sessions forgotten (the running one keeps counting).
     virtual void playtime_reset() = 0;
@@ -1599,7 +1605,8 @@ class Source
     // POST /api/v1/backdrops: which picture an area shows. "custom" needs the user's picture
     // (uploaded in the browser).
     virtual void set_backdrop(const std::string &area, BackdropMode mode) = 0;
-    // POST /api/v1/backdrops {area, delete:true}: the area's own picture deleted (the page asked first).
+    // POST /api/v1/backdrops {area, delete:true}: the area's own picture deleted (the page asked
+    // first).
     virtual void delete_backdrop(const std::string &area) = 0;
     // Ends the app on the console (the preview only says so).
     virtual void quit_app() = 0;

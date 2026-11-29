@@ -18,12 +18,12 @@ namespace
 {
 
 constexpr std::string_view kSeparator = " \xC2\xB7 "; // " · "
-// The links of a chain the person put together (a payload profile: "a.elf → Pause 2 s → b.elf"); a wrapped line keeps an arrow at
-// its end or its start.
-constexpr std::string_view kArrow = " \xE2\x86\x92 ";      // " → "
-constexpr std::string_view kArrowEnd = " \xE2\x86\x92";    // " →"
-constexpr std::string_view kArrowStart = "\xE2\x86\x92 ";  // "→ "
-constexpr std::size_t kLookupCap = 8000;              // as the browser's cache
+// The links of a chain the person put together (a payload profile: "a.elf → Pause 2 s → b.elf"); a
+// wrapped line keeps an arrow at its end or its start.
+constexpr std::string_view kArrow = " \xE2\x86\x92 ";     // " → "
+constexpr std::string_view kArrowEnd = " \xE2\x86\x92";   // " →"
+constexpr std::string_view kArrowStart = "\xE2\x86\x92 "; // "→ "
+constexpr std::size_t kLookupCap = 8000;                  // as the browser's cache
 constexpr std::size_t kShownCap = 6000;
 
 bool is_space(char c)
@@ -428,8 +428,8 @@ bool Translator::try_list(const std::vector<std::size_t> &list, std::string_view
         // as its number and leave the rest German): the segments are translated one by one instead,
         // as web/i18n.js does
         // Nor one that ends or starts at one, the pattern's own space taking the separator's:
-        // "{0} Ordner" took "„homebrew“ ·" from the delete question's "„homebrew“ · Ordner" and gave
-        // "folder(s)" / "папок".
+        // "{0} Ordner" took "„homebrew“ ·" from the delete question's "„homebrew“ · Ordner" and
+        // gave "folder(s)" / "папок".
         for (std::size_t k = 0; k < values.size() && ok; ++k)
             ok = values[k].find(kSeparator) == std::string_view::npos &&
                  !values[k].ends_with(kSeparator.substr(0, kSeparator.size() - 1)) &&
@@ -514,7 +514,8 @@ std::string Translator::inner(std::string_view value, int depth)
     return std::string(value.substr(0, a)) + t + std::string(value.substr(b));
 }
 
-bool Translator::via_segments(std::string_view core, int depth, std::string *out, std::string_view sep)
+bool Translator::via_segments(std::string_view core, int depth, std::string *out,
+                              std::string_view sep)
 {
     std::string result;
     bool changed = false;
@@ -544,8 +545,9 @@ bool Translator::via_segments(std::string_view core, int depth, std::string *out
     return changed;
 }
 
-// A chain ("a.elf → Pause 2 s → b.elf"): whatever is a text in it is looked up on its own, the names stay. Only after the
-// whole and its " · " segments found nothing, so a pattern with an arrow ("Kopie fertig: „{0}“ → {1}") still wins.
+// A chain ("a.elf → Pause 2 s → b.elf"): whatever is a text in it is looked up on its own, the
+// names stay. Only after the whole and its " · " segments found nothing, so a pattern with an arrow
+// ("Kopie fertig: „{0}“ → {1}") still wins.
 bool Translator::via_chain(std::string_view core, int depth, std::string *out)
 {
     std::string_view body = core, head, tail;
@@ -559,11 +561,13 @@ bool Translator::via_chain(std::string_view core, int depth, std::string *out)
         head = kArrowStart;
         body.remove_prefix(kArrowStart.size());
     }
-    if (body.empty() || (head.empty() && tail.empty() && body.find(kArrow) == std::string_view::npos))
+    if (body.empty() ||
+        (head.empty() && tail.empty() && body.find(kArrow) == std::string_view::npos))
         return false;
     std::string t;
-    const bool hit = body.find(kArrow) != std::string_view::npos ? via_segments(body, depth, &t, kArrow)
-                                                                 : lookup(collapse(body), depth + 1, &t);
+    const bool hit = body.find(kArrow) != std::string_view::npos
+                         ? via_segments(body, depth, &t, kArrow)
+                         : lookup(collapse(body), depth + 1, &t);
     if (!hit)
         return false;
     *out = std::string(head) + t + std::string(tail);

@@ -1,4 +1,4 @@
-// ps5cc_files_search_test - The search rule of Dateien: the same names as on the console.
+// ps5cc - Tests for the search rule of the Dateien area: the same names as on the console.
 // Copyright (C) 2026 strongt1me
 // SPDX-License-Identifier: GPL-3.0-or-later
 

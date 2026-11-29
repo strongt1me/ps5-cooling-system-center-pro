@@ -101,8 +101,8 @@ class HttpSource final : public Source
     // Plans and starts of the game tools: a plan measures a whole game and may take a minute, so it
     // has a thread of its own and the temperatures keep coming meanwhile.
     void run_tools();
-    // The download of KrakenMount / Dump Forge (minutes): a thread of its own, so that plans, checks
-    // and starts of the tool thread do not wait behind it (audit 15.11.2026).
+    // The download of KrakenMount / Dump Forge (minutes): a thread of its own, so that plans,
+    // checks and starts of the tool thread do not wait behind it (audit 15.11.2026).
     void run_engine_fetch(const std::string &id, const std::string &body);
 
   private:
@@ -179,8 +179,8 @@ class HttpSource final : public Source
 
     void push(Request request);
     void handle_tool(const ToolRequest &request);
-    void
-    handle_engine(const ToolRequest &request); // KrakenMount / Dump Forge (a tool request of kind 3)
+    void handle_engine(
+        const ToolRequest &request); // KrakenMount / Dump Forge (a tool request of kind 3)
     void handle_engine_now(const ToolRequest &request);
     void engine_post(const std::string &which, const std::string &json);
     void notice(Notice::Kind kind, std::string title, std::string body = {});
@@ -253,14 +253,19 @@ class HttpSource final : public Source
     // ShadowMountPlus keeps reporting its last job for ever: one that ended is shown only when it
     // ran in this session.
     std::atomic<std::int64_t> storage_seen_{0};
-    // An eject was asked for and has not been seen to end: the Dateien page asks the app for nothing about the drives meanwhile (no places, no job), as the
-    // System page does not (21.11.2026; the console cuts the drive off with a forced unmount that asks nobody).
+    // An eject was asked for and has not been seen to end: the Dateien page asks the app for
+    // nothing about the drives meanwhile (no places, no job), as the System page does not
+    // (21.11.2026; the console cuts the drive off with a forced unmount that asks nobody).
     std::atomic<bool> eject_pending_{false};
-    std::atomic<unsigned> queue_seq_{0}; // counts actions on the convert queue (twice each): a list fetched across one is older
-    std::string store_force_id_; // worker thread only: the store entry whose next "install" replaces a foreign file
-    std::atomic<bool> engine_fetching_{false}; // a download of KrakenMount / Dump Forge is on its way
+    std::atomic<unsigned> queue_seq_{
+        0}; // counts actions on the convert queue (twice each): a list fetched across one is older
+    std::string store_force_id_; // worker thread only: the store entry whose next "install"
+                                 // replaces a foreign file
+    std::atomic<bool> engine_fetching_{
+        false};                            // a download of KrakenMount / Dump Forge is on its way
     std::atomic<bool> ng_fetching_{false}; // the check for a new AMPR EMU NG version is on its way
-    std::mutex kraken_poll_mutex_; // one question about KrakenMount at a time: the newer answer wins
+    std::mutex
+        kraken_poll_mutex_; // one question about KrakenMount at a time: the newer answer wins
     std::atomic<bool> jobs_wanted_{false}; // a tool started: ask for the jobs at once
     bool orig_status_missing_ = false;     // an older app has no /library/orig/status (worker only)
     bool leaving_for_delete_ = false;      // the app ends itself for a delete (worker thread only)
@@ -281,9 +286,10 @@ class HttpSource final : public Source
     std::atomic<bool> retry_{false};
     bool online_ = false;
     bool payload_sent_ = false;
-    bool lost_app_ = false; // the app went away while it ran: its own copy is sent only after kRestartGraceUs
-    bool update_checked_ =
-        false; // the running app's version was compared with the one this tile carries
+    // the app went away while it ran: its own copy is sent only after kRestartGraceUs
+    bool lost_app_ = false;
+    // the running app's version was compared with the one this tile carries
+    bool update_checked_ = false;
     bool awaiting_update_ = false; // the tile sent its own app over an older one and waits for it
     std::int64_t starting_since_us_ = 0;
     bool send_payload();      // the embedded ELF to the loader; false when the loader is not there

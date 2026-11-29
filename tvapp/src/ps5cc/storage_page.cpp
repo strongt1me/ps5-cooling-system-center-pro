@@ -120,14 +120,17 @@ class StoragePage final : public Page
                 source().delete_backdrop(backdrop_name(ask_area_));
             return;
         }
-        // □ on an area with an own picture: that picture deleted, after the question (as the browser's "Löschen"; review of 21.11.2026)
+        // □ on an area with an own picture: that picture deleted, after the question (as the
+        // browser's "Löschen"; review of 21.11.2026)
         if (input.is_pressed(Action::west))
         {
             const int tag = focused_tag();
-            if (tag >= kBgArea && tag < kBgArea + kBackdropAreas && bg_custom_[static_cast<std::size_t>(tag - kBgArea)])
+            if (tag >= kBgArea && tag < kBgArea + kBackdropAreas &&
+                bg_custom_[static_cast<std::size_t>(tag - kBgArea)])
             {
                 ask_area_ = tag - kBgArea;
-                ask_.open("Bild löschen?", {DeleteAsk::line(kAreaLabels[ask_area_], "eigenes Hintergrundbild")},
+                ask_.open("Bild löschen?",
+                          {DeleteAsk::line(kAreaLabels[ask_area_], "eigenes Hintergrundbild")},
                           {"Der Bereich zeigt danach wieder das Standardbild."}, feedback);
                 return;
             }
@@ -167,7 +170,8 @@ class StoragePage final : public Page
         const Volume *v = focused();
         if (v != nullptr && can_rearm(*v))
         {
-            // blocked after an eject that did not come back: X allows it again (in the browser: System -> Speicherplatz)
+            // blocked after an eject that did not come back: X allows it again (in the browser:
+            // System -> Speicherplatz)
             feedback.play(audio::Cue::select);
             source().usb_eject_rearm();
             return;
@@ -234,19 +238,18 @@ class StoragePage final : public Page
                                              : kBlue);
             info_.draw(canvas);
             const char *about =
-                v->ejectable ? (eject_.available ? "Die X-Taste wirft das Laufwerk sicher aus. "
-                                                   "Solange ein Auftrag der App läuft (Kopieren, "
-                                                   "Konvertieren, Sichern, Dateimanager …) oder "
-                                                   "PS4Mount Spiele davon spielt, lehnt die App "
-                                                   "ab und sagt, was noch läuft."
-                                                 : "Auswerfen braucht ShadowMountPlus ab "
-                                                   "1.7beta10; es läuft nicht oder ist älter.")
-                             : can_rearm(*v)
-                                   ? "Auswerfen ist gesperrt: Beim letzten Auswerfen ist die Konsole "
-                                     "oder die App abgestürzt. Die X-Taste erlaubt es wieder. "
-                                     "Sicherer: die Konsole ganz ausschalten und das Laufwerk "
-                                     "danach abziehen."
-                                   : "Dieses Laufwerk lässt sich nicht auswerfen.";
+                v->ejectable    ? (eject_.available ? "Die X-Taste wirft das Laufwerk sicher aus. "
+                                                      "Solange ein Auftrag der App läuft (Kopieren, "
+                                                      "Konvertieren, Sichern, Dateimanager …) oder "
+                                                      "PS4Mount Spiele davon spielt, lehnt die App "
+                                                      "ab und sagt, was noch läuft."
+                                                    : "Auswerfen braucht ShadowMountPlus ab "
+                                                      "1.7beta10; es läuft nicht oder ist älter.")
+                : can_rearm(*v) ? "Auswerfen ist gesperrt: Beim letzten Auswerfen ist die Konsole "
+                                  "oder die App abgestürzt. Die X-Taste erlaubt es wieder. "
+                                  "Sicherer: die Konsole ganz ausschalten und das Laufwerk "
+                                  "danach abziehen."
+                                : "Dieses Laufwerk lässt sich nicht auswerfen.";
             y = paragraph(canvas, about, card.x + 30.0f, y, card.w - 60.0f,
                           v->ejectable ? kInk : kMuted, 6);
         }
@@ -289,7 +292,8 @@ class StoragePage final : public Page
         return v.ejectable && eject_.available && !eject_.running;
     }
 
-    // a USB drive (usb0..usb7, ext0) while ejecting is blocked: X allows it again; the internal storage never shows this
+    // a USB drive (usb0..usb7, ext0) while ejecting is blocked: X allows it again; the internal
+    // storage never shows this
     bool can_rearm(const Volume &v) const
     {
         return eject_.blocked && (v.path.rfind("/mnt/usb", 0) == 0 || v.path == "/mnt/ext0");

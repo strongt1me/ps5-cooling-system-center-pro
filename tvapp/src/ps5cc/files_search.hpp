@@ -1,6 +1,5 @@
-// ps5cc - The search of Dateien: which names a term finds, as the console and the web page decide it.
-// Copyright (C) 2026 strongt1me
-// SPDX-License-Identifier: GPL-3.0-or-later
+// ps5cc - The search of Dateien: which names a term finds, as the console and the web page decide
+// it. Copyright (C) 2026 strongt1me SPDX-License-Identifier: GPL-3.0-or-later
 //
 // 25.11.2026 (user): the folder is filtered while the term is typed; with "Auch Unterordner" the
 // console searches below it (POST /api/v1/files/search, src/fm_search.inc). The rule is the same in

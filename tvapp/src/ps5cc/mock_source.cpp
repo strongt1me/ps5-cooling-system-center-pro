@@ -29,11 +29,13 @@ namespace
 {
 
 // the reason the second NTFS stick of the pictures can only be read (as ntfsvol.c words it)
-// The common case for a USB stick (the one about hibernation exists only on a disk Windows starts from).
-constexpr const char *kNtfsNotRemoved =
-    "Das Laufwerk wurde nicht sauber getrennt (am PC ohne „Sicher entfernen“ oder an der PS5 mitten im "
-    "Schreiben abgezogen). Damit die PS5 darauf schreiben kann: an einem Windows-PC prüfen lassen, „Sicher "
-    "entfernen“ wählen und wieder an die PS5 stecken.";
+// The common case for a USB stick (the one about hibernation exists only on a disk Windows starts
+// from).
+constexpr const char *kNtfsNotRemoved = "Das Laufwerk wurde nicht sauber getrennt (am PC ohne "
+                                        "„Sicher entfernen“ oder an der PS5 mitten im "
+                                        "Schreiben abgezogen). Damit die PS5 darauf schreiben "
+                                        "kann: an einem Windows-PC prüfen lassen, „Sicher "
+                                        "entfernen“ wählen und wieder an die PS5 stecken.";
 
 // A diagonal two-colour gradient with a soft light, different for every seed. No artwork of any
 // real game.
@@ -365,7 +367,9 @@ class MockSource final : public Source
             UsbEject &e = data_.usb_eject;
             e.running = false;
             e.state = "done";
-            e.message = "usb0 ist ausgeworfen und kann abgezogen werden. Manche Laufwerke meldet die Konsole nach einigen Sekunden von selbst wieder an, andere erst nach erneutem Einstecken.";
+            e.message = "usb0 ist ausgeworfen und kann abgezogen werden. Manche Laufwerke meldet "
+                        "die Konsole nach einigen Sekunden von selbst wieder an, andere erst nach "
+                        "erneutem Einstecken.";
             data_.volumes.erase(std::remove_if(data_.volumes.begin(), data_.volumes.end(),
                                                [&](const Volume &v) { return v.path == e.mount; }),
                                 data_.volumes.end());
@@ -540,7 +544,8 @@ class MockSource final : public Source
 
     void save_game_rule(const GameRule &rule) override
     {
-        // as the app: a kept profile turns the game's suggestion into its effect, measured from now on
+        // as the app: a kept profile turns the game's suggestion into its effect, measured from now
+        // on
         for (CoolSuggestion &s : data_.suggestions)
         {
             if (s.id != rule.title_id)
@@ -806,7 +811,7 @@ class MockSource final : public Source
             expand_name(text("name"), g, stem, err);
             const bool fpkg_item = item.op.rfind("fpkg", 0) == 0;
             item.target = item.mount +
-                          (item.mode == "backup" ? "/PS5-Sicherung/Spiele/"
+                          (item.mode == "backup"                ? "/PS5-Sicherung/Spiele/"
                            : item.mode == "kraken" || fpkg_item ? "/Kraken-Games/"
                                                                 : "/homebrew/") +
                           stem + "." + (fpkg_item ? std::string("pkg") : item.op);
@@ -945,7 +950,8 @@ class MockSource final : public Source
         add("source", "ok",
             folder ? "Quelle lesbar: 2312 Dateien, als exFAT-Abbild " + gb(raw)
                    : "Abbild-Datei lesbar: " + gb(raw));
-        // a dump with a damaged picture under sce_sys (gameconvert.c: the artwork check, 22.11.2026)
+        // a dump with a damaged picture under sce_sys (gameconvert.c: the artwork
+        // check, 22.11.2026)
         if (g != nullptr && g->id == "PPSA06620")
             add("artwork", "warn", "Kein gültiges PNG: sce_sys/pic2.png",
                 "Das Bild wird unverändert übernommen und kann auf dem Startbildschirm fehlen. "
@@ -1011,9 +1017,9 @@ class MockSource final : public Source
         else
         {
             target = mount +
-                     (mode == "backup"                ? "/PS5-Sicherung/Spiele/"
+                     (mode == "backup"           ? "/PS5-Sicherung/Spiele/"
                       : mode == "kraken" || fpkg ? "/Kraken-Games/"
-                                                      : "/homebrew/") +
+                                                 : "/homebrew/") +
                      stem + ext;
             add("name", "ok",
                 "Name der Ausgabe: " + stem + ext + " (" +
@@ -1767,8 +1773,8 @@ class MockSource final : public Source
                (smp_update_off_ ? "false" : "true") + "}";
     }
 
-    // the System page's serial number: shortened ("serial_full":false) or, with the whole number, as the console app answers
-    // (an invented number)
+    // the System page's serial number: shortened ("serial_full":false) or, with the whole number,
+    // as the console app answers (an invented number)
     void show_serial()
     {
         std::string &s = data_.system_data.system;
@@ -1997,8 +2003,9 @@ class MockSource final : public Source
             data_.fs_conflict.names = {"eboot.bin", "sce_sys"};
             data_.fs_conflict.move = route == "move";
             const std::size_t at = json.find("\"dest\":\"");
-            data_.fs_conflict.dest =
-                at == std::string::npos ? "" : json.substr(at + 8, json.find('"', at + 8) - (at + 8));
+            data_.fs_conflict.dest = at == std::string::npos
+                                         ? ""
+                                         : json.substr(at + 8, json.find('"', at + 8) - (at + 8));
             ++data_.fs_conflict.seq;
             changed();
             return;
@@ -2171,13 +2178,16 @@ class MockSource final : public Source
     {
         if (route == "export/delete")
         {
-            // as the app: only the file of that name on that drive (the mount is part of the request)
+            // as the app: only the file of that name on that drive (the mount is part of the
+            // request)
             auto &z = data_.saves.zips;
             z.erase(std::remove_if(z.begin(), z.end(),
                                    [&](const SaveZip &x)
                                    {
-                                       return json.find("\"name\":\"" + x.name + "\"") != std::string::npos &&
-                                              json.find("\"mount\":\"" + x.mount + "\"") != std::string::npos;
+                                       return json.find("\"name\":\"" + x.name + "\"") !=
+                                                  std::string::npos &&
+                                              json.find("\"mount\":\"" + x.mount + "\"") !=
+                                                  std::string::npos;
                                    }),
                     z.end());
             data_.saves.plan = SaveImportPlan{};
@@ -2261,7 +2271,8 @@ class MockSource final : public Source
         e.running = true;
         e.state = "running";
         e.mount = mount;
-        e.message = "usb0 wird ausgeworfen … Bitte noch nicht abziehen, bis „ausgeworfen“ erscheint.";
+        e.message =
+            "usb0 wird ausgeworfen … Bitte noch nicht abziehen, bis „ausgeworfen“ erscheint.";
         eject_at_ = clock_ + 1.5f;
         changed();
     }
@@ -2619,8 +2630,7 @@ class MockSource final : public Source
                         const std::string path =
                             (fp && mode == kModeHomebrew ? std::string(m.mount) + "/Kraken-Games"
                                                          : dir) +
-                            "/" +
-                            g->id + (fp ? ".pkg" : std::string(".") + op);
+                            "/" + g->id + (fp ? ".pkg" : std::string(".") + op);
                         cJSON_AddStringToObject(t, "path", path.c_str());
                         cJSON_AddBoolToObject(t, "exists", path == g->path);
                         cJSON_AddBoolToObject(t, "unfinished", 0);
@@ -2725,7 +2735,9 @@ class MockSource final : public Source
             const bool ps4mount = g->format == "ps4mount";
             const bool installed = g->format == "fpkg" || ps4mount || g->format == "fpkgmount";
             cJSON_AddStringToObject(root, "kind",
-                                    ps4mount ? "ps4mount" : installed ? "installed" : "smp");
+                                    ps4mount    ? "ps4mount"
+                                    : installed ? "installed"
+                                                : "smp");
             if (ps4mount)
                 cJSON_AddStringToObject(root, "note",
                                         "Die PKG-Dateien auf dem USB-Laufwerk bleiben liegen; "
@@ -2738,9 +2750,10 @@ class MockSource final : public Source
             const std::string what = (folder ? "Der Spielordner " : "Die Abbilddatei ") + g->path;
             if (ps4mount)
             {
-                cJSON_AddItemToArray(items, cJSON_CreateString("das Spiel in der Bibliothek: PS4Mount "
-                                                               "hängt es aus, dann deinstalliert es "
-                                                               "die Konsole"));
+                cJSON_AddItemToArray(items,
+                                     cJSON_CreateString("das Spiel in der Bibliothek: PS4Mount "
+                                                        "hängt es aus, dann deinstalliert es "
+                                                        "die Konsole"));
                 cJSON_AddItemToArray(
                     items, cJSON_CreateString("die Updates und Zusatzinhalte, die PS4Mount "
                                               "dafür eingehängt hat"));
@@ -3308,7 +3321,8 @@ class MockSource final : public Source
              true},
             {"PPSA07720", "Pixel Garden", "01.001", "pkg", "", "USB 2", "building", 8.1, false},
             // Kraken Mount 0.4.2: an image game (a folder in its own mount of the image)
-            {"PPSA09105", "Quiet Orbit", "01.000", "folder", "plain", "USB 1", "ready", 14.6, false},
+            {"PPSA09105", "Quiet Orbit", "01.000", "folder", "plain", "USB 1", "ready", 14.6,
+             false},
         };
         for (const Seed &s : kSeeds)
         {
@@ -3432,9 +3446,7 @@ class MockSource final : public Source
         ntfs1.ejectable = true;
         ntfs1.read_only_why = kNtfsNotRemoved;
         data_.fs_places = {place("usb0", "/mnt/usb0", 247.1, true),
-                           place("Daten der Konsole", "/data", 612.4, true),
-                           ntfs0,
-                           ntfs1,
+                           place("Daten der Konsole", "/data", 612.4, true), ntfs0, ntfs1,
                            place("Ganzes System", "/", -1, true)};
         const auto entry =
             [](const char *name, const char *type, double mb, int days, bool writable)
@@ -3457,7 +3469,8 @@ class MockSource final : public Source
         fs_tree_["/mnt/usb0/homebrew"] = {entry("PPSA01325", "dir", 0, 2, true),
                                           entry("CUSA05041", "dir", 0, 4, true),
                                           entry("PPSA08455.exfat", "file", 55200, 6, true)};
-        // the games of folders and images named after a title ID, as the console reads them from param.json
+        // the games of folders and images named after a title ID, as the console reads them from
+        // param.json
         fs_tree_["/mnt/usb0/homebrew"][0].title = "ASTRO BOT";
         fs_tree_["/mnt/usb0/homebrew"][1].title = "Two Point Hospital";
         fs_tree_["/mnt/usb0/homebrew"][2].title = "Iron Tide";
@@ -3969,7 +3982,8 @@ class MockSource final : public Source
              "An die Konsole übergeben: 78 °C – Durchschnitt 71,4 °C, gewünschte Drehzahl 46 %."},
             {"ERROR", "paystore_fetch_failed",
              "Die Liste der Payloads ließ sich nicht laden (Zeitüberschreitung)."},
-            {"INFO", "paystore_fetched", "Payload-Liste geladen: 34 Payloads."}, /* as src/paystore.c writes it */
+            {"INFO", "paystore_fetched",
+             "Payload-Liste geladen: 34 Payloads."}, /* as src/paystore.c writes it */
         };
         std::int64_t t = 1793114617243;
         for (const auto &line : kLog)
@@ -4129,8 +4143,9 @@ std::string format_decimal(float value, int decimals)
     return text;
 }
 
-// Binary units, as the browser and the app's own messages count them (1 GB = 1024^3 bytes): the same size reads the same on both surfaces
-// (review of 21.11.2026: a 1 TB stick showed "931 GB" in the browser and "1,00 TB" here).
+// Binary units, as the browser and the app's own messages count them (1 GB = 1024^3 bytes): the
+// same size reads the same on both surfaces (review of 21.11.2026: a 1 TB stick showed "931 GB" in
+// the browser and "1,00 TB" here).
 std::string format_bytes(std::uint64_t bytes)
 {
     const double b = static_cast<double>(bytes);

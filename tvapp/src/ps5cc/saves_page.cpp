@@ -165,9 +165,9 @@ class SavesPage final : public Page
             if (ask_.handle(input, feedback))
             {
                 if (ask_zip_)
-                    source().saves_post("export/delete", "{\"name\":" + json_text(menu_zip_.name) +
-                                                             ",\"mount\":" +
-                                                             json_text(menu_zip_.mount) + "}");
+                    source().saves_post("export/delete",
+                                        "{\"name\":" + json_text(menu_zip_.name) +
+                                            ",\"mount\":" + json_text(menu_zip_.mount) + "}");
                 else
                     delete_saves();
             }
@@ -529,11 +529,12 @@ class SavesPage final : public Page
             return p.error;
         if (!p.importable)
             return p.why.empty() ? "Dieser Spielstand lässt sich hier nicht einspielen." : p.why;
-        // each sentence through the dictionary on its own: joined, the text matched no entry and stayed German in every other language
-        // (review of 21.11.2026)
+        // each sentence through the dictionary on its own: joined, the text matched no entry and
+        // stayed German in every other language (review of 21.11.2026)
         const auto tr = [](const std::string &s) { return std::string(gfx::filter_text(s)); };
         std::string text = tr(p.files == 1 ? "1 Datei, " + format_bytes(p.bytes) + "."
-                                           : std::to_string(p.files) + " Dateien, " + format_bytes(p.bytes) + ".") +
+                                           : std::to_string(p.files) + " Dateien, " +
+                                                 format_bytes(p.bytes) + ".") +
                            " ";
         if (p.converted)
             text += tr("Das neuere Abbildformat wird als klassisches angelegt.") + " ";
@@ -543,8 +544,9 @@ class SavesPage final : public Page
                        " Spielstände dieses Titels: alle auf einmal einspielen ist möglich.") +
                     " ";
         const SaveDrive *d = target();
-        text += tr(d != nullptr ? "Ein vorhandener Stand wird vorher auf " + d->label + " gesichert."
-                                : "Für einen vorhandenen Stand wird ein Laufwerk zum Sichern gebraucht.");
+        text += tr(d != nullptr
+                       ? "Ein vorhandener Stand wird vorher auf " + d->label + " gesichert."
+                       : "Für einen vorhandenen Stand wird ein Laufwerk zum Sichern gebraucht.");
         return text;
     }
 

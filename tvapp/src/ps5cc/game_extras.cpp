@@ -162,8 +162,8 @@ void GameExtras::init(const ui::Theme &theme)
     ask_version_.style.scrim = 0.72f;
     ask_version_.style.width = 900.0f;
     ask_version_.style.body_lines = 10;
-    ask_version_.style.buttons =
-        ui::DialogButtons::stacked; // three answers with long words: one under the other
+    // three answers with long words: one under the other
+    ask_version_.style.buttons = ui::DialogButtons::stacked;
 }
 
 void GameExtras::open_game(const Game &game, ui::Feedback &feedback)
@@ -324,8 +324,9 @@ void GameExtras::build_main()
     // the pack index and ampr_emu.index (14.11.2026); "tight" is within 2 MiB of the limit.
     // "index_check" is the result for the newest version the app ships (ng_version, 0.5.1 since
     // 24.11.2026, 0.5.0 from 20.11.2026: the view of all files and the pack tables in 80 MiB of
-    // index memory; the second version the app ships, 0.5.0, has the same layout). The estimate for an
-    // older version ("index_check_old", 0.4.0) is no longer sent since 0.3.5 is the second version again.
+    // index memory; the second version the app ships, 0.5.0, has the same layout). The estimate for
+    // an older version ("index_check_old", 0.4.0) is no longer sent since 0.3.5 is the second
+    // version again.
     {
         Json j(extras_.ampr);
         const cJSON *c = get(j.root, "index_check");
@@ -424,8 +425,8 @@ void GameExtras::build_main()
     // LZ4 packs
     {
         Json j(extras_.lz4);
-        const bool zst =
-            str(get(j.root, "pack"), "kind") == "zstd"; // the packs are zstd ones (AMPR EMU NG)
+        // the packs are zstd ones (AMPR EMU NG)
+        const bool zst = str(get(j.root, "pack"), "kind") == "zstd";
         form_.add_header(zst ? "ZSTD-ASSET-PACKS" : "LZ4-ASSET-PACKS");
         if (yes(j.root, "packed"))
         {

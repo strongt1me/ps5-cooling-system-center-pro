@@ -29,14 +29,15 @@ struct PlanDest
     std::uint64_t unfinished_bytes = 0;
     int enough_space = -1; // -1: not said, 0 or 1
     bool path_too_long = false;
-    bool not_searched = false; // copy into Kraken-Games: Kraken Mount's list does not name the folder
-    bool config_old = false;   // ... because it is still the app's own list with the old name
+    // copy into Kraken-Games: Kraken Mount's list does not name the folder
+    bool not_searched = false;
+    bool config_old = false; // ... because it is still the app's own list with the old name
 };
 
 // The kinds of target, as the console names them: homebrew (ShadowMountPlus finds it), backup (kept
-// only) and, since 27.11.2026, kraken (<drive>/Kraken-Games: Kraken Mount finds it). The numbers stay
-// as they were (0 homebrew, 1 backup); the form shows them as A ShadowMountPlus, B Kraken Mount,
-// C backup (kModeOrder).
+// only) and, since 27.11.2026, kraken (<drive>/Kraken-Games: Kraken Mount finds it). The numbers
+// stay as they were (0 homebrew, 1 backup); the form shows them as A ShadowMountPlus, B Kraken
+// Mount, C backup (kModeOrder).
 constexpr int kModes = 3;
 constexpr int kOps = 4; // ffpfsc, ffpkg, exfat, fpkg
 constexpr int kModeHomebrew = 0;
@@ -195,8 +196,8 @@ struct PlanChoice
     int pack_level = 0;
     int drive = -1; // index into Plan::drives
     bool ampr = false;
-    bool quick =
-        false; // convert: check the result the quick way (structure and a sample), no checksum file
+    // convert: check the result the quick way (structure and a sample), no checksum file
+    bool quick = false;
     // unpack, only when the app has no "Original danach" plan (an older one): the old switch; else
     // the way of `orig` below takes its place
     bool delete_source = false;

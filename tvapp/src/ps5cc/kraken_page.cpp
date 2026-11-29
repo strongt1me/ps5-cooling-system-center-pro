@@ -454,11 +454,12 @@ class KrakenPage final : public Page
             own.push_back("/mnt/usb" + std::to_string(i) + "/Kraken-Games");
         own.push_back("/mnt/ext0/Kraken-Games");
         own.push_back("/mnt/ext1/Kraken-Games");
-        // the same list under the folder's old name (until 27.11.2026): renamed at the next start of
-        // Kraken Mount by the app (kraken.c migrate_folders)
+        // the same list under the folder's old name (until 27.11.2026): renamed at the next start
+        // of Kraken Mount by the app (kraken.c migrate_folders)
         std::vector<std::string> old = own;
         for (std::string &p : old)
-            p.replace(p.size() - std::string("Kraken-Games").size(), std::string::npos, "FPKG-Games");
+            p.replace(p.size() - std::string("Kraken-Games").size(), std::string::npos,
+                      "FPKG-Games");
         if (state_.scanpaths == old)
             return "Suchordner unter dem alten Namen FPKG-Games. Kraken Mount einmal aus- und "
                    "wieder einschalten: Dann benennt die App die Ordner FPKG-Games in Kraken-Games "
@@ -487,10 +488,11 @@ class KrakenPage final : public Page
     {
         if (!state_.running || state_.stopping)
             return {};
-        // ShadowMountPlus runs and the list still has its folders: they are being given back (checked
-        // first: never "läuft nicht" while it runs, review 28.11.2026)
+        // ShadowMountPlus runs and the list still has its folders: they are being given back
+        // (checked first: never "läuft nicht" while it runs, review 28.11.2026)
         if (giving_back())
-            return "ShadowMountPlus läuft: Die App gibt ihm homebrew und etaHEN/games gerade zurück.";
+            return "ShadowMountPlus läuft: Die App gibt ihm homebrew und etaHEN/games gerade "
+                   "zurück.";
         if (state_.smp_list == "app_smp")
             return "ShadowMountPlus läuft nicht: Kraken Mount spielt auch die Spiele aus homebrew "
                    "und etaHEN/games.";
@@ -620,17 +622,19 @@ class KrakenPage final : public Page
         ui::MenuItem rebuild_item;
         rebuild_item.label = "Neu aufbauen";
         rebuild_item.tag = kGameRebuild;
-        // Kraken Mount 0.3.2 (#115): a rebuild asked for and not started yet, or a game still waiting: no second one
+        // Kraken Mount 0.3.2 (#115): a rebuild asked for and not started yet, or a game still
+        // waiting: no second one
         rebuild_item.disabled =
             busy(g) || g.rebuild_queued || g.status == "pending" || !state_.running;
         items.push_back(rebuild_item);
-        // the PlayGo stub of this game (Kraken Mount 0.3.1): shown when the game imports PlayGo or the stub is
-        // off for it already, as Kraken Mount's own page does
+        // the PlayGo stub of this game (Kraken Mount 0.3.1): shown when the game imports PlayGo or
+        // the stub is off for it already, as Kraken Mount's own page does
         menu_playgo_off_ = g.playgo_off;
         if (g.playgo_known && (g.playgo || g.playgo_off))
         {
             ui::MenuItem playgo_item;
-            playgo_item.label = g.playgo_off ? "PlayGo-Stub einschalten" : "PlayGo-Stub ausschalten";
+            playgo_item.label =
+                g.playgo_off ? "PlayGo-Stub einschalten" : "PlayGo-Stub ausschalten";
             playgo_item.tag = kGamePlaygo;
             playgo_item.disabled = busy(g) || !state_.running;
             items.push_back(playgo_item);
@@ -675,8 +679,8 @@ class KrakenPage final : public Page
             source().kraken_post("{\"action\":\"rebuild\",\"id\":" + json_text(menu_id_) + "}");
             break;
         case kGamePlaygo:
-            source().kraken_post("{\"action\":\"playgo\",\"id\":" + json_text(menu_id_) + ",\"off\":" +
-                                 (menu_playgo_off_ ? "false" : "true") + "}");
+            source().kraken_post("{\"action\":\"playgo\",\"id\":" + json_text(menu_id_) +
+                                 ",\"off\":" + (menu_playgo_off_ ? "false" : "true") + "}");
             break;
         case kGameDelete:
         {
@@ -684,7 +688,8 @@ class KrakenPage final : public Page
             names.push_back(DeleteAsk::line(menu_name_, menu_size_ != 0 ? format_bytes(menu_size_)
                                                                         : std::string()));
             std::vector<std::string> notes;
-            notes.push_back("Quelle: " + menu_source_); // a pattern "Quelle: {0}" in the dictionaries
+            notes.push_back("Quelle: " +
+                            menu_source_); // a pattern "Quelle: {0}" in the dictionaries
             notes.push_back("Die Kachel und der Zwischenspeicher gehen mit. Spielstände bleiben.");
             ask_.open("Spiel löschen?", names, notes, feedback);
             break;

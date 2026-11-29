@@ -435,7 +435,8 @@ class Ps4MountPage final : public Page
         // wrapped to two lines: the Russian sentence ran 75 px out of the card
         float status_y = line_y + 34.0f;
         int status_lines = 0;
-        for (const std::string &part : fonts.semibold.font->wrap(status_line(), 21.0f, card.w - 60.0f))
+        for (const std::string &part :
+             fonts.semibold.font->wrap(status_line(), 21.0f, card.w - 60.0f))
         {
             if (++status_lines > 2)
                 break;
@@ -1092,8 +1093,8 @@ class Ps4MountPage final : public Page
         if (!mount_.skipped.empty())
         {
             ui::ListItem fold;
-            fold.title = "Gefunden, nicht eingebunden (" +
-                         std::to_string(mount_.skipped.size()) + ")";
+            fold.title =
+                "Gefunden, nicht eingebunden (" + std::to_string(mount_.skipped.size()) + ")";
             fold.tag = kSkipToggle;
             out.push_back(fold);
         }

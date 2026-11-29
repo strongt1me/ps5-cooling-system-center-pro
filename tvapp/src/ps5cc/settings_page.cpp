@@ -411,7 +411,7 @@ class SettingsPage final : public Page
             return nullptr;
         const std::size_t row = static_cast<std::size_t>(id - kSuggestBase);
         return row < shown_.size() && shown_[row] < suggestions_.size() ? &suggestions_[shown_[row]]
-                                                                         : nullptr;
+                                                                        : nullptr;
     }
 
     // What the right card shows for a focused row: a suggestion, or what was measured for a kept
@@ -623,9 +623,10 @@ class SettingsPage final : public Page
             ui::FormRow &row = form_.add_action(kSuggestBase + static_cast<int>(shown_.size()),
                                                 "Vorschlag: " + (s.name.empty() ? s.id : s.name));
             row.text = std::to_string(s.target_c) + " °C · " + profile_word(s.profile);
-            row.description = s.kind == "peaks"
-                                  ? "Oft über dem Ziel. X-Taste: übernehmen, Viereck: ausblenden."
-                                  : "Der Lüfter springt oft. X-Taste: übernehmen, Viereck: ausblenden.";
+            row.description =
+                s.kind == "peaks"
+                    ? "Oft über dem Ziel. X-Taste: übernehmen, Viereck: ausblenden."
+                    : "Der Lüfter springt oft. X-Taste: übernehmen, Viereck: ausblenden.";
             shown_.push_back(i);
         }
         for (std::size_t i = 0; i < rules_.size(); ++i)

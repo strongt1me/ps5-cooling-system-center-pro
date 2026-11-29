@@ -240,8 +240,8 @@ class LogsPage final : public Page
             // never over the line count on the right (a longer language or file name)
             ui::Painter paint(list, fonts, theme_);
             ui::text(list, fonts.semibold,
-                     ui::fit_label(paint, rec, 21.0f, 1824.0f - count_w - 24.0f - status_x), status_x,
-                     baseline, 21.0f, kCritical);
+                     ui::fit_label(paint, rec, 21.0f, 1824.0f - count_w - 24.0f - status_x),
+                     status_x, baseline, 21.0f, kCritical);
         }
         else if (view_ == kKernel && lost_)
             ui::text(list, fonts.semibold, "Zeilen verpasst", status_x, baseline, 21.0f, kWarning);
@@ -399,7 +399,8 @@ class LogsPage final : public Page
             const LogEntry &e = log_[at];
             ui::text(list, fonts.mono, format_time_of_day(e.t_ms, tz_), row.x + 16.0f, base, 18.0f,
                      kMuted);
-            // the word of a longer language (AVERTISSEMENT, ПРЕДУПРЕЖДЕНИЕ) must not run into the message
+            // the word of a longer language (AVERTISSEMENT, ПРЕДУПРЕЖДЕНИЕ) must not run into the
+            // message
             ui::text(list, fonts.semibold, ui::fit_label(paint, level_text(e.level), 17.0f, 106.0f),
                      row.x + 136.0f, base, 17.0f, level_color(e.level));
             ui::text(list, fonts.regular, ui::fit_label(paint, e.message, 19.0f, row.w - 270.0f),

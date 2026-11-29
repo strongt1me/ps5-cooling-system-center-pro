@@ -52,7 +52,7 @@ constexpr int kRiskyMeasure = 60;
 constexpr int kSmpVersionRow = 70;
 constexpr int kSmpUpdateRow = 71;
 constexpr int kSerialRow = 72; // the serial number: shortened (the default) or whole
-constexpr int kPart = 100; // + part index * 100 + row, Experte
+constexpr int kPart = 100;     // + part index * 100 + row, Experte
 
 struct Probe
 {
@@ -609,7 +609,7 @@ class SystemPage final : public Page
             }
             feedback.play(audio::Cue::select);
             source().save_config(yes(s.root, "serial_full") ? "{\"serial_full\":0}"
-                                                           : "{\"serial_full\":1}");
+                                                            : "{\"serial_full\":1}");
             return;
         }
         if (tag == kHealthReset)
@@ -694,12 +694,14 @@ class SystemPage final : public Page
         out.push_back(row("Modell", model));
         if (!str(r, "console_name").empty())
             out.push_back(row("Name", str(r, "console_name")));
-        // shortened to the last four characters (the default) or whole; the X button switches, the choice is kept in the
-        // console's configuration (serial_full), so the browser shows the same
+        // shortened to the last four characters (the default) or whole; the X button switches, the
+        // choice is kept in the console's configuration (serial_full), so the browser shows the
+        // same
         const bool serial_full = yes(r, "serial_full") && !str(r, "serial").empty();
         const bool serial_known = !str(r, "serial_masked").empty();
-        ui::ListItem serial = row("Seriennummer", serial_full ? str(r, "serial") : str(r, "serial_masked"),
-                                  serial_known ? kSerialRow : kInfo);
+        ui::ListItem serial =
+            row("Seriennummer", serial_full ? str(r, "serial") : str(r, "serial_masked"),
+                serial_known ? kSerialRow : kInfo);
         if (serial_known)
             serial.subtitle = serial_full ? "Vollständig. Mit der X-Taste auf vier Stellen kürzen."
                                           : "Gekürzt. Mit der X-Taste die ganze Nummer zeigen.";
@@ -756,16 +758,20 @@ class SystemPage final : public Page
             if (has(pad, "battery_pct") && num(pad, "battery_pct") >= 0)
             {
                 std::string akku = std::to_string(static_cast<int>(num(pad, "battery_pct"))) + " %";
-                akku += yes(pad, "full") ? " · voll geladen" : yes(pad, "charging") ? " · lädt" : " · im Akkubetrieb";
-                // The console logs the level only when a controller connects: a number without its age would
-                // claim a freshness it does not have (as the browser page says it; review of 21.11.2026).
+                akku += yes(pad, "full")       ? " · voll geladen"
+                        : yes(pad, "charging") ? " · lädt"
+                                               : " · im Akkubetrieb";
+                // The console logs the level only when a controller connects: a number without its
+                // age would claim a freshness it does not have (as the browser page says it; review
+                // of 21.11.2026).
                 if (yes(pad, "from_log") && has(pad, "age_s") && num(pad, "age_s") >= 0)
                 {
                     const long a = static_cast<long>(num(pad, "age_s"));
-                    akku += a < 90       ? std::string(" · Stand gerade eben")
-                            : a < 5400   ? " · Stand vor " + std::to_string((a + 30) / 60) + " Min."
-                            : a < 172800 ? " · Stand vor " + std::to_string((a + 1800) / 3600) + " Std."
-                                         : " · Stand vor " + std::to_string((a + 43200) / 86400) + " Tagen";
+                    akku += a < 90     ? std::string(" · Stand gerade eben")
+                            : a < 5400 ? " · Stand vor " + std::to_string((a + 30) / 60) + " Min."
+                            : a < 172800
+                                ? " · Stand vor " + std::to_string((a + 1800) / 3600) + " Std."
+                                : " · Stand vor " + std::to_string((a + 43200) / 86400) + " Tagen";
                 }
                 out.push_back(row("Akku", akku));
             }
@@ -1178,11 +1184,11 @@ class SystemPage final : public Page
     bool config_loaded_ = false;
     std::string
         smp_version_; // ShadowMountPlus: the version the person named ("", "auto", "old", "v2")
-    bool smp_update_ =
-        true; // its automatic fakelib update (its own setting, read from its config.ini)
+    // its automatic fakelib update (its own setting, read from its config.ini)
+    bool smp_update_ = true;
     ui::Dialog pick_version_; // the choice of the ShadowMountPlus version
-    float smp_hold_ =
-        0.0f; // a change made here holds for a few seconds, until the console reports it
+    // a change made here holds for a few seconds, until the console reports it
+    float smp_hold_ = 0.0f;
     int mask_ = 0;
     int wanted_mask_ = -1; // a switch made here holds until the console reports it, at most 12 s
     float wanted_age_ = 0.0f;

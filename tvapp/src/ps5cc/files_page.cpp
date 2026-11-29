@@ -289,8 +289,9 @@ class FilesPage final : public Page
         }
         sizes_ = data.fs_sizes;
         tz_ = data.config.tz_offset_min;
-        // The entry under the cursor, by its path: when the rows move under it (hits that keep coming in,
-        // a folder read again) the cursor follows the entry, not the row number (audit 26.11.2026).
+        // The entry under the cursor, by its path: when the rows move under it (hits that keep
+        // coming in, a folder read again) the cursor follows the entry, not the row number
+        // (audit 26.11.2026).
         std::string focus_path;
         if (const FsEntry *was = focused_entry())
             focus_path = path_of(*was);
@@ -299,7 +300,8 @@ class FilesPage final : public Page
             search_seq_ = data.fs_search.seq;
             search_ = data.fs_search;
             if (search_.state != "running")
-                search_sent_ = false; // the console has answered: nothing is under way that this page does not know of
+                search_sent_ = false; // the console has answered: nothing is under way that this
+                                      // page does not know of
             if (search_deep_ && !search_q_.empty())
                 sort_entries();
         }
@@ -319,10 +321,12 @@ class FilesPage final : public Page
                 focus_path.clear();
             }
             else if (deep_on() && !search_q_.empty() && search_.state != "running" &&
-                     search_.state != "cancelled" && !search_sent_) // a search the person stopped is not started again
+                     search_.state != "cancelled" &&
+                     !search_sent_) // a search the person stopped is not started again
             {
-                // the same folder read again (a job ended, a rename, "Aktualisieren"): the hits are of the
-                // state before it, so the console searches again (the deleted hit stayed in the list)
+                // the same folder read again (a job ended, a rename, "Aktualisieren"): the hits are
+                // of the state before it, so the console searches again (the deleted hit stayed in
+                // the list)
                 search_sent_ = true;
                 source().files_search(folder_.path, search_q_);
             }
@@ -580,13 +584,13 @@ class FilesPage final : public Page
 
         float y = card.y + 400.0f;
         if (!folder_.path.empty() && !folder_.writable)
-            y = !folder_.read_only_why.empty()
-                    ? note_card(canvas, paint, card, y, "Nur lesbar", folder_.read_only_why, kWarning)
-                    : note_card(
-                          canvas, paint, card, y, "Nur ansehen",
-                          "Gesperrt: /, Ordner direkt unter / und /mnt, /dev, /proc, Einhängepunkte, "
-                          "Verknüpfungen",
-                          kWarning);
+            y = !folder_.read_only_why.empty() ? note_card(canvas, paint, card, y, "Nur lesbar",
+                                                           folder_.read_only_why, kWarning)
+                                               : note_card(canvas, paint, card, y, "Nur ansehen",
+                                                           "Gesperrt: /, Ordner direkt unter / und "
+                                                           "/mnt, /dev, /proc, Einhängepunkte, "
+                                                           "Verknüpfungen",
+                                                           kWarning);
         if (!clip_paths_.empty())
             y = note_card(canvas, paint, card, y,
                           std::string(clip_move_ ? "Ausgeschnitten: " : "Kopiert: ") +
@@ -604,8 +608,8 @@ class FilesPage final : public Page
                               : std::string("Quadrat-Taste: Kopieren, Ausschneiden, Löschen …"),
                           kBlue);
         if (!search_q_.empty())
-            y = note_card(canvas, paint, card, y, "Suche: \xE2\x80\x9E" + search_q_ + "\xE2\x80\x9C",
-                          search_note(), kBlue);
+            y = note_card(canvas, paint, card, y,
+                          "Suche: \xE2\x80\x9E" + search_q_ + "\xE2\x80\x9C", search_note(), kBlue);
         if (measuring())
             y = note_card(canvas, paint, card, y, "Größen werden gemessen",
                           std::to_string(measure_done_) + " von " + std::to_string(measure_total_) +
@@ -613,14 +617,17 @@ class FilesPage final : public Page
                           kBlue);
         if (eject_.running)
             y = note_card(canvas, paint, card, y, "Wird ausgeworfen …",
-                          eject_.mount + " · Bitte noch nicht abziehen, bis „Ausgeworfen“ erscheint.", kWarning);
+                          eject_.mount +
+                              " · Bitte noch nicht abziehen, bis „Ausgeworfen“ erscheint.",
+                          kWarning);
         else if (!eject_note_.empty() && clock_ - eject_note_t_ < 12.0f)
             y = note_card(canvas, paint, card, y,
                           eject_note_ok_ ? "Ausgeworfen" : "Nicht ausgeworfen", eject_note_,
                           eject_note_ok_ ? kGood : kCritical);
         else if (pl != nullptr && pl->ejectable && pl->fs == "ntfs")
             y = note_card(canvas, paint, card, y, "Sicher auswerfen",
-                          "Quadrat-Taste · schreibt Ausstehendes auf den Stick, dann abziehen", kBlue);
+                          "Quadrat-Taste · schreibt Ausstehendes auf den Stick, dann abziehen",
+                          kBlue);
         else if (pl != nullptr && pl->ejectable)
             y = eject_.available
                     ? note_card(canvas, paint, card, y, "Sicher auswerfen",
@@ -723,16 +730,17 @@ class FilesPage final : public Page
                                              : name_mode_ == kSearch ? "Suchen"
                                                                      : "Neuer Ordner"),
                      panel.x + 40.0f, panel.y + 66.0f, 36.0f, kInk);
-            ui::text(list, fonts.regular,
-                     ui::fit_label(paint,
-                                   line_mode ? edit_path_
-                                   : name_mode_ == kSearch
-                                       ? std::string(deep_on() ? "In " + folder_.path + " und darunter"
-                                                                  : "In " + folder_.path) +
-                                             " \xC2\xB7 Teil des Namens; * und ? als Platzhalter"
-                                       : "Ordner: " + folder_.path,
-                                   21.0f, panel.w - 80.0f),
-                     panel.x + 40.0f, panel.y + 104.0f, 21.0f, kMuted);
+            ui::text(
+                list, fonts.regular,
+                ui::fit_label(paint,
+                              line_mode ? edit_path_
+                              : name_mode_ == kSearch
+                                  ? std::string(deep_on() ? "In " + folder_.path + " und darunter"
+                                                          : "In " + folder_.path) +
+                                        " \xC2\xB7 Teil des Namens; * und ? als Platzhalter"
+                                  : "Ordner: " + folder_.path,
+                              21.0f, panel.w - 80.0f),
+                panel.x + 40.0f, panel.y + 104.0f, 21.0f, kMuted);
             const Rect field{panel.x + 120.0f, panel.y + 160.0f, panel.w - 240.0f, 84.0f};
             list.rounded_rect(field, 14.0f, Color::rgb(0x3880ff, 0.12f));
             const std::string shown = ui::fit_label(paint, line_mode ? edit_display(name_) : name_,
@@ -868,7 +876,8 @@ class FilesPage final : public Page
             if (pick_mode_ && pickable(*e))
                 out[n++] = {ui::Button::cross, "Haken setzen"};
             else if (!e->full.empty() && e->type != "dir")
-                out[n++] = {ui::Button::cross, "Ordner öffnen"}; // a hit: X opens its folder (activate)
+                out[n++] = {ui::Button::cross,
+                            "Ordner öffnen"}; // a hit: X opens its folder (activate)
             else if (e->type == "dir" || e->type == "dirlink")
                 out[n++] = {ui::Button::cross, "Öffnen"};
             else if (e->type == "file")
@@ -892,7 +901,8 @@ class FilesPage final : public Page
   private:
     // ---------------------------------------------------------------- the search
 
-    // The path of an entry: a hit of the search below folders carries it, the rest lie in the folder.
+    // The path of an entry: a hit of the search below folders carries it, the rest lie in the
+    // folder.
     std::string path_of(const FsEntry &e) const
     {
         return e.full.empty() ? join(folder_.path, e.name) : e.full;
@@ -905,7 +915,8 @@ class FilesPage final : public Page
     }
 
     // "Auch Unterordner" counts only where the console searches: never in "/" (the switch stays as
-    // chosen there, the list is only filtered; before, the card said "Die Suche beginnt …" for good).
+    // chosen there, the list is only filtered; before, the card said "Die Suche beginnt …" for
+    // good).
     bool deep_on() const
     {
         return search_deep_ && folder_.path != "/";
@@ -930,8 +941,9 @@ class FilesPage final : public Page
         picked_.clear();
     }
 
-    // The console's search is stopped when one runs or was just asked for: also before its first answer
-    // (the page knew nothing of it yet and sent no stop; the console then walked the whole drive).
+    // The console's search is stopped when one runs or was just asked for: also before its first
+    // answer (the page knew nothing of it yet and sent no stop; the console then walked the whole
+    // drive).
     void stop_console_search()
     {
         if (search_.state == "running" || search_sent_)
@@ -947,8 +959,9 @@ class FilesPage final : public Page
         const std::string parent = fs_parent_of(full);
         if (parent == folder_.path)
         {
-            // the hit lies in the open folder itself: no new list comes for it, so the search ends here
-            // and the row gets the focus (before, X and "Ordner öffnen" did nothing on such a hit)
+            // the hit lies in the open folder itself: no new list comes for it, so the search ends
+            // here and the row gets the focus (before, X and "Ordner öffnen" did nothing on such a
+            // hit)
             end_search();
             sort_entries();
             key_.clear();
@@ -965,8 +978,9 @@ class FilesPage final : public Page
     {
         const std::string sep = " \xC2\xB7 ";
         if (!deep_on())
-            return std::to_string(entries_.size()) + " von " + std::to_string(folder_.entries.size()) +
-                   " Einträgen in diesem Ordner" + sep + "Mehr: Auch Unterordner";
+            return std::to_string(entries_.size()) + " von " +
+                   std::to_string(folder_.entries.size()) + " Einträgen in diesem Ordner" + sep +
+                   "Mehr: Auch Unterordner";
         if (!search_deep_shown())
             return "Die Suche beginnt …";
         if (search_.state == "failed")
@@ -974,8 +988,8 @@ class FilesPage final : public Page
         if (search_.state == "running")
             return std::to_string(entries_.size()) + " Treffer bisher" + sep +
                    std::to_string(search_.scanned) + " Einträge geprüft";
-        std::string out = std::to_string(entries_.size()) + " Treffer" + sep + "in " + folder_.path +
-                          " und darunter";
+        std::string out = std::to_string(entries_.size()) + " Treffer" + sep + "in " +
+                          folder_.path + " und darunter";
         if (search_.truncated)
             out += sep + "Es gibt mehr; bitte genauer suchen.";
         if (search_.state == "cancelled")
@@ -1206,9 +1220,9 @@ class FilesPage final : public Page
         }
         menu_entry_ = *e;
         const std::vector<const FsEntry *> t = targets();
-        // Copies, taken now: "Kopieren", "Ausschneiden" and "Löschen" act on what the menu was opened
-        // for. Before, they took what lay under the cursor's row number when the item was chosen, and
-        // hits that came in meanwhile had moved another entry there (audit 26.11.2026).
+        // Copies, taken now: "Kopieren", "Ausschneiden" and "Löschen" act on what the menu was
+        // opened for. Before, they took what lay under the cursor's row number when the item was
+        // chosen, and hits that came in meanwhile had moved another entry there (audit 26.11.2026).
         menu_targets_.clear();
         menu_paths_.clear();
         for (const FsEntry *x : t)
@@ -1291,8 +1305,8 @@ class FilesPage final : public Page
         {
             items.push_back(
                 item("Hier einfügen (" + std::to_string(clip_paths_.size()) + ")", kPaste,
-                     !inside || !folder_.writable || (!clip_from_.empty() && folder_.path == clip_from_) ||
-                         job_.active));
+                     !inside || !folder_.writable ||
+                         (!clip_from_.empty() && folder_.path == clip_from_) || job_.active));
             items.push_back(item("Ablage leeren", kForget));
         }
         items.push_back(item("Neuer Ordner", kNewFolder, !inside || !folder_.writable));
@@ -1407,9 +1421,9 @@ class FilesPage final : public Page
         case kCut:
             clip_move_ = tag == kCut;
             clip_paths_ = menu_paths_;
-            // "aus …" and the bar on pasting where they came from belong to the folder the entries lie
-            // in: hits from several folders have none (before, it was the folder searched, and pasting
-            // there was refused although the files came from below it)
+            // "aus …" and the bar on pasting where they came from belong to the folder the entries
+            // lie in: hits from several folders have none (before, it was the folder searched, and
+            // pasting there was refused although the files came from below it)
             clip_root_ = folder_.path;
             clip_from_.clear();
             for (std::size_t i = 0; i < clip_paths_.size(); ++i)
@@ -1465,12 +1479,12 @@ class FilesPage final : public Page
             break;
         case kEject:
             // nothing is asked twice: the app refuses while one of its jobs runs and says which.
-            // As under System → Speicher, which reads nothing from the drive (21.11.2026): the eject
-            // is queued FIRST, which marks it as pending at once, so that nothing the worker does
-            // after the requests already queued asks the app about the drives (no places before the
-            // eject, none while it runs); then the page lets go of the drive. What was queued for the
-            // open folder (a size, a list) is answered first, and the app waits for it before it
-            // asks the console.
+            // As under System → Speicher, which reads nothing from the drive (21.11.2026): the
+            // eject is queued FIRST, which marks it as pending at once, so that nothing the worker
+            // does after the requests already queued asks the app about the drives (no places
+            // before the eject, none while it runs); then the page lets go of the drive. What was
+            // queued for the open folder (a size, a list) is answered first, and the app waits for
+            // it before it asks the console.
             if (is_ntfs_path(eject_path_))
             {
                 // an NTFS stick: the app writes out what is pending and lets it go at once
@@ -1530,12 +1544,14 @@ class FilesPage final : public Page
             // a hit of the search below folders is named by its whole path: hits of the same name
             // ("param.json") could not be told apart, and the note only named the folder searched
             names.push_back(e.full.empty() ? DeleteAsk::line(e.name, what)
-                                           : "\xE2\x80\x9E" + shorten_path(full) + "\xE2\x80\x9C \xC2\xB7 " + what);
+                                           : "\xE2\x80\x9E" + shorten_path(full) +
+                                                 "\xE2\x80\x9C \xC2\xB7 " + what);
         }
         if (t.size() > names.size())
             names.push_back("und " + std::to_string(t.size() - names.size()) + " weitere");
-        std::vector<std::string> notes{search_deep_shown() ? "Gefunden in " + folder_.path + " und darunter"
-                                                           : "Ordner: " + folder_.path};
+        std::vector<std::string> notes{search_deep_shown()
+                                           ? "Gefunden in " + folder_.path + " und darunter"
+                                           : "Ordner: " + folder_.path};
         const std::string warn =
             std::string("Das lässt sich nicht rückgängig machen.") +
             (any_folder ? "\nOrdner werden mit allem gelöscht, was darin liegt." : "");
@@ -1545,8 +1561,8 @@ class FilesPage final : public Page
                   names, notes, feedback, "Das wird endgültig gelöscht:", warn);
     }
 
-    // A path as one line of the delete question: too long a one keeps its beginning and, longer, its end
-    // (the game's folder and the file's name tell which hit it is), with "…" between.
+    // A path as one line of the delete question: too long a one keeps its beginning and, longer,
+    // its end (the game's folder and the file's name tell which hit it is), with "…" between.
     static std::string shorten_path(const std::string &path)
     {
         constexpr std::size_t kMax = 58;
@@ -1619,9 +1635,8 @@ class FilesPage final : public Page
             return;
         }
         if (name_mode_ == kRename)
-            source().files_post("rename",
-                                "{\"path\":" + json_text(path_of(menu_entry_)) +
-                                    ",\"name\":" + json_text(name_) + "}");
+            source().files_post("rename", "{\"path\":" + json_text(path_of(menu_entry_)) +
+                                              ",\"name\":" + json_text(name_) + "}");
         else
             source().files_post("mkdir", "{\"path\":" + json_text(folder_.path) +
                                              ",\"name\":" + json_text(name_) + "}");
@@ -1944,8 +1959,10 @@ class FilesPage final : public Page
             {
                 const unsigned char ca = static_cast<unsigned char>(a[i]);
                 const unsigned char cb = static_cast<unsigned char>(b[i]);
-                const unsigned char la = ca >= 'A' && ca <= 'Z' ? static_cast<unsigned char>(ca + 32) : ca;
-                const unsigned char lb = cb >= 'A' && cb <= 'Z' ? static_cast<unsigned char>(cb + 32) : cb;
+                const unsigned char la =
+                    ca >= 'A' && ca <= 'Z' ? static_cast<unsigned char>(ca + 32) : ca;
+                const unsigned char lb =
+                    cb >= 'A' && cb <= 'Z' ? static_cast<unsigned char>(cb + 32) : cb;
                 if (la != lb)
                     return la < lb;
             }
@@ -1970,8 +1987,9 @@ class FilesPage final : public Page
                                  return size_of(a) > size_of(b);
                              if (order == 2 && a.mtime != b.mtime)
                                  return a.mtime > b.mtime;
-                             // a folder comes in the console's own order (by name); hits come in the
-                             // order of the walk and are put by name here (the bar said "nach Name")
+                             // a folder comes in the console's own order (by name); hits come in
+                             // the order of the walk and are put by name here (the bar said "nach
+                             // Name")
                              return hits && a.name != b.name ? name_before(a.name, b.name) : false;
                          });
     }
@@ -1986,8 +2004,9 @@ class FilesPage final : public Page
                 const FsPlace &p = places_[i];
                 ui::ListItem item;
                 item.title = p.label;
-                item.subtitle =
-                    p.path + (p.writable ? "" : p.fs == "ntfs" ? " · nur lesbar" : " · nur ansehen");
+                item.subtitle = p.path + (p.writable       ? ""
+                                          : p.fs == "ntfs" ? " · nur lesbar"
+                                                           : " · nur ansehen");
                 if (p.free_bytes >= 0 && p.writable)
                     item.value = format_bytes(static_cast<std::uint64_t>(p.free_bytes)) + " frei";
                 item.tag = kPlaceTag + static_cast<int>(i);
@@ -2022,7 +2041,8 @@ class FilesPage final : public Page
             const FsEntry &e = entries_[i];
             ui::ListItem item;
             const bool folder = e.type == "dir" || e.type == "dirlink";
-            // the game of a folder or image named after a title ID next to the name: "PPSA01325" alone says nothing
+            // the game of a folder or image named after a title ID next to the name: "PPSA01325"
+            // alone says nothing
             item.title = e.title.empty() ? e.name : e.name + " \xC2\xB7 " + e.title;
             std::string sub = std::string(folder ? "Ordner · " : "") + play_date(e.mtime, tz_) +
                               ", " + play_clock(e.mtime, tz_) + " Uhr";
@@ -2053,8 +2073,8 @@ class FilesPage final : public Page
         if (entries_.empty())
         {
             ui::ListItem n;
-            n.title = search_q_.empty()      ? "Der Ordner ist leer"
-                      : !deep_on()           ? "Kein Eintrag in diesem Ordner passt zur Suche."
+            n.title = search_q_.empty() ? "Der Ordner ist leer"
+                      : !deep_on()      ? "Kein Eintrag in diesem Ordner passt zur Suche."
                       : search_deep_shown() && search_.state != "running" ? "Kein Treffer."
                                                                           : "Noch kein Treffer …";
             n.disabled = true;
@@ -2177,10 +2197,10 @@ class FilesPage final : public Page
                                              std::to_string(s->second.files) + " Dateien"});
             rows.push_back(
                 {"Geändert", play_date(e->mtime, tz_) + ", " + play_clock(e->mtime, tz_) + " Uhr"});
-            // on an NTFS stick a file is never changed or renamed, only deleted; a stick Windows did
-            // not close is read-only (audit 23.11.2026)
+            // on an NTFS stick a file is never changed or renamed, only deleted; a stick Windows
+            // did not close is read-only (audit 23.11.2026)
             const bool ntfs = is_ntfs_path(full);
-            rows.push_back({"Ändern", !e->writable  ? (ntfs ? "nur lesbar" : "nur ansehen")
+            rows.push_back({"Ändern", !e->writable ? (ntfs ? "nur lesbar" : "nur ansehen")
                                       : ntfs && e->type == "file" ? "nur löschen"
                                                                   : "erlaubt"});
         }
@@ -2199,7 +2219,7 @@ class FilesPage final : public Page
             if (folder_.free_bytes >= 0)
                 rows.push_back(
                     {"Frei", format_bytes(static_cast<std::uint64_t>(folder_.free_bytes))});
-            rows.push_back({"Ändern", folder_.writable                ? "erlaubt"
+            rows.push_back({"Ändern", folder_.writable             ? "erlaubt"
                                       : is_ntfs_path(folder_.path) ? "nur lesbar"
                                                                    : "nur ansehen"});
         }
@@ -2282,7 +2302,7 @@ class FilesPage final : public Page
         // right: count · order, then the L2 R2 glyphs
         const char *order = sort_ == 1 ? "Größe" : sort_ == 2 ? "Datum" : "Name";
         const std::string right =
-            folder_.path.empty()  ? std::to_string(places_.size()) + " Orte"
+            folder_.path.empty() ? std::to_string(places_.size()) + " Orte"
             : !search_q_.empty() ? std::to_string(entries_.size()) + " Treffer · nach " + order
                                  : std::to_string(entries_.size()) + " Einträge · nach " + order;
         const ui::GlyphStyle glyphs = ui::GlyphStyle::dark();
@@ -2377,9 +2397,8 @@ class FilesPage final : public Page
         // what is cut ends in "…"; with no room for a line the title stays alone (audit 23.11.2026:
         // a French reason needs five, a stack of notes reached the job, and a note with no room
         // left vanished with its title)
-        const bool job_shown =
-            job_.active ||
-            (job_.finished_ago_s >= 0 && job_.finished_ago_s < 60 && !job_.kind.empty());
+        const bool job_shown = job_.active || (job_.finished_ago_s >= 0 &&
+                                               job_.finished_ago_s < 60 && !job_.kind.empty());
         const float limit = job_shown ? kBottom - 214.0f : kBottom - 14.0f;
         if (limit - y < 56.0f)
             return y;
@@ -2392,10 +2411,10 @@ class FilesPage final : public Page
             if (!lines.empty())
                 lines.back() = ui::fit_body(paint, lines.back() + "\xE2\x80\xA6", 18.0f, text_w);
         }
-        const float h = lines.empty() && !text.empty()
-                            ? 56.0f
-                            : 68.0f + 24.0f * static_cast<float>(
-                                                  std::max<std::size_t>(lines.size(), 1));
+        const float h =
+            lines.empty() && !text.empty()
+                ? 56.0f
+                : 68.0f + 24.0f * static_cast<float>(std::max<std::size_t>(lines.size(), 1));
         const Rect box{card.x + 30.0f, y, card.w - 60.0f, h};
         list.rounded_rect(box, 16.0f, accent.with_alpha(0.12f));
         list.rounded_rect({box.x, box.y + 14.0f, 4.0f, box.h - 28.0f}, 2.0f, accent);
@@ -2543,10 +2562,11 @@ class FilesPage final : public Page
 
     Dialog dialog_ = kNone;
     FsEntry menu_entry_;
-    std::vector<FsEntry> menu_targets_;   // what the entry menu was opened for (copies: the rows may move under it)
+    std::vector<FsEntry>
+        menu_targets_; // what the entry menu was opened for (copies: the rows may move under it)
     std::vector<std::string> menu_paths_; // ... and their paths as they were then
-    std::string clip_root_;               // the folder open when something was cut or copied (its drive may go)
-    bool search_sent_ = false;            // a search was asked of the console and has not answered yet
+    std::string clip_root_; // the folder open when something was cut or copied (its drive may go)
+    bool search_sent_ = false; // a search was asked of the console and has not answered yet
     int name_mode_ = kNewFolder;
     std::string name_;
     std::string name_error_;

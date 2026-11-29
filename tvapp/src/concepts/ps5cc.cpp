@@ -68,8 +68,8 @@ using ps5cc::kWarning;
 constexpr int kTargetMin = 50;
 constexpr int kTargetMax = 91;
 constexpr float kApplyDelay = 0.6f;
-constexpr float kSwitchWaitSeconds =
-    30.0f; // a game asked to close is gone in seconds; past this the start is dropped
+// a game asked to close is gone in seconds; past this the start is dropped
+constexpr float kSwitchWaitSeconds = 30.0f;
 constexpr int kChartPoints = 25; // one every 5 s: two minutes
 constexpr float kChartStep = 5.0f;
 constexpr float kPi = 3.14159265f;
@@ -788,7 +788,8 @@ class Ps5cc final : public app::Concept
         frame.backdrop.time = clock_;
         const ps5cc::Page *page = current_page();
         frame.glass = sheet_.visible() || link_dialog_.visible() || tools_.visible() ||
-                      extras_.visible() || history_ask_.is_open() || (page != nullptr && page->modal());
+                      extras_.visible() || history_ask_.is_open() ||
+                      (page != nullptr && page->modal());
 
         ui::Canvas canvas{frame.scene, context_.fonts, 0, clock_};
         draw_area_picture(canvas);
@@ -1351,7 +1352,8 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
             {0.9f, 0, Direction::none, "spielstaende-zip-abgelehnt"},
-            // its menu offers only "ZIP-Datei löschen": closed here, else the next tab press goes to the menu
+            // its menu offers only "ZIP-Datei löschen": closed here, else the next tab press goes
+            // to the menu
             {0.3f, action_bit(Action::back)},
             // Spiele → Pakete: the list, an install started with ✕, one more into the queue with □,
             // the △ menu.
@@ -1414,8 +1416,8 @@ class Ps5cc final : public app::Concept
             {0.4f, action_bit(Action::north)},
             {0.7f, 0, Direction::none, "fpkg-mehr"},
             {0.3f, action_bit(Action::back)},
-            // Kraken Mount 0.4.2: the fourth game is an image ("Abbild (exfat)"); its Quelle and the
-            // delete question name the image file, not Kraken Mount's mount of it
+            // Kraken Mount 0.4.2: the fourth game is an image ("Abbild (exfat)"); its Quelle and
+            // the delete question name the image file, not Kraken Mount's mount of it
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
@@ -1480,8 +1482,8 @@ class Ps5cc final : public app::Concept
             {0.8f, 0, Direction::none, "ausschalten"},
             {0.5f, action_bit(Action::page_next)},
             {0.9f, 0, Direction::none, "dateien"},
-            // the games of folders named after a title ID (25.11.2026): usb0, then homebrew, the focus on
-            // PPSA01325; O twice back to Orte (the focus on usb0)
+            // the games of folders named after a title ID (25.11.2026): usb0, then homebrew, the
+            // focus on PPSA01325; O twice back to Orte (the focus on usb0)
             {0.3f, action_bit(Action::confirm)},
             {0.9f},
             {0.15f, 0, Direction::down},
@@ -1721,7 +1723,8 @@ class Ps5cc final : public app::Concept
             {0.3f, action_bit(Action::back)},
             {0.5f, action_bit(Action::page_next)},
             {1.0f, 0, Direction::none, "system"},
-            // System → Konsole: the serial number, shortened first, then whole with X, then shortened again
+            // System → Konsole: the serial number, shortened first, then whole with X, then
+            // shortened again
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.7f, 0, Direction::none, "system-seriennummer"},
@@ -1863,7 +1866,8 @@ class Ps5cc final : public app::Concept
         // must (29.10.2026)
         ps5cc::style_subtabs(games_tabs_, theme_, static_cast<int>(tabs.size()));
         games_tabs_.style.width = ui::TabWidth::fit;
-        // in a longer language the row is cut: a tab cut in half ("Copies de s") is left out, R2 says there is more
+        // in a longer language the row is cut: a tab cut in half ("Copies de s") is left out, R2
+        // says there is more
         games_tabs_.style.whole_only = true;
         games_tabs_.set_bounds(
             {kLeftX + 56.0f, ps5cc::kTabY, 1824.0f - kLeftX - 112.0f, ps5cc::kTabH});
@@ -1888,7 +1892,8 @@ class Ps5cc final : public app::Concept
     }
 
     // The tile carries an older app than the one running: copied the new ELF but not the new tile.
-    // Its pages then lack what the app can do (a user missed the file search in 1.96.0, 25.11.2026).
+    // Its pages then lack what the app can do (a user missed the file search
+    // in 1.96.0, 25.11.2026).
     bool tile_older() const
     {
         return !data_.tile_version.empty() && !data_.app_version.empty() &&
@@ -2651,8 +2656,9 @@ class Ps5cc final : public app::Concept
             }
             return;
         }
-        // X: the history of the jobs emptied, as with the browser's button - after the question that says how much goes (review of
-        // 21.11.2026: the full-screen app could show the history but not empty it)
+        // X: the history of the jobs emptied, as with the browser's button - after the question
+        // that says how much goes (review of 21.11.2026: the full-screen app could show the history
+        // but not empty it)
         if (input.is_pressed(Action::confirm))
         {
             if (data_.history.empty())
@@ -2661,8 +2667,10 @@ class Ps5cc final : public app::Concept
                 return;
             }
             const std::size_t n = data_.history.size();
-            history_ask_.open("Verlauf leeren?", {n == 1 ? std::string("1 Eintrag") : std::to_string(n) + " Einträge"},
-                              {"Aufträge, die gerade laufen, bleiben."}, feedback, "Aus dem Verlauf der Aufträge wird gelöscht:");
+            history_ask_.open("Verlauf leeren?",
+                              {n == 1 ? std::string("1 Eintrag") : std::to_string(n) + " Einträge"},
+                              {"Aufträge, die gerade laufen, bleiben."}, feedback,
+                              "Aus dem Verlauf der Aufträge wird gelöscht:");
             return;
         }
         // △ on the conversion's card: its queue (several games one after the other)

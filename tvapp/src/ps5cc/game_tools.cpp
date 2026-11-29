@@ -42,8 +42,8 @@ enum Row
     kRowOrigFolder, // ... and the folder on it
     kRowEngine,
     kRowGuide,
-    kRowPack,        // packing the game while an exFAT or ffpkg image is written: no / LZ4 / zstd
-    kRowPackLevel,   // ... its level
+    kRowPack,      // packing the game while an exFAT or ffpkg image is written: no / LZ4 / zstd
+    kRowPackLevel, // ... its level
     kRowStart,
     kRowCancel, // the delete question's "Abbrechen", where its focus opens
     kRowInfo = 20,
@@ -116,9 +116,9 @@ const char *level_short(int level)
 }
 
 // What decides which kinds of target the row "Ziel" offers (28.11.2026). An FPKG is not for
-// ShadowMountPlus, a PS4 game is not for Kraken Mount; an older app on the console does not know the
-// kind "kraken" (its plan names no such target): then B is not there, and an FPKG goes through A as it
-// did (to that app's FPKG-Games).
+// ShadowMountPlus, a PS4 game is not for Kraken Mount; an older app on the console does not know
+// the kind "kraken" (its plan names no such target): then B is not there, and an FPKG goes through
+// A as it did (to that app's FPKG-Games).
 struct ModeRules
 {
     bool fpkg = false;
@@ -167,8 +167,9 @@ const char *mode_label(int mode)
     }
 }
 
-// The row "Ziel" lists "bitte wählen", then the kinds that fit, in kModeOrder: a kind that does not fit
-// is not there at all (a row that jumped back made the ones behind it unreachable going forward).
+// The row "Ziel" lists "bitte wählen", then the kinds that fit, in kModeOrder: a kind that does not
+// fit is not there at all (a row that jumped back made the ones behind it unreachable going
+// forward).
 std::vector<std::string> mode_choices(const ModeRules &r)
 {
     std::vector<std::string> out = {"bitte wählen"};
@@ -206,8 +207,8 @@ int choice_of_mode(int mode, const ModeRules &r)
 }
 
 // The kind after the format or the plan changed: one that no longer fits is given up; an FPKG takes
-// Kraken Mount's folder from the start (ShadowMountPlus does not mount a .pkg), the person can still
-// pick the backup.
+// Kraken Mount's folder from the start (ShadowMountPlus does not mount a .pkg), the person can
+// still pick the backup.
 int settled_mode(int mode, const ModeRules &r)
 {
     if (mode >= 0 && !mode_fits(mode, r))
@@ -229,10 +230,11 @@ std::string mode_text(int mode, const ModeRules &r)
                        "PS4-Spiele."
                      : "Ordner homebrew: ShadowMountPlus bindet es ein.";
     case kModeKraken:
-        return r.fpkg ? "Ordner Kraken-Games: Kraken Mount meldet es an. ShadowMountPlus bindet "
-                        "kein FPKG ein."
-                      : "Ordner Kraken-Games: Kraken Mount meldet es an, ShadowMountPlus sucht dort "
-                        "nicht.";
+        return r.fpkg
+                   ? "Ordner Kraken-Games: Kraken Mount meldet es an. ShadowMountPlus bindet "
+                     "kein FPKG ein."
+                   : "Ordner Kraken-Games: Kraken Mount meldet es an, ShadowMountPlus sucht dort "
+                     "nicht.";
     case kModeBackup:
         return "Ordner PS5-Sicherung/Spiele: nur aufbewahrt.";
     default:
@@ -271,10 +273,9 @@ const char *pack_text(int pack)
     switch (pack)
     {
     case kPackLz4:
-        // AMPR EMU NG only: Dump Forge 0.6.0 no longer carries the original APR-EMU (the choice of the
-        // runtime is gone, 26.11.2026)
-        // short enough for the row's one line: the long sentence of the web page was cut off before
-        // "AMPR EMU NG" (audit 26.11.2026)
+        // AMPR EMU NG only: Dump Forge 0.6.0 no longer carries the original APR-EMU (the choice of
+        // the runtime is gone, 26.11.2026) short enough for the row's one line: the long sentence
+        // of the web page was cut off before "AMPR EMU NG" (audit 26.11.2026)
         return "LZ4-Packs beim Schreiben; AMPR EMU NG kommt ins Spiel.";
     case kPackZstd:
         return "zstd-Packs beim Schreiben; AMPR EMU NG kommt ins Spiel (nur sie liest zstd).";
@@ -709,7 +710,8 @@ void GameTools::build_form(int keep_focus)
     op_index_.clear();
     if (!plan_.ok)
         return;
-    // FPKG as the first or only format, a plan that came anew: the kind is settled before the row shows it
+    // FPKG as the first or only format, a plan that came anew: the kind is settled before the row
+    // shows it
     choice_.mode = settled_mode(choice_.mode, rules_of(tool_, plan_, choice_));
     const auto add_drives = [this](const char *header)
     {
@@ -1282,7 +1284,8 @@ void GameTools::handle(const InputFrame &input, ui::Feedback &feedback)
     if (event == ui::Event::changed)
     {
         if (id == kRowMode)
-            choice_.mode = mode_of_choice(form_.choice_index(kRowMode), rules_of(tool_, plan_, choice_));
+            choice_.mode =
+                mode_of_choice(form_.choice_index(kRowMode), rules_of(tool_, plan_, choice_));
         else if (id == kRowOp)
         {
             const bool had_pack_rows = pack_rows(plan_, choice_.op);
@@ -1294,10 +1297,12 @@ void GameTools::handle(const InputFrame &input, ui::Feedback &feedback)
             if (ui::FormRow *row = form_.row(kRowOp))
                 row->description =
                     choice_.op >= 0 ? op_text(plan_, choice_.op, choice_.level) : std::string();
-            // The row "Ziel" lists other kinds for an FPKG (no ShadowMountPlus), and the rows of packing
-            // stand under exFAT and ffpkg only: the form is built anew where either changes, with the
-            // focus on the format (build_form settles the kind: an FPKG takes Kraken-Games).
-            if (pack_rows(plan_, choice_.op) != had_pack_rows || (choice_.op == kOpFpkg) != was_fpkg)
+            // The row "Ziel" lists other kinds for an FPKG (no ShadowMountPlus), and the rows of
+            // packing stand under exFAT and ffpkg only: the form is built anew where either
+            // changes, with the focus on the format (build_form settles the kind: an FPKG takes
+            // Kraken-Games).
+            if (pack_rows(plan_, choice_.op) != had_pack_rows ||
+                (choice_.op == kOpFpkg) != was_fpkg)
                 build_form(kRowOp);
         }
         else if (id == kRowPack)
@@ -1335,8 +1340,8 @@ void GameTools::handle(const InputFrame &input, ui::Feedback &feedback)
             choice_.ampr = form_.toggle_value(kRowAmpr);
         else if (id == kRowVerify)
         {
-            choice_.quick =
-                form_.choice_index(kRowVerify) == 1; // the row's words follow in refresh()
+            // the row's words follow in refresh()
+            choice_.quick = form_.choice_index(kRowVerify) == 1;
         }
         else if (id == kRowDeleteSource)
             choice_.delete_source = form_.toggle_value(kRowDeleteSource);
@@ -1564,7 +1569,7 @@ std::string GameTools::queue_line(const QueueItem &item) const
         }
         return what;
     }
-    if (item.state == "done")                  /* whole sentences, as the dictionaries know them */
+    if (item.state == "done") /* whole sentences, as the dictionaries know them */
     {
         if (item.output_bytes <= 0)
             return "Fertig und geprüft.";
@@ -1863,15 +1868,16 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
             // Kraken Mount's list of folders was changed on its own page and does not name this one
             const std::string::size_type cut = dest->path.rfind('/');
             para("Kraken Mount sucht in " + dest->path.substr(0, cut) + " nicht.", kWarning, 2);
-            para(dest->config_old
-                     ? "Kraken Mount einmal aus- und wieder einschalten (Reiter KrakenMount): Die "
-                       "App benennt den Ordner FPKG-Games dann in Kraken-Games um und stellt seine "
-                       "Suchordner um. Läuft dabei ein Spiel oder ein Auftrag, oder hält Kraken "
-                       "Mount noch ein Abbild aus FPKG-Games, wartet sie damit; im zweiten Fall bis "
-                       "nach einem Neustart der Konsole."
-                     : "Den Ordner auf der Seite von Kraken Mount (Port 8097) bei den Suchordnern "
-                       "eintragen, sonst meldet es das Spiel nicht an.",
-                 kWarning, 6);
+            para(
+                dest->config_old
+                    ? "Kraken Mount einmal aus- und wieder einschalten (Reiter KrakenMount): Die "
+                      "App benennt den Ordner FPKG-Games dann in Kraken-Games um und stellt seine "
+                      "Suchordner um. Läuft dabei ein Spiel oder ein Auftrag, oder hält Kraken "
+                      "Mount noch ein Abbild aus FPKG-Games, wartet sie damit; im zweiten Fall bis "
+                      "nach einem Neustart der Konsole."
+                    : "Den Ordner auf der Seite von Kraken Mount (Port 8097) bei den Suchordnern "
+                      "eintragen, sonst meldet es das Spiel nicht an.",
+                kWarning, 6);
         }
         if (choice_.mode == kModeKraken && (!orig_side || choice_.orig == kOrigKeep))
             para("Das Original und das Ergebnis haben beide die Titel-ID " + plan_.id +
@@ -2145,11 +2151,11 @@ float GameTools::draw_checks(ui::Canvas &canvas, float x, float y, float width) 
     if (check_key_.empty() || check_pending_ || (!check_.ok && check_.error.empty()))
     {
         // wrapped: unwrapped, a longer language ran out of the dialog (fr, ru)
-        const float next = draw_paragraph(canvas,
-                                          check_key_.empty()
-                                              ? "Wähle Format, Art und Ziel, dann erscheint die Prüfung."
-                                              : "Die Prüfung läuft …",
-                                          x, y, width, 20.0f, kMuted, 2);
+        const float next = draw_paragraph(
+            canvas,
+            check_key_.empty() ? "Wähle Format, Art und Ziel, dann erscheint die Prüfung."
+                               : "Die Prüfung läuft …",
+            x, y, width, 20.0f, kMuted, 2);
         return std::max(y + 40.0f, next);
     }
     if (!check_.ok)
