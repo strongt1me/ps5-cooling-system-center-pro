@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.0.0 – 29.11.2026
 
 ### Weitere Funde beim Erledigen der offenen Punkte (Wunsch des Users „mach was dir noch aufgefallen ist“, 29.11.2026)
 - **Anführungszeichen je Sprache (Browser und Vollbild):** Ein Name, den der Code zwischen deutsche Anführungszeichen „…“ setzt, behielt sie in jeder Sprache („Проверить образ · „ASTRO BOT““, die Löschfrage). Beide Übersetzer setzen übrig gebliebene Paare jetzt so, wie das Wörterbuch der Sprache schreibt: “…” (en), «…» (es, it, ru), « … » (fr), ”…” (sv). Test im Vollbild-Übersetzer.

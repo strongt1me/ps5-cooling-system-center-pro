@@ -297,8 +297,8 @@ class MockSource final : public Source
         fill_logs();
         refresh_status();
         data_.console_language = 4; // German, as the owner's console
-        data_.app_version = "1.99.0";
-        data_.tile_version = "1.99.0";
+        data_.app_version = "2.0.0";
+        data_.tile_version = "2.0.0";
         load_language();
     }
 

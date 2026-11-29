@@ -1,34 +1,35 @@
-# PS5 Cooling & System Center – Pro v1.99.0
+# PS5 Cooling & System Center – Pro v2.0.0
 
 ## Highlights
-- **Kraken Mount spielt die Spiele von ShadowMountPlus, solange ShadowMountPlus nicht läuft.** Ist ShadowMountPlus nicht geladen (zum Beispiel nach einem Neustart), gibt die App Kraken Mount nach einer Minute die Ordner, die ShadowMountPlus durchsucht: `homebrew` und `etaHEN/games` (intern und auf jedem Laufwerk) sowie den Hauptordner jedes Laufwerks. Kraken Mount meldet die Spiele dort an und spielt sie: Ordner, Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`, `.ffpfsc`) und `.pkg`-Dateien. Startet ShadowMountPlus, gibt die App die Ordner nach wenigen Sekunden zurück; Kraken Mount gibt seine Einhängungen und Abbilder selbst frei.
-- **Ein Lämpchen im Reiter KrakenMount** (Browser und Vollbild) zeigt auf einen Blick, was gilt: grün und pulsierend = Kraken Mount hat die Ordner, gelb blinkend = es übernimmt sie gleich oder gibt sie gerade zurück, blau = ShadowMountPlus hat sie, grau = von Hand geänderte Ordnerliste.
-- **„Löschen“ in der Spieleliste löscht ein Spiel von Kraken Mount jetzt wirklich.** Es lief als installiertes Spiel: Die Konsole entfernte nur die Kachel, die Daten blieben, und Kraken Mount meldete das Spiel beim nächsten Suchlauf wieder an. Jetzt löscht Kraken Mount es selbst (aushängen, Daten, Kachel, Zwischenspeicher, Prüfsummen-Datei).
+- **Profilvorschläge je Spiel.** Die App lernt Spiel für Spiel, wie sich diese Konsole verhält – ohne Modell, mit nachprüfbarer Statistik. Je Sitzung in der Automatik misst sie die Zeit 1 °C oder mehr über dem Ziel, die Sprünge des Lüfters um mindestens 10 Prozentpunkte und die geltende Einstellung. Ab drei Sitzungen von mindestens 10 Minuten schlägt sie **Kühl** vor, wenn das Spiel 20 % der Zeit oder mehr über dem Ziel liegt (oder die Temperaturwarnung kam), sonst **Leise**, wenn der Lüfter 20-mal pro Stunde oder öfter springt. Jeder Vorschlag nennt seinen Grund aus den Messwerten, mit *Übernehmen* (legt das Spielprofil an) und *Ausblenden*. Die App schaltet nie selbst um. Browser: Kühlung → „Profile pro Spiel“; Vollbild: Kühlung → Einstellungen → Spielprofile.
+- **Was ein gespeichertes Spielprofil bewirkt:** ab zwei Sitzungen mit dem Profil vorher → nachher (Zeit über dem Ziel, Lüftersprünge, typische Höchsttemperatur, Lüfter im Mittel), Verbesserungen grün.
+- **Spielzeit** nennt für jede Sitzung ab 5 Minuten die Zeit über dem Ziel und die Lüftersprünge (Browser und Vollbild).
 
 ## Neu
-- Für das Umschalten muss Kraken Mount nicht neu starten. Jeder Start von Kraken Mount durch die App beginnt ohne die Ordner von ShadowMountPlus, damit ein ShadowMountPlus aus dem Autostart beim Einschalten der Konsole Zeit hat. Eine auf der Seite von Kraken Mount von Hand geänderte Ordnerliste bleibt unberührt.
-- ShadowMountPlus gilt als laufend, wenn sein Prozess läuft oder es in der letzten Minute auf seinem Port geantwortet hat. Klappt das Umstellen einmal nicht, versucht die App es nach 5 s wieder.
-- Solange Kraken Mount die Ordner hat, zeigt die Spieleliste bei diesen Spielen den echten Pfad und das Format (keine toten `/mnt/shadowmnt`-Pfade mehr); Kopieren und Konvertieren gehen. Die eigenen Kacheln der App stehen nie im Reiter KrakenMount.
-- „Original danach“: Löschen läuft über Kraken Mount, wenn es das Original spielt; Verschieben eines solchen Originals wird gleich abgelehnt. `Kraken-Games` ist kein Ziel mehr für das Verschieben eines Originals.
-- „Abbild beiseitelegen“ wird abgelehnt, solange Kraken Mount das Abbild eingehängt hat. Der Reiter Pakete nennt den echten Grund, wenn Kraken Mount eine `.pkg` ohne Installation spielt. Die Doppelt-Warnung zählt die Übergabe zwischen beiden nicht als Konflikt.
-- Ablehnungen beim Löschen nennen den richtigen Grund: Kraken Mount aus, beschäftigt oder das Spiel noch nicht in seiner Liste. Lange Pfade werden nicht mehr gekürzt.
-- Übersetzungen in sechs Sprachen, Handbuch in sieben Sprachen.
-- **Handbuch und FAQ kürzer** in allen sieben Sprachen (rund 40 % kürzer, 45 statt 62 Fragen), gegen den Code geprüft; `docs/HANDBUCH.md` neu gegliedert und halb so lang; READMEs, LIESMICH und Entwickler-Dokumente aktuell.
-- **Credits** (Browser und Vollbild): ps5-app-dumper (Echo Stretch und slopmaster33), idlesauce (ps5-self-pager), Daniel Nylander (schwedische Übersetzung), OffAct, np-fake-signin, Dump Forge, PS4FFPFSC und Transmission ergänzt.
+- Ein Spielprofil entfernen fragt jetzt zuerst (Browser und Vollbild) und nennt Spiel, Ziel und Betriebsart.
+- Namen in Kyrillisch, Griechisch, Polnisch/Tschechisch oder Japanisch/Chinesisch/Koreanisch bekommen richtige Initialen auf Spielkarten, Paketen und Payload-Kacheln.
+- Anführungszeichen richten sich nach der Sprache, auch um Spielnamen: “…” auf Englisch, «…» auf Russisch, Spanisch und Italienisch, « … » auf Französisch, ”…” auf Schwedisch.
+- Vollbild-App: Die Zeile zum Original auf der Auftragskarte ist kurz und behält den Ordner („Original verschoben → /mnt/ext0/PS5-Sicherung/Spiele“); eine Ablehnung oder ein Fehler behält den vollständigen Grund der App.
+- Kürzere russische Texte in der Vollbild-App, wo sie abgeschnitten waren; zwei Meldungen des Spielwechsels sind jetzt in allen Sprachen übersetzt.
+- Helles Design der Weboberfläche: Wirkungswerte, Hauptknöpfe und gedämpfter Text sind lesbar.
+
+## Fehlerbehebungen
+- Sitzungen mit Spielprofil wären fast nie gezählt worden: Beim Wechsel ins Spiel las die Spielzeit oft noch die Momentaufnahme der Regelung von vorher (ohne Spielprofil) und hielt das für einen Einstellungswechsel. Vor dieser ersten Veröffentlichung der Funktion gefunden und behoben; 67 Prüfungen decken die Auswertung ab.
+- Browser: „Aktuelle Einstellung merken“ blieb nach einem Spielwechsel beim alten Spiel; am Handy rutschte „Auswerfen“ im Dateimanager neben das falsche Laufwerk; die Legende des Verlaufs und die Tabellen des Handbuchs ließen die Seite seitlich scrollen; „-1 °C“ und „In 0 von 3 Sitzungen“ bei fehlenden Werten; „undefined“ in einem Löschplan; 16 Texte waren nicht übersetzt.
+- Vollbild: Auf der Zeile des laufenden Spiels (Spielzeit) stand „Alle anzeigen“, die Leertaste hieß „Empty“, an der Seriennummer fehlte der Hinweis, und die Einstellungen laden Spielprofile und Vorschläge jetzt sofort beim Öffnen.
+- API: `GET /api/v1/library/orig/check` prüfte bei einem zu langen Ziel still einen gekürzten Pfad; jetzt abgelehnt wie bei POST.
 
 ## Hinweise
-- **An der Konsole erprobt:**
-  - An der Pro nach einem Neustart ohne ShadowMountPlus: Umschalten nach 60 s, 14 Spiele bereit ohne Konflikte, Spiele über Kraken Mount gestartet, Spieleliste mit echten Pfaden, Rückgabe an ShadowMountPlus in 2 s.
-  - Mit einer 6-GB-Testkopie: Verschieben vor dem Start abgelehnt, Original nach dem Konvertieren über Kraken Mount gelöscht, „Abbild beiseitelegen“ abgelehnt, Kopie über die Spieleliste gelöscht.
-  - An der Slim: Löschen über Kraken Mount (Testkopie 1,74 GB).
-- **Am PC geprüft:** 47 Host-Tests mit Lüfter-Simulation, 396 Tests der Vollbild-App.
-- Eine `.pkg` im Hauptordner eines Laufwerks spielt Kraken Mount ohne Installation, solange ShadowMountPlus nicht läuft; soll sie auch mit ShadowMountPlus spielbar bleiben, gehört sie nach `Kraken-Games`.
-- Die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein). Danach eine offene Weboberfläche einmal neu laden.
+- **An der Konsole:** Slim und Pro laufen mit diesem Stand (gesendet und per SHA-256 geprüft); die Vorschläge antworten dort. Die Vorschläge selbst brauchen erst echte Spielsitzungen – drei Sitzungen von mindestens 10 Minuten je Spiel.
+- **Am PC getestet:** 48 Host-Tests mit der Lüfter-Simulation, 401 Tests der Vollbild-App, Fuzzing der Sitzungsdatei und der Auswertung ohne Fund und eine Prüfung der ELF und beider Kacheln auf private Daten.
+- Die Schwellen (3 Sitzungen, 10 Minuten, 20 % über dem Ziel, 20 Sprünge pro Stunde) sind Startwerte.
+- Eine ältere Fassung der App überspringt die neuen Sitzungszeilen nur in ihrer Spielzeit-Anzeige; nichts geht verloren.
+- Die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein). Danach eine offene Webseite einmal neu laden.
 
 ## Downloads
 | Datei | Wofür |
 |---|---|
-| `PS5_Cooling_System_Center_v1.99.0.elf` | Das Hauptprogramm (an Port 9021 senden) |
+| `PS5_Cooling_System_Center_v2.0.0.elf` | Das Hauptprogramm (an Port 9021 senden) |
 | `FAKE86921.zip` | Vollbild-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `FAKE86922.zip` | Browser-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `LIESMICH.txt` | Anleitung |
@@ -37,4 +38,4 @@
 ## Danke
 An alle, deren Arbeit in der App steckt oder sie möglich macht – die vollständige Liste steht in der App unter „Credits“ bzw. Profil → Danke. Besonders **quer3q** für Kraken Mount, Dump Forge und AMPR EMU NG, **drakmor** für ShadowMountPlus, **abcde6543** für PS5-NTFS-BROWSER, **gasb07** für PS4Mount, **itsPLK** für den Payload Manager und den Payload-Spiegel sowie **John Törnblom** und allen Beteiligten am PS5-Payload-SDK.
 
-**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v1.98.0...v1.99.0
+**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v1.99.0...v2.0.0
