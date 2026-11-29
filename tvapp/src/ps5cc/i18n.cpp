@@ -683,7 +683,62 @@ std::string Translator::translate(std::string_view text)
         out.push_back('\n');
         from = nl + 1;
     }
-    return changed ? out : std::string(text);
+    return localize_quotes(lang_, changed ? out : std::string(text));
+}
+
+std::string localize_quotes(const std::string &lang, std::string_view text)
+{
+    constexpr std::string_view kOpen = "\xE2\x80\x9E";  // „
+    constexpr std::string_view kClose = "\xE2\x80\x9C"; // “
+    struct Marks
+    {
+        std::string_view lang, open, close;
+    };
+    static constexpr Marks kMarks[] = {
+        {"en", "\xE2\x80\x9C", "\xE2\x80\x9D"}, // “ ”
+        {"es", "\xC2\xAB", "\xC2\xBB"},         // « »
+        {"it", "\xC2\xAB", "\xC2\xBB"},         // « »
+        {"ru", "\xC2\xAB", "\xC2\xBB"},         // « »
+        {"fr", "\xC2\xAB ", " \xC2\xBB"},       // « … », spaced as in the dictionary
+        {"sv", "\xE2\x80\x9D", "\xE2\x80\x9D"}, // ” ”
+    };
+    std::string_view open, close;
+    for (const Marks &m : kMarks)
+    {
+        if (m.lang == lang)
+        {
+            open = m.open;
+            close = m.close;
+        }
+    }
+    if (open.empty())
+        return std::string(text);
+    std::string out;
+    std::size_t from = 0;
+    for (;;)
+    {
+        const std::size_t a = text.find(kOpen, from);
+        if (a == std::string_view::npos)
+            break;
+        const std::size_t b = text.find(kClose, a + kOpen.size());
+        const std::size_t next = text.find(kOpen, a + kOpen.size());
+        if (b == std::string_view::npos || (next != std::string_view::npos && next < b))
+        {
+            // no pair: this opening mark stays as it is
+            out += text.substr(from, a + kOpen.size() - from);
+            from = a + kOpen.size();
+            continue;
+        }
+        out += text.substr(from, a - from);
+        out += open;
+        out += text.substr(a + kOpen.size(), b - a - kOpen.size());
+        out += close;
+        from = b + kClose.size();
+    }
+    if (from == 0)
+        return std::string(text);
+    out += text.substr(from);
+    return out;
 }
 
 std::string_view Translator::apply(std::string_view text)

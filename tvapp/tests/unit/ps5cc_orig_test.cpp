@@ -448,7 +448,7 @@ TEST(Ps5ccOrig, TheDeleteQuestionNamesWhatGoes)
 
 constexpr const char *kStatus = R"({"ok":true,"active":true,"items":[
   {"id":"PPSA23000","name":"Double Dragon Revive","kind":"convert","mode":"move","state":"running",
-   "message":"Das Original wird verschoben …","target":"/mnt/usb0/PS5-Sicherung/Spiele","updated_ms":3000},
+   "message":"Das Original wird verschoben …","target":"/mnt/usb0/PS5-Sicherung/Spiele/PPSA23000","updated_ms":3000},
   {"id":"PPSA23000","name":"Double Dragon Revive","kind":"copy","mode":"delete","state":"done",
    "message":"Original gelöscht: 9,4 GB sind frei.","updated_ms":2000},
   {"id":"PPSA01325","name":"ASTRO BOT","kind":"convert","mode":"delete","state":"failed",
@@ -465,7 +465,7 @@ TEST(Ps5ccOrig, TheStatusIsParsedNewestFirstAndKeepsTheOrder)
     ASSERT_EQ(s.items.size(), 4u);
     EXPECT_EQ(s.items[0].kind, "convert");
     EXPECT_EQ(s.items[0].state, "running");
-    EXPECT_EQ(s.items[0].target, "/mnt/usb0/PS5-Sicherung/Spiele");
+    EXPECT_EQ(s.items[0].target, "/mnt/usb0/PS5-Sicherung/Spiele/PPSA23000");
     EXPECT_EQ(s.items[0].updated_ms, 3000);
     EXPECT_EQ(s.items[2].state, "failed");
 
@@ -507,8 +507,25 @@ TEST(Ps5ccOrig, AJobCardFindsItsOwnOriginal)
 TEST(Ps5ccOrig, TheCardShowsTheMessageButNotWhileTheJobStillRunsAndTheEntryWaits)
 {
     const OrigStatus s = hui::ps5cc::parse_orig_status(kStatus);
-    EXPECT_EQ(hui::ps5cc::orig_card_text(s.items[0], false), "Das Original wird verschoben …");
-    EXPECT_EQ(hui::ps5cc::orig_card_text(s.items[0], true), "Das Original wird verschoben …");
+    // running and done in a few words, with the folder; failed keeps the app's sentence
+    EXPECT_EQ(hui::ps5cc::orig_card_text(s.items[0], false),
+              "Original wird verschoben → /mnt/usb0/PS5-Sicherung/Spiele");
+    EXPECT_EQ(hui::ps5cc::orig_card_text(s.items[0], true),
+              "Original wird verschoben → /mnt/usb0/PS5-Sicherung/Spiele");
+    EXPECT_EQ(hui::ps5cc::orig_card_text(s.items[1], false), "Original gelöscht");
+    EXPECT_EQ(hui::ps5cc::orig_card_text(s.items[2], false),
+              "Original nicht gelöscht: Der Ordner ist schreibgeschützt.");
+    hui::ps5cc::OrigItem moved = s.items[0];
+    moved.state = "done";
+    moved.target = "/mnt/usb0/PS5-Sicherung/Spiele/PPSA23000";
+    EXPECT_EQ(hui::ps5cc::orig_card_text(moved, false),
+              "Original verschoben → /mnt/usb0/PS5-Sicherung/Spiele"); // the folder: the name is
+                                                                       // the card's
+    moved.target.clear(); // no place known: the app's sentence
+    EXPECT_EQ(hui::ps5cc::orig_card_text(moved, false), moved.message);
+    hui::ps5cc::OrigItem deleting = s.items[1];
+    deleting.state = "running";
+    EXPECT_EQ(hui::ps5cc::orig_card_text(deleting, true), "Original wird gelöscht …");
     hui::ps5cc::OrigItem waiting = s.items[0];
     waiting.state = "waiting";
     waiting.message = "Das Original wird nach dem Prüfen des Ergebnisses verschoben.";

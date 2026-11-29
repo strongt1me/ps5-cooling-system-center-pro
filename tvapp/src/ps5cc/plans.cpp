@@ -1288,6 +1288,31 @@ std::string orig_card_text(const OrigItem &item, bool job_active)
 {
     if (item.message.empty() || (job_active && item.state == "waiting"))
         return {};
+    // The card has one line and names the game in its title row already: what is being done or
+    // done with the original in a few words, with the place (the app's sentence repeated the name
+    // and lost the place at the end: "… liegt jetzt in /mnt/ext0/PS5-Sich…", review of 28.11.2026).
+    // Waiting, refused or failed keeps the app's words: there the reason is the point.
+    const bool move = item.mode == "move";
+    const std::string arrow = " \xE2\x86\x92 ";
+    // the folder it goes to: the app's target is the full path, ending in the original's own name
+    std::string where = item.target;
+    const std::size_t slash = where.rfind('/');
+    if (slash != std::string::npos && slash > 0)
+        where.resize(slash);
+    if (item.state == "done")
+    {
+        if (!move)
+            return "Original gelöscht";
+        if (!where.empty())
+            return "Original verschoben" + arrow + where;
+    }
+    if (item.state == "running")
+    {
+        if (!move)
+            return "Original wird gelöscht \xE2\x80\xA6";
+        return where.empty() ? "Original wird verschoben \xE2\x80\xA6"
+                             : "Original wird verschoben" + arrow + where;
+    }
     return item.message;
 }
 

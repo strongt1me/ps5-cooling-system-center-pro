@@ -2613,9 +2613,9 @@
       }).join("");
       return `<h4 class="pl-drive">${PL_SVG.usb}<span>${esc(u.label)}</span><code>${esc(u.mount)}</code></h4>`
         + (items.length ? `<div class="pl-grid">${cards}</div>`
-          : `<p class="muted">Keine .elf-Dateien im Hauptverzeichnis oder im Ordner „payloads".</p>`);
+          : `<p class="muted">Keine .elf-Dateien im Hauptverzeichnis oder im Ordner „payloads“.</p>`);
     }).join("")
-      : `<p class="muted">Kein USB-Speicher gefunden. Stick einstecken und „Aktualisieren" drücken.</p>`;
+      : `<p class="muted">Kein USB-Speicher gefunden. Stick einstecken und „Aktualisieren“ drücken.</p>`;
 
     $$("#pl-stored [data-pl-del]").forEach((b) =>
       oneClick(b, async () => {
@@ -2623,7 +2623,7 @@
                                 notes: [`Ordner: ${PL_OWN_DIR}`] }))) return;
         try {
           await plPost("delete", { name: b.dataset.name });
-          toast(`„${b.dataset.name}" gelöscht.`);
+          toast(`„${b.dataset.name}“ gelöscht.`);
           await loadPayloadFiles(true);
         } catch (e) { toast(e.message, "error"); }
       }));
@@ -2824,7 +2824,7 @@
     try {
       const r = await plPost("start", plBody(b), 70000);
       const first = String(r.output || "").split("\n").map((x) => x.trim()).filter(Boolean)[0];
-      toast(`„${b.dataset.name}" gesendet (${plSize(r.bytes)}).${first ? ` Antwort: ${first.slice(0, 120)}` : ""}`);
+      toast(`„${b.dataset.name}“ gesendet (${plSize(r.bytes)}).${first ? ` Antwort: ${first.slice(0, 120)}` : ""}`);
       /* Ein Payload, das dauerhaft läuft, steht gleich in der Liste oben. */
       setTimeout(() => loadPayloads(), 1500);
       setTimeout(() => loadPayloads(), 5000);
@@ -2844,7 +2844,7 @@
     b.textContent = "Wird kopiert …";
     try {
       const r = await plPost("copy", plBody(b), 130000);
-      toast(`„${b.dataset.name}" liegt jetzt im internen Speicher (${plSize(r.bytes)}).`);
+      toast(`„${b.dataset.name}“ liegt jetzt im internen Speicher (${plSize(r.bytes)}).`);
       await loadPayloadFiles(true);
     } catch (e) {
       toast(e.message, "error");
@@ -3682,7 +3682,7 @@
     const firstActive = accounts.find((a) => a.active);
     if (noteA) {
       if (firstActive)
-        noteA.textContent = `Aktiv: Konto „${firstActive.name}" (Platz ${firstActive.slot})`;
+        noteA.textContent = `Aktiv: Konto „${firstActive.name}“ (Platz ${firstActive.slot})`;
       else
         noteA.textContent = "Kein Offline-Konto aktiv.";
       noteA.classList.toggle("acc-active", !!firstActive);
@@ -4859,7 +4859,7 @@
        über genau dieses Netzwerk ausgeliefert wurde — und der Schalter, der
        es beheben würde, war nirgends erwähnt. */
     const probeHint = `<p class="muted">Abfrage ist ausgeschaltet — einschalten
-      unter „Zusatzabfragen" im Reiter Einstellungen.</p>`;
+      unter „Zusatzabfragen“ im Reiter Einstellungen.</p>`;
 
     const n = sys.network || {};
     if (n.probed === false) $("#net-list").innerHTML = probeHint;
@@ -4893,7 +4893,7 @@
     const host = $("#risky-list");
     if (!host) return;
     if (!isRiskyProbeEnabled()) {
-      host.innerHTML = `<p class="muted">Abfrage ist ausgeschaltet — einschalten unter „Zusatzabfragen".</p>`;
+      host.innerHTML = `<p class="muted">Abfrage ist ausgeschaltet — einschalten unter „Zusatzabfragen“.</p>`;
       updateRiskyAutoState();
       return;
     }
@@ -4993,7 +4993,7 @@
     if (cpus.length) {
       const sysMask = Number(s.load.system_cpu_mask) || 0;
       html += `<p class="muted mt-12">Logische CPUs — Spiele bekommen elf, das System
-        fünf (mit „System" markiert).</p>`;
+        fünf (mit „System“ markiert).</p>`;
       html += cpus.map((pct, i) =>
         bar(`CPU ${i}${(sysMask >> i) & 1 ? " · System" : ""}`, pct)).join("");
     }

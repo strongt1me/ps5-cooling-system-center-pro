@@ -109,6 +109,12 @@ class Translator final : public gfx::TextFilter
 std::string plural_word(const std::string &lang, std::string_view value,
                         const std::vector<std::string> &forms);
 
+// German quotation marks „…“ left in a text (a name the code put between them, a part no entry
+// took) in the marks of lang, as its dictionary writes them: “…” (en), «…» (es, it, ru), « … »
+// (fr), ”…” (sv). Only pairs that open with „ change: in English “ also opens a quote. (Review of
+// 28.11.2026: Russian read "Проверить образ · „ASTRO BOT“".)
+std::string localize_quotes(const std::string &lang, std::string_view text);
+
 // The language of the console's system setting (locale.language of /api/v1/system) as one of de,
 // en, es, fr, it, ru, sv; any other language reads English.
 std::string console_language(int system_language);

@@ -213,6 +213,17 @@
     return out;
   }
 
+  /* Deutsche Anführungszeichen „…“, die stehen blieben (ein Name, den der Code dazwischen setzt; ein Teil ohne Eintrag),
+     in denen der Sprache, wie sie ihr Wörterbuch schreibt. Nur Paare, die mit „ beginnen: im Englischen öffnet “ selbst
+     ein Zitat. Wie i18n::localize_quotes der Vollbild-App (Prüfrunde 28.11.2026: russisch „Проверить образ · „ASTRO BOT““). */
+  var QUOTES = { en: ["\u201C", "\u201D"], es: ["\u00AB", "\u00BB"], it: ["\u00AB", "\u00BB"], ru: ["\u00AB", "\u00BB"],
+                 fr: ["\u00AB ", " \u00BB"], sv: ["\u201D", "\u201D"] }[lang];
+  var GERMAN_PAIR = /\u201E([^\u201C\u201E]*)\u201C/g;
+  function quotes(s) {
+    if (!QUOTES || s.indexOf("\u201E") < 0) return s;
+    return s.replace(GERMAN_PAIR, function (_, x) { return QUOTES[0] + x + QUOTES[1]; });
+  }
+
   /* der Text eines Knotens oder Attributs: Rand (Leerraum, ein „·“ oder „,“) bleibt, der Kern wird übersetzt */
   var EDGES = /^(\s*(?:[·•,;]\s*)?)([\s\S]*?)(\s*[·,;]?\s*)$/;
   function translateText(s) {
@@ -222,9 +233,10 @@
     var t = lookup(core, 0);
     if (t === null) {
       if (GERMAN.test(core) && misses.size < 4000) misses.set(core, (misses.get(core) || 0) + 1);
-      return null;
+      var q = quotes(s);                          /* nichts gefunden, die Anführungszeichen trotzdem */
+      return q === s ? null : q;
     }
-    return m[1] + t + m[3];
+    return quotes(m[1] + t + m[3]);
   }
 
   function skipEl(el) {

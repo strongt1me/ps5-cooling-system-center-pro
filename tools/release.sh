@@ -266,13 +266,17 @@ for r in readmes:
     work(r, [(re.compile(rb'(img\.shields\.io/badge/[^-/)]+-)\d+\.\d+\.\d+'), rb'\g<1>' + nb),
              (re.compile(rb'(PS5_Cooling_System_Center_v)\d+\.\d+\.\d+(\.elf)'), rb'\g<1>' + nb + rb'\g<2>')], 1)
 work(liesmich, [(re.compile(rb'(?<![\d.])' + re.escape(old.encode()) + rb'(?!\d)'), nb)], 1)
+# the PC preview of the fullscreen app shows the app's version in its header (it read 1.76.6 at 1.99.0)
+import os
+mock = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(header))), "tvapp", "src", "ps5cc", "mock_source.cpp")
+work(mock, [(re.compile(rb'(data_\.(?:app|tile)_version = ")\d+\.\d+\.\d+(")'), rb'\g<1>' + nb + rb'\g<2>')], 2)
 sys.exit(1 if bad else 0)
 PYEOF
 }
 
 if [ -n "$PY" ] && [ -n "$OLD_VERSION" ]; then
   if [ "$DRY" = 1 ]; then
-    dry "würde die Version in $HEADER, ${README_FILES[*]} und $LIESMICH setzen (Zählung nur lesend):"
+    dry "würde die Version in $HEADER, ${README_FILES[*]}, $LIESMICH und der Vollbild-Vorschau (tvapp/src/ps5cc/mock_source.cpp) setzen (Zählung nur lesend):"
     set_versions check || problem "Die Versionsnummer lässt sich in mindestens einer Datei nicht ersetzen (siehe oben)"
   else
     set_versions apply || { echo "FEHLER: Versionsnummer nicht in allen Dateien ersetzbar (siehe oben)" >&2; exit 1; }

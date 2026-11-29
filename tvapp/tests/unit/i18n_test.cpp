@@ -72,7 +72,8 @@ TEST(I18n, ValueNeverSpansASeparator)
     EXPECT_EQ(t.translate("CUSA10001 · Spiel und 2 Zusatzinhalte"),
               "CUSA10001 · Game and 2 add-ons");
     // nor end at one: the delete question's line names a folder, it does not count folders
-    EXPECT_EQ(t.translate("„homebrew“ · Ordner"), "„homebrew“ · Folder");
+    // (the name's quotation marks become English ones, see GermanQuotesTakeTheMarksOfTheLanguage)
+    EXPECT_EQ(t.translate("„homebrew“ · Ordner"), "“homebrew” · Folder");
     EXPECT_EQ(t.translate("3 Ordner"), "3 folder(s)");
     // a value without a separator still matches as before
     EXPECT_EQ(t.translate("12 Min."), "12 min");
@@ -194,6 +195,28 @@ TEST(I18n, AHeaderFindsItsOwnPatternBeforeAGeneralOne)
     EXPECT_EQ(hui::ui::upper("Läuft: Autostart (Schritt 1 von 3)"),
               "RUNNING: AUTOSTART (STEP 1 OF 3)");
     gfx::set_text_filter(nullptr);
+}
+
+// A name the code put between German quotation marks takes those of the language, also where no
+// entry took the text (review of 28.11.2026: "Проверить образ · „ASTRO BOT“").
+TEST(I18n, GermanQuotesTakeTheMarksOfTheLanguage)
+{
+    using hui::ps5cc::i18n::localize_quotes;
+    EXPECT_EQ(localize_quotes("ru", "Проверить образ · „ASTRO BOT“"),
+              "Проверить образ · «ASTRO BOT»");
+    EXPECT_EQ(localize_quotes("en", "„A“ and “B”"), "“A” and “B”"); // an English pair stays
+    EXPECT_EQ(localize_quotes("fr", "„A“ · 2 GB"), "« A » · 2 GB");
+    EXPECT_EQ(localize_quotes("sv", "„A“, „B“"), "”A”, ”B”");
+    EXPECT_EQ(localize_quotes("es", "„A“"), "«A»");
+    EXPECT_EQ(localize_quotes("de", "„A“"), "„A“");
+    // no pair: the mark stays
+    EXPECT_EQ(localize_quotes("ru", "„A ohne Ende"), "„A ohne Ende");
+    EXPECT_EQ(localize_quotes("ru", "„A „B“"), "„A «B»");
+
+    Translator t;
+    t.load("ru", std::vector<Entry>{{"Abbild prüfen", "Проверить образ"}});
+    EXPECT_EQ(t.translate("Abbild prüfen · „ASTRO BOT“"), "Проверить образ · «ASTRO BOT»");
+    EXPECT_EQ(t.translate("„ASTRO BOT“ · 29,1 GB"), "«ASTRO BOT» · 29,1 GB"); // nothing else found
 }
 
 TEST(I18n, ConsoleLanguage)

@@ -297,8 +297,8 @@ class MockSource final : public Source
         fill_logs();
         refresh_status();
         data_.console_language = 4; // German, as the owner's console
-        data_.app_version = "1.76.6";
-        data_.tile_version = "1.76.6";
+        data_.app_version = "1.99.0";
+        data_.tile_version = "1.99.0";
         load_language();
     }
 
@@ -2968,7 +2968,9 @@ class MockSource final : public Source
         m.item.message = after == "delete"
                              ? "Das Original wird nach dem Prüfen des Ergebnisses gelöscht."
                              : "Das Original wird nach dem Prüfen des Ergebnisses verschoben.";
-        m.item.target = after == "move" ? dest : std::string();
+        // as the app: the full path the original goes to, its own name last
+        m.item.target = after == "move" ? dest + "/" + g->path.substr(g->path.find_last_of('/') + 1)
+                                        : std::string();
         m.item.updated_ms = static_cast<std::int64_t>(clock_ * 1000.0f);
         m.bytes = g->size_bytes;
         m.dest = dest;

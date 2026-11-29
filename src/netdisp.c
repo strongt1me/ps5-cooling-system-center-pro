@@ -188,7 +188,7 @@ resolve(void) {
                p_vo_res ? "ja" : "nein", p_vo_mon ? "ja" : "nein");
   else
     PS5TM_INFO("videoout_unavailable",
-               "Bildschirmabfrage nicht verfügbar — die Karte „Bildschirm\" "
+               "Bildschirmabfrage nicht verfügbar — die Karte „Bildschirm“ "
                "bleibt leer. Die Kühlung ist davon nicht betroffen.");
 
   /* Measured on 31.07.2026: this returns 0 on FW 12.00, so its result is not

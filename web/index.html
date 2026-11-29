@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- &amp;, nicht &: In HTML leitet ein nacktes & eine Entity ein. Browser
-         verzeihen es meist, aber „&amp; S…" wäre genau der Fall, in dem es
+         verzeihen es meist, aber „&amp; S…“ wäre genau der Fall, in dem es
          schiefgehen kann. -->
     <title>PS5 Cooling &amp; System Center - Pro</title>
     <link rel="stylesheet" href="/style.css">
@@ -130,8 +130,8 @@
         </div>
         <!-- ══════════════════════ PROFIL ══════════════════════
              Neu am 19.09.2026: alles rund um das Konto an dieser Konsole.
-             Name und Profilbild stammen aus der alten Karte „Benutzerprofil"
-             (System), die Sicherungen aus „Assistent und Integrationen".
+             Name und Profilbild stammen aus der alten Karte „Benutzerprofil“
+             (System), die Sicherungen aus „Assistent und Integrationen“.
              Die IDs sind unverändert, die Verdrahtung in app.js hängt daran. -->
         <section class="page" id="page-profile">
           <article class="card pf-hero">
@@ -198,7 +198,7 @@
                 <p class="note" id="av-note">Das Bild wird hier im Browser in die
                   vier Größen umgerechnet, die die PS5 erwartet, und erst danach
                   zur Konsole geschickt. <b>Vor der ersten Übernahme wird das
-                  bisherige Profilbild gesichert</b> — „Vorheriges zurückholen"
+                  bisherige Profilbild gesichert</b> — „Vorheriges zurückholen“
                   macht die Änderung damit rückgängig. Bis das Startmenü das neue
                   Bild zeigt, kann ein Benutzerwechsel nötig sein.</p>
               </div>
@@ -789,7 +789,7 @@
         </section>
 
         <!-- ══════════════════════ PAYLOADS ══════════════════════
-             Seit 1.46.0 an der Stelle der früheren „Übersicht" (deren Inhalt steht
+             Seit 1.46.0 an der Stelle der früheren „Übersicht“ (deren Inhalt steht
              jetzt auf der Kühlungsseite). Laufende, gespeicherte und auf USB liegende
              Payloads; app.js (loadPayloadsPage) füllt die Listen. -->
         <section class="page" id="page-payloads">
@@ -827,7 +827,7 @@
               <span class="pl-count" id="pl-count-running">–</span>
             </header>
             <div class="pl-grid" id="pl-list"><p class="muted">wird gelesen …</p></div>
-            <p class="pl-note">„Beenden" hält das Programm an und gibt seinen Arbeitsspeicher
+            <p class="pl-note">„Beenden“ hält das Programm an und gibt seinen Arbeitsspeicher
               wieder frei; gestartet wird es erneut aus den Listen darunter. Praktisch vor
               allem dann, wenn diese App versehentlich zweimal gestartet wurde: Beide würden
               sonst gleichzeitig am Lüfter drehen und sich gegenseitig stören.</p>
@@ -881,10 +881,10 @@
             <div id="pl-usb"><p class="muted">wird gelesen …</p></div>
           </section>
 
-          <p class="note pl-help">„Starten" schickt die Datei an den Payload-Lader der Konsole
+          <p class="note pl-help">„Starten“ schickt die Datei an den Payload-Lader der Konsole
             (Port 9021) — genau das, was sonst vom PC aus geschieht, nur ohne PC. Eigene
             Payloads gehören in den Ordner oben (zum Beispiel per FTP hineinkopiert) oder auf
-            einen USB-Stick, dort ins Hauptverzeichnis oder in einen Ordner „payloads". Der
+            einen USB-Stick, dort ins Hauptverzeichnis oder in einen Ordner „payloads“. Der
             Ordner wird beim Start der App angelegt, wenn es ihn noch nicht gibt; ein
             vorhandener bleibt unberührt.</p>
         </section>
@@ -980,7 +980,7 @@
               </div>
               <button class="btn primary full" id="apply-target">Übernehmen</button>
               <div class="co-quick">
-                <div class="co-quick-head"><b>Schnellwahl</b><small>setzt das Ziel sofort, ohne „Übernehmen"</small></div>
+                <div class="co-quick-head"><b>Schnellwahl</b><small>setzt das Ziel sofort, ohne „Übernehmen“</small></div>
                 <div class="co-quick-row">
                   <button class="co-preset" id="preset-cool" data-kind="cool" aria-pressed="false"><b>Kühl</b><span id="co-preset-cool-v">--</span></button>
                   <button class="co-preset" id="preset-balanced" data-kind="balanced" aria-pressed="false"><b>Ausgewogen</b><span id="co-preset-balanced-v">--</span></button>
@@ -1158,7 +1158,7 @@
             <p class="muted" id="rule-nogame">
               Starte ein Spiel, dann kannst du die aktuelle Zieltemperatur und
               Betriebsart dafür speichern. Voraussetzung ist, dass die
-              <b>Spielerkennung</b> unter „Zusatzabfragen" eingeschaltet ist —
+              <b>Spielerkennung</b> unter „Zusatzabfragen“ eingeschaltet ist —
               ohne sie weiß die App nicht, welcher Titel läuft.
             </p>
 
@@ -1834,7 +1834,7 @@
                 <div class="kv-list" id="risky-list"><p class="muted">Noch nicht abgefragt.</p></div>
                 <p class="note">Diese Messung nutzt optionale, firmwareabhängige Pfade.
                   Sie wird deshalb nur bei Bedarf ausgelöst und nicht im Sekundentakt.
-                  Voraussetzung: Zusatzabfrage „Risikotelemetrie" ist aktiviert.</p>
+                  Voraussetzung: Zusatzabfrage „Risikotelemetrie“ ist aktiviert.</p>
               </article>
 
               <article class="card has-ico">
