@@ -370,7 +370,7 @@ gen/npfakesignin_blob.c: $(NPFSI_ELF) tools/gen_blob.py | gen
 	$(PYTHON) tools/gen_blob.py $@ $(NPFSI_ELF) ps5tm_npfakesignin
 
 # Kraken Mount (quer3q, GPL-3.0): the released ELF, started from the page KrakenMount (src/kraken.c) over the loader on 127.0.0.1:9021.
-KRAKEN_ELF := third_party/kraken_mount/kraken-mount_v0.4.2.elf
+KRAKEN_ELF := third_party/kraken_mount/kraken-mount_v0.4.3.elf
 # Since v0.2.0 Kraken Mount waits for ShadowMountPlus to end before it mounts anything; this app runs both side by side (as with v0.0.1-beta),
 # so one string constant of the program is changed, and since v0.4.1 the port of its listener for ShadowMountPlus's API (tools/patch_kraken.py; a downloaded
 # newer version gets the same changes in src/kraken.c).
@@ -385,7 +385,7 @@ gen/kraken_blob.c: $(KRAKEN_PATCHED) tools/gen_blob.py | gen
 # Dump Forge (quer3q, GPL-3.0-or-later): the released PS5 program, 17.7 MiB, kept as a zstd frame (level 19, 8.0 MiB) in third_party/dump_forge and put into the
 # app as it is (tools/gen_zstd_blob.py). The app unpacks it in memory at the start of a conversion (src/dumpforge.c); a newer file in the folder of the app wins.
 # Made by tools/pack-dumpforge.sh from the pinned release file; the SHA-256 of the unpacked program stands in the .sha256 beside the frame.
-DF_ZST := third_party/dump_forge/ps5-dump-forge-0.6.0-ps5.elf.zst
+DF_ZST := third_party/dump_forge/ps5-dump-forge-0.6.1-ps5.elf.zst
 gen/dumpforge_blob.c: $(DF_ZST) $(DF_ZST:.zst=.sha256) tools/gen_zstd_blob.py | gen
 	$(PYTHON) tools/gen_zstd_blob.py $@ $(DF_ZST) ps5tm_dumpforge_zst
 

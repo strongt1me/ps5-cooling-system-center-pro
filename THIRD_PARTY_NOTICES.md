@@ -69,20 +69,20 @@ ihrer Beiträge gibt es in der [README](README.de.md#credits-und-danksagung).
 - **Transmission für die PS5** (GPL-3.0-or-later): Vorbild für zwei Sicherungen beim Auswerfen: die Frage über die Prozesstabelle
   (`sysctl kern.proc.filedesc`), wer Dateien auf einem Laufwerk offen hat (`src/driveholders.c`, eine eigene Fassung), und die Marke eines
   Auswerfens, das nicht zurückkam (`src/ejectmark.c`).
-- **Kraken Mount** (quer3q, GPL-3.0-or-later, Version 0.4.2 vom 27.11.2026, <https://github.com/quer3q/kraken-mount>, Tag `v0.4.2`):
-  Für den Reiter „KrakenMount“ liegt die veröffentlichte `kraken-mount.elf` (7 601 584 Bytes, SHA-256
-  `4d4ec0fc2b436d7be3e9d573dc63e6c94c64eac0d72c08aa15fe54446a19201f`, gleich der `SHA256SUMS` der Veröffentlichung) unverändert in
+- **Kraken Mount** (quer3q, GPL-3.0-or-later, Version 0.4.3 vom 29.11.2026, <https://github.com/quer3q/kraken-mount>, Tag `v0.4.3`):
+  Für den Reiter „KrakenMount“ liegt die veröffentlichte `kraken-mount.elf` (7 766 088 Bytes, SHA-256
+  `36cd0ce5c1e1be00ffaa78593dd3d073d86fa1ccbddc713ed95c36dd9587339a`, gleich der `SHA256SUMS` der Veröffentlichung) unverändert in
   `third_party/kraken_mount/`; eingebettet wird sie mit den unten genannten Änderungen als zlib-Blob (`tools/patch_kraken.py`,
   `tools/gen_blob.py`) und bei „Kraken Mount starten“ an den ELF-Lader gesendet; die App bedient es über seine Schnittstelle auf
-  Port 8097 (`src/kraken.c`). **Geänderte Kopie:** Die eingebettete ELF (und eine von GitHub geladene Fassung) trägt drei Änderungen, jede an zwei Stellen: die Zeichenkette `shadowmountplus.elf` (Prozessname, auf den Kraken Mount seit v0.2.0 beim Start wartet, ein Byte), damit es neben ShadowMountPlus arbeitet, ab v0.3.2 die Adresse seiner eigenen Update-Abfrage (`https://` wird `xttps://`, ein Byte), damit seine Seite keine ungeänderte Fassung lädt, die auf ShadowMountPlus wartet, und ab v0.4.1 der Port seiner Schnittstelle für Programme, die nur ShadowMountPlus kennen (10101 wird 18097, sonst bekäme es die Verbindungen der App an ShadowMountPlus) (`tools/patch_kraken.py`, `src/kraken.c`, siehe `third_party/kraken_mount/ORIGIN.md`); Quelltext des Projekts: <https://github.com/quer3q/kraken-mount> (Tag `v0.4.2`). Aus seinem Quelltext ist nichts übernommen
+  Port 8097 (`src/kraken.c`). **Geänderte Kopie:** Die eingebettete ELF (und eine von GitHub geladene Fassung) trägt vier Änderungen, jede an zwei Stellen: die Zeichenkette `shadowmountplus.elf` (Prozessname, auf den Kraken Mount seit v0.2.0 beim Start wartet, ein Byte), damit es neben ShadowMountPlus arbeitet, ab v0.3.2 die Adresse seiner eigenen Update-Abfrage (`https://` wird `xttps://`, ein Byte), damit seine Seite keine ungeänderte Fassung lädt, die auf ShadowMountPlus wartet, ab v0.4.1 der Port seiner Schnittstelle für Programme, die nur ShadowMountPlus kennen (10101 wird 18097, sonst bekäme es die Verbindungen der App an ShadowMountPlus), und ab v0.4.3 der Name des Lüfter-Geräts (`/dev/icc_fan` wird `/dev/icc_faX`, ein Byte), damit sein Reiter „Fan“ nicht gegen die Lüfterregelung der App schreibt (`tools/patch_kraken.py`, `src/kraken.c`, siehe `third_party/kraken_mount/ORIGIN.md`); Quelltext des Projekts: <https://github.com/quer3q/kraken-mount> (Tag `v0.4.3`). Aus seinem Quelltext ist nichts übernommen
   (er ist in Rust geschrieben); der Quelltext dieser Fassung steht unter der genannten Adresse. Die ELF enthält ihrerseits ampr-emu-ng 0.5.1 (quer3q), dlc_emu 0.3 und
   pgo_stub 0.6 von drakmor (dlc_emu GPL-3.0-or-later, pgo_stub GPL-3.0; Quelltext: <https://github.com/drakmor/dlc_emu/tree/0.3>, <https://github.com/drakmor/pgo_stub/tree/0.6>)
   sowie die Fremdbausteine, die Kraken Mount in seiner Datei `THIRD_PARTY_NOTICES` nennt (unter anderem SQLite, gemeinfrei, und ab v0.4.2 die Abbild-Leser aus Dump Forge). Eine neuere Veröffentlichung lädt die
   App nur auf Knopfdruck von dort (HTTPS, Prüfsumme aus `SHA256SUMS`).
-- **Dump Forge** (quer3q, GPL-3.0-or-later, Version 0.6.0, <https://github.com/quer3q/ps5-dump-forge>, Tag `v0.6.0`): Motor des
-  Konvertierformats „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren in exFAT/ffpkg. Das PS5-Programm `ps5-dump-forge-0.6.0-ps5.elf` (18 877 632 Bytes, SHA-256
-  `420265c626d517ed433ecf360092dc28e1061fd0ac29346de488c41cde3ac0d2`, gleich der `SHA256SUMS` der Veröffentlichung) ist seit dem 21.11.2026 **unverändert** in der App
-  eingebettet, als zstd-Rahmen (Stufe 19, 8 558 651 Bytes: `third_party/dump_forge/ps5-dump-forge-0.6.0-ps5.elf.zst`, `tools/gen_zstd_blob.py`,
+- **Dump Forge** (quer3q, GPL-3.0-or-later, Version 0.6.1, <https://github.com/quer3q/ps5-dump-forge>, Tag `v0.6.1`): Motor des
+  Konvertierformats „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren in exFAT/ffpkg. Das PS5-Programm `ps5-dump-forge-0.6.1-ps5.elf` (18 975 936 Bytes, SHA-256
+  `58de06dfbdc47d31b5b920431fb81505a25776acb35f6276cd3f2b43a5385bac`, gleich der `SHA256SUMS` der Veröffentlichung) ist seit dem 21.11.2026 **unverändert** in der App
+  eingebettet, als zstd-Rahmen (Stufe 19, 8 581 645 Bytes: `third_party/dump_forge/ps5-dump-forge-0.6.1-ps5.elf.zst`, `tools/gen_zstd_blob.py`,
   `tools/pack-dumpforge.sh`). Die App entpackt es für jeden Auftrag im Speicher, vergleicht Größe und SHA-256, startet es über den ELF-Lader und gibt ihm die
   Aufträge über seine Schnittstelle (Port 8095; `src/dumpforge.c`, `src/gameconvert.c`); eine neuere Datei im Ordner `/data/PS5-Cooling-Center/dumpforge/` (auf
   Knopfdruck von der Veröffentlichung auf GitHub geladen, HTTPS, Prüfsumme aus `SHA256SUMS`) hat Vorrang. Aus seinem Quelltext (Rust) ist nichts übernommen:

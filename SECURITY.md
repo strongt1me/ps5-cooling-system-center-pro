@@ -64,7 +64,7 @@ For example:
   `/data` only with the debug mode switched on and by a detour (DNS rebinding).
   The KrakenMount tab shows differing search folders; checking `Host` and `Origin`
   can only be added by the author of Kraken Mount. The app now carries Kraken
-  Mount 0.4.2, whose interface also deletes a game by its title ID; while
+  Mount 0.4.3, whose interface also deletes a game by its title ID; while
   ShadowMountPlus is not running, the app also hands it the folders `homebrew`
   and `etaHEN/games`.
 - Vulnerabilities in the console itself, in the jailbreak, in kstuff, in the

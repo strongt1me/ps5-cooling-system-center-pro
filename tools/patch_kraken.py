@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Makes Kraken Mount v0.2.0 and later not wait for ShadowMountPlus, v0.3.2 and later not offer its own update, and v0.4.1 and later keep
-off ShadowMountPlus's API port (PS5 Cooling & System Center - Pro).
+"""Makes Kraken Mount v0.2.0 and later not wait for ShadowMountPlus, v0.3.2 and later not offer its own update, v0.4.1 and later keep
+off ShadowMountPlus's API port and v0.4.3 and later leave the fan to this app (PS5 Cooling & System Center - Pro).
 
 usage: patch_kraken.py <kraken-mount.elf> <out.elf>
 
@@ -21,6 +21,13 @@ usage: patch_kraken.py <kraken-mount.elf> <out.elf>
    mount, move). With both running side by side, as here, ShadowMountPlus would no longer be reached. The port of that one listener is a
    16-bit immediate in the program ("movw $0x2775, 0x70(%rsp)" before the bind, 66 C7 44 24 70 75 27, found once per stage); it is changed
    to 18097 (0x46B1), a port nothing else uses: the listener stays, on a port no client asks. Kraken Mount's own API on 8097 is untouched.
+4. Since v0.4.3 Kraken Mount has a Fan tab (src/fan.rs, off by default: fan_on = false): it writes the fan target temperature of
+   /dev/icc_fan (byte 5 of the 28-byte block) and, with fan_reapply, writes it again every 15 s when the read-back differs. This app
+   regulates that same byte (src/fan.c: it reads back every 2 s and takes the value back when something else moved it), so with the tab on
+   both would write in turn and the fan would follow neither. The name of the device is a string constant of 12 bytes ("/dev/icc_fan",
+   the constant DEVICE); its last byte is changed ("/dev/icc_fan" -> "/dev/icc_faX"): no such device exists, its open fails, Kraken Mount
+   never reads or writes the fan and logs the error. The same text inside the description of fan_on (its config.toml comment) changes
+   with it. Only the app's fan settings apply.
 
 Nothing else of the program changes (same length, same layout). The program carries itself twice (stage 2 with stage 1 inside, for its
 self copy), so each text is found twice. Kraken Mount is GPL-3.0-or-later (quer3q); this is a modified copy: see
@@ -33,6 +40,7 @@ CHANGES = [
     (b"https://api.github.com/repos/quer3q/kraken-mount/releases/latest",
      b"xttps://api.github.com/repos/quer3q/kraken-mount/releases/latest", "own update check (no update offered)"),
     (bytes.fromhex("66c74424707527"), bytes.fromhex("66c7442470b146"), "ShadowMountPlus API port 10101 -> 18097 (keeps off ShadowMountPlus)"),
+    (b"/dev/icc_fan", b"/dev/icc_faX", "fan device (its fan control off: the app regulates the fan)"),
 ]
 
 

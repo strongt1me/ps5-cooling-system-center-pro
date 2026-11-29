@@ -1,12 +1,12 @@
 # Dump Forge
 
-**Version:** v0.6.0 (26.11.2026)
+**Version:** v0.6.1 (29.11.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.6.0`)
+**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.6.1`, Commit `11467f4f64f2dd4fba4d700137d6c3ef4d8b9e4f`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext im Quellprojekt)
-**Datei:** `ps5-dump-forge-0.6.0-ps5.elf` (PS5-ELF, 18 877 632 Bytes), unverändert aus der Veröffentlichung. Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
-`ps5-dump-forge-0.6.0-ps5.elf.zst` (Stufe 19, 8 558 651 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
-**SHA-256:** `420265c626d517ed433ecf360092dc28e1061fd0ac29346de488c41cde3ac0d2` (der entpackten ELF; gleich `SHA256SUMS` der Veröffentlichung, steht in `ps5-dump-forge-0.6.0-ps5.elf.sha256`; am 26.11.2026 mit `tools/pack-dumpforge.sh` geladen)
+**Datei:** `ps5-dump-forge-0.6.1-ps5.elf` (PS5-ELF, 18 975 936 Bytes), unverändert aus der Veröffentlichung. Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
+`ps5-dump-forge-0.6.1-ps5.elf.zst` (Stufe 19, 8 581 645 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
+**SHA-256:** `58de06dfbdc47d31b5b920431fb81505a25776acb35f6276cd3f2b43a5385bac` (der entpackten ELF; gleich `SHA256SUMS` der Veröffentlichung, steht in `ps5-dump-forge-0.6.1-ps5.elf.sha256`; am 29.11.2026 mit `tools/pack-dumpforge.sh` geladen)
 
 ## Verwendung
 
@@ -15,7 +15,7 @@ schreibt (Kompressionsstufen `fast`, `balanced`, `smallest`, `stored`). Die App 
 (Debug-.pkg)“ (Browser-App und Vollbild-App):
 
 - **In der App eingebettet (seit 21.11.2026, Wunsch des Users: wer nur die ELF benutzt, soll nichts laden müssen):** `tools/pack-dumpforge.sh` lädt die Datei über
-  `tools/fetch-dumpforge.sh` (feste SHA-256), packt sie mit `zstd -19` (0.6.0: 18,0 MiB auf 8,2 MiB; zlib hätte bei 0.5.6 10,2 statt 8,0 MiB ergeben) und prüft den Rahmen durch Entpacken gegen die SHA-256;
+  `tools/fetch-dumpforge.sh` (feste SHA-256), packt sie mit `zstd -19` (0.6.1: 18,1 MiB auf 8,2 MiB; zlib hätte bei 0.5.6 10,2 statt 8,0 MiB ergeben) und prüft den Rahmen durch Entpacken gegen die SHA-256;
   `tools/gen_zstd_blob.py` legt den Rahmen unverändert in `gen/dumpforge_blob.c` (`Makefile`, `DF_ZST`), die ELF der App wächst um rund 8 MiB. Die App entpackt ihn bei
   jedem Auftrag im Speicher (`ZSTD_decompress`), vergleicht Größe, ELF-Kennung und SHA-256 und sendet die Datei von dort an den ELF-Lader (`src/dumpforge.c`, `unpack_built_in`);
   auf die Konsole wird nichts geschrieben. Die Kacheln tragen keine eigene Kopie mehr (`tools/make_starter.sh`); ihr Ordner `dumpforge/` wird nur noch gelesen, falls ein älterer
@@ -38,6 +38,7 @@ schreibt (Kompressionsstufen `fast`, `balanced`, `smallest`, `stored`). Die App 
   - **Neues Feld `replace_ampr_emu`** (Vorgabe wahr): Bei einer Umwandlung ohne Packen in ein Abbild ersetzt Dump Forge eine ampr_emu-Fassung des Spiels durch ampr-emu-ng. Die Aufträge der App berührt das nicht (FPKG: Laufzeit weggelassen; Abbild mit Packs: immer ampr-emu-ng), sie schickt das Feld nicht.
   - **Fortschritt je Stufe:** `progress` in `GET /api/jobs` trägt neben den Zahlen des ganzen Auftrags (`done`, `total`, unverändert) jetzt `stage_done`, `stage_total`, `bytes_per_s` und `stage_started_ms` (`jobs.rs`, `Ctx::progress`), und der Messlauf von zstd zählt jede Datei einmal statt zweimal. Die App nimmt `stage_done`/`stage_total` für die Balken „Vermessen“ und „Schreiben“ eines Abbilds mit Packs (vorher Schätzungen aus den Auftragszahlen, `src/fpkgprogress.h`: `ps5tm_fpkgprog_stage`; ohne die Felder gelten die Schätzungen weiter); das FPKG rechnet weiter mit den Auftragszahlen, deren Aufbau gleich geblieben ist (`package.rs`).
   - **Unverändert** (im Quelltext verglichen): die Routen (`/api/session`, `/api/start_job`, `/api/jobs`, `/api/cancel_job`, `/api/quit` mit `if_idle`), die Felder der Auftragsliste, die Stufen (scan, preflight, check, plan, compress, write, measure, verify, finalize), die Kraken-Stufen, die Namensgrenze von 63 Bytes, die Kachel `PDFG00001` samt Besitzer-Datei, das Format der zstd-Pakete (`docs/zstd.md` byte-gleich, im Schreiber nur Kommentare und die Zählung) und das Fake-Signieren (`fself.rs`, `sdk.rs`: nur Kommentare; `src/fsign.c` bleibt).
+- Seit 0.6.1 (29.11.2026, Vergleich `v0.6.0...v0.6.1`, 56 Dateien): **DLC-Pakete** (#83: beim Ziel FPKG auf Wunsch je DLC aus `dlc_emu.ini` ein eigenes `.pkg`; neues Feld `dlc` in `start_job`, eine Liste von Content-IDs, Vorgabe leer), **installierte Spiele als Quelle** (#78: `/user/app` erscheint auf seiner eigenen Seite nur lesend, Ziel dann `/data/homebrew`; geschrieben wird dort nie, auch das Bereitstellen neben einem installierten Spiel lehnt es ab), `.ffpfsc` anderer Werkzeuge (#79: PFS-Inodes mit -1 in unbenutzten Plätzen, etwa vom GameCompressor) werden gelesen, Protokollzeilen zur AMPR-Laufzeit heißen bei ungepackten Spielen `AMPR:` statt `LZ4:`. Was die App betrifft: nichts. Sie schickt das Feld `dlc` nicht (dann entsteht wie bisher das Paket des Spiels); die Routen, die Felder der Auftragsliste, die Stufen, die Kraken-Stufen, die Namensgrenze von 63 Bytes und `progress` (`done`/`total`, `stage_done`/`stage_total`) sind im Quelltext unverändert; das Format der zstd-Pakete (`docs/zstd.md`) und das Fake-Signieren (`fself.rs`, `sdk.rs`) sind nicht berührt. Der eigene Leser der App (`src/imgread.c`) liest von einem `.ffpfsc` nur das erste Inode und prüft die Plätze, um die es in #79 geht, nicht. Die mitgebrachte ampr-emu-ng bleibt v0.5.1.
 - Seit 19.11.2026 schickt die App auch Aufträge, die ein Abbild mit gepacktem Spiel schreiben: `format` `exfat` oder `ffpkg` mit `lz4: "pack"` (`lz4_level` 0 oder 3 bis 12, `lz4_runtime` `ng`; `ampr_emu` nur bis Dump Forge 0.5.7) oder `zstd_pack: true` (`zstd_level` 1 bis 22), ohne `kraken_level`; Dump Forge misst und schreibt im Strom, ohne Zwischenordner (Stufen scan, preflight, measure, write, verify, finalize). Das verlangt Dump Forge 0.5.6 oder neuer (`src/dumpforge.c`, `ps5tm_dumpforge_lacks_image_pack`; `src/gameconvert.c`).
 - Das Programm bleibt unverändert; aus seinem Quelltext ist nichts in diese App übernommen.
 

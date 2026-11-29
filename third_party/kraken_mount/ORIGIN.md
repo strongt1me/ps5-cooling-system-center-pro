@@ -1,11 +1,11 @@
 # Kraken Mount
 
-**Version:** v0.4.2 (27.11.2026)
+**Version:** v0.4.3 (29.11.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.4.2`, Commit `7c73d0a09708464d74fe22009b3ccad9b5cd1ebe`)
+**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.4.3`, Commit `d0311335410801f2ee9d91b030c84e23d892a28f`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext und Hinweise zu Fremdbausteinen im Quellprojekt: `LICENSE`, `THIRD_PARTY_NOTICES`)
-**Datei:** `kraken-mount_v0.4.2.elf` (PS5-ELF, 7 601 584 Bytes), unverändert aus der Veröffentlichung
-**SHA-256:** `4d4ec0fc2b436d7be3e9d573dc63e6c94c64eac0d72c08aa15fe54446a19201f` (gleich `SHA256SUMS` der Veröffentlichung; am 27.11.2026 mit `gh release download v0.4.2` geladen, ELF-Kopf und Kennung `kraken-mount/0.4.2` geprüft)
+**Datei:** `kraken-mount_v0.4.3.elf` (PS5-ELF, 7 766 088 Bytes), unverändert aus der Veröffentlichung
+**SHA-256:** `36cd0ce5c1e1be00ffaa78593dd3d073d86fa1ccbddc713ed95c36dd9587339a` (gleich `SHA256SUMS` der Veröffentlichung; am 29.11.2026 mit `gh release download v0.4.3` geladen, ELF-Kopf und Kennung `kraken-mount/0.4.3` geprüft)
 
 ## Verwendung
 
@@ -26,7 +26,30 @@ Datei, und es entsteht keine Kachel (nur eine Zeile „not registered“ im Prot
 löscht die Markierung (`keep_tile_away` in `src/kraken.c`, `src/tilekeep.c`).
 
 Aus dem Quellcode von Kraken Mount ist nichts in diese App übernommen; die ELF wird nur weitergegeben. Den Quellcode zu dieser Fassung
-gibt es unter der oben genannten Adresse (Tag `v0.4.2`).
+gibt es unter der oben genannten Adresse (Tag `v0.4.3`).
+
+## Neu in v0.4.3 (29.11.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.4.2…v0.4.3)
+
+- **Reiter „Fan“** (`src/fan.rs`, Port von ShadowMountPlus `sm_fan.c`, Wunsch #138): setzt die Lüfterschwelle von `/dev/icc_fan` (Byte 5 des
+  28-Byte-Blocks, Lesen `0xC01C8F08`, Schreiben `0xC01C8F07`), 50 bis 80 °C oder 91 (Werkswert), nur während ein Spiel läuft oder immer, je Spiel
+  einstellbar (`fan_*` in `config.toml`, `GET /api/fan`). Ab Werk aus (`fan_on = false`); eingeschaltet liest es alle 15 s zurück und schreibt
+  seinen Wert erneut, wenn er abweicht, und schreibt beim Beenden den Werkswert zurück (`/data/krakenmount/fan_stock`). **Für diese App:**
+  Die App regelt dieselbe Schwelle (`src/fan.c`: liest alle 2 s zurück und holt ihren Wert zurück, wenn etwas anderes ihn verstellt hat).
+  Mit eingeschaltetem Reiter würden beide abwechselnd schreiben, der Lüfter folgte keinem, und die App meldete jede Änderung als Eingriff
+  der Konsole. Deshalb ändert die App ab dieser Fassung auch den Namen des Geräts (Änderung 4 unten): Der Reiter bleibt sichtbar, bewirkt
+  aber nichts.
+- **Installierte Spiele mit eigenem ampr-Emulator** (ein `libSceAmpr.sprx` in `fakelib/` oder `fakelib2/` ihres `app.pkg`): laufen immer über
+  ampr-emu-ng, sonst kann die Konsole hängen (The Quarry). Der Schalter auf seiner Seite ist dann fest an (`ng_forced` in `GET /api/state`,
+  `POST /api/ng/<ID>` mit `off` gibt 409). Von der App nicht benutzt.
+- **Doppelte Abbilder werden nicht mehr eingehängt** (#137): Ein Abbild, dessen Titel schon eine bessere Quelle hat, steht als `duplicate`
+  in der Liste, `path` nennt dann den Ort, an dem sein Ordner läge, `image` die Datei. Ein Abbild, dessen Einhängen scheitert, wird 10 Minuten
+  lang (oder bis sich die Datei ändert) nicht erneut angehängt. **Für diese App:** Löschen eines Duplikats über Kraken Mount geht wie bisher
+  (es nimmt den Pfad aus seiner Liste und löscht die Abbild-Datei), die Auswurf-Sperre zählt nur echte Einhängungen (`kraken_images_on`) und
+  greift bei solchen Duplikaten nicht mehr.
+- Homebrew bekommt die Schriften der Konsole auch ohne Überlagerung, Spiele keine. Die Route `POST /api/overlay/<ID>` gibt es nicht mehr
+  (`overlay_off` setzen nur noch Starter über `/api/v1/games/fakelib`); die App hat sie nie benutzt.
+- Die Schnittstelle, die die App benutzt (`/api/state`, `/api/settings`, `/api/rescan`, `/api/rebuild`, `/api/rebuild/<ID>`,
+  `/api/playgo/<ID>`, `/api/delete/<ID>`, `/api/quit`), ist im Quelltext unverändert. Mitgeliefert weiter ampr-emu-ng 0.5.1.
 
 ## Neu in v0.4.2 (27.11.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.4.1…v0.4.2)
 
@@ -196,8 +219,8 @@ null) in `GET /api/state`. Läuft ShadowMountPlus dauerhaft, meldet Kraken Mount
 
 **Änderung durch diese App (modifizierte Kopie, GPL-3.0):** Die App betreibt Kraken Mount absichtlich neben ShadowMountPlus (getrennte Suchordner, wie
 mit v0.0.1-beta). Deshalb ändert sie in der eingebetteten ELF beim Bau (`tools/patch_kraken.py`, `Makefile`) und in einer von GitHub geladenen
-Fassung beim Speichern (`patch_smp_wait`, `patch_self_update` und `patch_smp_port`, `src/kraken.c`) zwei Zeichenketten, jede an einem Byte, und ab v0.4.1
-eine Portnummer, jede Änderung an zwei Stellen (das Programm trägt sich für seine Selbstkopie zweimal in der Datei):
+Fassung beim Speichern (`patch_smp_wait`, `patch_self_update`, `patch_smp_port` und `patch_fan`, `src/kraken.c`) zwei Zeichenketten, jede an einem Byte, ab v0.4.1
+eine Portnummer und ab v0.4.3 den Namen eines Geräts (ein Byte), jede Änderung an zwei Stellen (das Programm trägt sich für seine Selbstkopie zweimal in der Datei):
 
 1. `shadowmountplus.elf` (die Konstante `SMP_PROCESS` in `src/main.rs`) wird zu `shadowmountplus.elX`: Kein Prozess hat diesen Namen, das Warten auf
    ShadowMountPlus endet sofort. Das Warten auf kstuff bleibt.
@@ -213,10 +236,14 @@ eine Portnummer, jede Änderung an zwei Stellen (das Programm trägt sich für s
    (das Bauprotokoll und die Meldung `kraken_patch` nennen dann 0 Stellen); `src/smp.c` erkennt Kraken Mount auf 10101 dann trotzdem.
    Achtung beim Prüfen: Seine Protokollzeile „ShadowMount+ API on 127.0.0.1:10101“ gibt die Konstante aus (`log!(… {SMP_PORT})`), nicht den Port
    des Bindens; sie nennt auch in der geänderten Fassung 10101. Ob ShadowMountPlus erreichbar bleibt, zeigt die App (kein `smp_port_kraken`).
+4. Ab v0.4.3: `/dev/icc_fan` (die Konstante `DEVICE` in `src/fan.rs`) wird zu `/dev/icc_faX`: Dieses Gerät gibt es nicht, das Öffnen scheitert,
+   Kraken Mount liest und schreibt den Lüfter nie (es protokolliert den Fehler, solange sein Reiter „Fan“ an ist). Den Lüfter regelt nur die App
+   (siehe „Neu in v0.4.3“). Derselbe Text steht noch in der Beschreibung von `fan_on` (Kommentar in seiner `config.toml`) und ändert sich dort mit;
+   in der Datei sind es deshalb zwei Stellen je Stufe, vier insgesamt.
 
-Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.4.2.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
-oben); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die drei Werte
-`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`) und `SMP_PORT` (`src/web.rs`) im Quellprojekt, Tag `v0.4.2`.
+Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.4.3.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
+oben); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
+`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.4.3`.
 
 ## Hinweise des Autors
 

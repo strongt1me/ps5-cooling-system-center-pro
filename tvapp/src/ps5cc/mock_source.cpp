@@ -1548,7 +1548,7 @@ class MockSource final : public Source
     {
         data_.dumpforge.installed = true;
         data_.dumpforge.fetching = false;
-        data_.dumpforge.version = "0.6.0";
+        data_.dumpforge.version = "0.6.1";
         ++data_.dumpforge.epoch;
         notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.6.0 ist geladen.");
         changed();
@@ -1565,8 +1565,8 @@ class MockSource final : public Source
         {
             k.running = true;
             k.starting = false;
-            k.version = "0.4.2";
-            msg = "Kraken Mount 0.4.2 wird gestartet. Das dauert einige Sekunden.";
+            k.version = "0.4.3";
+            msg = "Kraken Mount 0.4.3 wird gestartet. Das dauert einige Sekunden.";
         }
         else if (has("\"stop\""))
         {
@@ -2597,7 +2597,7 @@ class MockSource final : public Source
             cJSON *engine = cJSON_AddObjectToObject(root, "dumpforge");
             cJSON_AddBoolToObject(engine, "installed", data_.dumpforge.installed);
             if (data_.dumpforge.installed)
-                cJSON_AddStringToObject(engine, "version", "0.6.0");
+                cJSON_AddStringToObject(engine, "version", "0.6.1");
             cJSON_AddStringToObject(engine, "folder", "/data/PS5-Cooling-Center/dumpforge");
             cJSON_AddBoolToObject(engine, "running", 0);
             cJSON_AddBoolToObject(root, "busy", job_active(JobKind::convert));
@@ -3308,8 +3308,8 @@ class MockSource final : public Source
     {
         KrakenState &k = data_.kraken;
         k.loaded = k.running = true;
-        k.version = "0.4.2";
-        k.embedded_version = "0.4.2";
+        k.version = "0.4.3";
+        k.embedded_version = "0.4.3";
         struct Seed
         {
             const char *id, *name, *version, *kind, *packing, *drive, *status;

@@ -42,7 +42,7 @@
 #include "upd_http.h"
 
 #define KR_PORT              8097
-#define KR_EMBEDDED_VERSION  "0.4.2"
+#define KR_EMBEDDED_VERSION  "0.4.3"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"
@@ -256,6 +256,20 @@ patch_smp_port(unsigned char *d, size_t n) {
   int changed = 0;
   for(size_t i = 0; i + sizeof old <= n; i++)
     if(d[i] == 0x66 && !memcmp(d + i, old, sizeof old)) { d[i + 5] = 0xB1; d[i + 6] = 0x46; changed++; i += sizeof old - 1; }
+  return changed;
+}
+
+/* Kraken Mount v0.4.3 and later have a Fan tab (src/fan.rs, off by default) that writes the fan target of /dev/icc_fan and, every 15 s, writes it
+   again when the read-back differs. The app regulates that same byte (fan.c reads back every 2 s and takes it back), so with the tab on both would
+   write in turn. The last byte of the 12-byte device name is changed ("/dev/icc_fan" -> "/dev/icc_faX"), as tools/patch_kraken.py does for the
+   embedded copy (29.11.2026): no such device, its open fails, Kraken Mount never touches the fan. Number of places changed. */
+static int
+patch_fan(unsigned char *d, size_t n) {
+  static const char dev[] = "/dev/icc_fan";
+  const size_t l = sizeof dev - 1;
+  int changed = 0;
+  for(size_t i = 0; i + l <= n; i++)
+    if(d[i] == '/' && !memcmp(d + i, dev, l)) { d[i + l - 1] = 'X'; changed++; i += l - 1; }
   return changed;
 }
 
@@ -1467,7 +1481,9 @@ fetch_release(char *msg, size_t n) {
   if(upd_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene Update-Abfrage an %d Stelle(n) abgeschaltet (neue Fassungen nur über die App).", ver, upd_places);
   int port_places = patch_smp_port((unsigned char *)elf, elf_n);
   if(port_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: Schnittstelle auf dem Port von ShadowMountPlus an %d Stelle(n) auf 18097 verlegt.", ver, port_places);
-  int e = ps5tm_put_lib_file(KR_ELF, (const unsigned char *)elf, elf_n);
+  int fan_places = patch_fan((unsigned char *)elf, elf_n);
+  if(fan_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene Lüftersteuerung an %d Stelle(n) abgeschaltet (den Lüfter regelt die App).", ver, fan_places);
+  int e =ps5tm_put_lib_file(KR_ELF, (const unsigned char *)elf, elf_n);
   if(e) { snprintf(why, sizeof why, "Die Datei ließ sich nicht ablegen: %s", strerror(e)); goto done; }
   unlink(KR_BAD);                                  /* a newer release gets its chance */
   /* the version file is written to a file of its own and renamed (a start at the same moment never reads half of it) */

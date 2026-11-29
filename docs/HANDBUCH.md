@@ -677,7 +677,7 @@ ein laufendes Spiel kann höchstens etwa 30 Pakete nutzen (Grenze der Konsole).
 
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren. Dafür bringt die App **Kraken Mount** von
-quer3q mit (GPL-3.0-or-later, Version 0.4.2; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+quer3q mit (GPL-3.0-or-later, Version 0.4.3; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
 **Was die App an Kraken Mount ändert.** Im Original wartet Kraken Mount, bis ShadowMountPlus beendet ist. Damit beide
@@ -686,7 +686,9 @@ wartet; das Warten auf kstuff bleibt. Außerdem schaltet sie die Selbst-Aktualis
 Fassung von GitHub laden“) und verlegt seine Ersatz-Schnittstelle für ShadowMountPlus von Port 10101 auf 18097, weil die App
 selbst über 10101 mit ShadowMountPlus spricht. Antwortet trotzdem Kraken Mount auf 10101 (eine selbst gestartete Fassung),
 schickt die App ihm keine Aufträge für ShadowMountPlus (`smp_port_kraken`); eine selbst gesendete ELF wartet weiter auf
-ShadowMountPlus.
+ShadowMountPlus. Ab 0.4.3 hat Kraken Mount einen Reiter „Fan“, der die Lüfterschwelle von `/dev/icc_fan` setzt; die App
+regelt dieselbe Schwelle, beide würden sich abwechseln. In der Fassung der App bleibt der Reiter deshalb ohne Wirkung (der Name
+des Geräts ist geändert, Kraken Mount erreicht den Lüfter nicht); den Lüfter regelt nur die App.
 
 - **Vorbereiten:** Spiele kommen in den Ordner **`Kraken-Games`** (direkt oder in einem Unterordner): intern
   `/data/Kraken-Games` (legt die App an), auf USB oder M.2 `Kraken-Games` im Hauptordner (selbst anlegen, oder Kopieren und

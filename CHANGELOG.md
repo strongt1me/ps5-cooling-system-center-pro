@@ -4,6 +4,11 @@
 
 ## Unveröffentlicht
 
+### Fremdbausteine: Kraken Mount 0.4.3 und Dump Forge 0.6.1 (29.11.2026)
+- **Kraken Mount 0.4.3** (vorher 0.4.2) eingebettet, SHA-256 gegen `SHA256SUMS` der Veröffentlichung geprüft. Neu dort: ein Reiter „Fan“, der die Lüfterschwelle von `/dev/icc_fan` setzt (ab Werk aus); installierte Spiele mit eigenem ampr-Emulator laufen immer über ampr-emu-ng; doppelte Abbilder werden nicht mehr eingehängt. Die Routen, die die App benutzt, sind gleich geblieben; das Löschen eines Duplikats und die Auswurf-Sperre gehen wie bisher.
+- **Krakens Lüftersteuerung abgeschaltet (vierte Änderung an der Kopie):** Sein Reiter „Fan“ schreibt dieselbe Schwelle, die die App regelt, und holt seinen Wert alle 15 s zurück; eingeschaltet hätten beide abwechselnd geschrieben. `tools/patch_kraken.py` (Bau) und `patch_fan` in `src/kraken.c` („Neue Fassung von GitHub laden“) ändern ein Byte des Gerätenamens (`/dev/icc_fan` → `/dev/icc_faX`); der Reiter bleibt sichtbar, bewirkt aber nichts. Handbuch (7 Sprachen), `docs/HANDBUCH.md`, ORIGIN und Hinweise nennen es.
+- **Dump Forge 0.6.1** (vorher 0.6.0) eingebettet (zstd-Rahmen 8 581 645 Bytes). Neu dort: DLC-Pakete aus `dlc_emu.ini`, installierte Spiele als Quelle (nur lesend), `.ffpfsc` anderer Werkzeuge. Für die App ändert sich nichts: neues Feld `dlc` (nicht benutzt), Routen, Stufen, Fortschritt und Namensgrenze unverändert; zstd-Format und Fake-Signieren nicht berührt.
+
 ### FAQ und Schwellen der Profilvorschläge (Wunsch des Users, 29.11.2026)
 - **FAQ:** neue Frage „Welches Profil passt zu meinem Spiel?“ in der Kühlungs-Kategorie, in allen sieben Sprachen (was die App misst, wann sie Kühl oder Leise vorschlägt, Übernehmen, Wirkung vorher → nachher, Weg in der Vollbild-App); 46 statt 45 Fragen. PDFs im Ordner „Stand 2026-11-29 (v2.0.0)“ neu.
 - **`tools/cooling_thresholds.py`:** prüft die Schwellen der Vorschläge an den echten Sitzungen einer oder mehrerer Konsolen (nur lesend über `/api/v1/status`, `/api/v1/playtime`, `/api/v1/cooling/suggestions`): je Spiel die zählenden Sitzungen wie in `src/coolsuggest.c`, Anteil über dem Ziel, Sprünge pro Stunde, Warnungen, der Vorschlag – und eine Tabelle, wie viele Spiele bei 10–30 % und 10–30 Sprüngen/h einen Vorschlag bekämen. Die Schwellen bleiben, bis echte Sitzungen da sind (die Messung gibt es erst seit dem 28.11.2026).
