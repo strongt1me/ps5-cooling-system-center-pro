@@ -30,6 +30,18 @@ TEST(UiUpper, Cyrillic)
     EXPECT_EQ(hui::ui::upper("Система"), "СИСТЕМА");
 }
 
+// capitals(): the same without the dictionaries, and the letters of names from more languages
+// (initials of games, payloads and profiles; review of 28.11.2026).
+TEST(UiUpper, CapitalsKnowMoreLetters)
+{
+    EXPECT_EQ(hui::ui::capitals("łódź wiedźmin œuvre ÿ"), "ŁÓDŹ WIEDŹMIN ŒUVRE Ÿ");
+    EXPECT_EQ(hui::ui::capitals("čeština ğ"), "ČEŠTINA Ğ");
+    EXPECT_EQ(hui::ui::capitals("ελλάδα ς ώ"), "ΕΛΛΆΔΑ Σ Ώ");
+    EXPECT_EQ(hui::ui::capitals("мир ё"), "МИР Ё");
+    EXPECT_EQ(hui::ui::capitals("ı"), "ı"); // its capital I would be one byte: left alone
+    EXPECT_EQ(hui::ui::capitals("× ÷ ß"), "× ÷ ß");
+}
+
 TEST(UiUpper, CutSequenceIsLeftAlone)
 {
     const std::string cut = std::string("ab") + static_cast<char>(0xC3);

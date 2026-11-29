@@ -46,17 +46,45 @@ inline float text(gfx::DrawList &list, const FontRef &font, std::string_view val
     return list.text(*font.font, font.texture, value, x, baseline, size, color, align, tracking);
 }
 
-// Upper case for small tracked labels ("CONTINUE PLAYING"): ASCII, the Latin-1 letters of the
-// European languages (ä ö ü é è à ç ñ å ..., in UTF-8; ß and ÿ stay as they are) and Cyrillic.
-// (app) It was ASCII only, so a German heading read "4. PRüFUNG DANACH" and a Russian one stayed
-// in small letters (review of 21.11.2026).
-// (app) The text is translated first (the fonts' text filter, gfx::filter_text), then put in
-// capitals: a dictionary holds "3. Wohin?", and the filter at drawing only saw "3. WOHIN?", so a
-// heading stayed German unless its capitals stood in the dictionary as well (22.11.2026). Without
-// a filter, or inside a RawText, the text comes back as it is.
-inline std::string upper(std::string_view value)
+// The capital of one letter below U+0800 (the two-byte range of UTF-8): Latin-1 (ß stays), Latin
+// Extended-A (Polish, Czech, ...), Greek and Cyrillic. Anything else comes back as it is.
+constexpr std::uint32_t capital_of(std::uint32_t cp)
 {
-    std::string result(gfx::filter_text(value));
+    if (cp >= 0xE0 && cp <= 0xFE && cp != 0xF7) // à..þ (not ÷)
+        return cp - 0x20;
+    if (cp == 0xFF) // ÿ
+        return 0x178;
+    if (cp == 0x131) // dotless i: its capital is the one-byte I, left as it is
+        return cp;
+    if ((cp >= 0x100 && cp <= 0x137) || (cp >= 0x14A && cp <= 0x177)) // pairs, small letter odd
+        return (cp & 1u) ? cp - 1 : cp;
+    if ((cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17E)) // pairs, small letter even
+        return (cp & 1u) ? cp : cp - 1;
+    if (cp == 0x3C2) // final sigma
+        return 0x3A3;
+    if (cp >= 0x3B1 && cp <= 0x3CB) // α..ϋ
+        return cp - 0x20;
+    if (cp == 0x3AC) // ά
+        return 0x386;
+    if (cp >= 0x3AD && cp <= 0x3AF) // έ ή ί
+        return cp - 0x25;
+    if (cp == 0x3CC) // ό
+        return 0x38C;
+    if (cp == 0x3CD || cp == 0x3CE) // ύ ώ
+        return cp - 0x3F;
+    if (cp >= 0x430 && cp <= 0x44F) // а..я
+        return cp - 0x20;
+    if (cp >= 0x450 && cp <= 0x45F) // ѐ..џ (ё among them)
+        return cp - 0x50;
+    return cp;
+}
+
+// The text in capitals, nothing translated: ASCII and every two-byte letter capital_of() knows.
+// (app) Split from upper() for a name's initials, which are no text for the dictionaries; a
+// Russian game kept its small first letter (review of 28.11.2026).
+inline std::string capitals(std::string_view value)
+{
+    std::string result(value);
     for (std::size_t i = 0; i < result.size(); ++i)
     {
         const unsigned char c = static_cast<unsigned char>(result[i]);
@@ -65,28 +93,30 @@ inline std::string upper(std::string_view value)
             result[i] = static_cast<char>(c - 'a' + 'A');
             continue;
         }
-        if (i + 1 >= result.size())
-            break;
-        const unsigned char d = static_cast<unsigned char>(result[i + 1]);
-        if (c == 0xC3 && d >= 0xA0 && d <= 0xBE && d != 0xB7) // à..þ (not ÷) -> À..Þ
-            result[i + 1] = static_cast<char>(d - 0x20);
-        else if (c == 0xD0 && d >= 0xB0 && d <= 0xBF) // а..п -> А..П
-            result[i + 1] = static_cast<char>(d - 0x20);
-        else if (c == 0xD1 && d >= 0x80 && d <= 0x8F) // р..я -> Р..Я
-        {
-            result[i] = static_cast<char>(0xD0);
-            result[i + 1] = static_cast<char>(d + 0x20);
-        }
-        else if (c == 0xD1 && d >= 0x90 && d <= 0x9F) // ѐ..џ (ё among them) -> Ѐ..Џ
-        {
-            result[i] = static_cast<char>(0xD0);
-            result[i + 1] = static_cast<char>(d - 0x10);
-        }
-        else
+        if ((c & 0xE0u) != 0xC0u || i + 1 >= result.size())
             continue;
+        const unsigned char d = static_cast<unsigned char>(result[i + 1]);
+        if ((d & 0xC0u) != 0x80u)
+            continue;
+        const std::uint32_t cp = ((c & 0x1Fu) << 6) | (d & 0x3Fu);
+        const std::uint32_t up = capital_of(cp); // stays below U+0800: two bytes again
+        result[i] = static_cast<char>(0xC0u | (up >> 6));
+        result[i + 1] = static_cast<char>(0x80u | (up & 0x3Fu));
         ++i; // the second byte is done
     }
     return result;
+}
+
+// Upper case for small tracked labels ("CONTINUE PLAYING"): see capitals().
+// (app) It was ASCII only, so a German heading read "4. PRüFUNG DANACH" and a Russian one stayed
+// in small letters (review of 21.11.2026).
+// (app) The text is translated first (the fonts' text filter, gfx::filter_text), then put in
+// capitals: a dictionary holds "3. Wohin?", and the filter at drawing only saw "3. WOHIN?", so a
+// heading stayed German unless its capitals stood in the dictionary as well (22.11.2026). Without
+// a filter, or inside a RawText, the text comes back as it is.
+inline std::string upper(std::string_view value)
+{
+    return capitals(gfx::filter_text(value));
 }
 
 // Draws word-wrapped text from its first baseline at y, at most max_lines

@@ -86,22 +86,36 @@ inline PayloadTile payload_tile(const std::string &name, const std::string &cate
         if (stem.rfind(k.stem, 0) == 0)
             return {k.label, payload_category_color(k.category)};
 
+    // Whole UTF-8 characters: a name in Cyrillic or with an umlaut first got "?", and a second
+    // letter beyond ASCII was half a character (review of 28.11.2026). A lead byte counts as a
+    // letter; capitals() sets what it knows in capitals.
+    const auto letter_at = [&](std::size_t at)
+    {
+        const unsigned char c = static_cast<unsigned char>(stem[at]);
+        return std::isalnum(c) != 0 || c >= 0xC0u;
+    };
+    const auto char_at = [&](std::size_t at)
+    {
+        std::size_t end = at + 1;
+        while (end < stem.size() && (static_cast<unsigned char>(stem[end]) & 0xC0u) == 0x80u)
+            ++end;
+        return stem.substr(at, end - at);
+    };
     PayloadTile tile;
     std::string first, second;
     std::size_t i = 0;
-    while (i < stem.size() && !std::isalnum(static_cast<unsigned char>(stem[i])))
+    while (i < stem.size() && !letter_at(i))
         ++i;
     if (i < stem.size())
-        first = static_cast<char>(std::toupper(static_cast<unsigned char>(stem[i])));
-    for (std::size_t j = i + 1; j < stem.size(); ++j)
-        if ((stem[j - 1] == '-' || stem[j - 1] == '_' || stem[j - 1] == ' ') &&
-            std::isalnum(static_cast<unsigned char>(stem[j])))
+        first = ui::capitals(char_at(i));
+    for (std::size_t j = i + first.size(); j < stem.size(); ++j)
+        if ((stem[j - 1] == '-' || stem[j - 1] == '_' || stem[j - 1] == ' ') && letter_at(j))
         {
-            second = static_cast<char>(std::toupper(static_cast<unsigned char>(stem[j])));
+            second = ui::capitals(char_at(j));
             break;
         }
-    if (second.empty() && i + 1 < stem.size())
-        second = stem[i + 1];
+    if (second.empty() && !first.empty() && i + first.size() < stem.size())
+        second = char_at(i + first.size());
     tile.label = first.empty() ? "?" : first + second;
     tile.color = payload_category_color(category);
     if (tile.color.a <= 0.0f)

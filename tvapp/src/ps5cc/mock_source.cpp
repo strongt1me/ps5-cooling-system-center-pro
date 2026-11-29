@@ -381,7 +381,7 @@ class MockSource final : public Source
         }
         if (!closing_.empty() && clock_ >= close_at_)
         {
-            notice(Notice::Kind::success, "„" + data_.status.game_name + "“ wurde beendet");
+            notice(Notice::Kind::success, "„" + data_.status.game_name + "“ wurde beendet.");
             data_.status.game_id.clear();
             data_.status.game_name.clear();
             data_.status.game_state = "kein Spiel";
@@ -699,7 +699,7 @@ class MockSource final : public Source
         {
             if (data_.running[i].pid != pid)
                 continue;
-            notice(Notice::Kind::info, "„" + data_.running[i].name + "“ beendet");
+            notice(Notice::Kind::info, "Payload beendet");
             data_.running.erase(data_.running.begin() + static_cast<std::ptrdiff_t>(i));
             changed();
             return;
@@ -2237,7 +2237,7 @@ class MockSource final : public Source
         j.active = j.can_cancel = route != "cancel";
         j.kind = route;
         j.state = route == "cancel" ? "cancelled" : "copying";
-        j.phase = route == "verify" ? "wird geprüft" : "Dateien werden kopiert";
+        j.phase = route == "verify" ? "Sicherung prüfen" : "Spielstände kopieren und prüfen";
         j.percent = 42;
         j.files_done = 17;
         j.files_total = 40;
@@ -2313,7 +2313,7 @@ class MockSource final : public Source
                 m.job.verify = m.settings.verify;
                 m.job.name = "Lantern Pass";
                 m.job.title_id = "PPSA03860";
-                m.job.stage = "Dateien werden kopiert";
+                m.job.stage = "Kopieren";
                 m.job.kind = has("\"dlc_only\"") ? "dlc" : "game";
                 m.job.drive = "usb0";
                 m.job.dest = m.settings.subdir;
@@ -2890,37 +2890,40 @@ class MockSource final : public Source
         if (drive == nullptr)
         {
             level = "error";
-            text = "Dieser Ordner liegt auf keinem Datenträger, den die App kennt.";
+            text = "Der Zielordner liegt auf keinem Laufwerk der Konsole (interne SSD, "
+                   "M.2-Erweiterung oder USB).";
         }
         else if (dest.find("/homebrew") != std::string::npos ||
                  dest.find("/games") != std::string::npos)
         {
             level = "error";
             searches = true;
-            text = "Dorthin wird nicht verschoben: ShadowMountPlus würde das Spiel wieder finden. "
-                   "Bitte einen anderen Ordner wählen.";
+            text = "ShadowMountPlus sucht in diesem Ordner nach Spielen und würde das Spiel dort "
+                   "wieder einbinden. Bitte einen Ordner wählen, den es nicht durchsucht, zum "
+                   "Beispiel " +
+                   std::string(drive->mount) + "/PS5-Sicherung/Spiele.";
         }
         else if (dest == here)
         {
             level = "error";
-            text = "Dort liegt das Original schon.";
+            text = "Das Original liegt schon in diesem Ordner.";
         }
         else if (std::string(drive->fs) == "msdosfs" && size > 4.29e9)
         {
             level = "error";
-            text = std::string(drive->label) +
-                   " ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf.";
+            text = "Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf. Dieses "
+                   "Spiel hat größere.";
         }
         else if (drive->free_gb * 1e9 < size)
         {
             level = "error";
-            text = std::string("Auf ") + drive->label +
-                   " ist nicht genug Platz: " + gb(drive->free_gb * 1e9) + " frei, nötig sind " +
-                   gb(size) + ".";
+            text = "Auf dem Ziel ist nicht genug Platz: frei " + gb(drive->free_gb * 1e9) +
+                   ", gebraucht " + gb(size) + ".";
         }
         else
         {
-            text = dest + " · ShadowMountPlus sucht dort nicht · Platz reicht (" + gb(size) + ")";
+            text = "Das Original „" + g->name + "“ (" + gb(size) + ") wird nach " + dest + "/" +
+                   leaf + " verschoben. Frei auf dem Ziel: " + gb(drive->free_gb * 1e9) + ".";
         }
         cJSON *root = cJSON_CreateObject();
         cJSON_AddBoolToObject(root, "ok", 1);
@@ -2982,8 +2985,10 @@ class MockSource final : public Source
             if (m.item.kind != kind || m.item.id != id || m.item.state != "waiting")
                 continue;
             m.item.state = "running";
-            m.item.message = m.item.mode == "delete" ? "Das Original wird gelöscht …"
-                                                     : "Das Original wird verschoben …";
+            m.item.message =
+                m.item.mode == "delete"
+                    ? "Das Original „" + m.item.name + "“ wird gelöscht …"
+                    : "Das Original „" + m.item.name + "“ wird nach " + m.dest + " verschoben …";
             m.item.updated_ms = static_cast<std::int64_t>(clock_ * 1000.0f);
             m.run_until = clock_ + 2.5f;
         }
@@ -3011,16 +3016,10 @@ class MockSource final : public Source
             if (m.item.state != "running" || clock_ < m.run_until)
                 continue;
             m.item.state = "done";
-            char buf[32];
-            std::snprintf(buf, sizeof(buf), "%.1f", static_cast<double>(m.bytes) / 1e9);
-            for (char &c : buf)
-            {
-                if (c == '.')
-                    c = ',';
-            }
-            m.item.message = m.item.mode == "delete"
-                                 ? std::string("Original gelöscht: ") + buf + " GB sind frei."
-                                 : "Original verschoben nach " + m.dest;
+            m.item.message =
+                m.item.mode == "delete"
+                    ? "Das Original „" + m.item.name + "“ wurde gelöscht."
+                    : "Das Original „" + m.item.name + "“ liegt jetzt in " + m.dest + ".";
             m.item.updated_ms = static_cast<std::int64_t>(clock_ * 1000.0f);
             any = true;
         }
@@ -3877,7 +3876,7 @@ class MockSource final : public Source
             p.mtime = 1792448650;
             p.valid = f.valid;
             if (!f.valid)
-                p.why = "Keine ELF-Datei (die ersten Bytes passen nicht).";
+                p.why = "kein ELF (falscher Anfang)";
             data_.payload_files.push_back(p);
         }
         data_.payload_files_loaded = true;
@@ -3974,7 +3973,8 @@ class MockSource final : public Source
     {
         static constexpr const char *kLog[][3] = {
             {"INFO", "target_temp_changed", "Zieltemperatur auf 75 °C gesetzt."},
-            {"INFO", "library_after_exit", "Start von Crash Bandicoot 4 (PPSA02433) vorgemerkt."},
+            {"INFO", "library_after_exit",
+             "Start von Crash Bandicoot 4 (PPSA02433) vorgemerkt, sobald FAKE86921 beendet ist."},
             {"INFO", "playtime_session", "Spielzeit: Titel PPSA02433 – Sitzung beginnt."},
             {"WARN", "fan_threshold_overridden",
              "Die Konsole hat die Lüftereinstellung auf 91 °C gesetzt. Zurückgestellt auf 80 °C."},

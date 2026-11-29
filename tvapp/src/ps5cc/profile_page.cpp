@@ -14,6 +14,7 @@
 #include "ps5cc/credits.hpp"
 #include "ps5cc/look.hpp"
 #include "ps5cc/pages.hpp"
+#include "ui/fonts.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -49,15 +50,18 @@ constexpr float kGridX = kLeftX + kInfoW + 30.0f;
 constexpr float kAccountH = 3.0f * 104.0f + 2.0f * 8.0f + 28.0f;
 const Rect kDialog{360.0f, 150.0f, 1200.0f, 760.0f};
 
-// The first letter (a whole UTF-8 character), as the web page's initial.
+// The first letter (a whole UTF-8 character) in capitals, as the web page's initial: it trims the
+// name first and sets the letter in capitals (a Cyrillic name kept its small letter here, review of
+// 28.11.2026).
 std::string initial(const std::string &name)
 {
-    if (name.empty())
+    const std::size_t at = name.find_first_not_of(" \t");
+    if (at == std::string::npos)
         return "?";
-    std::size_t n = 1;
-    while (n < name.size() && (static_cast<unsigned char>(name[n]) & 0xC0u) == 0x80u)
-        ++n;
-    return name.substr(0, n);
+    std::size_t end = at + 1;
+    while (end < name.size() && (static_cast<unsigned char>(name[end]) & 0xC0u) == 0x80u)
+        ++end;
+    return ui::capitals(name.substr(at, end - at));
 }
 
 class ProfilePage final : public Page

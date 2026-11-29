@@ -174,6 +174,9 @@ TEST_F(ComponentsIndicators, AvatarDerivesInitialsAndAStableColour)
     EXPECT_EQ(ui::Avatar::initials_of("Ada  de  Brandt"), "AB");
     EXPECT_EQ(ui::Avatar::initials_of("Solo"), "S");
     EXPECT_EQ(ui::Avatar::initials_of("   "), "?");
+    // (app) letters beyond ASCII in capitals, whole characters (review of 28.11.2026)
+    EXPECT_EQ(ui::Avatar::initials_of("мир танков"), "МТ");
+    EXPECT_EQ(ui::Avatar::initials_of("élan vital"), "ÉV");
 
     const hui::gfx::Color first = ui::Avatar::color_of("Mara Voss", 0.55f, 0.72f);
     const hui::gfx::Color again = ui::Avatar::color_of("Mara Voss", 0.55f, 0.72f);

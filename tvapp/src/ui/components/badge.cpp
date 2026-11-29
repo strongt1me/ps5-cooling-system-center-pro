@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ui/components/badge.hpp"
+#include "ui/fonts.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -344,16 +345,15 @@ void Chip::draw(Canvas &canvas) const
 std::string Avatar::initials_of(std::string_view name)
 {
     // The first character of the first and of the last word, whole UTF-8
-    // characters, ASCII letters in capitals.
+    // characters, in capitals (capitals(): Latin, Greek, Cyrillic).
+    // (app) Only ASCII letters became capitals; a Russian name kept its small
+    // first letter (review of 28.11.2026).
     const auto letter = [&](std::size_t at)
     {
-        std::string out(1, name[at]);
-        for (std::size_t i = at + 1;
-             i < name.size() && (static_cast<unsigned char>(name[i]) & 0xc0) == 0x80; ++i)
-            out.push_back(name[i]);
-        if (out[0] >= 'a' && out[0] <= 'z')
-            out[0] = static_cast<char>(out[0] - 'a' + 'A');
-        return out;
+        std::size_t end = at + 1;
+        while (end < name.size() && (static_cast<unsigned char>(name[end]) & 0xc0) == 0x80)
+            ++end;
+        return capitals(name.substr(at, end - at));
     };
     std::size_t first = std::string_view::npos;
     std::size_t last = std::string_view::npos;

@@ -133,6 +133,14 @@
     Number(v).toLocaleString(LOCALE, { minimumFractionDigits: digits,
                                         maximumFractionDigits: digits });
 
+  /* Buchstaben, aus denen Initialen werden (Spielkarten, Pakete): lateinisch mit Akzenten, griechisch, kyrillisch,
+     japanisch, chinesisch, koreanisch. Als Liste und ohne \p{L}: Ein Browser, der das nicht kennt, verwirft das ganze
+     Skript, nicht nur diese Zeile. Vorher fielen kyrillische Namen ganz heraus (Prüfrunde 28.11.2026). */
+  const LETTERS = "0-9A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u0370-\u03ff\u0400-\u04ff" +
+                  "\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af";
+  const NOT_LETTER_RE = new RegExp(`[^${LETTERS}]`, "g");
+  const LETTER_RE = new RegExp(`[${LETTERS}]`, "g");
+
   const esc = (s) => String(s)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -5569,10 +5577,8 @@
         ? `dem Backport-Ordner (…/backports/${x.title_id})` : "dem Spielordner bzw. Abbild"]);
     }
 
-    /* Ohne \p{L}: Ein Browser, der das nicht kennt, verwirft das ganze
-       Skript, nicht nur diese Zeile. */
     const initials = String(x.name || "").split(/\s+/)                 /* a game without a name must not empty the whole list */
-      .map((w) => w.replace(/[^0-9A-Za-zÀ-ÿ]/g, "")).filter(Boolean)
+      .map((w) => w.replace(NOT_LETTER_RE, "")).filter(Boolean)
       .slice(0, 2).map((w) => w[0]).join("").toUpperCase();
     const tags = gmTags(x);
     /* Die Angaben stehen hinter „Infos & Metadaten" und öffnen sich als
@@ -12867,7 +12873,7 @@
     const parts = per > 0 ? Math.max(1, Math.ceil(p.size / per)) : 0;
     return { parts, need: p.size + parts * 4096 + PK_RESERVE };
   };
-  const pkInitials = (n) => (String(n).match(/[A-Za-zÄÖÜäöü0-9]/g) || ["?"]).slice(0, 2).join("").toUpperCase();
+  const pkInitials = (n) => (String(n).match(LETTER_RE) || ["?"]).slice(0, 2).join("").toUpperCase();
 
   const pkMatch = (p) => {
     if (pk.kind && p.kind !== pk.kind) return false;
