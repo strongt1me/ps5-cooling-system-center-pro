@@ -2641,15 +2641,10 @@ class MockSource final : public Source
                     cJSON_AddStringToObject(one, "section", d.section);
                     cJSON_AddBoolToObject(one, "data", d.bytes > 0);
                     cJSON_AddNumberToObject(one, "bytes", d.bytes);
-                    // a licence alone of a game with an icon: Dump Forge 0.6.1 cannot build it
-                    // (gameconvert.c, dlc_licence_blocked); the console greys it out
+                    // a licence alone of a game with an icon: built from a helper folder with Dump
+                    // Forge 0.6.1 (gameconvert.c, dlc_helper_make); nothing is greyed out
                     if (d.bytes <= 0)
-                        cJSON_AddStringToObject(
-                            one, "blocked",
-                            "Dump Forge 0.6.1 baut ein DLC nur mit Lizenz bei diesem Spiel nicht: "
-                            "Es "
-                            "packt das Symbolbild des Spiels mit ein und verwirft das Paket bei "
-                            "seiner eigenen Prüfung.");
+                        cJSON_AddBoolToObject(one, "helper", 1);
                     cJSON_AddItemToArray(dlc, one);
                 }
             }

@@ -434,8 +434,12 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
   ein schon vorhandenes bleibt. Für Kraken Mount nicht nötig (die DLC stecken im Paket des Spiels, dlc_emu meldet sie an);
   gedacht zum Installieren über „Pakete“. Ein gescheitertes DLC-Paket ändert nichts am fertigen Paket des Spiels. Nicht bei
   Spielen mit AMPR-Packs (Dump Forge packt in diesem Auftrag nicht aus). Ein DLC nur mit Lizenz eines Spiels mit Symbolbild
-  (`sce_sys/icon0.png` oder `.dds`) baut Dump Forge 0.6.1 nicht: Es packt das Symbolbild mit ein und verwirft das Paket bei
-  seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026). Die App graut ein solches DLC aus, solange Dump Forge 0.6.1 oder älter läuft.
+  (`sce_sys/icon0.png` oder `.dds`) baut Dump Forge 0.6.1 aus dem Spielordner nicht: Es packt das Symbolbild mit ein und verwirft das
+  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86). Solange Dump Forge 0.6.1
+  oder älter läuft, baut die App ein solches DLC in einem zweiten Auftrag aus einem Hilfsordner
+  `/data/PS5-Cooling-Center/dlc-licence/<Titel-ID>/`, der nur die `dlc_emu.ini` und `sce_sys/param.json` des Spiels enthält (aus dem
+  Ordner oder dem Abbild kopiert), und entfernt ihn danach; am PC mit der CLI von 0.6.1 geprüft: aus dem Spielordner „unexpected:
+  sce_sys/icon0.png“, aus dem Hilfsordner ein Paket mit `param.json` und Lizenzschlüssel.
 
 ### Wenn sich das Laufwerk abmeldet
 
