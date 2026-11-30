@@ -284,6 +284,7 @@ Plan parse_plan(Tool tool, const PlanReply &reply)
         d.name = str(dlc_item, "name");
         d.section = str(dlc_item, "section");
         d.data = flag(dlc_item, "data");
+        d.blocked = str(dlc_item, "blocked");
         d.bytes = bytes(dlc_item, "bytes");
         p.dlc.push_back(std::move(d));
     }

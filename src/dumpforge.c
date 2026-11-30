@@ -354,12 +354,19 @@ ps5tm_dumpforge_start_c(char *msg, size_t n, int (*cancelled)(void)) {
       return -1;
     }
     const char *why = NULL;
+    int before[64];
+    const int nbefore = ps5tm_procmgr_unnamed_pids(before, 64);   /* named in the payload list (procmgr.c) */
     int rc = ps5tm_loader_inject_mem(elf, (unsigned long)len, &why);
     free(elf);
     if(rc != 0) {
       pthread_mutex_lock(&g_lock); g_started_ms = 0; pthread_mutex_unlock(&g_lock);
       snprintf(msg, n, "%s", why ? why : "Dump Forge ließ sich nicht senden.");
       return -1;
+    }
+    {
+      char label[64];
+      snprintf(label, sizeof(label), "Dump Forge %s", ver[0] ? ver : "");
+      ps5tm_procmgr_name_next(before, nbefore, label);
     }
     PS5TM_INFO("dumpforge_start", "Dump Forge %s (%s) an den Payload-Lader gesendet.", ver[0] ? ver : "?", from == DF_BUILT_IN ? "in der App eingebaut" : "Datei aus dem Ordner");
   }

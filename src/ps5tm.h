@@ -1622,6 +1622,12 @@ typedef struct {
 } ps5tm_process_t;
 
 unsigned ps5tm_procmgr_list(ps5tm_process_t *out, unsigned max);
+/* The loader calls every payload it starts without a name of its own "payload.elf"; the ones this app starts (Kraken Mount, Dump Forge) are
+   named in the list all the same. Before the send: the pids called "payload.elf" now (at most max). After a send that worked: the payload
+   that appears next under that name is label (looked for on a thread of its own for up to 10 s; kept with its start time, so that a pid used
+   again is not taken for it, and in a file, so that a restart of the app keeps it). */
+int      ps5tm_procmgr_unnamed_pids(int *pids, int max);
+void     ps5tm_procmgr_name_next(const int *before, int nbefore, const char *label);
 /* Returns 0 on success; `why` receives a reason the caller can show. */
 int      ps5tm_procmgr_kill(int pid, const char **why);
 /* Logs this process's own name, thread name and application id, once. */

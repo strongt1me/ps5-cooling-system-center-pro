@@ -14,6 +14,7 @@
  */
 
 #include <dlfcn.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -115,6 +116,135 @@ read_proc_table(size_t *len_out) {
 #endif
 
 
+/* ------------------------------------------------------- names of our own payloads */
+
+#define LOADER_NAME  "payload.elf"
+#define NAMED_MAX    8
+#define NAMED_FILE   PS5TM_DATA_DIR "/payload-names.txt"
+typedef struct { int pid; long long start_s; char label[64]; } named_t;
+static named_t         g_named[NAMED_MAX];
+static int             g_named_n, g_named_loaded;
+static pthread_mutex_t g_named_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Caller holds g_named_lock. */
+static void
+named_load_locked(void) {
+  if(g_named_loaded) return;
+  g_named_loaded = 1;
+  FILE *f = fopen(NAMED_FILE, "r");
+  if(!f) return;
+  char line[160];
+  while(g_named_n < NAMED_MAX && fgets(line, sizeof(line), f)) {
+    named_t e;
+    memset(&e, 0, sizeof(e));
+    int used = 0;
+    if(sscanf(line, "%d %lld %n", &e.pid, &e.start_s, &used) < 2 || used <= 0) continue;
+    snprintf(e.label, sizeof(e.label), "%s", line + used);
+    size_t l = strlen(e.label);
+    while(l && (e.label[l - 1] == '\n' || e.label[l - 1] == '\r')) e.label[--l] = 0;
+    if(e.pid > 0 && e.label[0]) g_named[g_named_n++] = e;
+  }
+  fclose(f);
+}
+
+/* Caller holds g_named_lock. Written to a file of its own and renamed (a reader never sees half of it). */
+static void
+named_save_locked(void) {
+  FILE *f = fopen(NAMED_FILE ".tmp", "w");
+  if(!f) return;
+  for(int i = 0; i < g_named_n; i++) fprintf(f, "%d %lld %s\n", g_named[i].pid, g_named[i].start_s, g_named[i].label);
+  if(fclose(f) != 0 || rename(NAMED_FILE ".tmp", NAMED_FILE) != 0) unlink(NAMED_FILE ".tmp");
+}
+
+/* The label of pid when it was named and still has the same start time, else NULL (into out). */
+static int
+named_label(int pid, long long start_s, char *out, size_t n) {
+  int found = 0;
+  pthread_mutex_lock(&g_named_lock);
+  named_load_locked();
+  for(int i = 0; i < g_named_n && !found; i++)
+    if(g_named[i].pid == pid && g_named[i].start_s == start_s) { snprintf(out, n, "%s", g_named[i].label); found = 1; }
+  pthread_mutex_unlock(&g_named_lock);
+  return found;
+}
+
+typedef struct { int before[64]; int nbefore; char label[64]; } name_job_t;
+
+static void *
+name_thread(void *arg) {
+  name_job_t *j = arg;
+#ifndef PS5TM_HOST_TEST
+  for(int tries = 0; tries < 40; tries++) {                 /* 10 s: the loader starts it within a second or two */
+    usleep(250 * 1000);
+    size_t need = 0;
+    void *buf = read_proc_table(&need);
+    if(!buf) continue;
+    int best = -1;
+    long long best_start = 0;
+    for(char *p = buf; p < (char *)buf + need; ) {
+      struct kinfo_proc *ki = (struct kinfo_proc *)p;
+      if(ki->ki_structsize == 0) break;
+      p += ki->ki_structsize;
+      if(strcmp(ki->ki_comm, LOADER_NAME)) continue;
+      int seen = 0;
+      for(int k = 0; k < j->nbefore && !seen; k++) seen = j->before[k] == (int)ki->ki_pid;
+      if(seen) continue;
+      if(best < 0 || (int)ki->ki_pid < best) { best = (int)ki->ki_pid; best_start = (long long)ki->ki_start.tv_sec; }   /* the first sent is the lowest */
+    }
+    free(buf);
+    if(best < 0) continue;
+    pthread_mutex_lock(&g_named_lock);
+    named_load_locked();
+    /* the same pid named before (used again): replaced; else the oldest entry makes room */
+    int at = -1;
+    for(int i = 0; i < g_named_n; i++) if(g_named[i].pid == best) at = i;
+    if(at < 0 && g_named_n == NAMED_MAX) { memmove(&g_named[0], &g_named[1], sizeof(g_named[0]) * (NAMED_MAX - 1)); g_named_n--; }
+    if(at < 0) at = g_named_n++;
+    g_named[at].pid = best;
+    g_named[at].start_s = best_start;
+    snprintf(g_named[at].label, sizeof(g_named[at].label), "%s", j->label);
+    named_save_locked();
+    pthread_mutex_unlock(&g_named_lock);
+    break;
+  }
+#endif
+  free(j);
+  return NULL;
+}
+
+int
+ps5tm_procmgr_unnamed_pids(int *pids, int max) {
+  int n = 0;
+#ifndef PS5TM_HOST_TEST
+  size_t need = 0;
+  void *buf = read_proc_table(&need);
+  if(!buf) return 0;
+  for(char *p = buf; p < (char *)buf + need && n < max; ) {
+    struct kinfo_proc *ki = (struct kinfo_proc *)p;
+    if(ki->ki_structsize == 0) break;
+    p += ki->ki_structsize;
+    if(!strcmp(ki->ki_comm, LOADER_NAME)) pids[n++] = (int)ki->ki_pid;
+  }
+  free(buf);
+#else
+  (void)pids;
+  (void)max;
+#endif
+  return n;
+}
+
+void
+ps5tm_procmgr_name_next(const int *before, int nbefore, const char *label) {
+  name_job_t *j = calloc(1, sizeof(*j));
+  if(!j || !label) { free(j); return; }
+  j->nbefore = nbefore < 0 ? 0 : nbefore > 64 ? 64 : nbefore;
+  if(j->nbefore) memcpy(j->before, before, sizeof(int) * (size_t)j->nbefore);
+  snprintf(j->label, sizeof(j->label), "%s", label);
+  pthread_t th;
+  if(ps5tm_thread_create(&th, NULL, name_thread, j) == 0) pthread_detach(th);
+  else free(j);
+}
+
 unsigned
 ps5tm_procmgr_list(ps5tm_process_t *out, unsigned max) {
 #ifdef PS5TM_HOST_TEST
@@ -153,7 +283,7 @@ ps5tm_procmgr_list(ps5tm_process_t *out, unsigned max) {
        That is fixed at the source now; see main(). */
     if(ki->ki_pid == self)
       snprintf(e->name, sizeof(e->name), "%s (diese App)", PS5TM_APP_NAME);
-    else
+    else if(strcmp(ki->ki_comm, LOADER_NAME) || !named_label((int)ki->ki_pid, (long long)ki->ki_start.tv_sec, e->name, sizeof(e->name)))
       snprintf(e->name, sizeof(e->name), "%s", ki->ki_comm);
     e->memory_mb = (int)((double)ki->ki_rssize * (double)PAGE_SIZE /
                          (1024.0 * 1024.0));

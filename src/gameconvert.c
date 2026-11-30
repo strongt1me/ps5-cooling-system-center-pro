@@ -1965,7 +1965,7 @@ unpacked_size(const char *source, int folder, int unpack, uint64_t raw) {
    answers for them); they are for installing game and DLC on the console. A game in AMPR packs gets none: Dump Forge cannot decode packs
    in that job and would build a licence alone where the data lies in the packs. */
 #define DLC_WALK_MAX 200000u                    /* entries looked at when the bytes of a DLC folder are counted */
-typedef struct { ps5tm_dlc_t e; int data; uint64_t bytes; } cv_dlc_t;
+typedef struct { ps5tm_dlc_t e; int data; uint64_t bytes; int icon; } cv_dlc_t;   /* icon: the game has sce_sys/icon0.png or .dds */
 
 static int
 dlc_ini_cb(const char *name, int is_dir, void *ctx) {
@@ -2099,10 +2099,25 @@ dlc_list_run(const char *source, int folder, cv_dlc_t *out, int max, int look) {
     }
   }
   const int n = len > 0 ? ps5tm_dlc_parse(text, (size_t)len, e, max < PS5TM_DLC_MAX ? max : PS5TM_DLC_MAX) : 0;
+  /* Whether the game has an icon of its own: Dump Forge 0.6.1 packs it into a package that is a licence alone, and refuses that package in its
+     own verification ("unexpected: sce_sys/icon0.png"; live test on the Slim, 30.11.2026) */
+  int icon = 0;
+  if(n > 0 && folder) {
+    static const char *const k_icon[] = { "sce_sys/icon0.png", "sce_sys/icon0.dds" };
+    for(int k = 0; k < 2 && !icon; k++) {
+      char ip[PATH_MAX];
+      struct stat ist;
+      icon = snprintf(ip, sizeof(ip), "%s/%s", source, k_icon[k]) < (int)sizeof(ip) && stat(ip, &ist) == 0 && S_ISREG(ist.st_mode);
+    }
+  } else if(n > 0 && r) {
+    char b;
+    icon = imgr_pread(r, "/sce_sys/icon0.png", 0, &b, 1) > 0 || imgr_pread(r, "/sce_sys/icon0.dds", 0, &b, 1) > 0;
+  }
   for(int i = 0; i < n; i++) {
     out[i].e = e[i];
     out[i].data = 0;
     out[i].bytes = 0;
+    out[i].icon = icon;
     if(!look || !e[i].folder[0]) continue;
     if(folder) {
       char p[PATH_MAX];
@@ -2132,6 +2147,18 @@ dlc_list_run(const char *source, int folder, cv_dlc_t *out, int max, int look) {
   free(text);
   free(e);
   return n;
+}
+
+/* A DLC that is a licence alone (no data looked at, or none there) of a game with an icon, while the Dump Forge in use is 0.6.1 or older:
+   that version cannot build it (see dlc_list_run). Needs look. df_old: dlc_df_old(), asked once per list. */
+static int
+dlc_df_old(void) {
+  return ps5tm_dumpforge_older_than("0.6.2", 1, NULL, 0);
+}
+
+static int
+dlc_licence_blocked(const cv_dlc_t *d, int df_old) {
+  return !d->data && d->icon && df_old;
 }
 
 typedef struct { const char *source; int folder; cv_dlc_t *out; int max, look, n; } dlc_job_t;
@@ -2181,6 +2208,7 @@ typedef struct {
   int      ndlc;                                /* the DLC that can get a package of their own (format FPKG), with the bytes of their data */
   char     dlc_id[PS5TM_DLC_MAX][PS5TM_DLC_ID_LEN + 1];
   uint64_t dlc_bytes[PS5TM_DLC_MAX];
+  unsigned char dlc_blocked[PS5TM_DLC_MAX];     /* a licence alone Dump Forge 0.6.1 cannot build (dlc_licence_blocked) */
   uint64_t at_ms;
 } plan_cache_t;
 static pthread_mutex_t g_pc_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -2376,9 +2404,11 @@ plan_body(const char *title_id, char *err, size_t err_len) {
     pcs->unpack = fpkg_unpack;
     pcs->unpack_bytes = fpkg_unpack_bytes;
     pcs->ndlc = ndlc;
+    const int df_old = ndlc ? dlc_df_old() : 0;
     for(int i = 0; i < ndlc; i++) {
       snprintf(pcs->dlc_id[i], sizeof(pcs->dlc_id[i]), "%s", dlc[i].e.content_id);
       pcs->dlc_bytes[i] = dlc[i].bytes;
+      pcs->dlc_blocked[i] = (unsigned char)dlc_licence_blocked(&dlc[i], df_old);
     }
     snprintf(pcs->exfat_why, sizeof(pcs->exfat_why), "%s", exfat_why);
     pcs->skip_special = skip_special;
@@ -2401,6 +2431,7 @@ plan_body(const char *title_id, char *err, size_t err_len) {
   if(folder && pack_why[0]) cJSON_AddStringToObject(root, "pack_error", pack_why);
   if(ndlc) {                                                                     /* the dialog lists them under the format FPKG; none is chosen at first */
     cJSON *da = cJSON_AddArrayToObject(root, "dlc");
+    const int df_old = dlc_df_old();
     for(int i = 0; i < ndlc; i++) {
       cJSON *o = cJSON_CreateObject();
       cJSON_AddStringToObject(o, "content_id", dlc[i].e.content_id);
@@ -2408,6 +2439,7 @@ plan_body(const char *title_id, char *err, size_t err_len) {
       cJSON_AddStringToObject(o, "section", dlc[i].e.section);
       cJSON_AddBoolToObject(o, "data", dlc[i].data);
       cJSON_AddNumberToObject(o, "bytes", (double)dlc[i].bytes);
+      if(dlc_licence_blocked(&dlc[i], df_old)) cJSON_AddStringToObject(o, "blocked", "Dump Forge 0.6.1 baut ein DLC nur mit Lizenz bei diesem Spiel nicht: Es packt das Symbolbild des Spiels mit ein und verwirft das Paket bei seiner eigenen Prüfung.");   /* the page shows it greyed out with this */
       cJSON_AddItemToArray(da, o);
     }
   }
@@ -2629,12 +2661,13 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
   }
   uint64_t dlc_need = 0, dlc_max = 0;                  /* the DLC packages need room beside the game's; the biggest one for FAT32 */
   if(dlc && dlc->n) {
-    int unknown = -1;
+    int unknown = -1, blocked = -1;
     for(int i = 0; i < dlc->n && unknown < 0; i++) {
       int k = -1;
       for(int m = 0; m < pc.ndlc; m++) if(!strcmp(pc.dlc_id[m], dlc->id[i])) k = m;
       if(k < 0) unknown = i;
       else {
+        if(pc.dlc_blocked[k] && blocked < 0) blocked = i;
         dlc_need += pc.dlc_bytes[k] + (1ull << 20);
         if(pc.dlc_bytes[k] > dlc_max) dlc_max = pc.dlc_bytes[k];
       }
@@ -2648,6 +2681,9 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
       errors++;
     } else if(unknown >= 0) {
       chk_add(arr, "dlc", "error", "Öffne das Fenster neu: Die Liste der DLC hat sich geändert.", "Das DLC %s steht nicht in der dlc_emu.ini des Spiels.", dlc->id[unknown]);
+      errors++;
+    } else if(blocked >= 0) {
+      chk_add(arr, "dlc", "error", "Nimm den Haken bei diesem DLC heraus.", "%s (%s)", "Dump Forge 0.6.1 baut ein DLC nur mit Lizenz bei diesem Spiel nicht: Es packt das Symbolbild des Spiels mit ein und verwirft das Paket bei seiner eigenen Prüfung.", dlc->id[blocked]);
       errors++;
     } else if(ps5tm_dumpforge_older_than("0.6.1", 1, dfv, sizeof(dfv))) {   /* as the start refuses it (review 30.11.2026: the queue took it, then it failed) */
       chk_add(arr, "dlc", "error", "Dump Forge 0.6.1 oder neuer laden, oder die Haken bei den DLC herausnehmen.", "Dump Forge %s baut noch keine eigenen DLC-Pakete.", dfv);
@@ -3053,15 +3089,24 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     cv_dlc_t *have = calloc(PS5TM_DLC_MAX, sizeof(*have));
     if(!have) { snprintf(err, err_len, "Kein Speicher."); return 500; }
     int gate = ps5tm_drive_enter(source);
-    const int nh = gate == 0 ? -1 : dlc_list(source, is_dir(source), have, PS5TM_DLC_MAX, 0);
+    const int nh = gate == 0 ? -1 : dlc_list(source, is_dir(source), have, PS5TM_DLC_MAX, 1);
     ps5tm_drive_leave(gate);
-    int unknown = nh < 0 ? 0 : -1;
+    int unknown = nh < 0 ? 0 : -1, blocked = -1;
+    const int df_old = nh > 0 ? dlc_df_old() : 0;
     for(int i = 0; i < dlc->n && unknown < 0; i++) {
       int found = 0;
-      for(int m = 0; m < nh; m++) if(!strcmp(have[m].e.content_id, dlc->id[i])) found = 1;
+      for(int m = 0; m < nh; m++)
+        if(!strcmp(have[m].e.content_id, dlc->id[i])) {
+          found = 1;
+          if(blocked < 0 && dlc_licence_blocked(&have[m], df_old)) blocked = i;
+        }
       if(!found) unknown = i;
     }
     free(have);
+    if(unknown < 0 && blocked >= 0) {
+      snprintf(err, err_len, "%s (%s)", "Dump Forge 0.6.1 baut ein DLC nur mit Lizenz bei diesem Spiel nicht: Es packt das Symbolbild des Spiels mit ein und verwirft das Paket bei seiner eigenen Prüfung.", dlc->id[blocked]);
+      return 409;
+    }
     if(nh < 0) { snprintf(err, err_len, "Das Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal."); return 409; }
     if(unknown >= 0) {
       snprintf(err, err_len, "Das DLC %s steht nicht in der dlc_emu.ini des Spiels.", dlc->id[unknown]);

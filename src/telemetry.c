@@ -82,14 +82,27 @@ ps5tm_power_rail_name(int rail) {
   return (rail >= 0 && rail < PS5TM_POWER_RAILS) ? g_rail_names[rail] : "?";
 }
 
+/* -1 when the rails are not read, or none of first..last reports anything: 0 V and 0 A on every one of them is a rail the console does not
+   measure (the GDDR6 rails of the Slim CFI-2116, live check 30.11.2026), not a load of 0 W. */
 double
 ps5tm_power_sum_w(const ps5tm_power_t *p, int first, int last) {
   if(!p || !p->valid) return -1.0;
   if(first < 0) first = 0;
   if(last >= PS5TM_POWER_RAILS) last = PS5TM_POWER_RAILS - 1;
   double mw = 0.0;
-  for(int r = first; r <= last; r++) mw += (double)p->mw[r];
-  return mw / 1000.0;
+  int any = 0;
+  for(int r = first; r <= last; r++) {
+    mw += (double)p->mw[r];
+    if(p->mw[r] || p->mv[r] || p->ma[r]) any = 1;
+  }
+  return any ? mw / 1000.0 : -1.0;
+}
+
+/* The same, 0 for rails that are not measured: for sums over several groups. */
+static double
+power_w0(const ps5tm_power_t *p, int first, int last) {
+  const double w = ps5tm_power_sum_w(p, first, last);
+  return w > 0 ? w : 0.0;
 }
 
 
@@ -180,11 +193,15 @@ update_power(uint64_t now) {
   if(g_power_logged) return;
   g_power_logged = 1;
   if(rc == 0) {
+    char memtxt[32];
+    const double memw = ps5tm_power_sum_w(&fresh, 4, 7);
+    if(memw >= 0) snprintf(memtxt, sizeof(memtxt), "%.1f W", memw);
+    else snprintf(memtxt, sizeof(memtxt), "nicht gemessen");
     PS5TM_INFO("power_rails",
-               "Stromschienen: GPU %.1f W, CPU+SoC %.1f W, Speicher %.1f W, "
+               "Stromschienen: GPU %.1f W, CPU+SoC %.1f W, Speicher %s, "
                "gesamt %.1f W. Zusatzwerte %u/%u/%u/%u, %u, %u, %u.",
-               ps5tm_power_sum_w(&fresh, 0, 1), ps5tm_power_sum_w(&fresh, 2, 3),
-               ps5tm_power_sum_w(&fresh, 4, 7), ps5tm_power_sum_w(&fresh, 0, 7),
+               power_w0(&fresh, 0, 1), power_w0(&fresh, 2, 3),
+               memtxt, power_w0(&fresh, 0, 7),
                (unsigned)fresh.aux_c[0], (unsigned)fresh.aux_c[1],
                (unsigned)fresh.aux_c[2], (unsigned)fresh.aux_c[3],
                (unsigned)fresh.aux_word[0], (unsigned)fresh.aux_word[1],
@@ -250,6 +267,22 @@ update_clocks(uint64_t now) {
   if(c.valid || c.cores_valid) {
     c.sampled_ms = now;
     g_clk = c;
+  }
+
+  /* The console's own table (clocks.c, written at a change of power mode) and this live call side by side, once for every new table that is
+     at most 10 s old: whether both name the cores in the same order. A two-hour-old table looked reversed against a live reading (live check
+     30.11.2026); only readings of the same moment can tell. */
+  {
+    static uint64_t compared_seen;
+    ps5tm_clocks_t t;
+    ps5tm_clocks_get(&t);
+    const uint64_t wall = ps5tm_now_ms();
+    if(c.cores_valid && t.valid && t.seen_ms && t.seen_ms != compared_seen && wall >= t.seen_ms && wall - t.seen_ms <= 10000) {
+      compared_seen = t.seen_ms;
+      PS5TM_INFO("core_clock_compare", "Kerntakt im selben Moment: Liste der Konsole %d %d %d %d %d %d %d %d, live %d %d %d %d %d %d %d %d MHz.",
+                 t.core_mhz[0], t.core_mhz[1], t.core_mhz[2], t.core_mhz[3], t.core_mhz[4], t.core_mhz[5], t.core_mhz[6], t.core_mhz[7],
+                 c.core_mhz[0], c.core_mhz[1], c.core_mhz[2], c.core_mhz[3], c.core_mhz[4], c.core_mhz[5], c.core_mhz[6], c.core_mhz[7]);
+    }
   }
 
   if(g_clk_logged) return;
@@ -526,9 +559,9 @@ ps5tm_telemetry_update(ps5tm_sensors_t *out, int with_power_clocks,
      and the CPU rails only once they have proved to be a reading. */
   double live = -1.0;
   if(out->power.valid) {
-    live = ps5tm_power_sum_w(&out->power, 0, 1) +
-           ps5tm_power_sum_w(&out->power, 4, 7);
-    if(out->power.cpu_live) live += ps5tm_power_sum_w(&out->power, 2, 3);
+    live = power_w0(&out->power, 0, 1) +
+           power_w0(&out->power, 4, 7);
+    if(out->power.cpu_live) live += power_w0(&out->power, 2, 3);
   }
   out->soc_power_valid = live > 0.0;
   out->soc_power_w     = out->soc_power_valid ? live : 0.0;

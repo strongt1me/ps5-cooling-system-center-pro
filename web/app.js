@@ -1804,8 +1804,9 @@
       if (PW.cpu_live)
         cells.push(`<div class="sensor"><span>Prozessor + SoC</span>
           <b>${num(PW.cpu_w, 0)}<em>W</em></b></div>`);
-      cells.push(`<div class="sensor"><span>Grafikspeicher</span>
-        <b>${num(PW.mem_w, 0)}<em>W</em></b></div>`);
+      if (typeof PW.mem_w === "number")                /* die Slim misst den Speicher nicht: dann keine Zelle statt „0 W“ */
+        cells.push(`<div class="sensor"><span>Grafikspeicher</span>
+          <b>${num(PW.mem_w, 0)}<em>W</em></b></div>`);
     } else if (L.soc_power_w) {
       cells.push(`<div class="sensor"><span>Stromverbrauch Hauptchip</span>
         <b>${num(L.soc_power_w, 1)}<em>W</em></b></div>`);
@@ -4670,7 +4671,7 @@
     if (PW.valid && Array.isArray(PW.rails) && PW.rails.length >= 2) {
       gpuRows.push(["Grafikleistung", `${num(PW.gpu_w, 1)} W`]);
       gpuRows.push(["Grafikspannung", `${num(PW.rails[0].v, 3)} V · ${num(PW.rails[0].a, 1)} A`]);
-      gpuRows.push(["Grafikspeicher", `${num(PW.mem_w, 1)} W`]);
+      gpuRows.push(["Grafikspeicher", typeof PW.mem_w === "number" ? `${num(PW.mem_w, 1)} W` : "wird von dieser Konsole nicht gemessen"]);
     }
     if (LK && LK.gfx_mhz) {
       gpuRows.push(["Grafiktakt live", `${num(LK.gfx_mhz)} MHz`]);
@@ -6386,7 +6387,7 @@
         else if (act === "tpl") cvTemplate();
         else if (act === "dfetch") cvFetchEngine(b);
         else if (act === "guide") { cv.guide = !cv.guide; cvRenderPlan(); }
-        else if (act === "dlc-all") { cvDlcList(cv.plan).forEach((x) => cv.dlc.add(x.content_id)); cvRenderPlan(); }
+        else if (act === "dlc-all") { cvDlcList(cv.plan).filter((x) => !x.blocked).forEach((x) => cv.dlc.add(x.content_id)); cvRenderPlan(); }
         else if (act === "dlc-none") { cv.dlc.clear(); cvRenderPlan(); }
         else if (act === "queueview") cvOpenQueue();
         else if (act === "jobview") { cvRenderJob(); cvPoll(); }
@@ -7254,10 +7255,12 @@
   const cvDlcHtml = (p) => {
     const list = cvDlcList(p);
     if (!list.length) return p && p.dlc_note ? `<h5>DLC als eigene Pakete</h5><p class="muted cv-dlc-note">${esc(p.dlc_note)}</p>` : "";
-    const rows = list.map((x) => `<label class="cp-choice">
-        <input type="checkbox" name="cv-dlc" value="${esc(x.content_id)}" ${cv.dlc.has(x.content_id) ? "checked" : ""}>
+    /* x.blocked: Dump Forge 0.6.1 cannot build this one (a licence alone of a game with an icon): shown greyed out with the reason */
+    const rows = list.map((x) => `<label class="cp-choice${x.blocked ? " off" : ""}">
+        <input type="checkbox" name="cv-dlc" value="${esc(x.content_id)}" ${cv.dlc.has(x.content_id) && !x.blocked ? "checked" : ""}${x.blocked ? " disabled" : ""}>
         <span class="cp-choice-text"><b data-no-i18n>${esc(x.name || x.content_id)}</b>
-          <span class="muted"><span data-no-i18n>${esc(x.content_id)}</span> · ${esc(x.data ? (x.bytes > 0 ? `${bytes(x.bytes)} Daten` : "mit Daten") : "nur Lizenz, ohne Daten")}</span></span></label>`).join("");
+          <span class="muted"><span data-no-i18n>${esc(x.content_id)}</span> · ${esc(x.data ? (x.bytes > 0 ? `${bytes(x.bytes)} Daten` : "mit Daten") : "nur Lizenz, ohne Daten")}</span>
+          ${x.blocked ? `<span class="muted">${esc(x.blocked)}</span>` : ""}</span></label>`).join("");
     const n = list.length, on = list.filter((x) => cv.dlc.has(x.content_id)).length;
     return `<h5>DLC als eigene Pakete</h5>
       <p class="muted cv-dlc-note">${esc(`Die dlc_emu.ini des Spiels nennt ${n} DLC. Für Kraken Mount ist nichts zu tun: Die DLC stecken im Paket des Spiels. Wer Spiel und DLC auf der Konsole installieren will, lässt hier für jedes angekreuzte DLC ein eigenes .pkg bauen. Es kommt neben das Paket des Spiels und lässt sich unter „Pakete“ installieren.`)}</p>

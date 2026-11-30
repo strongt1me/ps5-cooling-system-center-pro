@@ -1072,8 +1072,15 @@ start_kraken(char *msg, size_t n, int by_person) {
     pending_write(which);
   }
   const char *why = NULL;
+  int before[64];
+  const int nbefore = ps5tm_procmgr_unnamed_pids(before, 64);   /* the loader calls it "payload.elf": the list names it (procmgr.c) */
   int rc = ps5tm_loader_inject_mem(elf, (unsigned long)elf_len, &why);
   free(elf);
+  if(rc == 0) {
+    char label[64];
+    snprintf(label, sizeof(label), "Kraken Mount %s", which);
+    ps5tm_procmgr_name_next(before, nbefore, label);
+  }
   if(!by_person) { pthread_mutex_lock(&g_lock); g_boot_sending = 0; if(rc == 0) g_boot_sent_ms = ps5tm_mono_ms(); pthread_mutex_unlock(&g_lock); }
   if(rc != 0) {
     pthread_mutex_lock(&g_lock); g_started_ms = 0; pthread_mutex_unlock(&g_lock);

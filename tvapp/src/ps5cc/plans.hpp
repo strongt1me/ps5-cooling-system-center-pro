@@ -135,6 +135,7 @@ struct PlanDlc
     std::string content_id, name, section;
     bool data = false; // a folder with files: the package carries them; else the licence alone
     std::uint64_t bytes = 0;
+    std::string blocked; // why it cannot be built now ("" when it can): shown greyed out
 };
 
 constexpr int kDlcMax = 64; // more is not shown (the console app sends at most this many)

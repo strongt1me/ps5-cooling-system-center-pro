@@ -33,7 +33,8 @@ constexpr const char *kPlan = R"({"ok":true,"title_id":"PPSA01325","name":"ASTRO
   "files":2312,"ops":["ffpfsc","fpkg"],"running":false,"busy":false,"other_busy":false,
   "dlc":[{"content_id":"EP9000-PPSA01325_00-BONUSLEVELS00001","name":"Bonus-Level-Paket","section":"PSAC","data":true,"bytes":2576980378},
          {"content_id":"","name":"kaputt"},
-         {"content_id":"EP9000-PPSA01325_00-SOUNDTRACK000003","name":"","section":"PSAL","data":false,"bytes":0}],
+         {"content_id":"EP9000-PPSA01325_00-SOUNDTRACK000003","name":"","section":"PSAL","data":false,"bytes":0,
+          "blocked":"Dump Forge 0.6.1 baut ein DLC nur mit Lizenz bei diesem Spiel nicht."}],
   "targets":[{"mount":"/mnt/ext0","label":"M.2-Laufwerk","fs":"exfatfs","free_bytes":640000000000,"source_here":false,
    "fat32_too_big":false,"enough_space":true,
    "kraken":{"dir":"/mnt/ext0/Kraken-Games","fpkg":{"path":"/mnt/ext0/Kraken-Games/PPSA01325.pkg","exists":false}}}]})";
@@ -49,6 +50,9 @@ TEST(Ps5ccDlc, PlanListsTheDlcWithAContentId)
     EXPECT_EQ(p.dlc[0].bytes, 2576980378u);
     EXPECT_EQ(p.dlc[1].section, "PSAL");
     EXPECT_FALSE(p.dlc[1].data);
+    EXPECT_TRUE(p.dlc[0].blocked.empty());
+    EXPECT_EQ(p.dlc[1].blocked,
+              "Dump Forge 0.6.1 baut ein DLC nur mit Lizenz bei diesem Spiel nicht.");
     EXPECT_TRUE(p.dlc_note.empty());
 }
 

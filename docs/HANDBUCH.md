@@ -433,7 +433,9 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
   Für jedes gewählte baut Dump Forge nach dem Paket des Spiels in einem zweiten Auftrag `<Content-ID>.pkg` in denselben Ordner;
   ein schon vorhandenes bleibt. Für Kraken Mount nicht nötig (die DLC stecken im Paket des Spiels, dlc_emu meldet sie an);
   gedacht zum Installieren über „Pakete“. Ein gescheitertes DLC-Paket ändert nichts am fertigen Paket des Spiels. Nicht bei
-  Spielen mit AMPR-Packs (Dump Forge packt in diesem Auftrag nicht aus).
+  Spielen mit AMPR-Packs (Dump Forge packt in diesem Auftrag nicht aus). Ein DLC nur mit Lizenz eines Spiels mit Symbolbild
+  (`sce_sys/icon0.png` oder `.dds`) baut Dump Forge 0.6.1 nicht: Es packt das Symbolbild mit ein und verwirft das Paket bei
+  seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026). Die App graut ein solches DLC aus, solange Dump Forge 0.6.1 oder älter läuft.
 
 ### Wenn sich das Laufwerk abmeldet
 

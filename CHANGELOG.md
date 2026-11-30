@@ -2,7 +2,14 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## v2.1.0 – 30.11.2026
+## Unveröffentlicht
+
+### Offene Punkte nach 2.1.0 (Wunsch des Users, 30.11.2026)
+- **DLC an der Konsole erprobt** (Slim, Testkopie eines echten Spiels mit eigener `dlc_emu.ini`, danach gelöscht): Plan, Prüfung, Paket des Spiels und das DLC-Paket mit Daten gelingen; die App meldet ein gescheitertes DLC richtig und lässt das Original liegen. **Gefunden:** Ein DLC nur mit Lizenz baut Dump Forge 0.6.1 bei einem Spiel mit Symbolbild nicht – es packt `sce_sys/icon0.png`/`.dds` des Spiels mit ein und verwirft das Paket bei seiner eigenen Prüfung („unexpected: sce_sys/icon0.dds“; im Quelltext von Dump Forge nachvollzogen: `Package::read` reicht jeden Pfad an den Spielordner durch). Solange Dump Forge 0.6.1 oder älter läuft, graut die App ein solches DLC aus (Browser und Vollbild, mit Grund); Prüfung und Start lehnen es ab. Handbuch (7 Sprachen), `HANDBUCH.md`, `API.md` (`blocked`).
+- **Payload-Liste:** Kraken Mount und Dump Forge erscheinen mit Namen und Fassung statt als „payload.elf“ (der Lader gibt jedem Payload ohne eigenen Namen diesen). Die App merkt sich beim Start über den Lader, welcher Prozess neu dazukam, mit seiner Startzeit; in `payload-names.txt`, damit ein Neustart der App die Namen behält.
+- **Grafikspeicher:** Die Slim (CFI-2116) meldet für die GDDR6-Schienen 0 V und 0 A, also keine Messung; die App zeigte „0 W“. Jetzt fehlt der Wert (Browser: „wird von dieser Konsole nicht gemessen“, Vollbild ohne Zeile, Protokoll „Speicher nicht gemessen“, Verlauf mit Lücke).
+- **Kerntakte:** Der Befund „Reihenfolge vertauscht“ verglich eine zwei Stunden alte Tabelle der Konsole mit einem Live-Wert; gleichzeitig gemessen gibt es keinen Widerspruch. Damit der nächste Wechsel des Energiezustands den Beleg liefert, steht beides künftig im selben Moment im Protokoll („Kerntakt im selben Moment“).
+
 
 ### Gesamtprüfung nach DLC und Warteschlange (Wunsch des Users, 30.11.2026)
 Sieben unabhängige Prüfer (Konvertieren/DLC, HTTP und Dateien, Lüfter mit Simulation, Browser, Vollbild-App mit Tests und Bildern, Abbild-/Packer-Aufträge, Binärprüfung mit REA und Live-Abfragen beider Konsolen). Jeder Fund im Code nachgeprüft, dann behoben:

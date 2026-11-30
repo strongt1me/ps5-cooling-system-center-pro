@@ -826,13 +826,17 @@ void GameTools::build_form(int keep_focus)
                 const PlanDlc &d = plan_.dlc[i];
                 const bool on = std::find(choice_.dlc.begin(), choice_.dlc.end(), d.content_id) !=
                                 choice_.dlc.end();
-                form_
-                    .add_toggle(kRowDlc + static_cast<int>(i),
-                                d.name.empty() ? d.content_id : d.name, on)
-                    .description = d.content_id + " · " +
-                                   (!d.data       ? std::string("nur Lizenz, ohne Daten")
-                                    : d.bytes > 0 ? format_bytes(d.bytes) + " Daten"
-                                                  : std::string("mit Daten"));
+                ui::FormRow &row = form_.add_toggle(kRowDlc + static_cast<int>(i),
+                                                    d.name.empty() ? d.content_id : d.name,
+                                                    on && d.blocked.empty());
+                row.description = d.content_id + " · " +
+                                  (!d.data       ? std::string("nur Lizenz, ohne Daten")
+                                   : d.bytes > 0 ? format_bytes(d.bytes) + " Daten"
+                                                 : std::string("mit Daten"));
+                // one Dump Forge cannot build now (a licence alone of a game with an icon): greyed
+                // out, its reason in the side panel
+                if (!d.blocked.empty())
+                    row.disabled = true;
             }
         }
         if (plan_.kind == "folder" && !plan_.ps4)
@@ -2063,8 +2067,12 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
             para(level_text(choice_.level), kMuted, 3);
             // the DLC: why there are none, or what the switches are for (the row says it in one
             // line only); last, so the warnings above keep their room (review 30.11.2026)
+            const auto blocked = std::find_if(plan_.dlc.begin(), plan_.dlc.end(),
+                                              [](const PlanDlc &d) { return !d.blocked.empty(); });
             if (plan_.dlc.empty() && !plan_.dlc_note.empty())
                 para(plan_.dlc_note, kMuted, 3);
+            else if (blocked != plan_.dlc.end())
+                para(blocked->blocked, kWarning, 4);
             else if (!plan_.dlc.empty())
                 para("Für Kraken Mount nicht nötig: Die DLC stecken im Paket des Spiels. Zum "
                      "Installieren bekommt jedes eingeschaltete DLC ein eigenes .pkg neben dem "

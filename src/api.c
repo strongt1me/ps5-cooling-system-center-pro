@@ -122,18 +122,20 @@ add_power(cJSON *root, const ps5tm_sensors_t *s) {
   cJSON *o = cJSON_AddObjectToObject(root, "power");
   cJSON_AddBoolToObject(o, "valid", p->valid);
   if(!p->valid) return;
-  cJSON_AddNumberToObject(o, "total_w", ps5tm_power_sum_w(p, 0, PS5TM_POWER_RAILS - 1));
-  cJSON_AddNumberToObject(o, "gpu_w",   ps5tm_power_sum_w(p, 0, 1));
-  cJSON_AddNumberToObject(o, "cpu_w",   ps5tm_power_sum_w(p, 2, 3));
-  cJSON_AddNumberToObject(o, "mem_w",   ps5tm_power_sum_w(p, 4, 7));
+  /* a group whose rails report nothing at all (0 V, 0 A) is left out: not measured, not 0 W (the memory of the Slim, 30.11.2026) */
+  const double tw = ps5tm_power_sum_w(p, 0, PS5TM_POWER_RAILS - 1), gw = ps5tm_power_sum_w(p, 0, 1), cw = ps5tm_power_sum_w(p, 2, 3),
+               mw = ps5tm_power_sum_w(p, 4, 7);
+  if(tw >= 0) cJSON_AddNumberToObject(o, "total_w", tw);
+  if(gw >= 0) cJSON_AddNumberToObject(o, "gpu_w",   gw);
+  if(cw >= 0) cJSON_AddNumberToObject(o, "cpu_w",   cw);
+  if(mw >= 0) cJSON_AddNumberToObject(o, "mem_w",   mw);
   /* The CPU rails stood still for an hour on the PS5 Pro — see telemetry.c.
      live_w is what demonstrably moves: GPU and memory, plus the CPU rails
      only once they have proved to be a reading. total_w stays the plain sum
      of all eight, for anyone who wants it, but it is not a measurement. */
   cJSON_AddBoolToObject  (o, "cpu_live", p->cpu_live);
   cJSON_AddNumberToObject(o, "live_w",
-    ps5tm_power_sum_w(p, 0, 1) + ps5tm_power_sum_w(p, 4, 7) +
-    (p->cpu_live ? ps5tm_power_sum_w(p, 2, 3) : 0.0));
+    (gw > 0 ? gw : 0.0) + (mw > 0 ? mw : 0.0) + (p->cpu_live && cw > 0 ? cw : 0.0));
   cJSON *rails = cJSON_AddArrayToObject(o, "rails");
   for(int r = 0; r < PS5TM_POWER_RAILS; r++) {
     cJSON *e = cJSON_CreateObject();
