@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.2.0 – 30.11.2026
 
 ### Offene Punkte nach der Abendrunde (30.11.2026)
 - **Langzeitverlauf:** Wo die Konsole aus war (mehr als fünf Minuten ohne Messwert), setzt die Linie ab, eine gestrichelte Senkrechte markiert die Lücke, und die Zeitangabe sagt „· mit einer Lücke“ bzw. „mit N Lücken“; die Fläche unter der Kurve wird je Teilstück gezeichnet (vorher zog sie Schrägen über eine Lücke). Vorschau vom User freigegeben.
@@ -54,6 +54,8 @@ Gesamtprüfung mit Agenten (Kern, Datensicherheit, Live an beiden Konsolen nur l
 - **Grafikspeicher:** Die Slim (CFI-2116) meldet für die GDDR6-Schienen 0 V und 0 A, also keine Messung; die App zeigte „0 W“. Jetzt fehlt der Wert (Browser: „wird von dieser Konsole nicht gemessen“, Vollbild ohne Zeile, Protokoll „Speicher nicht gemessen“, Verlauf mit Lücke).
 - **Kerntakte:** Der Befund „Reihenfolge vertauscht“ verglich eine zwei Stunden alte Tabelle der Konsole mit einem Live-Wert; gleichzeitig gemessen gibt es keinen Widerspruch. Damit der nächste Wechsel des Energiezustands den Beleg liefert, steht beides künftig im selben Moment im Protokoll („Kerntakt im selben Moment“).
 
+
+## v2.1.0 – 30.11.2026
 
 ### Gesamtprüfung nach DLC und Warteschlange (Wunsch des Users, 30.11.2026)
 Sieben unabhängige Prüfer (Konvertieren/DLC, HTTP und Dateien, Lüfter mit Simulation, Browser, Vollbild-App mit Tests und Bildern, Abbild-/Packer-Aufträge, Binärprüfung mit REA und Live-Abfragen beider Konsolen). Jeder Fund im Code nachgeprüft, dann behoben:
