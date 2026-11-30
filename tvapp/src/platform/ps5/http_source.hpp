@@ -30,6 +30,7 @@ class HttpSource final : public Source
     void remount_game(const std::string &id, const std::string &action) override;
     void cancel_job(JobKind kind) override;
     void open_web_ui() override;
+    void open_kraken_page() override;
     void reload() override;
     void retry() override;
     void watch(Watch page) override;

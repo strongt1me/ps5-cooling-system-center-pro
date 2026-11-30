@@ -4,6 +4,10 @@
 
 ## Unveröffentlicht
 
+### Knopf zur Seite von Kraken Mount (Wunsch des Users, 30.11.2026)
+- **Browser:** „Weboberfläche von Kraken Mount“ (Port 8097, früher „Seite von Kraken Mount“) steht jetzt oben im Reiter KrakenMount neben „Jetzt suchen“ statt versteckt in der Karte „Programm“; grau, solange Kraken Mount nicht läuft (dann antwortet die Seite nicht).
+- **Vollbild:** KrakenMount → Dreieck → „Weboberfläche von Kraken Mount“ öffnet sie im Browser der Konsole (`/api/v1/open-ui` mit `{"page":"kraken"}`: eine feste Adresse, `127.0.0.1:8097`, eine andere lässt sich nicht verlangen); grau, solange Kraken Mount nicht läuft. Handbuch in sieben Sprachen.
+
 ### Medien-Kachel kommt nach dem Löschen wieder (Wunsch des Users, 30.11.2026)
 - Wer nur die ELF nutzt, bekommt einmal eine einfache Medien-Kachel (`PSCC69690`). Wurde sie im Menü der PS5 gelöscht, legte die App sie nie wieder an, auch nicht beim erneuten Senden der ELF: die Notiz `/data/PS5-Cooling-Center/tile-auto` sagte „schon erledigt“ und musste von Hand gelöscht werden. Jetzt merkt die App beim Start, dass die Kachel fehlt, verwirft die Notiz und legt die Kachel nach einer Minute neu an (wie beim ersten Mal: nicht, solange ein Spiel läuft oder eine der Kacheln FAKE86921/FAKE86922 da ist).
 

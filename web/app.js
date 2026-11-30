@@ -8934,7 +8934,13 @@
     const prog = [`In der App: Kraken Mount ${d.embedded_version}`];
     if (d.fetched_version) prog.push(`geladen: ${d.fetched_version} (wird beim Start genommen)`);
     txt("#fp-prog", prog.join(" · "));
-    $("#fp-open").href = `http://${location.hostname}:8097/`;
+    /* the page of Kraken Mount answers only while it runs: the link is grey then (a dead tab helps nobody) */
+    const fpOpen = $("#fp-open");
+    fpOpen.href = `http://${location.hostname}:8097/`;
+    const fpOff = !k || !!d.stopping;
+    fpOpen.classList.toggle("is-off", fpOff);
+    fpOpen.setAttribute("aria-disabled", fpOff ? "true" : "false");
+    fpOpen.tabIndex = fpOff ? -1 : 0;
     const roots = d.settings && Array.isArray(d.settings.scanpath) && d.settings.scanpath.length ? d.settings.scanpath : null;
     /* the folders the app writes into the config of Kraken Mount (kraken.c seed_config): /data/Kraken-Games and Kraken-Games on every drive */
     const own = ["/data/Kraken-Games", ...Array.from({ length: 8 }, (_, i) => `/mnt/usb${i}/Kraken-Games`), "/mnt/ext0/Kraken-Games", "/mnt/ext1/Kraken-Games"];

@@ -370,6 +370,10 @@ void HttpSource::open_web_ui()
 {
     push({Request::Kind::web, 0, {}, {}});
 }
+void HttpSource::open_kraken_page()
+{
+    push({Request::Kind::web, 1, {}, {}}); // value 1: Kraken Mount's page instead of the app's
+}
 void HttpSource::reload()
 {
     push({Request::Kind::reload, 0, {}, {}});
@@ -2004,10 +2008,14 @@ void HttpSource::handle(const Request &request)
         break;
     }
     case Request::Kind::web:
-        if (exchange("POST", "/api/v1/open-ui", "{\"from\":\"fullscreen\"}", &status, &body) ==
-                Net::ok &&
+        if (exchange("POST", "/api/v1/open-ui",
+                     request.value == 1 ? "{\"from\":\"fullscreen\",\"page\":\"kraken\"}"
+                                        : "{\"from\":\"fullscreen\"}",
+                     &status, &body) == Net::ok &&
             status < 300)
-            notice(Notice::Kind::info, "Weboberfläche", "Wird im Browser der Konsole geöffnet.");
+            notice(Notice::Kind::info,
+                   request.value == 1 ? "Weboberfläche von Kraken Mount" : "Weboberfläche",
+                   "Wird im Browser der Konsole geöffnet.");
         else
             notice(Notice::Kind::error, "Browser nicht geöffnet",
                    message_of(body, "Unbekannter Fehler."));

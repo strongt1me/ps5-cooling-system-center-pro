@@ -1362,6 +1362,12 @@ class MockSource final : public Source
         notice(Notice::Kind::info, "Weboberfläche", "Öffnet sich auf der Konsole im Browser.");
     }
 
+    void open_kraken_page() override
+    {
+        notice(Notice::Kind::info, "Weboberfläche von Kraken Mount",
+               "Wird im Browser der Konsole geöffnet.");
+    }
+
     void reload() override
     {
         notice(Notice::Kind::info, "Daten werden neu geladen");

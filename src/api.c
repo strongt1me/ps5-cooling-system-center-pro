@@ -5561,15 +5561,18 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     if(strcmp(req->peer, "127.0.0.1")) { ps5tm_http_send_error(fd, 403, "forbidden", "Nur von der Konsole selbst."); return; }
     /* The full-screen app says so ({"from":"fullscreen"}): the page then carries ?vollbild=1 and shows the card for the full-screen app's
        background pictures (System page), which is of no use to anyone who only opens the browser app (11.11.2026). */
-    int from_fullscreen = 0;
+    int from_fullscreen = 0, kraken_page = 0;
     if(req->body && req->body_len) {
       cJSON *b = cJSON_Parse(req->body);
-      const cJSON *jf = b ? cJSON_GetObjectItem(b, "from") : NULL;
+      const cJSON *jf = b ? cJSON_GetObjectItem(b, "from") : NULL, *jp = b ? cJSON_GetObjectItem(b, "page") : NULL;
       from_fullscreen = cJSON_IsString(jf) && !strcmp(jf->valuestring, "fullscreen");
+      /* {"page":"kraken"}: Kraken Mount's own page on its fixed port (user, 30.11.2026); no other address can be asked for */
+      kraken_page = cJSON_IsString(jp) && !strcmp(jp->valuestring, "kraken");
       if(b) cJSON_Delete(b);
     }
     char url[64];
-    snprintf(url, sizeof(url), "http://127.0.0.1:%d%s", PS5TM_TILE_DEEPLINK_PORT, from_fullscreen ? "/?vollbild=1" : "");
+    if(kraken_page) snprintf(url, sizeof(url), "http://127.0.0.1:8097/");
+    else snprintf(url, sizeof(url), "http://127.0.0.1:%d%s", PS5TM_TILE_DEEPLINK_PORT, from_fullscreen ? "/?vollbild=1" : "");
     int rc = ps5tm_open_ui(url);
     ps5tm_http_send_json(fd, rc == 0 ? 200 : 503, rc == 0 ? "{\"ok\":true}" : "{\"ok\":false}");
     return;

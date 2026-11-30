@@ -1476,6 +1476,8 @@ class Source
     virtual void remount_game(const std::string &id, const std::string &action) = 0;
     virtual void cancel_job(JobKind kind) = 0;
     virtual void open_web_ui() = 0;
+    // Kraken Mount's own web page (127.0.0.1:8097) in the console's browser (30.11.2026).
+    virtual void open_kraken_page() = 0;
     virtual void reload() = 0;
     virtual void retry() = 0;
     // The page that is open: its data is asked for often (jobs every second, the logs while they

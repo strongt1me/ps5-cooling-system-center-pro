@@ -547,6 +547,9 @@ body.offline .offline-note { display: flex; }
   vector-effect: non-scaling-stroke; }
 .cross { stroke: var(--ink-2); stroke-width: 1; opacity: 0; vector-effect: non-scaling-stroke; }
 /* where the console was off (a gap in the long-term history): a dashed vertical mark */
+/* a link styled as a button that cannot be used now (Kraken Mount's page while it does not run) */
+a.btn { text-decoration: none; }          /* a link that looks like the other buttons */
+a.btn.is-off { opacity: .45; pointer-events: none; }
 .gap-mark { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 4; opacity: .55; fill: none; vector-effect: non-scaling-stroke; }
 .chart-host.hover .cross { opacity: .5; }
 

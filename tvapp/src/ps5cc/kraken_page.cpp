@@ -42,6 +42,7 @@ enum MenuTag
     kPageRebuildAll,
     kPageFetch,
     kPageLog,
+    kPageWeb,
 };
 
 struct StateText
@@ -665,6 +666,8 @@ class KrakenPage final : public Page
         add("Jetzt suchen", kPageScan, !state_.running || state_.stopping);
         add("Alle neu aufbauen", kPageRebuildAll, !state_.running || state_.stopping);
         add("Neue Fassung von GitHub laden", kPageFetch, state_.fetching);
+        // its own web page answers only while it runs (30.11.2026)
+        add("Weboberfläche von Kraken Mount", kPageWeb, !state_.running || state_.stopping);
         add("Protokoll", kPageLog);
         menu_.set_items(items);
         menu_.open({kRightX, kTop + 10.0f, kRightW, 80.0f}, feedback);
@@ -709,6 +712,9 @@ class KrakenPage final : public Page
             break;
         case kPageLog:
             log_open_ = true;
+            break;
+        case kPageWeb:
+            source().open_kraken_page();
             break;
         default:
             break;
