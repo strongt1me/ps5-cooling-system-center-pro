@@ -204,6 +204,9 @@ kraken_game_on(const char *mount) {
   int k = ps5tm_kraken_games(kg, PS5TM_KRAKEN_MAX), hit = 0;
   size_t ml = strlen(mount);
   for(int i = 0; i < k && !hit; i++) {
+    /* a duplicate is the copy Kraken Mount does not play (and since 0.4.3 does not even attach): the title running from elsewhere does not hold
+       this drive (audit 30.11.2026) */
+    if(kg[i].duplicate) continue;
     const char *src = kg[i].image[0] ? kg[i].image : kg[i].path;      /* an image game (0.4.2): its image file is on the drive, its path in Kraken Mount's mount */
     if(strncmp(src, mount, ml) || src[ml] != '/') continue;
     /* an id that the kernel way never judges (not PPSA/CUSA, not the app's tile) would count as "not to be known" for ever: skipped (review 18.11.) */

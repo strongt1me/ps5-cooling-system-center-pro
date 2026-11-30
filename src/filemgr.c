@@ -125,8 +125,16 @@ static void fmn_handle_download(int fd, const char *p);
 static void fmn_handle_view(int fd, const char *p, size_t max);
 static void fmn_handle_size(int fd, const char *p);
 static void fmn_handle_mkdir(int fd, const char *dir, const char *name);
+/* The answer to an upload. The upload functions only fill it; the caller sends it once the upload lock and the count are given back
+   (audit 30.11.2026): the page sends the next file of its queue the moment it has an answer, and found the last one still counted
+   ("upload_busy"). */
+typedef struct { int status; cJSON *obj; char code[24]; char msg[500]; } up_reply_t;
+static void up_err(up_reply_t *r, int status, const char *code, const char *msg);
+static void mkdir_taken(int fd, const char *path, int is_dir);
+static int fmn_upload_check(const char *dir, const char *name_in, const char *conflict, uint64_t total, int *status, const char **code,
+                            char *msg, size_t mn);
 static void fmn_receive_upload(int fd, const char *dir, const char *name, const char *conflict, const char *prefix, size_t prefix_len,
-                               size_t total);
+                               size_t total, up_reply_t *rep);
 static int  fmn_job_has_ntfs(const fm_args_t *a);
 static int  fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64_t *files, char *err, size_t en);
 static int  fmn_delete_check(const fm_args_t *a, uint64_t *bytes, uint64_t *files, uint64_t *dirs, char *err, size_t en);
@@ -444,12 +452,12 @@ query_value(const char *query, const char *key, char *out, size_t n) {
         int c = (unsigned char)*v;
         if(c == '%') {
           int h = hexval(v[1]), l = h >= 0 ? hexval(v[2]) : -1;
-          if(h < 0 || l < 0) return -1;
+          if(h < 0 || l < 0) { out[0] = 0; return -1; }
           c = h * 16 + l;
           v += 2;
-          if(c == 0) return -1;
+          if(c == 0) { out[0] = 0; return -1; }
         }
-        if(o + 1 >= n) return -1;
+        if(o + 1 >= n) { out[0] = 0; return -1; }
         out[o++] = (char)c;
       }
       out[o] = 0;
@@ -632,7 +640,7 @@ download_head(int fd, const char *nm, long long size) {
                    "Connection: close\r\n\r\n",
                    size, ascii, enc);
   if(n < 0 || n >= (int)sizeof(head)) { ps5tm_http_send_error(fd, 500, "name_too_long", "Name zu lang."); return -1; }
-  return write(fd, head, (size_t)n) == n ? 0 : -1;
+  return ps5tm_http_write_all(fd, head, (size_t)n);
 }
 
 static void
@@ -721,6 +729,11 @@ handle_mkdir(int fd, const ps5tm_request_t *req) {
   }
   if(real_path(t, real, sizeof(real)) != 0 || mkdir(real, 0777) != 0) {
     int e = errno;
+    if(e == EEXIST) {
+      struct stat ls;
+      mkdir_taken(fd, t, lstat(real, &ls) == 0 && S_ISDIR(ls.st_mode));
+      return;
+    }
     char msg[500];
     snprintf(msg, sizeof(msg), e == EEXIST ? "Diesen Namen gibt es hier schon." : "Der Ordner ließ sich nicht anlegen: %s", io_words(e));
     ps5tm_http_send_error(fd, e == EEXIST ? 409 : 500, "mkdir_failed", msg);
@@ -857,30 +870,39 @@ drain_body(int fd, size_t already, size_t total) {
 static int keep_both_name(const char *dest, const char *base, int is_dir, char *t, size_t tn, char *rt, size_t rn);
 
 static void
-receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len, size_t total) {
+receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len, size_t total, up_reply_t *rep) {
   char dir[FM_PATH], name[FM_NAME * 3], t[FM_PATH], real[FM_PATH + 64], tmp[FM_PATH + 96];
   if(query_value(query, "path", dir, sizeof(dir)) != 0 || query_value(query, "name", name, sizeof(name)) != 0 ||
      !path_plain(dir) || !name_ok(name) || join(dir, name, t, sizeof(t)) != 0 || real_path(t, real, sizeof(real)) != 0) {
     drain_body(fd, prefix_len, total);
-    ps5tm_http_send_error(fd, 400, "bad_name", "Ungültiger Ordner oder Dateiname.");
+    up_err(rep, 400, "bad_name", "Ungültiger Ordner oder Dateiname.");
+    return;
+  }
+  /* What to do about a name already taken: "" asks, or "replace", "keep", "skip" (below). Anything else is refused, not taken as "ask"
+     (audit 30.11.2026). */
+  char conflict[16] = "";
+  int has_conflict = 0;                                     /* the parameter itself, not "xconflict=" (review 30.11.2026) */
+  for(const char *q = query; q && *q; q = strchr(q, '&') ? strchr(q, '&') + 1 : NULL)
+    if(!strncmp(q, "conflict=", 9)) has_conflict = 1;
+  if(query_value(query, "conflict", conflict, sizeof(conflict)) != 0 && has_conflict)
+    snprintf(conflict, sizeof(conflict), "?");                 /* there, but broken or too long */
+  if(conflict[0] && strcmp(conflict, "replace") && strcmp(conflict, "keep") && strcmp(conflict, "skip")) {
+    drain_body(fd, prefix_len, total);
+    up_err(rep, 400, "bad_conflict", "Unbekannte Wahl für einen Namen, den es schon gibt.");
     return;
   }
   if(ps5tm_ntfs_path(dir)) {
-    char nc[8];
-    query_value(query, "conflict", nc, sizeof(nc));
-    fmn_receive_upload(fd, dir, name, nc, prefix, prefix_len, total);
+    fmn_receive_upload(fd, dir, name, conflict, prefix, prefix_len, total, rep);
     return;
   }
   if(!dir_writable(dir) || !writable(t)) {
     drain_body(fd, prefix_len, total);
-    ps5tm_http_send_error(fd, 403, "read_only", "Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).");
+    up_err(rep, 403, "read_only", "Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).");
     return;
   }
   /* What to do about a name already taken, as copy/move answer it: "" asks (409, refused for now), "replace" writes
      over the existing file once the whole upload is in, "keep" saves it under a free "name (2)", "skip" leaves the
      target untouched and reports success without writing anything. */
-  char conflict[8];
-  query_value(query, "conflict", conflict, sizeof(conflict));
   struct stat st;
   int exists = lstat(real, &st) == 0;
   if(exists && !strcmp(conflict, "skip")) {
@@ -889,18 +911,19 @@ receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len,
     cJSON_AddBoolToObject(o, "ok", 1);
     cJSON_AddBoolToObject(o, "skipped", 1);
     cJSON_AddStringToObject(o, "path", t);
-    send_obj(fd, 200, o);
+    rep->status = 200;
+    rep->obj = o;
     return;
   }
   if(exists && conflict[0] == 0) {
     drain_body(fd, prefix_len, total);
-    ps5tm_http_send_error(fd, 409, "exists", "Eine Datei dieses Namens gibt es hier schon.");
+    up_err(rep, 409, "exists", "Eine Datei dieses Namens gibt es hier schon.");
     return;
   }
   uint64_t fr = 0;
   if(space_free(dir, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < (uint64_t)total)) {
     drain_body(fd, prefix_len, total);
-    ps5tm_http_send_error(fd, 409, "no_space", "Auf dem Laufwerk ist dafür nicht genug Platz.");
+    up_err(rep, 409, "no_space", "Auf dem Laufwerk ist dafür nicht genug Platz.");
     return;
   }
   snprintf(tmp, sizeof(tmp), "%s" UPLOAD_EXT, real);
@@ -917,7 +940,8 @@ receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len,
   if(out < 0) {
     char msg[500];
     snprintf(msg, sizeof(msg), "Die Datei ließ sich nicht anlegen: %s", io_words(errno));
-    ps5tm_http_send_error(fd, 500, "create_failed", msg);
+    drain_body(fd, prefix_len, total);                /* as every other refusal: else the answer is lost in a reset (audit 30.11.2026) */
+    up_err(rep, 500, "create_failed", msg);
     return;
   }
   (void)fchmod(out, 0777);
@@ -960,7 +984,7 @@ receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len,
     else if(too_slow) snprintf(msg, sizeof(msg), "Die Übertragung war zu langsam und wurde nach %zu von %zu Bytes beendet. Nichts wurde gespeichert.", got, total);
     else snprintf(msg, sizeof(msg), "Die Übertragung brach nach %zu von %zu Bytes ab; nichts wurde gespeichert.", got, total);
     PS5TM_WARN("files_upload_failed", "Dateien: Hochladen von %.120s gescheitert: %.200s", t, msg);
-    ps5tm_http_send_error(fd, werr ? 500 : 400, "upload_incomplete", msg);
+    up_err(rep, werr ? 500 : 400, "upload_incomplete", msg);
     return;
   }
   /* The name may have been taken (or taken again) while the bytes came. "replace" and "keep" were asked for
@@ -970,40 +994,40 @@ receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len,
   if(late_exists && !strcmp(conflict, "replace")) {
     if(S_ISDIR(lst.st_mode)) {
       unlink(tmp);
-      ps5tm_http_send_error(fd, 409, "refused", "Im Ziel ist das ein Ordner und lässt sich nicht durch eine Datei ersetzen.");
+      up_err(rep, 409, "refused", "Im Ziel ist das ein Ordner und lässt sich nicht durch eine Datei ersetzen.");
       return;
     }
     if(rename(tmp, real) != 0) {
       unlink(tmp);
       char msg[300];
       snprintf(msg, sizeof(msg), "Ersetzen ging nicht: %s", io_words(errno));
-      ps5tm_http_send_error(fd, 500, "rename_failed", msg);
+      up_err(rep, 500, "rename_failed", msg);
       return;
     }
   } else if(late_exists && !strcmp(conflict, "keep")) {
     char t2[FM_PATH], rt2[FM_PATH + 64];
     if(keep_both_name(dir, name, 0, t2, sizeof(t2), rt2, sizeof(rt2)) != 0) {
       unlink(tmp);
-      ps5tm_http_send_error(fd, 500, "name_failed", "Für diese Datei ließ sich im Ziel kein freier Name finden.");
+      up_err(rep, 500, "name_failed", "Für diese Datei ließ sich im Ziel kein freier Name finden.");
       return;
     }
     if(rename(tmp, rt2) != 0) {
       unlink(tmp);
       char msg[300];
       snprintf(msg, sizeof(msg), "Speichern ging nicht: %s", io_words(errno));
-      ps5tm_http_send_error(fd, 500, "rename_failed", msg);
+      up_err(rep, 500, "rename_failed", msg);
       return;
     }
     snprintf(t, sizeof(t), "%s", t2);
   } else if(late_exists) {
     unlink(tmp);
-    ps5tm_http_send_error(fd, 409, "exists", "Eine Datei dieses Namens ist inzwischen entstanden; nichts wurde überschrieben.");
+    up_err(rep, 409, "exists", "Eine Datei dieses Namens ist inzwischen entstanden; nichts wurde überschrieben.");
     return;
   } else if(rename(tmp, real) != 0) {
     unlink(tmp);
     char msg[300];
     snprintf(msg, sizeof(msg), "Speichern ging nicht: %s", io_words(errno));
-    ps5tm_http_send_error(fd, 500, "rename_failed", msg);
+    up_err(rep, 500, "rename_failed", msg);
     return;
   }
   PS5TM_INFO("files_upload", "Dateien: hochgeladen: %.140s (%zu KB).", t, total / 1024);
@@ -1011,10 +1035,92 @@ receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len,
   cJSON_AddBoolToObject(o, "ok", 1);
   cJSON_AddStringToObject(o, "path", t);
   cJSON_AddNumberToObject(o, "bytes", (double)total);
-  send_obj(fd, 200, o);
+  rep->status = 200;
+  rep->obj = o;
+}
+
+static void
+up_err(up_reply_t *r, int status, const char *code, const char *msg) {
+  r->status = status;
+  snprintf(r->code, sizeof(r->code), "%s", code);
+  snprintf(r->msg, sizeof(r->msg), "%s", msg);
+}
+
+static void
+up_send(int fd, up_reply_t *r) {
+  if(r->obj) send_obj(fd, r->status ? r->status : 200, r->obj);
+  else if(r->status) ps5tm_http_send_error(fd, r->status, r->code, r->msg);
+  else ps5tm_http_send_error(fd, 500, "upload_failed", "Das Hochladen endete ohne Antwort.");
+  r->obj = NULL;
 }
 
 static int other_job_active(char *err, size_t n);
+
+/* GET /api/v1/files/upload/ready?path=&name=&size=&conflict=: whether the upload of this file would be taken now, the same questions as
+   the upload asks before it reads the body (busy, the drive ejecting, and with a name: name, rights, a name taken, room), nothing claimed.
+   The page asks it when an upload broke off without an answer (the refusal of a big file is read off only up to 64 MiB or 15 s, drain_body,
+   then the connection closes) and, while it waits for a busy console, instead of sending the file again (review 30.11.2026). */
+static void
+handle_upload_ready(int fd, const ps5tm_request_t *req) {
+  pthread_mutex_lock(&g_lock);
+  const int job = g_job.state == FM_COUNTING || g_job.state == FM_COPYING || g_job.state == FM_DELETING;
+  const int up = g_uploads > 0;
+  pthread_mutex_unlock(&g_lock);
+  if(job) { ps5tm_http_send_error(fd, 409, "files_busy", "Der Dateimanager arbeitet gerade (Kopieren, Verschieben oder Löschen). Bitte danach noch einmal."); return; }
+  if(up) { ps5tm_http_send_error(fd, 409, "upload_busy", "Es wird gerade schon eine Datei hochgeladen."); return; }
+  char why[200];
+  if(other_job_active(why, sizeof(why))) { ps5tm_http_send_error(fd, 409, "files_busy", why); return; }
+  char upath[FM_PATH], ureal[FM_PATH + 64];
+  if(query_value(req->query, "path", upath, sizeof(upath)) == 0 && path_plain(upath) &&
+     (ps5tm_usbeject_settling(upath) || (real_path(upath, ureal, sizeof(ureal)) == 0 && ps5tm_usbeject_settling(ureal)))) {
+    ps5tm_http_send_error(fd, 409, "files_busy", "Das Laufwerk wird gerade ausgeworfen. Der Dateimanager liest in dieser Zeit nichts davon; danach geht es wieder.");
+    return;
+  }
+  char name[FM_NAME * 3], conflict[16] = "", num[24] = "";
+  if(query_value(req->query, "name", name, sizeof(name)) == 0 && name[0]) {
+    query_value(req->query, "conflict", conflict, sizeof(conflict));
+    query_value(req->query, "size", num, sizeof(num));
+    const uint64_t total = num[0] ? strtoull(num, NULL, 10) : 0;
+    if(ps5tm_ntfs_path(upath)) {
+      int status = 0;
+      const char *code = "";
+      char msg[500];
+      if(fmn_upload_check(upath, name, conflict, total, &status, &code, msg, sizeof(msg)) != 0) { ps5tm_http_send_error(fd, status, code, msg); return; }
+    } else {
+      char t[FM_PATH], real[FM_PATH + 64];
+      if(!path_plain(upath) || !name_ok(name) || join(upath, name, t, sizeof(t)) != 0 || real_path(t, real, sizeof(real)) != 0) {
+        ps5tm_http_send_error(fd, 400, "bad_name", "Ungültiger Ordner oder Dateiname.");
+        return;
+      }
+      if(!dir_writable(upath) || !writable(t)) {
+        ps5tm_http_send_error(fd, 403, "read_only", "Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).");
+        return;
+      }
+      struct stat st;
+      if(lstat(real, &st) == 0 && !conflict[0]) { ps5tm_http_send_error(fd, 409, "exists", "Eine Datei dieses Namens gibt es hier schon."); return; }
+      uint64_t fr = 0;
+      if(space_free(upath, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < total)) {
+        ps5tm_http_send_error(fd, 409, "no_space", "Auf dem Laufwerk ist dafür nicht genug Platz.");
+        return;
+      }
+    }
+  }
+  ps5tm_http_send_json(fd, 200, "{\"ok\":true}");
+}
+
+/* A folder name that is taken: 409 with where it lies and whether it is a folder. The upload queue of the page then goes on into it (or stops
+   when it is a file), and on NTFS learns the name the drive holds it under (audit 30.11.2026). */
+static void
+mkdir_taken(int fd, const char *path, int is_dir) {
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddBoolToObject(o, "ok", 0);
+  cJSON_AddStringToObject(o, "code", "mkdir_failed");
+  cJSON_AddStringToObject(o, "message", "Diesen Namen gibt es hier schon.");
+  cJSON_AddBoolToObject(o, "exists", 1);
+  cJSON_AddBoolToObject(o, "is_dir", is_dir);
+  cJSON_AddStringToObject(o, "path", path);
+  send_obj(fd, 409, o);
+}
 
 void
 ps5tm_filemgr_receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len, size_t total) {
@@ -1048,11 +1154,13 @@ ps5tm_filemgr_receive_upload(int fd, const char *query, const char *prefix, size
     snprintf(why, sizeof(why), "Das Laufwerk wird gerade ausgeworfen. Der Dateimanager liest in dieser Zeit nichts davon; danach geht es wieder.");
     other = 1;
   }
+  up_reply_t rep;
+  memset(&rep, 0, sizeof(rep));
   if(!other && pthread_mutex_trylock(&g_upload_lock) != 0) {
     snprintf(why, sizeof(why), "Es wird gerade schon eine Datei hochgeladen.");
     other = 1;
   } else if(!other) {
-    receive_upload(fd, query, prefix, prefix_len, total);
+    receive_upload(fd, query, prefix, prefix_len, total, &rep);
     pthread_mutex_unlock(&g_upload_lock);
   }
   pthread_mutex_lock(&g_lock);
@@ -1061,7 +1169,7 @@ ps5tm_filemgr_receive_upload(int fd, const char *query, const char *prefix, size
   if(other) {
     drain_body(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 409, "files_busy", why);
-  }
+  } else up_send(fd, &rep);                          /* only now: the next upload of the queue finds the way free */
 }
 
 
@@ -1308,7 +1416,7 @@ view_head(int fd, const char *img, size_t send_n, long long size) {
                    "Connection: close\r\n\r\n",
                    img ? img : "text/plain; charset=utf-8", send_n, size, (long long)send_n < size);
   if(n < 0 || n >= (int)sizeof(head)) { ps5tm_http_send_error(fd, 500, "head_failed", "Antwort zu lang."); return -1; }
-  return write(fd, head, (size_t)n) == n ? 0 : -1;
+  return ps5tm_http_write_all(fd, head, (size_t)n);
 }
 
 static void
@@ -1365,13 +1473,7 @@ handle_view(int fd, const ps5tm_request_t *req) {
   while(ok && left > 0) {
     ssize_t r = read(in, buf, left < 128 * 1024 ? left : 128 * 1024);
     if(r <= 0) break;
-    ssize_t off = 0;
-    while(off < r) {
-      ssize_t w = write(fd, buf + off, (size_t)(r - off));
-      if(w < 0 && errno == EINTR) continue;
-      if(w <= 0) { ok = 0; break; }
-      off += w;
-    }
+    if(ps5tm_http_write_all(fd, buf, (size_t)r) != 0) ok = 0;   /* with the rule against a reader that takes nothing (audit 30.11.2026) */
     left -= (size_t)r;
   }
   free(buf);
@@ -2464,6 +2566,7 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
     { "/api/v1/files/view", 0 }, { "/api/v1/files/size", 0 },
     { "/api/v1/files/write", 1 }, { "/api/v1/files/eject", 1 },
     { "/api/v1/files/search", 2 }, { "/api/v1/files/search/cancel", 1 },
+    { "/api/v1/files/upload/ready", 0 },
   };
   for(size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
     if(strcmp(p, routes[i].path)) continue;
@@ -2498,6 +2601,7 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
       case 14: fmn_handle_eject(fd, req); break;          /* NTFS sticks only (fm_ntfs.inc) */
       case 15: if(get) send_obj(fd, 200, fs_json()); else fs_start(fd, req); break;   /* the search (fm_search.inc) */
       case 16: fs_cancel(fd); break;
+      case 17: handle_upload_ready(fd, req); break;
     }
     return 1;
   }

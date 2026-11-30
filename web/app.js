@@ -6386,6 +6386,8 @@
         else if (act === "tpl") cvTemplate();
         else if (act === "dfetch") cvFetchEngine(b);
         else if (act === "guide") { cv.guide = !cv.guide; cvRenderPlan(); }
+        else if (act === "dlc-all") { cvDlcList(cv.plan).forEach((x) => cv.dlc.add(x.content_id)); cvRenderPlan(); }
+        else if (act === "dlc-none") { cv.dlc.clear(); cvRenderPlan(); }
         else if (act === "queueview") cvOpenQueue();
         else if (act === "jobview") { cvRenderJob(); cvPoll(); }
       });
@@ -6423,6 +6425,7 @@
           cvDropMode();
         }
         if (n === "cv-fl") { cv.fl = e.target.value; cv.op = e.target.value; }
+        if (n === "cv-dlc") { if (e.target.checked) cv.dlc.add(e.target.value); else cv.dlc.delete(e.target.value); }
         if (n.startsWith("mv-")) mvRenderPlan();
         else if (n.startsWith("cv-")) cvRenderPlan();
         else cpRenderPlan();
@@ -6648,6 +6651,7 @@
         ? Math.min(100, Math.floor(k.check_done_bytes * 100 / k.check_total_bytes)) : 0;
       label = `Konvertieren läuft: „${k.name || k.title_id}“ → ${cvOpName(k.op)} · ${
         k.state === "scanning" ? (cvMeasurePct(k) >= 0 ? `wird vermessen ${cvMeasurePct(k)} %` : "wird vermessen")
+        : k.dlc && k.dlc.state === "running" && k.dlc.total ? `DLC-Pakete ${Math.min((k.dlc.done || 0) + 1, k.dlc.total)} von ${k.dlc.total}`
         : k.state === "verifying" ? `wird geprüft ${cpct} %` : `${pct} %`}`;
       live = true; kind = "convert";
     } else if (m && m.active) {
@@ -6982,7 +6986,7 @@
    * homebrew eines Laufwerks oder PS5-Sicherung/Spiele. */
   const cv = { id: "", plan: null, op: "", fl: "fpkg", drive: "", mode: "", job: null, timer: 0, ampr: false,
                name: "", check: null, cseq: 0, ctimer: 0, queue: null, qtimer: 0, guide: false, fresh: false,
-               pack: "", pl: 9, pz: 5 };                  /* Packen beim Konvertieren: "" | "lz4" | "zstd", Stufe LZ4, Stufe zstd (die Laufzeit ist seit Dump Forge 0.6.0 immer AMPR EMU NG) */
+               pack: "", pl: 9, pz: 5, dlc: new Set() };   /* dlc: die Content-IDs der DLC, die ein eigenes .pkg bekommen (FPKG, Dump Forge 0.6.1) */                  /* Packen beim Konvertieren: "" | "lz4" | "zstd", Stufe LZ4, Stufe zstd (die Laufzeit ist seit Dump Forge 0.6.0 immer AMPR EMU NG) */
 
   const CV_OPS = {
     ffpfsc: {
@@ -7032,6 +7036,8 @@
     return k ? { pack: k, pack_level: k === "zstd" ? cv.pz : cv.pl, pack_runtime: "ng" } : {};
   };
   const cvPackName = (k) => (k === "zstd" ? "zstd-Packs" : "LZ4-Packs");
+  /* die angekreuzten DLC (nur beim Format FPKG) für Prüfung, Start und Warteschlange */
+  const cvDlcFields = () => (cvIsFpkg(cv.op) && cv.dlc.size ? { dlc: [...cv.dlc] } : {});
   /* Squeezing of a job as the server reports it: also an image written with packs */
   const cvSqueezesJob = (j) => !!j.pack || cvSqueezes(j.op);
   /* What the result is, by its name: the job view and the end of it say it, not only the choice before. */
@@ -7111,7 +7117,7 @@
     cv.cbusy = true;
     try {
       const c = await api("/api/v1/library/convert/check", { method: "POST", timeoutMs: 120000,
-        body: JSON.stringify({ id: cv.id, op: cv.op, target: cv.drive, mode: cv.mode, name: cv.name || "", ...cvPackFields() }) });
+        body: JSON.stringify({ id: cv.id, op: cv.op, target: cv.drive, mode: cv.mode, name: cv.name || "", ...cvPackFields(), ...cvDlcFields() }) });
       if (seq !== cv.cseq || cp.view !== "cvplan") return;
       cv.check = c;
       cvCheckPaint(c);
@@ -7237,7 +7243,28 @@
         <span class="cp-choice-text"><b>${esc(t)}</b><span class="muted">${esc(d)}</span></span></label>`).join("");
     const engine = cvEngineHtml(df);
     const guide = `<div class="cv-engine-guide"><button type="button" class="btn ghost" data-cp="guide">${cv.guide ? "Anleitung schließen" : "Anleitung"}</button></div>${cv.guide ? cvGuideHtml() : ""}`;
-    return `<div class="cp-sub">${cvUnpackNote(p)}<h5>Kompressionsstufe</h5><div class="cp-list">${levels}</div>${engine}${guide}</div>`;
+    return `<div class="cp-sub">${cvUnpackNote(p)}<h5>Kompressionsstufe</h5><div class="cp-list">${levels}</div>${cvDlcHtml(p)}${engine}${guide}</div>`;
+  };
+
+  /* DLC als eigene Pakete (30.11.2026, Dump Forge 0.6.1): Der Plan nennt, was dlc_emu.ini des Spiels in [PSAC] und [PSAL] auflistet. Ein
+     angekreuztes DLC bekommt nach dem Paket des Spiels ein eigenes .pkg daneben (<Content-ID>.pkg), mit seinem Datenordner oder nur der
+     Lizenz. Für Kraken Mount braucht es das nicht (die DLC stecken im Paket des Spiels, dlc_emu meldet sie an); gedacht ist es für das
+     Installieren auf der Konsole. Ab Werk ist nichts angekreuzt. */
+  const cvDlcList = (p) => (p && Array.isArray(p.dlc) ? p.dlc.filter((x) => x && typeof x.content_id === "string") : []);
+  const cvDlcHtml = (p) => {
+    const list = cvDlcList(p);
+    if (!list.length) return p && p.dlc_note ? `<h5>DLC als eigene Pakete</h5><p class="muted cv-dlc-note">${esc(p.dlc_note)}</p>` : "";
+    const rows = list.map((x) => `<label class="cp-choice">
+        <input type="checkbox" name="cv-dlc" value="${esc(x.content_id)}" ${cv.dlc.has(x.content_id) ? "checked" : ""}>
+        <span class="cp-choice-text"><b data-no-i18n>${esc(x.name || x.content_id)}</b>
+          <span class="muted"><span data-no-i18n>${esc(x.content_id)}</span> · ${esc(x.data ? (x.bytes > 0 ? `${bytes(x.bytes)} Daten` : "mit Daten") : "nur Lizenz, ohne Daten")}</span></span></label>`).join("");
+    const n = list.length, on = list.filter((x) => cv.dlc.has(x.content_id)).length;
+    return `<h5>DLC als eigene Pakete</h5>
+      <p class="muted cv-dlc-note">${esc(`Die dlc_emu.ini des Spiels nennt ${n} DLC. Für Kraken Mount ist nichts zu tun: Die DLC stecken im Paket des Spiels. Wer Spiel und DLC auf der Konsole installieren will, lässt hier für jedes angekreuzte DLC ein eigenes .pkg bauen. Es kommt neben das Paket des Spiels und lässt sich unter „Pakete“ installieren.`)}</p>
+      <div class="cp-list">${rows}</div>
+      <div class="cv-dlc-acts"><button type="button" class="btn ghost" data-cp="dlc-all">Alle</button>
+        <button type="button" class="btn ghost" data-cp="dlc-none">Keine</button>
+        <span class="muted">${esc(on ? `${on} von ${n} gewählt` : "Keins gewählt: nur das Paket des Spiels")}</span></div>`;
   };
 
   /* Why a format cannot be chosen for this game ("" when it can): the plan's ffpkg_error / fpkg_error. */
@@ -7386,6 +7413,27 @@
   const cvMeasurePct = (j) => j && j.state === "scanning" && j.pack && j.measure_total_bytes > 0
     ? Math.min(100, Math.floor(j.measure_done_bytes * 100 / j.measure_total_bytes)) : -1;
 
+  /* DLC-Pakete nach dem Paket des Spiels (30.11.2026, gameconvert.c: dlc): ein eigener Auftrag von Dump Forge. Das Paket des Spiels ist dann
+     schon fertig und geprüft; ein Fehler bei den DLC ändert daran nichts. */
+  const cvDlcJobHtml = (j) => {
+    const d = j && j.dlc;
+    if (!d || !d.total) return "";
+    const n = d.total, b = d.built || 0;
+    if (d.state === "waiting") return j.active ? `<p class="muted">${esc(`Danach baut Dump Forge ${n} DLC-Paket(e) neben das Paket des Spiels.`)}</p>` : "";   /* der Auftrag endete vorher */
+    if (d.state === "running") {
+      const pct = Math.min(100, Math.floor(((d.done || 0) * 100) / n));
+      return `<div class="cv-dlc-job"><p class="cp-num"><b>DLC-Pakete</b> · ${esc(`Paket ${Math.min((d.done || 0) + 1, n)} von ${n}`)}${d.current ? ` · <span data-no-i18n>${esc(d.current)}</span>` : ""}</p>
+        <div class="cp-bar"><div style="width:${pct}%"></div></div>
+        <p class="muted">Das Paket des Spiels ist fertig und geprüft. Jetzt baut Dump Forge die DLC-Pakete daneben.</p></div>`;
+    }
+    if (d.state === "done") return `<p class="cp-ok">${esc(`✓ ${b} DLC-Paket(e) neben dem Paket des Spiels, je als Content-ID.pkg.`)}</p>
+      <p class="muted">Installieren lassen sie sich unter „Pakete“. Für Kraken Mount braucht es sie nicht.</p>`;
+    if (d.state === "cancelled") return `<p class="muted">${esc(`DLC-Pakete abgebrochen: ${b} von ${n} gebaut. Das Paket des Spiels ist fertig.`)}</p>
+      <p class="muted">Das Original bleibt liegen.</p>`;
+    return `<p class="cp-err">${esc(`DLC-Pakete: ${b} von ${n} gebaut.`)}${d.message ? ` ${esc(d.message)}` : ""}</p>
+      <p class="muted">Das Paket des Spiels ist fertig und geprüft. Das Original bleibt liegen.</p>`;
+  };
+
   const cvRenderJob = () => {
     const j = cv.job;
     const body = $("#cp-body");
@@ -7414,6 +7462,8 @@
         <p class="muted">${j.bytes_per_s ? `${bytes(j.bytes_per_s)}/s` : "Tempo wird gemessen"}${j.eta_s ? ` · ${cpEta(j.eta_s)}` : ""}</p>
         ${where}
         <p class="muted">Das läuft auf der PS5 weiter, auch wenn du dieses Fenster schließt.</p>`;
+    } else if (j.state === "verifying" && j.dlc && j.dlc.state === "running") {
+      html = `${where}<p class="muted">Das läuft auf der PS5 weiter, auch wenn du dieses Fenster schließt.</p>`;      /* the DLC block below says what runs */
     } else if (j.state === "verifying") {
       /* The result is read back from the drive and checked, all of it. */
       const cpct = j.check_total_bytes > 0
@@ -7445,7 +7495,7 @@
       html = `<p class="muted">Keine Konvertierung.</p>`;
     }
     const active = !!j.active;
-    html = cvStages(j) + html + ogJobHtml("convert", j.title_id);
+    html = cvStages(j) + html + cvDlcJobHtml(j) + ogJobHtml("convert", j.title_id);
     const qn = cvQueueOpen();
     paintJob(body, html, `
         ${active ? `<button type="button" class="btn" data-cp="cancel">Konvertieren abbrechen</button>` : ""}
@@ -7461,13 +7511,16 @@
   };
   const cvStages = (j) => {
     if (!j || !j.stages || !j.stages.length) return "";
-    const names = { scan: "Vermessen", write: j.pack ? "Packen und schreiben" : cvSqueezes(j.op) ? "Komprimieren" : "Schreiben", verify: "Prüfen", rename: "Umbenennen" };
+    const names = { scan: "Vermessen", write: j.pack ? "Packen und schreiben" : cvSqueezes(j.op) ? "Komprimieren" : "Schreiben", verify: "Prüfen", rename: "Umbenennen",
+                    dlc: "DLC-Pakete" };
+    const dl = j.dlc && j.dlc.total ? j.dlc : null;
+    const dlcNow = dl ? `Paket ${Math.min((dl.done || 0) + 1, dl.total)} von ${dl.total}` : "";
     const pct = j.total_bytes > 0 ? Math.min(100, Math.floor(j.done_bytes * 100 / j.total_bytes)) : 0;
     const cpct = j.check_total_bytes > 0 ? Math.min(100, Math.floor(j.check_done_bytes * 100 / j.check_total_bytes)) : 0;
     const mpct = cvMeasurePct(j);
     return `<div class="cv-steps" role="list">${j.stages.map((x) => {
       const what = x.state === "done" ? cvDur(x.ms)
-        : x.state === "now" ? `${cvDur(x.ms)}${x.id === "write" ? ` · ${pct} %` : x.id === "verify" ? ` · ${cpct} %` : x.id === "scan" && mpct >= 0 ? ` · ${mpct} %` : ""}`
+        : x.state === "now" ? `${cvDur(x.ms)}${x.id === "write" ? ` · ${pct} %` : x.id === "verify" ? ` · ${cpct} %` : x.id === "scan" && mpct >= 0 ? ` · ${mpct} %` : x.id === "dlc" && dlcNow ? ` · ${dlcNow}` : ""}`
         : x.state === "stopped" ? `${cvDur(x.ms)} · hier beendet` : "noch offen";
       return `<div class="cv-step ${esc(x.state)}" role="listitem"><b>${x.state === "done" ? "✓ " : ""}${esc(names[x.id] || x.id)}</b><span>${esc(what)}</span></div>`;
     }).join("")}</div>`;
@@ -7488,7 +7541,7 @@
       cv.qseq = (cv.qseq || 0) + 1;
       cv.queue = await api("/api/v1/library/convert/queue", { method: "POST", timeoutMs: 120000,
         body: JSON.stringify({ action: "add", id: cv.id, op: cv.op, target: cv.drive, mode: cv.mode, verify: cv.verify === "quick" ? "quick" : "full", name: cv.name || "",
-                               ampr_index: !!(cv.plan && cv.plan.kind === "folder" && !cv.plan.ps4 && cv.ampr && !cvIsFpkg(cv.op) && !cvPackKind()), ...cvPackFields(), ...orig }) });
+                               ampr_index: !!(cv.plan && cv.plan.kind === "folder" && !cv.plan.ps4 && cv.ampr && !cvIsFpkg(cv.op) && !cvPackKind()), ...cvPackFields(), ...cvDlcFields(), ...orig }) });
       cv.qseq++;
       toast("In die Warteschlange gestellt.");
       cvOpenQueue();
@@ -7527,6 +7580,7 @@
         ? (j.check_total_bytes > 0 ? Math.min(100, Math.floor(j.check_done_bytes * 100 / j.check_total_bytes)) : 0)
         : (j.total_bytes > 0 ? Math.min(100, Math.floor(j.done_bytes * 100 / j.total_bytes)) : 0);
       const mpct = cvMeasurePct(j);
+      if (j.dlc && j.dlc.state === "running" && j.dlc.total) return `DLC-Pakete ${Math.min((j.dlc.done || 0) + 1, j.dlc.total)} von ${j.dlc.total}`;
       return j.state === "scanning" ? (mpct >= 0 ? `Vermessen ${mpct} %` : "Vermessen …") : `${names[j.state] || j.state} ${pct} %`;
     };
     if (force || body.__qsig !== sig) {
@@ -7537,7 +7591,7 @@
       body.innerHTML = `<div class="cv-queue">${items.length ? items.map((i) => `<div class="cv-qrow ${esc(i.state)}">
           <i aria-hidden="true">${CV_QICON[i.state] || "•"}</i>
           <div class="cv-qname"><b>${esc(i.name)}</b>
-            <small>${esc(cvOpLabel(i.op))}${i.pack ? ` · ${esc(cvPackName(i.pack))}` : ""} · ${esc(i.target)}</small>
+            <small>${esc(cvOpLabel(i.op))}${i.pack ? ` · ${esc(cvPackName(i.pack))}` : ""}${i.dlc ? ` · ${esc(`${i.dlc} DLC-Paket(e)`)}` : ""} · ${esc(i.target)}</small>
             ${i.state === "running" ? `<small class="cv-qlive" data-qid="${i.qid}">${esc(live(i))}</small>` : ""}
             ${i.state === "done" ? `<small>${i.output_bytes && i.elapsed_s ? `Fertig und geprüft: ${esc(bytes(i.output_bytes))} in ${esc(cvDur(i.elapsed_s * 1000))}.`
               : i.output_bytes ? `Fertig und geprüft: ${esc(bytes(i.output_bytes))}.` : "Fertig und geprüft."}</small>` : ""}
@@ -7605,7 +7659,7 @@
     const g = gm.list.find((x) => x.title_id === id);
     /* Ein komprimiertes Abbild lässt sich nur entpacken: gleich dorthin. */
     if (g && !g.can_convert && g.can_unpack) { mvOpen(id, "unpack", true); return; }
-    cv.id = id; cv.plan = null; cv.op = ""; cv.drive = ""; cv.mode = ""; cv.verify = "full"; cv.name = ""; cv.check = null; cv.pack = ""; cp.view = "cvloading";
+    cv.id = id; cv.plan = null; cv.op = ""; cv.drive = ""; cv.mode = ""; cv.verify = "full"; cv.name = ""; cv.check = null; cv.pack = ""; cv.dlc = new Set(); cp.view = "cvloading";
     ogLoad(id);                                     /* „Original danach“: der Plan der Konsole, einmal je Spiel */
     { const g0 = gm.list.find((x) => x.title_id === id); cv.ampr = !!(g0 && g0.mods && g0.mods.ampr_emu); }
     txt("#cp-title", `„${g ? g.name : id}“ konvertieren`);
@@ -7640,7 +7694,7 @@
       const base = orig.orig_after ? await ogBaseline("convert", cv.id) : undefined;
       cv.job = await api("/api/v1/library/convert", { method: "POST",
         body: JSON.stringify({ id: cv.id, op: cv.op, target: cv.drive, mode: cv.mode, verify: cv.verify === "quick" ? "quick" : "full", name: cv.name || "",
-                               ampr_index: !!(cv.plan && cv.plan.kind === "folder" && !cv.plan.ps4 && cv.ampr && !cvIsFpkg(cv.op) && !cvPackKind()), ...cvPackFields(), ...orig }) });
+                               ampr_index: !!(cv.plan && cv.plan.kind === "folder" && !cv.plan.ps4 && cv.ampr && !cvIsFpkg(cv.op) && !cvPackKind()), ...cvPackFields(), ...cvDlcFields(), ...orig }) });
       ogWatchSet("convert", cv.id, orig, base);
       cvRenderJob();
       jobBanner();
@@ -10551,6 +10605,7 @@
       fm.sel.clear();
       if (fm.clip && inDrive(fm.clip.root || fm.clip.from)) fm.clip = null;
       fm.path = "/data";                          /* back on this page it opens the internal storage, not the drive */
+      fm.want = "/data";                          /* a finished upload does not reload the ejected drive's folder (review 30.11.2026) */
     }
     const tab = document.querySelector('.tab[data-page="system"]');
     if (tab) tab.click();
@@ -10565,6 +10620,7 @@
   let fmSeq = 0;
   const fmLoad = async (path, keepSearch) => {
     const seq = ++fmSeq;
+    fm.want = path;                                   /* der Ordner, der zuletzt verlangt wurde (fm.path wechselt erst mit der Antwort) */
     txt("#fm-sub", "wird geladen …");
     try {
       const d = await api(`/api/v1/files/list?path=${encodeURIComponent(path)}`, { timeoutMs: 30000 });
@@ -10587,6 +10643,7 @@
       if (same && fmDeepOn() && fm.q && !fm.searching && !(fm.search && fm.search.state === "cancelled")) { fmSearchStart(); return; }
     } catch (e) {
       if (seq !== fmSeq) return;
+      fm.want = fm.path;                                /* der Ordner, der stehen bleibt, ist der gezeigte (Prüfung 30.11.2026) */
       txt("#fm-sub", `Nicht lesbar: ${e.message}`);
       if (!fm.list) $("#fm-list").innerHTML = "";
       return;
@@ -10634,6 +10691,7 @@
   const fmRender = () => {
     const d = fm.list;
     if (!d || typeof d.path !== "string" || !Array.isArray(d.entries)) return;       /* an answer without them is no folder to show */
+    fmMenuClose();                                    /* das Menü einer Zeile gehört zur alten Liste (Prüfung 30.11.2026) */
     fmRenderPlaces();
     /* der Pfad zum Anklicken */
     const parts = d.path === "/" ? [] : d.path.slice(1).split("/");
@@ -11351,6 +11409,13 @@
      Datei die ganze Warteschlange, der Zähler stimmte nach dem Nachlegen nicht („120 von 80“), und das Anlegen der Ordner eines
      zweiten Ordners überschrieb die Anzeige des laufenden. Alles läuft im Browser: Die Seite muss offen bleiben. */
   let fmUpSeq = 0, fmUpPainted = 0;
+  const fmUpPause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const fmUpB = (n) => (n > 0 ? bytes(n) : "0 B");                 /* 0 Bytes sind „0 B“, nicht „--“ */
+  /* Belegt (der Dateimanager oder ein Auftrag der App arbeitet, oder die vorige Datei ist noch nicht ganz abgeschlossen): warten statt
+     scheitern, höchstens FM_UP_WAIT_TRIES-mal (Prüfung 30.11.2026) */
+  const FM_UP_BUSY = new Set(["files_busy", "job_busy", "upload_busy"]), FM_UP_WAIT_TRIES = 60, FM_UP_WAIT_MS = 3000;
+  /* Das Fenster „Namen schon vorhanden“ wartet, bis kein anderes Fenster des Dateimanagers offen ist (sonst ersetzte es dessen Inhalt). */
+  const fmOverlayFree = () => { const o = $("#fm-overlay"); return !o || o.hidden; };
   const fmUpWritable = () => {
     if (fm.list && fm.list.writable) return true;
     toast("Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", "error");
@@ -11361,7 +11426,7 @@
     fm.upJobs.push({ ...job, id: ++fmUpSeq, state: "wait", files: job.items.length,
                      bytes: job.items.reduce((s, it) => s + (it.f.size || 0), 0),
                      done: 0, skipped: 0, doneBytes: 0, sentBytes: 0, loaded: 0, mk: 0, mkTotal: 0, cur: null,
-                     error: "", cancel: false, started: false });
+                     error: "", cancel: false, started: false, fresh: new Set(), waiting: "", waitKind: "" });
   };
   const fmUpFilesJob = (list, dir, skipExisting) => ({
     kind: "files", dir, dirs: [], name: list.length === 1 ? list[0].name : `${num(list.length)} Dateien`,
@@ -11425,8 +11490,37 @@
     return { items, dirs };
   };
 
-  /* Eine Datei: "ok", "skip" (gab es schon), "retry" (nach der Wahl im Fenster „Namen schon vorhanden“ noch einmal), "cancel"
-     oder { error }. */
+  /* „Namen schon vorhanden“ für eine Datei: wartet, bis kein anderes Fenster offen ist, dann die Frage. "retry" mit der Wahl in
+     it.conflict, sonst "stop". */
+  const fmUpConflict = async (job, it) => {
+    job.loaded = 0;                                   /* nichts gespeichert: kein „100 %“, solange gefragt wird */
+    if (!fmOverlayFree()) { job.waitKind = "dialog"; fmUpRender(); }
+    while (!fmOverlayFree() && !job.cancel) await fmUpPause(300);
+    job.waitKind = "";
+    if (job.cancel) return "stop";
+    fmUpRender();
+    const choice = await fmAskConflict([it.f.name], fmIsNtfs(it.dir));
+    fmClose();                                        /* das Fenster hat seine Aufgabe getan, mit oder ohne Wahl */
+    if (!choice) return "stop";
+    it.conflict = choice;
+    return "retry";
+  };
+  /* Was das Hochladen dieser Datei jetzt antworten würde (GET, nichts wird gesendet): {} frei (oder keine Antwort), { busy } oder
+     { code, message }. */
+  const fmUpReady = async (it) => {
+    const q = `path=${encodeURIComponent(it.dir)}&name=${encodeURIComponent(it.f.name)}&size=${it.f.size || 0}${it.conflict ? `&conflict=${it.conflict}` : ""}`;
+    try {
+      await api(`/api/v1/files/upload/ready?${q}`, { timeoutMs: 15000 });
+      return {};
+    } catch (e) {
+      if (e.status === 409 && FM_UP_BUSY.has(e.code)) return { busy: e.message || "" };
+      if (e.code) return { code: e.code, message: e.message };
+      return {};
+    }
+  };
+
+  /* Eine Datei: "ok", "skip" (gab es schon), "retry" (nach der Wahl im Fenster „Namen schon vorhanden“ noch einmal), { busy } (gleich
+     noch einmal), "cancel" (abgebrochen, während sie lief), "stop" (abgebrochen, ohne dass etwas gesendet wurde) oder { error, broke? }. */
   const fmUpSend = (job, it) => new Promise((resolve) => {
     const x = new XMLHttpRequest();
     fm.xhr = x;
@@ -11441,62 +11535,151 @@
       let d = null;
       try { d = JSON.parse(x.responseText); } catch { /* keine Antwort */ }
       if (x.status === 200 && d && d.ok) { end(d.skipped ? "skip" : "ok"); return; }
+      if (x.status === 409 && d && FM_UP_BUSY.has(d.code)) { end({ busy: d.message || "" }); return; }
       if (x.status === 409 && d && d.code === "exists" && it.skipExisting) { end("skip"); return; }
       if (x.status === 409 && d && d.code === "exists" && !it.conflict) {
         fm.xhr = null;
-        const choice = await fmAskConflict([it.f.name], fmIsNtfs(it.dir));
-        fmClose();                                      /* das Fenster hat seine Aufgabe getan, mit oder ohne Wahl */
-        if (!choice) { end("cancel"); return; }
-        it.conflict = choice;
-        end("retry");
+        end(await fmUpConflict(job, it));
         return;
       }
       end({ error: (d && d.message) || `HTTP ${x.status}` });
     };
-    x.onerror = () => end({ error: "Die Verbindung brach ab." });
+    x.onerror = () => end({ error: "Die Verbindung brach ab.", broke: true });
     x.onabort = () => end("cancel");
     const conflictQ = it.conflict ? `&conflict=${it.conflict}` : "";
     x.open("POST", `/api/v1/files/upload?path=${encodeURIComponent(it.dir)}&name=${encodeURIComponent(it.f.name)}${conflictQ}`);
     x.send(it.f);
   });
 
-  /* Ein Eintrag: erst seine Ordner, dann seine Dateien. Am Ende steht sein Zustand in job.state. */
+  /* Ein Eintrag: erst seine Ordner, dann seine Dateien. Am Ende steht sein Zustand in job.state; job.errName/job.error sagen, woran
+     es scheiterte (der Name wird nicht übersetzt, die Meldung schon). */
+  const fmUpFail = (job, name, msg) => { job.state = "fail"; job.errName = name; job.error = msg; };
   const fmUpRun = async (job) => {
     fm.upCur = job;
     job.started = true;
     if (job.kind === "tree") {
-      const need = new Set(job.dirs);
-      job.items.forEach(({ rel }) => {
-        const parts = rel.split("/").slice(0, -1);
+      const need = new Set();
+      const addUp = (rel) => {                          /* ein Ordner mit allen über ihm (auch über einem leeren, Prüfung 30.11.2026) */
+        const parts = rel.split("/");
         for (let i = 1; i <= parts.length; i++) need.add(parts.slice(0, i).join("/"));
-      });
+      };
+      job.dirs.forEach(addUp);
+      job.items.forEach(({ rel }) => { const cut = rel.lastIndexOf("/"); if (cut > 0) addUp(rel.slice(0, cut)); });
       const sorted = [...need].sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
       job.state = "mkdir";
       job.mkTotal = sorted.length;
       fmUpRender();
+      /* wo jeder Ordner wirklich liegt: auf NTFS passt die Konsole Namen an, die Windows nicht kennt (die Antwort nennt den Pfad);
+         fresh: neu angelegt, also leer (wird nicht nachgesehen) */
+      const real = new Map([["", job.dir]]);
       for (const rel of sorted) {
         if (job.cancel) { job.state = "cancel"; return; }
-        const parts = rel.split("/");
-        const parent = parts.slice(0, -1).reduce((p, s) => fmJoin(p, s), job.dir);
-        try {
-          await api("/api/v1/files/mkdir", { method: "POST", body: JSON.stringify({ path: parent, name: parts[parts.length - 1] }) });
-        } catch (e) {
-          if (e.status !== 409) { job.state = "fail"; job.error = `Ordner „${rel}“: ${e.message}`; return; }
+        const cut = rel.lastIndexOf("/");
+        const name = rel.slice(cut + 1), parent = real.get(cut < 0 ? "" : rel.slice(0, cut)) || job.dir;
+        for (let tries = 0; ; tries++) {
+          try {
+            const r = await api("/api/v1/files/mkdir", { method: "POST", body: JSON.stringify({ path: parent, name }) });
+            real.set(rel, (r && r.path) || fmJoin(parent, name));
+            job.fresh.add(real.get(rel));
+            break;
+          } catch (e) {
+            if (job.cancel) { job.state = "cancel"; return; }   /* abgebrochen, während die Anfrage lief */
+            const d = e.data || {};
+            if (e.status === 409 && e.code === "mkdir_failed" && d.exists) {        /* gibt es schon: als Ordner gut, als Datei nicht */
+              if (d.is_dir === false) { fmUpFail(job, rel, "Im Ziel gibt es eine Datei dieses Namens, keinen Ordner."); return; }
+              real.set(rel, d.path || fmJoin(parent, name));
+              break;
+            }
+            if (e.status === 409 && FM_UP_BUSY.has(e.code) && tries < FM_UP_WAIT_TRIES && !job.cancel) {
+              job.waiting = e.message;
+              job.waitKind = "busy";
+              fmUpRender();
+              await fmUpPause(FM_UP_WAIT_MS);
+              job.waiting = "";
+              job.waitKind = "";
+              if (job.cancel) { job.state = "cancel"; return; }   /* während des Wartens abgebrochen (Prüfung 30.11.2026) */
+              continue;
+            }
+            fmUpFail(job, rel, e.message);
+            return;
+          }
         }
         job.mk++;
         fmUpTick();
       }
+      job.items.forEach((it) => {
+        const cut = it.rel.lastIndexOf("/");
+        it.dir = real.get(it.rel.slice(0, cut)) || it.dir;
+      });
     }
+    /* Was es am Ziel schon gibt und übersprungen wird: je Zielordner einmal nachsehen, statt jede Datei zu senden, nur damit die Konsole
+       „gibt es schon“ sagt (Prüfung 30.11.2026). Klappt das Nachsehen nicht, entscheidet wie bisher die Konsole je Datei. Gerade angelegte
+       Ordner sind leer und werden nicht gefragt. Der Eintrag läuft schon dabei (Abbrechen geht, Entfernen nicht mehr). */
     job.state = "run";
     fmUpRender();
+    const have = new Map();
+    for (const dir of new Set(job.items.filter((it) => it.skipExisting && !job.fresh.has(it.dir)).map((it) => it.dir))) {
+      if (job.cancel) { job.state = "cancel"; return; }
+      try {
+        const d = await api(`/api/v1/files/list?path=${encodeURIComponent(dir)}`, { timeoutMs: 30000 });
+        have.set(dir, new Set((d.entries || []).filter((e) => e.type === "file").map((e) => e.name)));
+      } catch (e) { /* die Konsole fragt je Datei */ }
+    }
+    if (job.cancel) { job.state = "cancel"; return; }
+    let waits = 0;
     for (let i = 0; i < job.items.length; i++) {
       if (job.cancel) { job.state = "cancel"; return; }
       const it = job.items[i];
       job.cur = it;
+      const known = it.skipExisting && have.get(it.dir);
+      if (known && known.has(it.f.name)) {
+        job.done++;
+        job.doneBytes += it.f.size || 0;
+        job.skipped++;
+        fmUpTick();
+        continue;
+      }
       fmUpTick();
-      const r = await fmUpSend(job, it);
+      let r = await fmUpSend(job, it);
       if (r === "retry") { i--; continue; }
-      if (r === "cancel") { job.state = "cancel"; return; }
+      if (r === "cancel") { job.state = "cancel"; job.cut = true; return; }
+      if (r === "stop") { job.state = "cancel"; return; }
+      /* Abgebrochene Verbindung: Eine Ablehnung einer großen Datei liest die Konsole nur bis 64 MiB oder 15 s mit, dann schließt sie –
+         die Seite sah „Verbindung brach ab“, wo die Konsole belegt war oder der Name schon vergeben. Sie fragt deshalb, was das Hochladen
+         dieser Datei antworten würde, und handelt danach; ist alles frei, einmal neu (Prüfung 30.11.2026). */
+      if (r && r.broke) {
+        if (job.cancel) { job.state = "cancel"; return; }
+        const q = await fmUpReady(it);
+        if (job.cancel) { job.state = "cancel"; return; }
+        if (q.busy !== undefined) r = q;
+        else if (q.code === "exists") r = it.skipExisting ? "skip" : await fmUpConflict(job, it);
+        else if (q.code) r = { error: q.message };
+        else if (!it.brokeOnce) { it.brokeOnce = true; i--; continue; }
+        if (r === "retry") { i--; continue; }
+        if (r === "stop") { job.state = "cancel"; return; }
+      }
+      /* Belegt: warten und nachfragen (GET), die Datei erst wieder senden, wenn die Konsole frei ist – nicht alle 3 s die ganze Datei, von
+         der die Konsole bis zu 64 MiB liest und verwirft (Prüfung 30.11.2026). */
+      if (r && r.busy !== undefined) {
+        let msg = r.busy;
+        for (;;) {
+          if (++waits > FM_UP_WAIT_TRIES) { fmUpFail(job, it.rel || it.f.name, msg || "Die Konsole ist belegt."); return; }
+          job.waiting = msg;
+          job.waitKind = "busy";
+          fmUpRender();
+          await fmUpPause(FM_UP_WAIT_MS);
+          job.waiting = "";
+          job.waitKind = "";
+          if (job.cancel) { job.state = "cancel"; return; }
+          const q = await fmUpReady(it);
+          if (job.cancel) { job.state = "cancel"; return; }
+          if (q.busy === undefined) break;              /* frei, oder eine andere Antwort: die gibt das Hochladen selbst */
+          msg = q.busy;
+        }
+        i--;
+        continue;
+      }
+      waits = 0;
       if (r === "ok" || r === "skip") {
         job.done++;
         job.doneBytes += it.f.size || 0;
@@ -11504,8 +11687,7 @@
         else job.sentBytes += it.f.size || 0;
         continue;
       }
-      job.state = "fail";
-      job.error = `„${it.rel || it.f.name}“: ${r.error}`;
+      fmUpFail(job, it.rel || it.f.name, r.error);
       return;
     }
     job.cur = null;
@@ -11521,11 +11703,13 @@
       await fmUpRun(job);
       fm.upCur = null;
       fmUpRender();
-      if (job.dir === fm.path) fmLoad(fm.path, true);      /* der neue Ordner zeigt sich, sobald er fertig ist */
+      /* der neue Ordner zeigt sich, sobald er fertig ist – nur wenn sein Ziel gerade gezeigt (oder verlangt) wird: ein Neuladen des alten
+         Ordners verdrängte sonst einen Wechsel, der noch unterwegs ist */
+      const here = fm.want || fm.path;
+      if (here === job.dir || here.startsWith(job.dir === "/" ? "/" : `${job.dir}/`)) fmLoad(here, true);   /* auch ein Unterordner des Ziels */
     }
     fm.upBusy = false;
     fmUpRender();
-    fmLoad(fm.path, true);
   };
 
   const fmUpCancel = (id) => {
@@ -11562,7 +11746,10 @@
   };
   const fmUpHead = () => {
     const jobs = fm.upJobs, { total, done, sent } = fmUpTotals();
-    const pc = total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 100;
+    const files = jobs.reduce((s, j) => s + (j.state === "fail" || j.state === "cancel" ? j.done : j.files), 0);
+    const filesDone = jobs.reduce((s, j) => s + j.done, 0);
+    /* nur leere Dateien: nach Dateien gezählt, sonst stünde gleich 100 % da */
+    const pc = total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : files > 0 ? Math.floor((filesDone / files) * 100) : fm.upBusy ? 0 : 100;
     if (fm.upBusy) {
       const nth = Math.max(1, jobs.indexOf(fm.upCur) + 1);
       const rate = fmUpSpeed(sent);
@@ -11571,21 +11758,23 @@
         + `${rate > 0 ? ` · ${esc(fmUpMbs(rate))}` : ""}${eta >= 1 ? ` · ${esc(`noch ca. ${ptDur(eta)}`)}` : ""}` };
     }
     const sum = (k) => jobs.reduce((s, j) => s + j[k], 0);
-    const files = sum("done") - sum("skipped"), skipped = sum("skipped");
+    const sent_ = sum("done") - sum("skipped"), skipped = sum("skipped");
     const failed = jobs.filter((j) => j.state === "fail").length, cancelled = jobs.filter((j) => j.state === "cancel").length;
-    return { pc, html: `<b>Hochladen fertig</b> · ${esc(fmUpCount(files))}${sum("sentBytes") > 0 ? ` · ${esc(bytes(sum("sentBytes")))}` : ""}`
+    return { pc, html: `<b>Hochladen fertig</b> · ${esc(fmUpCount(sent_))}${sum("sentBytes") > 0 ? ` · ${esc(bytes(sum("sentBytes")))}` : ""}`
       + `${skipped ? ` · ${esc(`${num(skipped)} übersprungen`)}` : ""}${failed ? ` · ${esc(`${num(failed)} gescheitert`)}` : ""}`
       + `${cancelled ? ` · ${esc(`${num(cancelled)} abgebrochen`)}` : ""}` };
   };
   const fmUpProg = (j) => {
-    if (j.state === "mkdir") return `<p class="cp-num"><b>${esc(`Lege Ordner an: ${num(j.mk)} von ${num(j.mkTotal)}`)}</b></p>`;
+    const wait = j.waitKind === "busy" ? `<p class="muted">${esc("Die Konsole ist gerade belegt; es geht gleich weiter.")}</p>${j.waiting ? `<p class="muted">${esc(j.waiting)}</p>` : ""}`
+      : j.waitKind === "dialog" ? `<p class="muted">${esc("Wartet, bis das andere Fenster geschlossen ist.")}</p>` : "";
+    if (j.state === "mkdir") return `<p class="cp-num"><b>${esc(`Lege Ordner an: ${num(j.mk)} von ${num(j.mkTotal)}`)}</b></p>${wait}`;
     const done = j.doneBytes + (j === fm.upCur ? j.loaded : 0);
-    const pc = j.bytes > 0 ? Math.min(100, Math.floor((done / j.bytes) * 100)) : 100;
+    const pc = j.bytes > 0 ? Math.min(100, Math.floor((done / j.bytes) * 100)) : j.files > 0 ? Math.floor((j.done / j.files) * 100) : 0;
     const cur = j.cur;
     return `<p class="cp-num"><b>${esc(`Datei ${num(Math.min(j.done + 1, j.files))} von ${num(j.files)}`)}</b>`
-      + ` · ${esc(`${bytes(done) === "--" ? "0 B" : bytes(done)} von ${bytes(j.bytes)} hochgeladen`)} · ${pc} %</p>
+      + ` · ${esc(`${fmUpB(done)} von ${fmUpB(j.bytes)} hochgeladen`)} · ${pc} %</p>
       <div class="cp-bar"><div style="width:${pc}%"></div></div>
-      ${cur ? `<p class="muted cp-cur"><code>${esc(cur.rel || cur.f.name)}</code> · ${esc(bytes(cur.f.size || 0) === "--" ? "0 B" : bytes(cur.f.size))}</p>` : ""}`;
+      ${cur ? `<p class="muted cp-cur"><code>${esc(cur.rel || cur.f.name)}</code> · ${esc(fmUpB(cur.f.size || 0))}</p>` : ""}${wait}`;
   };
   const FM_UP_STATE = { wait: ["wait", "Wartet"], mkdir: ["run", "Läuft"], run: ["run", "Läuft"], done: ["done", "Fertig"],
                         fail: ["fail", "Gescheitert"], cancel: ["cancel", "Abgebrochen"] };
@@ -11598,8 +11787,17 @@
     const own = j.kind === "files" && j.files > 1;            /* „3 Dateien“ wird übersetzt, ein Datei- oder Ordnername nicht */
     const act = j.state === "wait" ? `<button type="button" class="btn ghost" data-up-remove="${j.id}">Entfernen</button>`
       : live ? `<button type="button" class="btn ghost" data-up-cancel="${j.id}"${j.cancel ? " disabled" : ""}>${j.cancel ? "Wird abgebrochen …" : "Abbrechen"}</button>` : "";
-    const why = j.state === "fail" ? `<p class="pq-why bad">${esc(j.error)}</p>`
-      : j.state === "cancel" ? `<p class="pq-why">${esc(j.started ? `Abgebrochen nach ${num(j.done)} von ${num(j.files)} Dateien; die angefangene Datei wurde nicht gespeichert.` : "Nicht gestartet.")}</p>`
+    /* der Name bleibt, wie er ist; die Meldung und die Sätze werden je für sich übersetzt (Prüfung 30.11.2026) */
+    const cancelWhy = () => {
+      if (!j.started) return `<span>${esc("Nicht gestartet.")}</span>`;
+      const parts = [j.done || j.files ? `<span>${esc(`Abgebrochen: ${num(j.done)} von ${fmUpCount(j.files)} hochgeladen.`)}</span>`
+        : `<span>${esc("Abgebrochen.")}</span>`];
+      if (j.cut) parts.push(`<span>${esc("Die angefangene Datei wurde nicht gespeichert.")}</span>`);
+      if (j.kind === "tree" && j.mk > 0) parts.push(`<span>${esc("Die schon angelegten Ordner bleiben.")}</span>`);
+      return parts.join(" ");
+    };
+    const why = j.state === "fail" ? `<p class="pq-why bad">${j.errName ? `<code>${esc(j.errName)}</code>: ` : ""}<span>${esc(j.error)}</span></p>`
+      : j.state === "cancel" ? `<p class="pq-why">${cancelWhy()}</p>`
       : j.state === "done" && j.skipped ? `<p class="pq-why">${esc(`${num(j.skipped)} übersprungen, weil es sie am Ziel schon gibt.`)}</p>` : "";
     return `<li class="pq-row${live ? " pq-run" : ""}">
       <span class="pq-ico fm-ico${j.kind === "tree" ? " dir" : ""}">${j.kind === "tree" ? FM_ICO.dir : FM_ICO.file}</span>
@@ -11608,25 +11806,48 @@
       ${live ? `<div class="pq-prog" data-up-prog="${j.id}">${fmUpProg(j)}</div>` : why}
     </li>`;
   };
+  /* Eine Zeile wird nur neu gebaut, wenn sich ihr Zustand ändert; neue kommen dazu, entfernte gehen (Prüfung 30.11.2026: vorher wurde bei jedem
+     Wechsel die ganze Liste neu geschrieben, bei Hunderten Einträgen merklich). */
+  const fmUpRowKey = (j) => `${j.state}:${j.cancel ? 1 : 0}`;
+  const fmUpRowEl = (j) => {
+    const t = document.createElement("template");
+    t.innerHTML = fmUpRow(j).trim();
+    const li = t.content.firstElementChild;
+    li.dataset.upId = String(j.id);
+    li.dataset.upKey = fmUpRowKey(j);
+    return li;
+  };
   const fmUpRender = () => {
     const box = $("#fm-uploads");
     if (!box) return;
     fmUpPainted = Date.now();
-    if (!fm.upJobs.length) { box.hidden = true; box.innerHTML = ""; box.__upKey = ""; return; }
+    if (!fm.upJobs.length) { box.hidden = true; box.innerHTML = ""; box.__upShell = ""; return; }
     box.hidden = false;
     const head = fmUpHead();
-    const key = `${fm.upBusy}|${fm.upJobs.map((j) => `${j.id}:${j.state}:${j.cancel ? 1 : 0}`).join(",")}`;
-    if (box.__upKey !== key || !box.querySelector("[data-up-head]")) {
-      box.__upKey = key;
+    const shell = `${fm.upBusy}`;
+    if (box.__upShell !== shell || !box.querySelector("[data-up-head]")) {
+      box.__upShell = shell;
       box.__cp = null;                                   /* paintJob der alten Anzeige gilt nicht mehr */
-      box.innerHTML = `<p class="cp-num" data-up-head>${head.html}</p>
-        <div class="cp-bar" role="progressbar" aria-label="Fortschritt beim Hochladen" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${head.pc}"><div data-up-bar style="width:${head.pc}%"></div></div>
-        <ul class="pq-list fm-up-list">${fm.upJobs.map(fmUpRow).join("")}</ul>
+      box.innerHTML = `<p class="cp-num" data-up-head></p>
+        <div class="cp-bar" role="progressbar" aria-label="Fortschritt beim Hochladen" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div data-up-bar style="width:0%"></div></div>
+        <ul class="pq-list fm-up-list"></ul>
         ${fm.upBusy ? `<p class="muted pq-foot">Weitere Dateien oder Ordner kommen hinten dazu, auch aus einem anderen Ordner. Scheitert ein Eintrag, geht es mit dem nächsten weiter. Diese Seite muss offen bleiben, bis alles hochgeladen ist.</p>` : ""}
         <div class="cp-actions">${fm.upBusy ? `<button type="button" class="btn ghost" id="fm-upcancelall">Alle abbrechen</button>`
           : `<button type="button" class="btn ghost" id="fm-uphide">Ausblenden</button>`}</div>`;
-      return;
     }
+    const ul = box.querySelector(".fm-up-list");
+    const old = new Map([...ul.children].map((li) => [li.dataset.upId, li]));
+    let prev = null;
+    for (const j of fm.upJobs) {
+      let li = old.get(String(j.id));
+      old.delete(String(j.id));
+      if (li && li.dataset.upKey !== fmUpRowKey(j)) { const n = fmUpRowEl(j); li.replaceWith(n); li = n; }
+      else if (!li) li = fmUpRowEl(j);
+      const at = prev ? prev.nextSibling : ul.firstChild;
+      if (at !== li) ul.insertBefore(li, at);
+      prev = li;
+    }
+    old.forEach((li) => li.remove());
     box.querySelector("[data-up-head]").innerHTML = head.html;
     const bar = box.querySelector("[data-up-bar]");
     bar.style.width = `${head.pc}%`;

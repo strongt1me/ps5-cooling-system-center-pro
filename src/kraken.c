@@ -1040,8 +1040,15 @@ start_kraken(char *msg, size_t n, int by_person) {
   char fv[48];
   fetched_version(fv, sizeof fv);
   const char *which = KR_EMBEDDED_VERSION;
-  if(fv[0] && read_file(KR_ELF, &elf, &elf_len, KR_ELF_MAX) == 0 && elf_ok(elf, elf_len)) which = fv;
-  else { free(elf); elf = NULL; }
+  if(fv[0] && read_file(KR_ELF, &elf, &elf_len, KR_ELF_MAX) == 0 && elf_ok(elf, elf_len)) {
+    which = fv;
+    /* A copy fetched by an older app lacks the changes that came later (the fan device since 0.4.3): all four are made again here, in memory
+       before it is sent. Each finds nothing the second time, so a copy that has them already stays as it is (audit 30.11.2026). */
+    const int p1 = patch_smp_wait(elf, elf_len), p2 = patch_self_update(elf, elf_len), p3 = patch_smp_port(elf, elf_len), p4 = patch_fan(elf, elf_len);
+    if(p1 || p2 || p3 || p4)
+      PS5TM_INFO("kraken_patch", "Kraken Mount %s aus dem Ordner der App: beim Start noch %d Änderung(en) nachgeholt (Prozessname %d, Update-Abfrage %d, Port %d, Lüfter %d).",
+                 fv, p1 + p2 + p3 + p4, p1, p2, p3, p4);
+  } else { free(elf); elf = NULL; }
   if(!elf) {
     elf = ps5tm_blob_inflate(ps5tm_kraken, ps5tm_kraken_len, ps5tm_kraken_raw_len, &elf_len);
     if(!elf) {
@@ -1483,6 +1490,10 @@ fetch_release(char *msg, size_t n) {
   if(port_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: Schnittstelle auf dem Port von ShadowMountPlus an %d Stelle(n) auf 18097 verlegt.", ver, port_places);
   int fan_places = patch_fan((unsigned char *)elf, elf_n);
   if(fan_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene Lüftersteuerung an %d Stelle(n) abgeschaltet (den Lüfter regelt die App).", ver, fan_places);
+  else if(has_text((const unsigned char *)elf, elf_n, "fan_on") && !has_text((const unsigned char *)elf, elf_n, "/dev/icc_faX"))
+    /* a version that opens the fan in another way: said, not hidden (audit 30.11.2026) */
+    PS5TM_WARN("kraken_fan_unpatched", "Kraken Mount %s hat eine eigene Lüftersteuerung, die App fand aber die Stelle zum Abschalten nicht. Den Reiter "
+               "„Fan“ von Kraken Mount bitte ausgeschaltet lassen: Beide würden den Lüfter abwechselnd stellen.", ver);
   int e =ps5tm_put_lib_file(KR_ELF, (const unsigned char *)elf, elf_n);
   if(e) { snprintf(why, sizeof why, "Die Datei ließ sich nicht ablegen: %s", strerror(e)); goto done; }
   unlink(KR_BAD);                                  /* a newer release gets its chance */

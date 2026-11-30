@@ -145,6 +145,11 @@ struct Job
     // the game is measured.
     double measure_done = 0.0;
     double measure_total = 0.0;
+    // convert, format FPKG: the DLC packages Dump Forge builds after the game's package
+    // (30.11.2026). dlc_state: "waiting", "running", "done", "failed" or "cancelled"; dlc_total 0:
+    // none.
+    int dlc_total = 0, dlc_done = 0, dlc_built = 0;
+    std::string dlc_state, dlc_message;
 };
 
 // The game tools of Spiele → Bibliothek, in the order of their menu.

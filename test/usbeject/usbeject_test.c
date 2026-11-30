@@ -51,8 +51,15 @@ void ps5tm_filemgr_search_stop(const char *mount) { (void)mount; ++g_search_stop
 static int  g_ps4m_wait;
 int ps4m_wait_drive_free(const char *mount, int ms) { (void)mount; (void)ms; return g_ps4m_wait; }
 int ps4m_game_running_from(const char *tid, const char *mount) { (void)tid; (void)mount; return 0; }
-int ps5tm_kraken_games(ps5tm_kraken_game_t *out, int max) { (void)out; (void)max; return 0; }
-int ps5tm_procmgr_title_running(const char *title_id) { (void)title_id; return 0; }
+static ps5tm_kraken_game_t g_kg[2];               /* Kraken Mount's list as ps5tm_kraken_games gives it */
+static int  g_nkg;
+static char g_running[12];                         /* the title that runs, "" none */
+int ps5tm_kraken_games(ps5tm_kraken_game_t *out, int max) {
+  int n = g_nkg < max ? g_nkg : max;
+  for(int i = 0; i < n; i++) out[i] = g_kg[i];
+  return n;
+}
+int ps5tm_procmgr_title_running(const char *title_id) { return g_running[0] && !strcmp(title_id, g_running); }
 
 static ps5tm_holder_t g_holders[8];
 static int            g_nh;                       /* the return value of ps5tm_drive_holders: how many, or -1 */
@@ -415,6 +422,30 @@ main(void) {
     CHECK(rc == 202 && g_smp_eject_calls == 1);
     wait_end();
     g_kraken_mount = 0;
+  }
+
+  /* 14. Kraken Mount 0.4.3 lists a copy on the drive as a duplicate (not even attached) while the title runs from another drive: the drive is not held
+     (audit 30.11.2026). The copy it plays from the drive is. */
+  {
+    usleep(400 * 1000);
+    memset(g_kg, 0, sizeof(g_kg));
+    snprintf(g_kg[0].title_id, sizeof(g_kg[0].title_id), "PPSA01234");
+    snprintf(g_kg[0].path, sizeof(g_kg[0].path), "/data/Kraken-Games/Quiet Orbit");
+    snprintf(g_kg[1].title_id, sizeof(g_kg[1].title_id), "PPSA01234");
+    snprintf(g_kg[1].path, sizeof(g_kg[1].path), "/mnt/krakenmount/Quiet_Orbit_5c1e9a07/PPSA01234");
+    snprintf(g_kg[1].image, sizeof(g_kg[1].image), "/mnt/usb0/Kraken-Games/Quiet Orbit.exfat");
+    g_kg[1].duplicate = 1;
+    g_nkg = 2;
+    snprintf(g_running, sizeof(g_running), "PPSA01234");
+    int rc = start("/mnt/usb0", msg, sizeof(msg));
+    CHECK(rc == 202 && g_smp_eject_calls == 1);
+    wait_end();
+    usleep(400 * 1000);
+    g_kg[1].duplicate = 0;                                                                   /* now it is the copy it plays */
+    rc = start("/mnt/usb0", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "Ein laufendes Spiel nutzt dieses Laufwerk") != NULL);
+    g_nkg = 0;
+    g_running[0] = 0;
   }
 
   usleep(500 * 1000);

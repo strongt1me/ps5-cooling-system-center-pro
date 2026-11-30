@@ -1081,6 +1081,9 @@ int           ps5tm_dumpforge_fetch(char *msg, size_t n);              /* 200 = 
    0 = taken; -1 = refused (with the reason in err); -2 = no answer (the job may have been taken all the same). */
 int           ps5tm_dumpforge_job_start(const char *source, const char *output, const char *format, const char *level, int full_verify, int unpack,
                                         const ps5tm_cvpack_t *pack, int *job, char *err, size_t n);
+/* The DLC packages of a game (Dump Forge 0.6.1): one <content id>.pkg for each of ids into outdir; 0 and the job, -2 no answer, -1 refused (err) */
+int  ps5tm_dumpforge_job_start_dlc(const char *source, const char *outdir, const char *const *ids, int n, const char *level, int full_verify,
+                                   int *job, char *err, size_t errn);
 int           ps5tm_dumpforge_job_poll(int job, ps5tm_dumpforge_job_t *out);
 int           ps5tm_dumpforge_job_cancel(int job);                     /* the HTTP status of the request, -1 when it did not arrive */
 
@@ -1195,11 +1198,12 @@ struct cJSON *ps5tm_fsign_info(const char *folder);
 /* pack: pack the game into LZ4 or zstd packs while it is written (exfat and ffpkg only, through Dump Forge); NULL = not */
 int           ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index,
                                       const char *mount, const char *mode, int quick,
-                                      const char *name_tpl, const ps5tm_cvpack_t *pack, int qid, char *err, size_t err_len);
+                                      const char *name_tpl, const ps5tm_cvpack_t *pack, const ps5tm_cvdlc_t *dlc, int qid,
+                                      char *err, size_t err_len);
 /* Everything that speaks for or against the start with these choices, as a list (id, level ok/warn/error, text, hint) plus can_start and
    can_queue, the target and the name (13.11.2026); NULL with the reason in err. */
 struct cJSON *ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount, const char *mode, const char *name_tpl,
-                                      const ps5tm_cvpack_t *pack, char *err, size_t err_len);
+                                      const ps5tm_cvpack_t *pack, const ps5tm_cvdlc_t *dlc, char *err, size_t err_len);
 struct cJSON *ps5tm_gameconvert_status(void);
 /* How the last job that ran for queue entry qid ended ('done', 'failed' or 'cancelled'): 1 when known, else 0 (convqueue.c) */
 int ps5tm_gameconvert_queue_result(int qid, char *state, size_t state_len, char *error, size_t error_len, uint64_t *bytes);

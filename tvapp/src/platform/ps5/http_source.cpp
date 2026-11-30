@@ -5655,6 +5655,16 @@ void HttpSource::poll_jobs()
             job.measure_done = num(root, "measure_done_bytes");
             job.measure_total = num(root, "measure_total_bytes");
             job.queue_id = static_cast<int>(num(root, "queue_id"));
+            // the DLC packages after the game's package (format FPKG, 30.11.2026)
+            if (const cJSON *dlc = cJSON_GetObjectItemCaseSensitive(root, "dlc");
+                cJSON_IsObject(dlc))
+            {
+                job.dlc_total = static_cast<int>(num(dlc, "total"));
+                job.dlc_done = static_cast<int>(num(dlc, "done"));
+                job.dlc_built = static_cast<int>(num(dlc, "built"));
+                job.dlc_state = str(dlc, "state");
+                job.dlc_message = str(dlc, "message");
+            }
             const cJSON *stage = nullptr;
             cJSON_ArrayForEach(stage, cJSON_GetObjectItemCaseSensitive(root, "stages"))
             {

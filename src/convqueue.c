@@ -31,6 +31,7 @@ typedef struct {
   char     id[12], name[128], op[12], mount[40], mode[12], name_tpl[200], target[400];
   int      ampr, quick;
   ps5tm_cvpack_t pack;        /* the game is packed into LZ4 / zstd packs while the image is written (Dump Forge), kind 0 = not */
+  ps5tm_cvdlc_t  dlc;         /* format FPKG: the DLC that get a package of their own after the game's, n 0 = none (30.11.2026) */
   int      starting;          /* ps5tm_gameconvert_start is being called for it: it cannot be removed in that moment */
   int      orig_mode;         /* what to do with the original afterwards (PS5TM_ORIG_*, origafter.c) */
   char     orig_dest[300];    /* move: where it goes */
@@ -77,7 +78,11 @@ wait_for_job(int qid) {
     pthread_mutex_lock(&g_lock);
     cq_item_t *it = find_locked(qid);
     if(it) {
-      if(have && !strcmp(s, "done")) { it->state = CQ_DONE; it->out_bytes = ob; }
+      if(have && !strcmp(s, "done")) {
+        it->state = CQ_DONE;
+        it->out_bytes = ob;
+        if(err[0]) set_msg(it, err);                       /* done, with a note: the DLC packages did not all get built */
+      }
       else if(have && !strcmp(s, "cancelled")) { it->state = CQ_CANCEL; set_msg(it, "Abgebrochen."); }
       else if(have) { it->state = CQ_FAIL; set_msg(it, err[0] ? err : "Das Konvertieren ist gescheitert."); }
       else { it->state = CQ_FAIL; set_msg(it, "Der Auftrag ist nicht mehr zu sehen."); }
@@ -115,7 +120,8 @@ start_marked(const cq_item_t *it, char *err, size_t err_len) {
     }
   }
   if(rc == 200) {
-    rc = ps5tm_gameconvert_start(it->id, it->op, it->ampr, it->mount, it->mode, it->quick, it->name_tpl, &it->pack, it->qid, err, err_len);
+    rc = ps5tm_gameconvert_start(it->id, it->op, it->ampr, it->mount, it->mode, it->quick, it->name_tpl, &it->pack, it->dlc.n ? &it->dlc : NULL,
+                                 it->qid, err, err_len);
     if(it->orig_mode != PS5TM_ORIG_KEEP) ps5tm_orig_commit(&orq, "convert", rc == 200);
   }
   if(rc != 200) {
@@ -255,6 +261,7 @@ ps5tm_convqueue_status(void) {
       cJSON_AddNumberToObject(o, "pack_level", it->pack.level);
       if(it->pack.kind == 1) cJSON_AddStringToObject(o, "pack_runtime", it->pack.runtime == 1 ? "ampr_emu" : "ng");
     }
+    if(it->dlc.n) cJSON_AddNumberToObject(o, "dlc", it->dlc.n);  /* how many DLC packages follow the game's */
     if(it->orig_mode != PS5TM_ORIG_KEEP) {
       cJSON_AddStringToObject(o, "orig_after", it->orig_mode == PS5TM_ORIG_MOVE ? "move" : "delete");
       if(it->orig_mode == PS5TM_ORIG_MOVE) cJSON_AddStringToObject(o, "orig_dest", it->orig_dest);
@@ -307,7 +314,10 @@ ps5tm_convqueue_action(const cJSON *body, char *err, size_t err_len) {
     ps5tm_cvpack_t pack;
     const int ps = ps5tm_cvpack_parse(body, &pack, err, err_len);
     if(ps != 0) return ps;
-    cJSON *chk = ps5tm_gameconvert_check(id, op, mount, mode, tpl, pack.kind ? &pack : NULL, err, err_len);
+    ps5tm_cvdlc_t dlc;                                          /* "dlc": the DLC packages after the game's (format FPKG) */
+    const int ds = ps5tm_cvdlc_parse(body, &dlc, err, err_len);
+    if(ds != 0) return ds;
+    cJSON *chk = ps5tm_gameconvert_check(id, op, mount, mode, tpl, pack.kind ? &pack : NULL, dlc.n ? &dlc : NULL, err, err_len);
     if(!chk) return 409;
     const cJSON *cq = cJSON_GetObjectItem(chk, "can_queue");
     const cJSON *tg = cJSON_GetObjectItem(chk, "target");
@@ -354,6 +364,7 @@ ps5tm_convqueue_action(const cJSON *body, char *err, size_t err_len) {
       it->ampr = ampr && !pack.kind;
       it->quick = quick;
       it->pack = pack;
+      it->dlc = dlc;
       it->orig_mode = orq.mode;
       snprintf(it->orig_dest, sizeof(it->orig_dest), "%s", orq.mode == PS5TM_ORIG_MOVE ? orq.dest : "");
       snprintf(it->orig_path, sizeof(it->orig_path), "%s", orq.mode != PS5TM_ORIG_KEEP ? orq.path : "");

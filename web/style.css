@@ -1555,6 +1555,12 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 .fm-job code { font-size: 12px; word-break: break-all; }
 /* Warteschlange beim Hochladen (29.11.2026): Zeilen wie die der Paket-Warteschlange */
 .fm-up-list { margin-top: 12px; }
+/* DLC als eigene Pakete im Konvertieren-Fenster (30.11.2026) */
+.cv-dlc-note { margin: 4px 0 8px; font-size: 12.5px; }
+.cv-dlc-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.cv-dlc-acts .btn { padding: 6px 12px; font-size: 12px; }
+.cv-dlc-job { margin: 12px 0; }
+.cv-dlc-job .cp-bar { margin: 4px 0 6px; }
 .fm-up-list .pq-ico svg { width: 24px; height: 24px; }
 .fm-up-list .pq-main small span { color: var(--ink-2); }
 .fm-list { border-top: 1px solid var(--hairline); border-radius: 0 0 var(--r-md) var(--r-md); }

@@ -1308,12 +1308,15 @@ read_sensors(ps5tm_sensors_t *out, int full) {
     out->fan_duty_scratch_valid  = 0;
   }
 
-  /* Diagnostic only, and so far all zeros on both consoles: opened every fifth pass, not every second, and the last
-     answer carried in between (the fan thread is the only caller). */
+  /* Diagnostic only, and so far all zeros on both consoles: read at the first pass and then every ICC_RAW_EVERY passes, the last answer carried
+     in between (the fan thread is the only caller). Every fifth pass, as before, was three kernel-log lines every 5 s under our pid
+     ("icc_fan_get_fan_manual_duty: duty: 0000" and the device's "opened"/"closed"), some 2,100 lines an hour that pushed everything else out of
+     the log the page and the game detection read (live check 30.11.2026). */
   if(full) {
+#define ICC_RAW_EVERY 300
     static uint8_t icc_cache[6];
     static int     icc_cache_valid = -1, icc_pass = 0;
-    if(icc_pass++ % 5 == 0)
+    if(icc_pass++ % ICC_RAW_EVERY == 0)
       icc_cache_valid = (read_icc_manual_duty_raw(icc_cache) == 0) ? 1 : -1;
     memcpy(out->fan_icc_raw, icc_cache, sizeof(icc_cache));
     out->fan_icc_raw_valid = icc_cache_valid;

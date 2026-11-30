@@ -122,6 +122,17 @@ void add_pack(cJSON *root, const Plan &p, const PlanChoice &c)
         cJSON_AddStringToObject(root, "pack_runtime", "ng");
 }
 
+// The DLC that get a package of their own: only with the format FPKG and only when some are chosen
+// (the bodies of before stay as they were).
+void add_dlc(cJSON *root, const PlanChoice &c)
+{
+    if (c.op != kOpFpkg || c.dlc.empty())
+        return;
+    cJSON *list = cJSON_AddArrayToObject(root, "dlc");
+    for (const std::string &id : c.dlc)
+        cJSON_AddItemToArray(list, cJSON_CreateString(id.c_str()));
+}
+
 // Spaces at both ends and slashes at the end are not part of a folder.
 std::string trimmed_folder(std::string text)
 {
@@ -262,6 +273,21 @@ Plan parse_plan(Tool tool, const PlanReply &reply)
     p.pack_error = str(root, "pack_error");
     p.fpkg_unpack = str(root, "fpkg_unpack");
     p.fpkg_unpack_bytes = bytes(root, "fpkg_unpack_bytes");
+    // DLC that can get a package of their own (format FPKG): only entries with a content id
+    const cJSON *dlc_item = nullptr;
+    cJSON_ArrayForEach(dlc_item, cJSON_GetObjectItemCaseSensitive(root, "dlc"))
+    {
+        PlanDlc d;
+        d.content_id = str(dlc_item, "content_id");
+        if (d.content_id.empty() || static_cast<int>(p.dlc.size()) >= kDlcMax)
+            continue;
+        d.name = str(dlc_item, "name");
+        d.section = str(dlc_item, "section");
+        d.data = flag(dlc_item, "data");
+        d.bytes = bytes(dlc_item, "bytes");
+        p.dlc.push_back(std::move(d));
+    }
+    p.dlc_note = str(root, "dlc_note");
     const cJSON *item = nullptr;
     cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "ops"))
     {
@@ -692,6 +718,7 @@ std::string start_body(const Plan &p, const PlanChoice &c)
         cJSON_AddStringToObject(root, "verify", c.quick ? "quick" : "full");
         cJSON_AddStringToObject(root, "name", c.name.c_str());
         add_pack(root, p, c);
+        add_dlc(root, c);
         add_orig(root, c);
         break;
     case Tool::move:
@@ -878,6 +905,7 @@ std::string check_body(const Plan &p, const PlanChoice &c)
     cJSON_AddStringToObject(root, "mode", kModeKeys[c.mode]);
     cJSON_AddStringToObject(root, "name", c.name.c_str());
     add_pack(root, p, c);
+    add_dlc(root, c);
     return json_text(root);
 }
 
@@ -929,6 +957,7 @@ ConvertQueue parse_queue(const std::string &json)
         it.message = str(item, "message");
         it.pack = str(item, "pack");
         it.pack_level = static_cast<int>(num(item, "pack_level"));
+        it.dlc = static_cast<int>(num(item, "dlc"));
         it.output_bytes = bytes(item, "output_bytes");
         it.elapsed_s = num(item, "elapsed_s");
         if (it.qid == 0 || it.name.empty())
@@ -979,8 +1008,23 @@ std::vector<StageText> stage_texts(const Job &job)
             t.label = "Prüfen";
         else if (s.id == "rename")
             t.label = "Umbenennen";
+        else if (s.id == "dlc")
+            t.label = "DLC-Pakete";
         else
             t.label = s.id;
+        if (s.id == "dlc")
+        {
+            // the packages counted, not the time: "2 von 3" while it runs, "3 gebaut", "1 von 3
+            // gebaut"
+            const std::string of = " von " + std::to_string(job.dlc_total);
+            t.detail = s.state == "now"
+                           ? std::to_string(std::min(job.dlc_done + 1, job.dlc_total)) + of
+                       : s.state == "done"    ? std::to_string(job.dlc_built) + " gebaut"
+                       : s.state == "stopped" ? std::to_string(job.dlc_built) + of + " gebaut"
+                                              : "noch offen";
+            out.push_back(std::move(t));
+            continue;
+        }
         if (s.state == "done")
             t.detail = duration_text(s.ms);
         else if (s.state == "now")

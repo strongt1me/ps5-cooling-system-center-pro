@@ -4,10 +4,16 @@
  * whole, oldest line first — the source the game detection, the microphone
  * button and the clock table read already. A viewer wants what is new since
  * it last asked, and the ring has no counter to say where that starts. So each
- * read is compared with the one before: the last few lines of that one (their
- * hashes, KLOG_ANCHOR of them) are looked for from the end of this one, and
+ * read is compared with the one before: the last lines of that one (their
+ * hashes, up to KLOG_ANCHOR of them) are looked for from the end of this one, and
  * what follows them is new. Not found means the ring turned over in between:
  * the lines that fell out are gone, and a marker line says so.
+ *
+ * Why so many lines (audit 30.11.2026): with six, a read that ended inside a
+ * pattern that repeats (this app's own three lines every 5 s, a flood of one
+ * message) matched the pattern's newest repetition, and every line between,
+ * unique ones too, was dropped without the marker. A match must now agree with
+ * all anchor lines the ring still holds before it.
  *
  * Not the source klogsrv uses. That is /dev/klog, a stream the kernel gives
  * away as it is read, and whoever tails port 3232 should not lose lines to
@@ -31,7 +37,8 @@
 #include "ps5tm.h"
 
 #define KLOG_RING         3000     /* lines kept; older ones are overwritten  */
-#define KLOG_ANCHOR       6        /* lines that tell where the last read ended */
+#define KLOG_ANCHOR       512      /* lines of the last read that tell where it ended */
+#define KLOG_ANCHOR_MIN   6        /* at least this many of them must still be in the ring (fewer: it turned over) */
 #define KLOG_MIN_READ_MS  500
 
 #define KLOG_GAP_NOTE \
@@ -132,11 +139,13 @@ ingest(const char *buf, size_t len) {
   int lost = 0;
   if(g_anchor_n > 0) {
     int found = 0;
-    for(size_t e = n; e >= g_anchor_n; e--) {   /* newest match first */
-      size_t s = e - g_anchor_n;
-      unsigned j = 0;
-      while(j < g_anchor_n && sp[s + j].hash == g_anchor[j]) j++;
-      if(j == g_anchor_n) {
+    const size_t need = g_anchor_n < KLOG_ANCHOR_MIN ? g_anchor_n : KLOG_ANCHOR_MIN;
+    for(size_t e = n; e >= need; e--) {         /* newest match first */
+      /* the lines before e against the anchor from its end; the front of the anchor may have left the ring (e < g_anchor_n) */
+      const size_t m = e < g_anchor_n ? e : g_anchor_n;
+      size_t j = 0;
+      while(j < m && sp[e - 1 - j].hash == g_anchor[g_anchor_n - 1 - j]) j++;
+      if(j == m) {
         if(e > from) from = e; else lost = 1;
         found = 1;
         break;

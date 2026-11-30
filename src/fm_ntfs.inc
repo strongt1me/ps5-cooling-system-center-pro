@@ -673,11 +673,17 @@ fmn_handle_mkdir(int fd, const char *dir, const char *name_in) {
   }
   if(other_job_active(msg, sizeof(msg))) { fmn_unmake(&n); ps5tm_http_send_error(fd, 409, "job_busy", msg); return; }
   rc = fmn_mkdir(&n, (int64_t)time(NULL));
+  int taken_dir = 0;
+  if(rc == EEXIST) {
+    fmn_st_t ts;
+    taken_dir = fmn_stat(&n, &ts) == 0 && ts.type == 'd';
+  }
   {                                                  /* also after a failure: the drive's dirty flag is cleared by the sync */
     int s = -ntfs_sync(nh(&n));
     if(!rc) rc = s;
   }
   fmn_unmake(&n);
+  if(rc == EEXIST) { mkdir_taken(fd, t, taken_dir); return; }
   if(rc) {
     snprintf(msg, sizeof(msg), rc == EEXIST ? "Diesen Namen gibt es hier schon." : "Der Ordner ließ sich nicht anlegen: %s", ntfs_words(rc));
     ps5tm_http_send_error(fd, rc == EEXIST ? 409 : 500, "mkdir_failed", msg);
@@ -710,28 +716,60 @@ fmn_free_name(fmn_node_t *dir, const char *base, int is_dir, char *out, size_t o
   return -1;
 }
 
+/* What an upload of name into dir would answer before it reads the body (handle_upload_ready): 0 when it would be taken, else the answer in
+   *status, *code and msg. The same order of questions as fmn_receive_upload below. */
+static int
+fmn_upload_check(const char *dir, const char *name_in, const char *conflict, uint64_t total, int *status, const char **code, char *msg, size_t mn) {
+  char name[FM_NAME];
+  if(fmn_safe_name(name, sizeof(name), name_in) != 0) { *status = 400; *code = "bad_name"; snprintf(msg, mn, "Ungültiger Ordner oder Name."); return -1; }
+  fmn_node_t d;
+  int rc = fmn_make(dir, &d);
+  if(rc) { *status = rc == ENODEV ? 404 : 400; *code = rc == ENODEV ? "not_found" : "bad_name"; snprintf(msg, mn, "%s", ntfs_words(rc)); return -1; }
+  int http = fmn_writable_or(&d, msg, mn);
+  if(http) { fmn_unmake(&d); *status = http; *code = "read_only"; return -1; }
+  size_t was = d.len;
+  fmn_st_t st;
+  int exists = 0;
+  if(fmn_push(&d, name) == 0) {
+    exists = fmn_stat(&d, &st) == 0;
+    fmn_pop(&d, was);
+  }
+  uint64_t fr = 0;
+  const int space_ok = !(fmn_free_space(&d, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < total));
+  fmn_unmake(&d);
+  if(exists && !strcmp(conflict, "replace")) {
+    *status = 409;
+    *code = "no_replace";
+    snprintf(msg, mn, "Auf einem NTFS-Laufwerk ersetzt die App keine Datei. Bitte „Beide behalten“ oder „Überspringen“ wählen.");
+    return -1;
+  }
+  if(exists && !conflict[0]) { *status = 409; *code = "exists"; snprintf(msg, mn, "Eine Datei dieses Namens gibt es hier schon."); return -1; }
+  if(!space_ok) { *status = 409; *code = "no_space"; snprintf(msg, mn, "Auf dem Laufwerk ist dafür nicht genug Platz."); return -1; }
+  return 0;
+}
+
 /* An upload onto a drive (receive_upload for the console). The whole size is known before (the request's length): the file is made
    with it, filled as the bytes come, and removed again when the transfer breaks off. */
 static void
-fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *conflict, const char *prefix, size_t prefix_len, size_t total) {
+fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *conflict, const char *prefix, size_t prefix_len, size_t total, up_reply_t *rep) {
   char name[FM_NAME], t[FM_PATH], msg[500];
   if(fmn_safe_name(name, sizeof(name), name_in) != 0) {
     drain_body(fd, prefix_len, total);
-    ps5tm_http_send_error(fd, 400, "bad_name", "Ungültiger Ordner oder Name.");
+    up_err(rep, 400, "bad_name", "Ungültiger Ordner oder Name.");
     return;
   }
   fmn_node_t d;
   int rc = fmn_make(dir, &d);
   if(rc) {                                              /* a stick that is gone is no bad name (audit 23.11.2026) */
     drain_body(fd, prefix_len, total);
-    ps5tm_http_send_error(fd, rc == ENODEV ? 404 : 400, rc == ENODEV ? "not_found" : "bad_name", ntfs_words(rc));
+    up_err(rep, rc == ENODEV ? 404 : 400, rc == ENODEV ? "not_found" : "bad_name", ntfs_words(rc));
     return;
   }
   int http = fmn_writable_or(&d, msg, sizeof(msg));
-  if(http) { fmn_unmake(&d); drain_body(fd, prefix_len, total); ps5tm_http_send_error(fd, http, "read_only", msg); return; }
+  if(http) { fmn_unmake(&d); drain_body(fd, prefix_len, total); up_err(rep, http, "read_only", msg); return; }
   size_t was = d.len;
   fmn_st_t st;
-  if(fmn_push(&d, name) != 0) { fmn_unmake(&d); drain_body(fd, prefix_len, total); ps5tm_http_send_error(fd, 400, "bad_name", "Pfad zu lang."); return; }
+  if(fmn_push(&d, name) != 0) { fmn_unmake(&d); drain_body(fd, prefix_len, total); up_err(rep, 400, "bad_name", "Pfad zu lang."); return; }
   int exists = fmn_stat(&d, &st) == 0;
   fmn_pop(&d, was);
   if(exists && !strcmp(conflict, "skip")) {
@@ -741,38 +779,39 @@ fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *con
     cJSON_AddBoolToObject(o, "ok", 1);
     cJSON_AddBoolToObject(o, "skipped", 1);
     if(join(dir, name, t, sizeof(t)) == 0) cJSON_AddStringToObject(o, "path", t);
-    send_obj(fd, 200, o);
+    rep->status = 200;
+    rep->obj = o;
     return;
   }
   if(exists && !strcmp(conflict, "replace")) {
     fmn_unmake(&d);
     drain_body(fd, prefix_len, total);
-    ps5tm_http_send_error(fd, 409, "no_replace", "Auf einem NTFS-Laufwerk ersetzt die App keine Datei. Bitte „Beide behalten“ oder „Überspringen“ wählen.");
+    up_err(rep, 409, "no_replace", "Auf einem NTFS-Laufwerk ersetzt die App keine Datei. Bitte „Beide behalten“ oder „Überspringen“ wählen.");
     return;
   }
   if(exists && conflict[0] == 0) {
     fmn_unmake(&d);
     drain_body(fd, prefix_len, total);
-    ps5tm_http_send_error(fd, 409, "exists", "Eine Datei dieses Namens gibt es hier schon.");
+    up_err(rep, 409, "exists", "Eine Datei dieses Namens gibt es hier schon.");
     return;
   }
   if(exists && fmn_free_name(&d, name, 0, name, sizeof(name)) != 0) {   /* "keep" */
     fmn_unmake(&d);
     drain_body(fd, prefix_len, total);
-    ps5tm_http_send_error(fd, 500, "name_failed", "Für diese Datei ließ sich im Ziel kein freier Name finden.");
+    up_err(rep, 500, "name_failed", "Für diese Datei ließ sich im Ziel kein freier Name finden.");
     return;
   }
   uint64_t fr = 0;
   if(fmn_free_space(&d, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < (uint64_t)total)) {
     fmn_unmake(&d);
     drain_body(fd, prefix_len, total);
-    ps5tm_http_send_error(fd, 409, "no_space", "Auf dem Laufwerk ist dafür nicht genug Platz.");
+    up_err(rep, 409, "no_space", "Auf dem Laufwerk ist dafür nicht genug Platz.");
     return;
   }
   if(join(dir, name, t, sizeof(t)) != 0 || fmn_push(&d, name) != 0) {
     fmn_unmake(&d);
     drain_body(fd, prefix_len, total);
-    ps5tm_http_send_error(fd, 400, "bad_name", "Pfad zu lang.");
+    up_err(rep, 400, "bad_name", "Pfad zu lang.");
     return;
   }
   fmn_wf_t w;
@@ -781,7 +820,7 @@ fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *con
     fmn_unmake(&d);
     drain_body(fd, prefix_len, total);
     snprintf(msg, sizeof(msg), "Die Datei ließ sich nicht anlegen: %s", ntfs_words(rc));
-    ps5tm_http_send_error(fd, rc == EEXIST ? 409 : 500, "create_failed", msg);
+    up_err(rep, rc == EEXIST ? 409 : 500, "create_failed", msg);
     return;
   }
   ps5tm_powerguard_hold();
@@ -823,7 +862,7 @@ fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *con
     else if(too_slow) snprintf(msg, sizeof(msg), "Die Übertragung war zu langsam und wurde nach %zu von %zu Bytes beendet. Nichts wurde gespeichert.", got, total);
     else snprintf(msg, sizeof(msg), "Die Übertragung brach nach %zu von %zu Bytes ab; nichts wurde gespeichert.", got, total);
     PS5TM_WARN("files_upload_failed", "Dateien: Hochladen von %.120s gescheitert: %.200s", t, msg);
-    ps5tm_http_send_error(fd, werr ? 500 : 400, "upload_incomplete", msg);
+    up_err(rep, werr ? 500 : 400, "upload_incomplete", msg);
     return;
   }
   PS5TM_INFO("files_upload", "Dateien: hochgeladen: %.140s (%zu KB).", t, total / 1024);
@@ -831,7 +870,8 @@ fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *con
   cJSON_AddBoolToObject(o, "ok", 1);
   cJSON_AddStringToObject(o, "path", t);
   cJSON_AddNumberToObject(o, "bytes", (double)total);
-  send_obj(fd, 200, o);
+  rep->status = 200;
+  rep->obj = o;
 }
 
 

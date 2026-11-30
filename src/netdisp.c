@@ -278,9 +278,27 @@ read_network(ps5tm_sysinfo_t *info) {
 /* sceVideoOutGetResolutionStatus fills a struct whose first two 32-bit words
    are the full width and height. Only those are read; the rest of the layout
    is not documented well enough to trust. */
+/* The resolution is read at most every DISPLAY_EVERY_MS and carried in between: each read opens and closes a video-out handle, and the display
+   driver wrote a line under our pid into the kernel log for it, every 5 s of the system pass (live check 30.11.2026, "[dce-ft:1013 ERR]"). */
+#define DISPLAY_EVERY_MS (5ull * 60 * 1000)
+static uint64_t g_disp_ms;
+static int      g_disp_w, g_disp_h;
+
 static void
 read_display(ps5tm_sysinfo_t *info) {
   if(!p_vo_open || !p_vo_close) return;
+
+  pthread_mutex_lock(&g_mon_lock);
+  const uint64_t now = ps5tm_mono_ms();
+  const int fresh = g_disp_ms && now - g_disp_ms < DISPLAY_EVERY_MS && !(p_vo_mon && !g_mon_name[0] && g_mon_tries < MON_TRIES_MAX);
+  if(fresh && g_disp_w > 0) {
+    info->tv_width            = g_disp_w;
+    info->tv_height           = g_disp_h;
+    info->tv_resolution_valid = 1;
+  }
+  if(!fresh) g_disp_ms = now;
+  pthread_mutex_unlock(&g_mon_lock);
+  if(fresh) return;
 
   int handle = p_vo_open(0xFF, 0, 0, NULL);
   if(handle < 0) return;
@@ -293,6 +311,10 @@ read_display(ps5tm_sysinfo_t *info) {
       info->tv_width            = (int)st[0];
       info->tv_height           = (int)st[1];
       info->tv_resolution_valid = 1;
+      pthread_mutex_lock(&g_mon_lock);
+      g_disp_w = (int)st[0];
+      g_disp_h = (int)st[1];
+      pthread_mutex_unlock(&g_mon_lock);
     }
   }
 

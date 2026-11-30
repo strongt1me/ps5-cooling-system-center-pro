@@ -245,7 +245,7 @@ describe_native(int code, char *out, size_t n) {
   default:          t = NULL; break;
   }
   if(t) snprintf(out, n, "%s (Fehler 0x%08X).", t, c);
-  else  snprintf(out, n, "Die Konsole meldet den Fehler 0x%08X.", c);
+  else  snprintf(out, n, "Die Konsole meldet den Fehler 0x%08X. Was er bedeutet, ist der App nicht bekannt.", c);
 }
 
 /* What a person can do about an error that did not go away by itself (shown after the last of the tries). */
@@ -1686,8 +1686,13 @@ out:
     tot = g_job.total;
     pthread_mutex_unlock(&g_lock);
     PS5TM_WARN("pkg_install_failed", "Pakete: Installieren von „%.40s“ fehlgeschlagen: %.120s", p->name, reason);
-    PS5TM_WARN("pkg_install_detail", "Phase „%.40s“, Versuch %u von %d, Code 0x%08X, Status „%.16s“, %llu von %llu MB, Server: %llu Anfragen, %llu MB geliefert, %llu Lesefehler, nach %u s.",
-               phase, att, PI_ATTEMPTS, (unsigned)(code ? code : last_native), sstat, (unsigned long long)(dl >> 20), (unsigned long long)(tot >> 20),
+    /* "Versuch 1 von 3" read as if more tries were coming: only a passing error (is_transient) is tried again (live check 30.11.2026) */
+    const int fcode = code ? code : last_native;
+    char tries[80];
+    if(is_transient(fcode) || att > 1) snprintf(tries, sizeof(tries), "Versuch %u von %d", att, PI_ATTEMPTS);
+    else snprintf(tries, sizeof(tries), "Versuch %u (ein solcher Fehler wird nicht wiederholt)", att);
+    PS5TM_WARN("pkg_install_detail", "Phase „%.40s“, %s, Code 0x%08X, Status „%.16s“, %llu von %llu MB, Server: %llu Anfragen, %llu MB geliefert, %llu Lesefehler, nach %u s.",
+               phase, tries, (unsigned)fcode, sstat, (unsigned long long)(dl >> 20), (unsigned long long)(tot >> 20),
                (unsigned long long)fin.requests, (unsigned long long)(fin.served >> 20), (unsigned long long)fin.read_errors, took_s);
     if(last_err_desc[0]) PS5TM_WARN("pkg_install_native_error", "Letzte Meldung der Konsole: Art „%.9s“, %.150s", last_err_type, last_err_desc);
     if(h.out_n) PS5TM_WARN("pkg_loader_output", "Lader: %.170s", h.out);

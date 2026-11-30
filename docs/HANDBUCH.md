@@ -428,6 +428,12 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
   `ps5-dump-forge-<Version>-ps5.elf` von Hand nach `/data/PS5-Cooling-Center/dumpforge/` legen (1–40 MiB, vollständige ELF).
   Die höchste Version gewinnt; eine Datei ohne Version im Namen gilt als älter als die eingebaute.
 - Dump Forge legt keine eigene Kachel an (die App hält `/user/app/PDFG00001` mit einer leeren Datei besetzt).
+- **DLC als eigene Pakete** (seit Dump Forge 0.6.1): Nennt die `dlc_emu.ini` des Spiels DLC (`[PSAC]` mit Datenordner,
+  `[PSAL]` nur die Lizenz), listet das Fenster sie unter der Stufe, ab Werk ist keins gewählt (Vollbild-App: je DLC ein Schalter).
+  Für jedes gewählte baut Dump Forge nach dem Paket des Spiels in einem zweiten Auftrag `<Content-ID>.pkg` in denselben Ordner;
+  ein schon vorhandenes bleibt. Für Kraken Mount nicht nötig (die DLC stecken im Paket des Spiels, dlc_emu meldet sie an);
+  gedacht zum Installieren über „Pakete“. Ein gescheitertes DLC-Paket ändert nichts am fertigen Paket des Spiels. Nicht bei
+  Spielen mit AMPR-Packs (Dump Forge packt in diesem Auftrag nicht aus).
 
 ### Wenn sich das Laufwerk abmeldet
 

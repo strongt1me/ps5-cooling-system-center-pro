@@ -456,6 +456,51 @@ ps5tm_dumpforge_job_start(const char *source, const char *output, const char *fo
   return rc;
 }
 
+/* The DLC job (Dump Forge 0.6.1, 30.11.2026): a debug package of its own for each content id of ids (the game's dlc_emu.ini lists them), built from
+   the game `source` into the folder `outdir` as <content id>.pkg; one already there is kept, one that fails does not stop the rest. Dump Forge
+   refuses every other option in this job (no edit, unpack, packs, backport, delete): the request carries only the level and the check. 0 and the
+   job's number, -2 when no answer came, else -1; the reason in err. */
+int
+ps5tm_dumpforge_job_start_dlc(const char *source, const char *outdir, const char *const *ids, int n, const char *level, int full_verify, int *job,
+                              char *err, size_t errn) {
+  *job = 0;
+  cJSON *req = cJSON_CreateObject();
+  cJSON_AddStringToObject(req, "source", source);
+  cJSON_AddStringToObject(req, "format", "pkg");
+  cJSON_AddStringToObject(req, "output", outdir);
+  cJSON_AddNullToObject(req, "compression_threads");
+  cJSON_AddNullToObject(req, "inner");
+  cJSON_AddBoolToObject(req, "remove_backport", 0);
+  cJSON_AddBoolToObject(req, "full_verify", full_verify ? 1 : 0);
+  cJSON_AddStringToObject(req, "kraken_level", level && *level ? level : "fast");
+  cJSON *list = cJSON_AddArrayToObject(req, "dlc");
+  for(int i = 0; i < n; i++) cJSON_AddItemToArray(list, cJSON_CreateString(ids[i]));
+  cJSON *body = cJSON_CreateObject();
+  cJSON_AddItemToObject(body, "request", req);
+  char *text = cJSON_PrintUnformatted(body);
+  cJSON_Delete(body);
+  if(!text) { snprintf(err, errn, "Zu wenig Speicher."); return -1; }
+  unsigned char *reply = NULL;
+  size_t rn = 0;
+  int st = ps5tm_lhttp(DF_PORT, "POST", "/api/start_job", "application/json", text, strlen(text), 30000, &reply, &rn);
+  free(text);
+  int rc = -1;
+  if(st == 200 && reply) {
+    cJSON *j = cJSON_Parse((char *)reply);
+    if(cJSON_IsNumber(j)) { *job = (int)j->valuedouble; rc = 0; }
+    cJSON_Delete(j);
+  }
+  if(rc != 0) {
+    if(st < 0) rc = -2;
+    cJSON *j = reply ? cJSON_Parse((char *)reply) : NULL;
+    const cJSON *e = j ? cJSON_GetObjectItem(j, "error") : NULL;
+    snprintf(err, errn, "Dump Forge hat die DLC-Pakete abgelehnt: %s", cJSON_IsString(e) ? e->valuestring : st < 0 ? "keine Antwort" : "ohne Angabe");
+    cJSON_Delete(j);
+  }
+  free(reply);
+  return rc;
+}
+
 /* The state of job `job` from GET /api/jobs. state: 0 running, 1 done, 2 failed; -1 when the job (or the program) cannot be found. */
 int
 ps5tm_dumpforge_job_poll(int job, ps5tm_dumpforge_job_t *out) {

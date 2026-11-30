@@ -74,7 +74,7 @@
 /* Two starts of one file closer together than this are a double click. */
 #define PL_START_GAP_MS 1500
 
-#define PL_CONNECT_MS  3000
+#define PL_CONNECT_MS  5000                /* a refusing loader is retried until then (elfldr just replaced itself) */
 #define PL_SEND_MS     60000
 #define PL_REPLY_MS    1500                /* how long to listen for the payload's first words */
 #define PL_COPY_MS     120000
@@ -744,8 +744,10 @@ wait_fd(int fd, short events, uint64_t deadline) {
   }
 }
 
+/* One connection attempt to the loader. The socket, or -1 with errno = the cause (ECONNREFUSED also when the refusal comes
+   later through SO_ERROR). */
 static int
-loader_connect(uint64_t deadline) {
+loader_connect_once(uint64_t deadline) {
   int fd = socket(AF_INET, SOCK_STREAM, 0);
   if(fd < 0) return -1;
   int fl = fcntl(fd, F_GETFL, 0);
@@ -760,17 +762,40 @@ loader_connect(uint64_t deadline) {
   sa.sin_port        = htons(PS5TM_LOADER_PORT);
   sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   if(connect(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0 && errno != EINPROGRESS) {
+    int e = errno;
     close(fd);
+    errno = e;
     return -1;
   }
   int soerr = 0;
   socklen_t sl = sizeof(soerr);
-  if(wait_fd(fd, POLLOUT, deadline) != 1 ||
-     getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) != 0 || soerr != 0) {
+  int w = wait_fd(fd, POLLOUT, deadline);
+  if(getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) != 0) soerr = errno ? errno : EIO;
+  if(w != 1 || soerr != 0) {
     close(fd);
+    errno = soerr ? soerr : ETIMEDOUT;
     return -1;
   }
   return fd;
+}
+
+/* The loader, retried while it refuses until the deadline. Sending elfldr itself replaces the running loader, and port
+   9021 refuses connections until the new one has started (1-1.5 s): a payload profile sends its next entry 400 ms later,
+   which then failed at once with "the loader does not answer". ps5-payload-manager 0.6.4 found the same (#154) and
+   retries refusals for up to 5 s; any other error still fails at once (29.11.2026). */
+static int
+loader_connect(uint64_t deadline) {
+  for(int attempt = 1;; attempt++) {
+    int fd = loader_connect_once(deadline);
+    if(fd >= 0) {
+      if(attempt > 1) PS5TM_INFO("payload_loader_retry", "Der Payload-Lader nahm die Verbindung beim %d. Versuch an.", attempt);
+      return fd;
+    }
+    if(errno != ECONNREFUSED) return -1;
+    uint64_t resume = ps5tm_mono_ms() + 250;
+    if(resume >= deadline) { errno = ECONNREFUSED; return -1; }
+    while(ps5tm_mono_ms() < resume) usleep(25 * 1000);
+  }
 }
 
 /* All of buf, or the deadline. 0 on success. */
@@ -799,7 +824,8 @@ ps5tm_loader_inject_mem(const unsigned char *data, unsigned long len, const char
     if(why) *why = "Der Payload-Lader (Port 9021) antwortet nicht. Läuft elfldr?";
     return -1;
   }
-  int rc = send_all(sock, (const char *)data, (size_t)len, now + 10000);
+  /* the 10 s to send count from the connection: a loader that took its time to come up (the retry above) leaves them whole (audit 30.11.2026) */
+  int rc = send_all(sock, (const char *)data, (size_t)len, ps5tm_mono_ms() + 10000);
   shutdown(sock, SHUT_WR);
   close(sock);
   if(rc != 0) {

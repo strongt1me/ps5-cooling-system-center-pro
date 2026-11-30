@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "cvpack.h"
+#include "dlclist.h"
 #include "third_party/cJSON.h"
 
 int
@@ -46,6 +47,28 @@ ps5tm_cvpack_parse(const cJSON *body, ps5tm_cvpack_t *p, char *err, size_t err_l
         return 400;
       }
     }
+  }
+  return 0;
+}
+
+int
+ps5tm_cvdlc_parse(const cJSON *body, ps5tm_cvdlc_t *d, char *err, size_t err_len) {
+  d->n = 0;
+  const cJSON *ja = body ? cJSON_GetObjectItem(body, "dlc") : NULL;
+  if(!ja || cJSON_IsNull(ja)) return 0;
+  if(!cJSON_IsArray(ja)) { snprintf(err, err_len, "Die Liste der DLC ist keine Liste."); return 400; }
+  const cJSON *x;
+  cJSON_ArrayForEach(x, ja) {
+    char id[PS5TM_DLC_ID_LEN + 1];
+    if(!cJSON_IsString(x) || !ps5tm_dlc_content_id(x->valuestring, strlen(x->valuestring), id)) {
+      snprintf(err, err_len, "Ein Eintrag der DLC-Liste ist keine Content-ID.");
+      return 400;
+    }
+    int dup = 0;
+    for(int i = 0; i < d->n; i++) if(!strcmp(d->id[i], id)) dup = 1;
+    if(dup) continue;                                    /* the same one twice: one package */
+    if(d->n >= PS5TM_CVDLC_MAX) { snprintf(err, err_len, "Zu viele DLC (höchstens %d).", PS5TM_CVDLC_MAX); d->n = 0; return 400; }
+    snprintf(d->id[d->n++], sizeof(d->id[0]), "%s", id);
   }
   return 0;
 }

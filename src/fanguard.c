@@ -127,11 +127,19 @@ hot_limit(void) {
 
 static void
 write_threshold(int c) {
+  static int failing;                              /* only the guard's thread writes: the first failure is said, then the way back (audit 30.11.2026) */
   int eno = 0;
   atomic_store(&g_held_c, c);
   if(atomic_load(&g_quiet)) return;
-  if(ps5tm_platform_set_fan_threshold(c, &eno) != 0)
-    PS5TM_ERROR("fanguard_write_failed", "Wächter: Lüftereinstellung %d °C ließ sich nicht schreiben (Fehler %d).", c, eno);
+  if(ps5tm_platform_set_fan_threshold(c, &eno) != 0) {
+    if(!failing)
+      PS5TM_ERROR("fanguard_write_failed", "Wächter: Lüftereinstellung %d °C ließ sich nicht schreiben (Fehler %d). Er versucht es alle %d s weiter.", c, eno,
+                  REWRITE_S);
+    failing = 1;
+  } else if(failing) {
+    failing = 0;
+    PS5TM_INFO("fanguard_write_ok", "Wächter: Die Lüftereinstellung (%d °C) ließ sich wieder schreiben.", c);
+  }
 }
 
 static void *

@@ -5,8 +5,8 @@
  * kinfo_file per open descriptor with the path of the vnode. The same walk is used by Transmission for the PS5 (GPL-3.0-or-later, src/manager/procinfo.c,
  * ps5tm_disk_holders); this is a version of its own, written for the question of this app. Read-only, nothing is changed.
  *
- * ON THE PRO (firmware 12.00, checked 21.11.2026 with the diagnostic line of GET /api/v1/storage/holders): the process table can be read (105 processes), but
- * kern.proc.filedesc answers ENOENT for every process, our own included. What other programs have open cannot be learned that way there; the answer is then "not
+ * ON THE PRO (firmware 12.00, checked 21.11.2026 with the diagnostic line of GET /api/v1/storage/holders; the Slim on 12.00 the same, 30.11.2026): the
+ * process table can be read (105 processes), but kern.proc.filedesc answers ENOENT for every process, our own included (filedesc_allowed below). What other programs have open cannot be learned that way there; the answer is then "not
  * known" and the eject goes on (the gate and sync stay). What this app has open itself CAN be learned on every firmware: fstatfs() on each descriptor
  * number (own_fds below), and that is checked first.
  *
@@ -93,6 +93,20 @@ ps5tm_drive_holders(const char *mount, ps5tm_holder_t *out, int max) {
 static void *
 sysctl_table(int *mib, u_int miblen, size_t *len_out);
 
+/* Whether kern.proc.filedesc answers at all here: our own list is asked first. Firmware 12.00 (Pro and Slim, live check 30.11.2026) refuses it for
+   every process, ours included, and writes "kern.proc.filedesc is not approved" into the kernel log for each refused call: one holders request asked
+   92 processes twice and pushed some 115 blocks of that into the log. Refused for our own process, the others are not asked (one block instead).
+   errno of the refusal into *eno. */
+static int
+filedesc_allowed(int *eno) {
+  int fmib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_FILEDESC, (int)getpid() };
+  size_t flen = 0;
+  errno = 0;
+  const int rc = sysctl(fmib, 4, NULL, &flen, NULL, 0);
+  *eno = rc == 0 ? (flen > 0 ? 0 : -1) : errno;
+  return rc == 0 && flen > 0;
+}
+
 /* The descriptors of THIS process that lie on the mount: every number up to the table size is asked with fstatfs (a file, a folder, anything with a vnode on it).
    Works without sysctl. Returns how many, and the first number in `first`. */
 static int
@@ -116,6 +130,11 @@ own_fds(const char *mount, int *first) {
    let their descriptor list be read, the errno of the first one that did not, and what our own list holds. For a console where it is "not known". */
 void
 ps5tm_drive_holders_diag(char *out, size_t n) {
+  int own_eno = 0;
+  if(!filedesc_allowed(&own_eno)) {
+    snprintf(out, n, "descriptor lists not readable on this firmware (own list: errno %d); the other processes are not asked", own_eno);
+    return;
+  }
   int pmib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 };
   size_t plen = 0;
   errno = 0;
@@ -197,6 +216,8 @@ ps5tm_drive_holders(const char *mount, ps5tm_holder_t *out, int max) {
       out[n - 1].count = mine;
     }
   }
+  int own_eno = 0;
+  if(!filedesc_allowed(&own_eno)) return n > 0 ? n : -1;   /* refused here: "not known" (or what is known of our own), without a walk */
   int pmib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 };
   size_t plen = 0;
   char *procs = sysctl_table(pmib, 4, &plen);

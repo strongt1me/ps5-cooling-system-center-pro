@@ -47,7 +47,9 @@ enum Row
     kRowStart,
     kRowCancel, // the delete question's "Abbrechen", where its focus opens
     kRowInfo = 20,
+    kRowDlcInfo = 60, // "DLC als eigene Pakete": how many are chosen
     kRowDrive = 100,
+    kRowDlc = 300, // ... + i: one switch per DLC of the plan (kDlcMax)
 };
 
 const Rect kPanel{200.0f, 92.0f, 1520.0f, 864.0f};
@@ -252,6 +254,14 @@ std::string mode_text(int mode, const ModeRules &r)
                                   : "C: nur aufbewahrt";
     }
     return out;
+}
+
+// How many DLC get a package of their own: "2 von 3", or none.
+std::string dlc_count_text(const Plan &plan, const PlanChoice &choice)
+{
+    if (choice.dlc.empty())
+        return "keins";
+    return std::to_string(choice.dlc.size()) + " von " + std::to_string(plan.dlc.size());
 }
 
 std::string verify_text(bool quick, bool fpkg)
@@ -792,6 +802,39 @@ void GameTools::build_form(int keep_focus)
         if (fpkg_offered)
             form_.add_action(kRowGuide, "Anleitung").description =
                 "Dump Forge bei der reinen ELF-Version: laden oder von Hand ablegen.";
+        // DLC as packages of their own (Dump Forge 0.6.1, 30.11.2026): one switch per DLC the
+        // game's dlc_emu.ini lists, all off at first. Kraken Mount needs none of them (the DLC are
+        // in the game's package); they are for installing game and DLC on the console.
+        if (choice_.op == kOpFpkg && plan_.dlc.empty() && !plan_.dlc_note.empty())
+        {
+            ui::FormRow &note = form_.add_action(kRowDlcInfo, "DLC als eigene Pakete");
+            note.disabled = true;
+            note.text = "nicht möglich";
+            note.description = plan_.dlc_note;
+        }
+        if (choice_.op == kOpFpkg && !plan_.dlc.empty())
+        {
+            // an action row: a value row never takes the focus, its description would never show;
+            // X on it does nothing
+            ui::FormRow &info = form_.add_action(kRowDlcInfo, "DLC als eigene Pakete");
+            info.text = dlc_count_text(plan_, choice_);
+            info.description =
+                // one line (a row's description is not wrapped); the rest stands in the side panel
+                "Je DLC ein eigenes .pkg zum Installieren.";
+            for (std::size_t i = 0; i < plan_.dlc.size() && static_cast<int>(i) < kDlcMax; ++i)
+            {
+                const PlanDlc &d = plan_.dlc[i];
+                const bool on = std::find(choice_.dlc.begin(), choice_.dlc.end(), d.content_id) !=
+                                choice_.dlc.end();
+                form_
+                    .add_toggle(kRowDlc + static_cast<int>(i),
+                                d.name.empty() ? d.content_id : d.name, on)
+                    .description = d.content_id + " · " +
+                                   (!d.data       ? std::string("nur Lizenz, ohne Daten")
+                                    : d.bytes > 0 ? format_bytes(d.bytes) + " Daten"
+                                                  : std::string("mit Daten"));
+            }
+        }
         if (plan_.kind == "folder" && !plan_.ps4)
             form_.add_toggle(kRowAmpr, "AMPR-Index vorher bauen", choice_.ampr).description =
                 "Für Spiele mit APR-EMU: ampr_emu.index kommt mit ins Abbild.";
@@ -1338,6 +1381,16 @@ void GameTools::handle(const InputFrame &input, ui::Feedback &feedback)
         }
         else if (id == kRowAmpr)
             choice_.ampr = form_.toggle_value(kRowAmpr);
+        else if (id >= kRowDlc && id < kRowDlc + kDlcMax)
+        {
+            // the chosen DLC in the plan's order, then the count beside "DLC als eigene Pakete"
+            choice_.dlc.clear();
+            for (std::size_t i = 0; i < plan_.dlc.size() && static_cast<int>(i) < kDlcMax; ++i)
+                if (form_.toggle_value(kRowDlc + static_cast<int>(i)))
+                    choice_.dlc.push_back(plan_.dlc[i].content_id);
+            if (ui::FormRow *row = form_.row(kRowDlcInfo))
+                row->text = dlc_count_text(plan_, choice_);
+        }
         else if (id == kRowVerify)
         {
             // the row's words follow in refresh()
@@ -1557,7 +1610,10 @@ void GameTools::close_queue(ui::Feedback &feedback)
 
 std::string GameTools::queue_line(const QueueItem &item) const
 {
-    const std::string what = op_label(item.op, item.pack) + " · " + item.target;
+    const std::string what =
+        op_label(item.op, item.pack) +
+        (item.dlc > 0 ? " · " + std::to_string(item.dlc) + " DLC-Paket(e)" : std::string()) +
+        " · " + item.target;
     if (item.state == "running")
     {
         if (convert_job_.queue_id != item.qid)
@@ -1569,6 +1625,8 @@ std::string GameTools::queue_line(const QueueItem &item) const
         }
         return what;
     }
+    if (item.state == "done" && !item.message.empty()) // done, with a note (DLC packages missing)
+        return "Fertig und geprüft. · " + item.message;
     if (item.state == "done") /* whole sentences, as the dictionaries know them */
     {
         if (item.output_bytes <= 0)
@@ -1732,12 +1790,18 @@ void GameTools::update(float dt)
 float GameTools::draw_paragraph(ui::Canvas &canvas, const std::string &text, float x, float y,
                                 float width, float size, Color ink, int max_lines) const
 {
-    int lines = 0;
-    for (const std::string &line : canvas.fonts.regular.font->wrap(text, size, width))
+    const std::vector<std::string> wrapped = canvas.fonts.regular.font->wrap(text, size, width);
+    for (std::size_t i = 0; i < wrapped.size(); ++i)
     {
-        if (++lines > max_lines || y > para_limit_)
+        if (static_cast<int>(i) >= max_lines || y > para_limit_)
             break;
-        ui::text(canvas.list, canvas.fonts.regular, line, x, y, size, ink);
+        // the last line that is drawn while more text remains ends in "…": a cut warning must
+        // look cut (audit 30.11.2026: Russian lost the end of the title-id warning silently)
+        const bool cut = i + 1 < wrapped.size() &&
+                         (static_cast<int>(i) + 1 >= max_lines || y + size * 1.34f > para_limit_);
+        ui::text(canvas.list, canvas.fonts.regular,
+                 cut ? canvas.fonts.regular.font->fit(wrapped[i] + " …", size, width) : wrapped[i],
+                 x, y, size, ink);
         y += size * 1.34f;
     }
     return y + size * 0.5f;
@@ -1884,7 +1948,7 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
                      ". Ist das Original bei ShadowMountPlus eingehängt, stören sich beide, sobald "
                      "Kraken Mount das Ergebnis anmeldet. Hänge das Original erst aus oder lösche "
                      "es, bevor du das Ergebnis startest.",
-                 kWarning, 5);
+                 kWarning, 7);
         if (orig_side)
             orig_notes();
         else if (choice_.mode == 0)
@@ -1973,7 +2037,7 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
                      ". Ist das Original bei ShadowMountPlus eingehängt, stören sich beide, sobald "
                      "Kraken Mount das Ergebnis anmeldet. Hänge das Original erst aus oder lösche "
                      "es, bevor du das Ergebnis startest.",
-                 kWarning, 5);
+                 kWarning, 7);
         else if (choice_.mode == 0 && !orig_side)
             para("ShadowMountPlus findet das Spiel danach zweimal (Original und neues Abbild). "
                  "Lösche das Original erst, wenn das neue Abbild startet.",
@@ -1997,6 +2061,15 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
                  "Prüfsummen-Datei entsteht nicht.",
                  kMuted, 4);
             para(level_text(choice_.level), kMuted, 3);
+            // the DLC: why there are none, or what the switches are for (the row says it in one
+            // line only); last, so the warnings above keep their room (review 30.11.2026)
+            if (plan_.dlc.empty() && !plan_.dlc_note.empty())
+                para(plan_.dlc_note, kMuted, 3);
+            else if (!plan_.dlc.empty())
+                para("Für Kraken Mount nicht nötig: Die DLC stecken im Paket des Spiels. Zum "
+                     "Installieren bekommt jedes eingeschaltete DLC ein eigenes .pkg neben dem "
+                     "Spiel (Seite Pakete).",
+                     kMuted, 3);
         }
         finish();
         break;
@@ -2160,35 +2233,50 @@ float GameTools::draw_checks(ui::Canvas &canvas, float x, float y, float width) 
     }
     if (!check_.ok)
         return draw_paragraph(canvas, check_.error, x, y, width, 20.0f, kCritical, 3);
-    for (const CheckRow &row : check_.rows)
+    // errors first, then warnings, then what is fine: when the room runs out, it is never a reason
+    // that blocks the start that goes missing (review 30.11.2026: the server adds "fat32" and the
+    // like near the end of its list)
+    const auto rank = [](const std::string &level)
     {
-        // A coloured dot, not a glyph: the check marks are not in the font.
-        const Color tone = row.level == "error"  ? kCritical
-                           : row.level == "warn" ? kWarning
-                                                 : kGood;
-        list.rounded_rect({x, y - 14.0f, 12.0f, 12.0f}, 6.0f, tone);
-        const int max_lines = row.level == "ok" ? 2 : 3;
-        int lines = 0;
-        for (const std::string &line : fonts.regular.font->wrap(row.text, kSize, width - 28.0f))
+        return level == "error" ? 0 : level == "warn" ? 1 : 2;
+    };
+    for (int pass = 0; pass < 3; ++pass)
+        for (const CheckRow &row : check_.rows)
         {
-            if (++lines > max_lines)
+            if (rank(row.level) != pass)
+                continue;
+            if (y > para_limit_) // the space below is kept for what blocks the start
                 break;
-            ui::text(list, fonts.regular, line, x + 28.0f, y, kSize,
+            // A coloured dot, not a glyph: the check marks are not in the font.
+            const Color tone = row.level == "error"  ? kCritical
+                               : row.level == "warn" ? kWarning
+                                                     : kGood;
+            list.rounded_rect({x, y - 14.0f, 12.0f, 12.0f}, 6.0f, tone);
+            // A warning or an error may take four lines (Russian and French need them); a text that
+            // is cut still ends in "…" (audit 30.11.2026: the end of a reason went missing
+            // silently).
+            const auto lines_of = [&](const std::string &text, float size, int max_lines, Color ink)
+            {
+                const std::vector<std::string> wrapped =
+                    fonts.regular.font->wrap(text, size, width - 28.0f);
+                for (std::size_t i = 0; i < wrapped.size() && static_cast<int>(i) < max_lines; ++i)
+                {
+                    const bool cut = i + 1 < wrapped.size() && static_cast<int>(i) + 1 >= max_lines;
+                    ui::text(list, fonts.regular,
+                             cut ? fonts.regular.font->fit(wrapped[i] + " …", size, width - 28.0f)
+                                 : wrapped[i],
+                             x + 28.0f, y, size, ink);
+                    y += size * 1.3f;
+                }
+            };
+            lines_of(row.text, kSize, row.level == "ok" ? 2 : 4,
                      row.level == "error"  ? kCritical
                      : row.level == "warn" ? kWarning
                                            : kInk);
-            y += kSize * 1.3f;
+            if (!row.hint.empty())
+                lines_of(row.hint, kHintSize, 3, kMuted);
+            y += 5.0f;
         }
-        lines = 0;
-        for (const std::string &line : fonts.regular.font->wrap(row.hint, kHintSize, width - 28.0f))
-        {
-            if (row.hint.empty() || ++lines > 3)
-                break;
-            ui::text(list, fonts.regular, line, x + 28.0f, y, kHintSize, kMuted);
-            y += kHintSize * 1.3f;
-        }
-        y += 5.0f;
-    }
     return y + 4.0f;
 }
 

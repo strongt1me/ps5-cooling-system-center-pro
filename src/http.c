@@ -313,6 +313,7 @@ ps5tm_http_send_json(int fd, int status, const char *json) {
                    : status == 409 ? "Conflict"
                    : status == 413 ? "Payload Too Large"
                    : status == 414 ? "URI Too Long"
+                   : status == 415 ? "Unsupported Media Type"
                    : status == 502 ? "Bad Gateway"
                    : status == 503 ? "Service Unavailable"
                    : status == 507 ? "Insufficient Storage"

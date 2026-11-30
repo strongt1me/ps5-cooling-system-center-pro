@@ -1151,6 +1151,7 @@ fan_worker(void *arg) {
      a console that slept for a minute must not wake up "blind" because the
      clock moved on while this thread did not. */
   int      blind             = 0;   /* no valid temperature for a while       */
+  int      ring_stale        = 0;   /* the ring holds samples from before a hold of the guard: emptied at the next reading */
   int      blind_passes      = 0;
   int      last_cpu_c        = -1, last_soc_c = -1;     /* last valid reading of each sensor */
   int      cpu_miss          = 0,  soc_miss   = 0;      /* passes in a row without one       */
@@ -1258,6 +1259,11 @@ fan_worker(void *arg) {
       last_good_c   = -1;                        /* the glitch gate starts afresh once the loop has the fan again */
       glitch_held   = 0;
       release_owed  = 1;                         /* what the guard wrote stays in the register when it lets go (see below) */
+      /* the average and the slope start afresh after the hold, as after a pause or a gap in the readings (audit 30.11.2026). The ring is
+         only marked here and emptied when the first reading comes: emptied now, a sensor loss that outlasts the hold would never turn
+         "blind" (that needs samples to distrust), and the floor of the blind state would not hold (review 30.11.2026) */
+      ring_stale    = 1;
+      avg_hist_n    = 0;
       /* The status must not freeze while the guard holds: the readings go on, the threshold shown is the guard's
          (full cooling, or the console's own after a dead-man release, both report what the sensors say). */
       ps5tm_sensors_t hs;
@@ -1427,6 +1433,10 @@ fan_worker(void *arg) {
     } else {
       last_good_c = -1;                                      /* a gap: whatever comes back first is taken */
       glitch_held = 0;
+    }
+    if(hottest >= 0 && ring_stale) {
+      ring_stale = 0;
+      ring_reset(&ring, window_now);
     }
     if(hottest >= 0) {
       if(blind) {
@@ -1741,7 +1751,21 @@ fan_worker(void *arg) {
       if(desired_duty <= SERVO_IDLE_DUTY_PCT) {
         desired_threshold = rest_threshold_c(&cfg);
       } else if(last_applied <= 0) {
-        desired_threshold = ps5tm_fan_duty_to_threshold(desired_duty);
+        /* The first threshold of a run (start, the guard letting go, back from observing). The duty mapping alone is anchored at 80 °C
+           and does not look at the chip: a hot one got a threshold far below its temperature, and the fan ran at full speed for some
+           20 s although the wish was what it already did (audit 30.11.2026). So the feed-forward model, relative to the hottest
+           sensor, where it asks for less cooling; never above the rest threshold. */
+        int th = ps5tm_fan_duty_to_threshold(desired_duty);
+        /* not when cooling is what is wanted (safety, held safety speed, blind, at or over the limit): there the duty mapping's low
+           threshold gives full cooling at once, the model a few kelvin under the die and the servo's walk down (review 30.11.2026) */
+        if(hottest >= 0 && !safety_active && !blind && g_safety_hold == 0 && avg_c100 < (int)cfg.safety_temp_c * 100) {
+          int above = desired_duty - (ff_floor >= 0 ? ff_floor : CURVE_FLOOR_PCT);
+          if(above < 0) above = 0;
+          const int ffth = hottest - (above * 10 + ff_gain / 2) / ff_gain;
+          if(ffth > th) th = ffth;
+        }
+        if(th > rest_threshold_c(&cfg)) th = rest_threshold_c(&cfg);
+        desired_threshold = th;
       } else if(measured < 0) {
         /* Nothing to correct against: the fan-speed register does not answer
            (a firmware without the call, or one that stopped). Holding the last
@@ -1852,7 +1876,14 @@ fan_worker(void *arg) {
                                  * 1000) {
       unsigned char blk[PS5TM_ICC_FAN_CONFIG_SIZE];
       int rb_eno = 0;
-      if(ps5tm_platform_read_fan_config(blk, &rb_eno) == 0) {
+      int rb_ok = ps5tm_platform_read_fan_config(blk, &rb_eno) == 0;
+      /* a value no threshold can have (a firmware that answers the call but leaves the buffer as it was) is a failed read, not an
+         override every 2 s (audit 30.11.2026) */
+      if(rb_ok && (blk[PS5TM_ICC_FAN_TARGET_OFFSET] < 30 || blk[PS5TM_ICC_FAN_TARGET_OFFSET] > PS5TM_NEUTRAL_THRESHOLD_C)) {
+        rb_ok  = 0;
+        rb_eno = EINVAL;
+      }
+      if(rb_ok) {
         observed_c     = blk[PS5TM_ICC_FAN_TARGET_OFFSET];
         readback_fails = 0;
         if(!readback_ok) {
@@ -1887,7 +1918,8 @@ fan_worker(void *arg) {
       /* Somebody else moved it. `last_applied` is what we last wrote
          successfully, so a difference can only have come from outside. */
       int overridden = (readback_ok && observed_c >= 0 && last_applied > 0 &&
-                        observed_c != last_applied);
+                        observed_c != last_applied && observed_c != desired_threshold &&
+                        !ps5tm_fanguard_holding());   /* the guard's write, or a pin set over HTTP just now (audit 30.11.2026) */
 
       if(overridden) {
         override_count++;
@@ -2092,6 +2124,9 @@ ps5tm_fan_init(void) {
   /* Observe mode without a threshold of the person's own: the console keeps its own setting, as when the automatic is switched off
      at run time. Before 24.11.2026 the start pinned the stored value (65 from the factory) even so: one setting, two fan states. */
   if(!automatic && !pin_own) seed = PS5TM_NEUTRAL_THRESHOLD_C;
+  /* Automatic: the console's own value until the first pass sets one from the temperature. The stored pin of the observe mode (65 from
+     the factory, 45 at the least) made the fan race on a cool console for the first seconds (audit 30.11.2026). */
+  if(automatic) seed = PS5TM_NEUTRAL_THRESHOLD_C;
   if(ps5tm_platform_set_fan_threshold(seed, &eno) == 0) {
     atomic_store(&g_wrote_any, 1);
     if(!automatic && pin_own) atomic_store(&g_manual_threshold_c, seed);

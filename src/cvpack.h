@@ -18,4 +18,13 @@ typedef struct { int kind, level, runtime; } ps5tm_cvpack_t;
    A NULL body, or one without "pack", is no packing (kind 0, nothing else read). */
 int ps5tm_cvpack_parse(const struct cJSON *body, ps5tm_cvpack_t *pack, char *err, size_t err_len);
 
+/* The DLC that get a debug package of their own beside the game's (format FPKG, Dump Forge 0.6.1, 30.11.2026): "dlc": [content ids] of the
+   request, each one the game's dlc_emu.ini lists (dlclist.h; gameconvert.c checks that). */
+#define PS5TM_CVDLC_MAX 64
+typedef struct { int n; char id[PS5TM_CVDLC_MAX][37]; } ps5tm_cvdlc_t;
+
+/* Reads "dlc" of a request body: absent, null or [] is none (n 0). Else an array of at most 64 distinct content ids ("-ac" at the end dropped).
+   0, or 400 with a sentence in err (not an array, an entry that is no content id, too many). */
+int ps5tm_cvdlc_parse(const struct cJSON *body, ps5tm_cvdlc_t *dlc, char *err, size_t err_len);
+
 #endif

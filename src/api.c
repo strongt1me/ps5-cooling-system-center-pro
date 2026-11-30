@@ -2472,6 +2472,13 @@ handle_convert_start(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, pst, "convert_pack_invalid", perr);
     return;
   }
+  /* "dlc": content ids that get a debug package of their own after the game's (format FPKG, Dump Forge 0.6.1, 30.11.2026) */
+  ps5tm_cvdlc_t cvdlc;
+  if(ps5tm_cvdlc_parse(body, &cvdlc, perr, sizeof(perr)) != 0) {
+    cJSON_Delete(body);
+    ps5tm_http_send_error(fd, 400, "convert_dlc_invalid", perr);
+    return;
+  }
   /* "verify": "full" (the default) reads the whole result back and writes the checksum file; "quick" checks the structure and a
      sample and writes no checksum file (10.11.2026) */
   const cJSON *jv = body ? cJSON_GetObjectItem(body, "verify") : NULL;
@@ -2487,7 +2494,7 @@ handle_convert_start(int fd, const ps5tm_request_t *req) {
   if(!orig_ok) return;
 
   char err[640] = "";
-  int status = ps5tm_gameconvert_start(id, op, ampr, target, mode, quick, tpl, cvpack.kind ? &cvpack : NULL, 0, err, sizeof(err));
+  int status = ps5tm_gameconvert_start(id, op, ampr, target, mode, quick, tpl, cvpack.kind ? &cvpack : NULL, cvdlc.n ? &cvdlc : NULL, 0, err, sizeof(err));
   ps5tm_orig_commit(&orq, "convert", status == 200);
   if(status != 200) {
     ps5tm_http_send_error(fd, status, "convert_refused", err);
@@ -2518,12 +2525,14 @@ handle_convert_check(int fd, const ps5tm_request_t *req) {
   }
   ps5tm_cvpack_t cvpack;
   const int pst = ps5tm_cvpack_parse(body, &cvpack, err, sizeof(err));
+  ps5tm_cvdlc_t cvdlc;
+  const int dlc_st = pst != 0 ? pst : ps5tm_cvdlc_parse(body, &cvdlc, err, sizeof(err));
   cJSON_Delete(body);
-  if(pst != 0) {
-    ps5tm_http_send_error(fd, pst, "convert_pack_invalid", err);
+  if(dlc_st != 0) {
+    ps5tm_http_send_error(fd, dlc_st, pst != 0 ? "convert_pack_invalid" : "convert_dlc_invalid", err);
     return;
   }
-  cJSON *root = ps5tm_gameconvert_check(id, op, target, mode, tpl, cvpack.kind ? &cvpack : NULL, err, sizeof(err));
+  cJSON *root = ps5tm_gameconvert_check(id, op, target, mode, tpl, cvpack.kind ? &cvpack : NULL, cvdlc.n ? &cvdlc : NULL, err, sizeof(err));
   if(!root) {
     ps5tm_http_send_error(fd, 409, "convert_check_failed", err);
     return;

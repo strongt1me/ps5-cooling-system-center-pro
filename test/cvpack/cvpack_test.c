@@ -71,6 +71,38 @@ main(void) {
   char tiny[8];
   CHECK(parse("{\"pack\":\"gzip\"}", &p, tiny, sizeof(tiny)) == 400, "tiny buffer");
 
+  /* the DLC of a request (30.11.2026) */
+  ps5tm_cvdlc_t d;
+  cJSON *b = cJSON_Parse("{\"dlc\":[\"EP9000-PPSA01325_00-BONUSLEVELS00001\",\"EP9000-PPSA01325_00-SOUNDTRACK000003-ac\",\"EP9000-PPSA01325_00-BONUSLEVELS00001\"]}");
+  CHECK(ps5tm_cvdlc_parse(b, &d, err, sizeof(err)) == 0 && d.n == 2, "two distinct ids");
+  CHECK(d.n == 2 && !strcmp(d.id[1], "EP9000-PPSA01325_00-SOUNDTRACK000003"), "-ac dropped");
+  cJSON_Delete(b);
+  b = cJSON_Parse("{}");
+  CHECK(ps5tm_cvdlc_parse(b, &d, err, sizeof(err)) == 0 && d.n == 0, "absent: none");
+  cJSON_Delete(b);
+  b = cJSON_Parse("{\"dlc\":null}");
+  CHECK(ps5tm_cvdlc_parse(b, &d, err, sizeof(err)) == 0 && d.n == 0, "null: none");
+  cJSON_Delete(b);
+  CHECK(ps5tm_cvdlc_parse(NULL, &d, err, sizeof(err)) == 0 && d.n == 0, "no body: none");
+  b = cJSON_Parse("{\"dlc\":\"EP9000-PPSA01325_00-BONUSLEVELS00001\"}");
+  CHECK(ps5tm_cvdlc_parse(b, &d, err, sizeof(err)) == 400, "a string, not a list");
+  cJSON_Delete(b);
+  b = cJSON_Parse("{\"dlc\":[\"../../etc/passwd\"]}");
+  CHECK(ps5tm_cvdlc_parse(b, &d, err, sizeof(err)) == 400 && d.n == 0, "a path is no content id");
+  cJSON_Delete(b);
+  b = cJSON_Parse("{\"dlc\":[5]}");
+  CHECK(ps5tm_cvdlc_parse(b, &d, err, sizeof(err)) == 400, "a number");
+  cJSON_Delete(b);
+  {
+    char big[80 * 40 + 20];
+    size_t o = (size_t)snprintf(big, sizeof(big), "{\"dlc\":[");
+    for(int i = 0; i < 65; i++) o += (size_t)snprintf(big + o, sizeof(big) - o, "%s\"EP9000-PPSA01325_00-AAAAAAAAAAAAA%03d\"", i ? "," : "", i);
+    snprintf(big + o, sizeof(big) - o, "]}");
+    b = cJSON_Parse(big);
+    CHECK(b && ps5tm_cvdlc_parse(b, &d, err, sizeof(err)) == 400 && d.n == 0, "65 are too many");
+    cJSON_Delete(b);
+  }
+
   printf("%d checks\n", checks);
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;

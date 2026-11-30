@@ -1060,6 +1060,15 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::right},
             {0.2f, 0, Direction::right},
             {0.8f, 0, Direction::none, "plan-konvertieren-fpkg"},
+            // DLC as packages of their own: this game lies in AMPR packs, so the row below
+            // "Neue Fassung laden" and "Anleitung" says why there are none (focused: its reason)
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.8f, 0, Direction::none, "plan-konvertieren-dlc"},
+            {0.2f, 0, Direction::up},
+            {0.2f, 0, Direction::up},
+            {0.2f, 0, Direction::up},
             {0.2f, 0, Direction::left},
             {0.2f, 0, Direction::left},
             {0.2f, 0, Direction::down},
@@ -2273,6 +2282,10 @@ class Ps5cc final : public app::Concept
                 return job.pack.empty() ? "wird vermessen"
                                         : "Das Spiel wird für die Packs vermessen …";
             }
+            if (job.dlc_state == "running") // the game's package is done; the DLC packages follow
+                return "DLC-Pakete werden gebaut · " +
+                       std::to_string(std::min(job.dlc_done + 1, job.dlc_total)) + " von " +
+                       std::to_string(job.dlc_total);
             if (job.state == "verifying")
                 return "wird geprüft";
             if (job.total > 0.0)
@@ -2288,6 +2301,11 @@ class Ps5cc final : public app::Concept
             }
             return "läuft";
         }
+        if (job.state == "done" && job.dlc_state == "failed")
+            return job.dlc_message.empty() ? "fertig · DLC-Pakete gescheitert"
+                                           : "fertig · " + job.dlc_message;
+        if (job.state == "done" && job.dlc_state == "cancelled")
+            return "fertig · DLC-Pakete abgebrochen";
         if (job.state == "done")
             return "fertig";
         if (job.state == "failed")

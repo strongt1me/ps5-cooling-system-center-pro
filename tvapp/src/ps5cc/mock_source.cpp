@@ -1153,7 +1153,21 @@ class MockSource final : public Source
         stage("scan", 42000.0, true, frac > scan);
         stage("write", 1870000.0 * write, frac > scan, frac > 0.76);
         stage("verify", 483000.0 * verify, frac > 0.76, frac > 0.97);
-        stage("rename", 3000.0 * rename, frac > 0.97, false);
+        const bool dlc = job.dlc_total > 0;
+        stage("rename", 3000.0 * rename, frac > 0.97, dlc && frac > 0.985);
+        // the DLC packages come after the game's package (format FPKG): a step of their own
+        if (dlc)
+            stage("dlc", 60000.0 * std::clamp((frac - 0.985) / 0.015, 0.0, 1.0), frac > 0.985,
+                  false);
+        // the DLC packages come after the game's package (format FPKG): waiting, then one after
+        // another
+        if (job.dlc_total > 0)
+        {
+            const double part = std::clamp((frac - 0.985) / 0.015, 0.0, 1.0);
+            job.dlc_done = std::min(job.dlc_total, static_cast<int>(part * job.dlc_total));
+            job.dlc_built = over ? job.dlc_total : job.dlc_done;
+            job.dlc_state = over ? "done" : frac > 0.985 ? "running" : "waiting";
+        }
     }
 
     void start_tool(Tool tool, const std::string &id, const std::string &body) override
@@ -1199,6 +1213,8 @@ class MockSource final : public Source
                 const cJSON *i = cJSON_GetObjectItemCaseSensitive(req, key);
                 return cJSON_IsString(i) && i->valuestring != nullptr ? i->valuestring : "";
             };
+            // DLC packages after the game's package (format FPKG): as many as the request names
+            job.dlc_total = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(req, "dlc"));
             if (!field("pack").empty())
             {
                 const cJSON *pl = cJSON_GetObjectItemCaseSensitive(req, "pack_level");
@@ -2594,6 +2610,35 @@ class MockSource final : public Source
             }
             if (!ps4)
                 cJSON_AddItemToArray(ops, cJSON_CreateString("fpkg"));
+            // DLC the game's dlc_emu.ini lists (gameconvert.c: dlc): two with data, one a licence
+            // alone. A game in AMPR packs gets none, only the reason (the console does the same).
+            if (!ps4 && !g->packing.empty())
+                cJSON_AddStringToObject(
+                    root, "dlc_note",
+                    "Die dlc_emu.ini nennt 3 DLC, aber das Spiel liegt in AMPR-Packs: "
+                    "Eigene DLC-Pakete baut Dump Forge nur aus einem ungepackten Spiel.");
+            else if (!ps4)
+            {
+                cJSON *dlc = cJSON_AddArrayToObject(root, "dlc");
+                const struct
+                {
+                    const char *label, *name, *section;
+                    double bytes;
+                } kDlc[] = {{"BONUSLEVELS00001", "Bonus-Level-Paket", "PSAC", 2576980378.0},
+                            {"COSTUMESET000002", "Kostüm-Set", "PSAC", 356515840.0},
+                            {"SOUNDTRACK000003", "Soundtrack", "PSAL", 0.0}};
+                for (const auto &d : kDlc)
+                {
+                    cJSON *one = cJSON_CreateObject();
+                    const std::string cid = "EP9000-" + g->id + "_00-" + d.label;
+                    cJSON_AddStringToObject(one, "content_id", cid.c_str());
+                    cJSON_AddStringToObject(one, "name", d.name);
+                    cJSON_AddStringToObject(one, "section", d.section);
+                    cJSON_AddBoolToObject(one, "data", d.bytes > 0);
+                    cJSON_AddNumberToObject(one, "bytes", d.bytes);
+                    cJSON_AddItemToArray(dlc, one);
+                }
+            }
             cJSON *engine = cJSON_AddObjectToObject(root, "dumpforge");
             cJSON_AddBoolToObject(engine, "installed", data_.dumpforge.installed);
             if (data_.dumpforge.installed)

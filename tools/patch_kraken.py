@@ -56,6 +56,10 @@ def main():
         else:
             data = data.replace(old, new)
             print("patch_kraken: %s: %d place(s) changed in %s" % (what, n, src))
+    # a Kraken Mount with its own fan control whose device name was not found: the build stops, it must not go out with the fan tab working
+    # against the app's regulation (audit 30.11.2026)
+    if b"fan_on" in data and b"/dev/icc_faX" not in data:
+        sys.exit("patch_kraken: %s has a fan control (fan_on) but no /dev/icc_fan to switch off: look at how this version opens the fan" % src)
     open(dst, "wb").write(data)
 
 

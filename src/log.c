@@ -253,7 +253,8 @@ ps5tm_log(const char *level, const char *code, const char *fmt, ...) {
              "Die Sendeverbindung nimmt keine Ausgabe mehr an (Fehler %d: %s) "
              "– die Spiegelung dorthin ruht %d s. Protokoll und Kernel-Log "
              "laufen weiter.", err, strerror(err), (int)(OUT_MUTE_MS / 1000));
-    log_note("WARN", "stdout_stalled", msg);
+    /* a closed pipe is what every start leads to once the loader has handed over and hung up: no warning for that (live check 30.11.2026) */
+    log_note(err == EPIPE || err == ECONNRESET ? "INFO" : "WARN", "stdout_stalled", msg);
   } else if(out == OUT_RECOVERED) {
     log_note("INFO", "stdout_resumed",
              "Die Sendeverbindung nimmt wieder Ausgabe an – die Spiegelung "

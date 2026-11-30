@@ -128,6 +128,17 @@ struct Engine
     std::string folder;
 };
 
+// A DLC the game's dlc_emu.ini lists ([PSAC] with its data folder, [PSAL] a licence alone): with
+// the format FPKG, Dump Forge 0.6.1 can build a package of its own for it (30.11.2026).
+struct PlanDlc
+{
+    std::string content_id, name, section;
+    bool data = false; // a folder with files: the package carries them; else the licence alone
+    std::uint64_t bytes = 0;
+};
+
+constexpr int kDlcMax = 64; // more is not shown (the console app sends at most this many)
+
 struct Plan
 {
     Tool tool = Tool::copy;
@@ -159,7 +170,9 @@ struct Plan
     std::vector<std::string> ops; // the formats the console app knows by name, in its order
     StreamRisk stream;
     UnsignedExec unsigned_exec;
-    Engine dumpforge; // the format "fpkg"
+    Engine dumpforge;         // the format "fpkg"
+    std::vector<PlanDlc> dlc; // the format "fpkg": what can get a package of its own
+    std::string dlc_note;     // ... or why none can (a game in AMPR packs)
     // ---- move and unpack (ShadowMountPlus) ----
     std::string op, image_type;
     // ---- image unpack, check, repair ----
@@ -211,6 +224,9 @@ struct PlanChoice
     // convert: the template of the result's name ({titel} {id} {version} {quelle}); empty: the name
     // of the source
     std::string name;
+    // convert, format FPKG: the content ids of the DLC that get a package of their own beside the
+    // game's (Plan::dlc order); empty: the game's package alone
+    std::vector<std::string> dlc;
 };
 
 // The template the name row offers (what the console names a game: title, id, version).
@@ -243,6 +259,7 @@ struct QueueItem
     std::string id, name, op, mode, mount, target, state, message;
     std::string pack; // "lz4" or "zstd" when the entry packs the game while it writes the image
     int pack_level = 0;
+    int dlc = 0; // format FPKG: how many DLC packages follow the game's
     std::uint64_t output_bytes = 0;
     double elapsed_s = 0.0;
 };
