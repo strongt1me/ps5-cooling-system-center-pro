@@ -5571,7 +5571,8 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
       if(b) cJSON_Delete(b);
     }
     char url[64];
-    if(kraken_page) snprintf(url, sizeof(url), "http://127.0.0.1:8097/");
+    /* a changing ?t=: the PS5's browser showed an old stored copy of the page ("v0.1.0") although 0.4.3 ran (30.11.2026) */
+    if(kraken_page) snprintf(url, sizeof(url), "http://127.0.0.1:8097/?t=%llu", (unsigned long long)ps5tm_mono_ms());
     else snprintf(url, sizeof(url), "http://127.0.0.1:%d%s", PS5TM_TILE_DEEPLINK_PORT, from_fullscreen ? "/?vollbild=1" : "");
     int rc = ps5tm_open_ui(url);
     ps5tm_http_send_json(fd, rc == 0 ? 200 : 503, rc == 0 ? "{\"ok\":true}" : "{\"ok\":false}");

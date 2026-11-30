@@ -8899,6 +8899,7 @@
    * Kraken Mount von quer3q (GPL-3.0-or-later) meldet (F)PKG-Spiele und Spielordner an, ohne sie zu installieren. Die App bringt das Programm mit,
    * startet und beendet es und zeigt seine Liste (GET /api/v1/kraken; „kraken“ darin ist die Antwort seiner eigenen Schnittstelle). */
   const fp = { data: null, timer: 0 };
+  const FP_OPEN_T = Date.now();   /* once per page load: the ?t= of the link to Kraken Mount's page */
   const FP_STATE = {
     pending: ["warn", "Wartet"], checking: ["warn", "Wird geprüft"], building: ["warn", "Wird aufgebaut"], ready: ["ok", "Bereit"],
     error: ["bad", "Fehlgeschlagen"], duplicate: ["", "Liegt schon an anderer Stelle"]
@@ -8936,7 +8937,8 @@
     txt("#fp-prog", prog.join(" · "));
     /* the page of Kraken Mount answers only while it runs: the link is grey then (a dead tab helps nobody) */
     const fpOpen = $("#fp-open");
-    fpOpen.href = `http://${location.hostname}:8097/`;
+    /* ?t= changes with every page load: a browser's stored copy of an older Kraken Mount page cannot stand in for it (PS5 browser, 30.11.2026) */
+    fpOpen.href = `http://${location.hostname}:8097/?t=${FP_OPEN_T}`;
     const fpOff = !k || !!d.stopping;
     fpOpen.classList.toggle("is-off", fpOff);
     fpOpen.setAttribute("aria-disabled", fpOff ? "true" : "false");

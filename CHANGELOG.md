@@ -2,6 +2,11 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Weboberfläche von Kraken Mount: keine alte Seite aus dem Speicher (Meldung des Users, 30.11.2026)
+- Aus der Vollbild-App geöffnet, zeigte der Browser der PS5 eine alte gespeicherte Seite („Kraken Mount v0.1.0“), obwohl 0.4.3 lief. Die Adresse trägt jetzt einen wechselnden Zusatz (`?t=…`), im Vollbild wie im Browser; Kraken Mount antwortet darauf unverändert.
+
 ## v2.3.0 – 30.11.2026
 
 ### Knopf zur Weboberfläche von Kraken Mount (Wunsch des Users, 30.11.2026)
