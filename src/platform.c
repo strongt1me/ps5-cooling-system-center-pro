@@ -805,11 +805,15 @@ rank_threads(const usage_bank_t *old, const usage_bank_t *cur, double span) {
 
   if(!g_hog_logged && nb && best[0].pct >= 90.0) {
     g_hog_logged = 1;
+    /* the process by the name the payload list gives it, not by its number alone (audit 30.11.2026, L6) */
+    char pname[64] = "", pdesc[96] = "";
+    if(best[0].pid == (uint32_t)getpid()) snprintf(pdesc, sizeof(pdesc), ", diese App");
+    else if(ps5tm_procmgr_name_of((int)best[0].pid, pname, sizeof(pname)) == 0 && pname[0]) snprintf(pdesc, sizeof(pdesc), ", %s", pname);
     PS5TM_INFO("cpu_hog",
                "Thread \"%s\" (tid %u, Prozess %u%s) belegte über %.0f s eine "
                "CPU zu %.0f %%. Danach \"%s\" mit %.0f %%.",
                best[0].name[0] ? best[0].name : "?", best[0].tid, best[0].pid,
-               best[0].pid == (uint32_t)getpid() ? ", diese App" : "", span,
+               pdesc, span,
                best[0].pct,
                nb > 1 && best[1].name[0] ? best[1].name : "-",
                nb > 1 ? best[1].pct : 0.0);

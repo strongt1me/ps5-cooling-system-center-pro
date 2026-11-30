@@ -224,7 +224,7 @@ static int
 game_dir(const char *id, ps5tm_libdel_t *li, char *why, size_t wn) {
   if(!id || !id[0] || ps5tm_library_delete_info(id, li) != 0) { snprintf(why, wn, "Das Spiel ist nicht in der Liste."); return 404; }
   if(strcmp(li->format, "folder") || li->path[0] != '/') {
-    snprintf(why, wn, "Nur für Spiele, die als Ordner vorliegen. Ein Abbild lässt sich vorher mit „In einen Ordner entpacken“ in einen Ordner bringen.");
+    snprintf(why, wn, "%s", li->kraken_pkg ? PS5TM_KRAKEN_PKG_WHY : "Nur für Spiele, die als Ordner vorliegen. Ein Abbild lässt sich vorher mit „In einen Ordner entpacken“ in einen Ordner bringen.");
     return 409;
   }
   return 200;

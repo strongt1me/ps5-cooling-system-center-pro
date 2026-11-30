@@ -1191,6 +1191,7 @@ ps5tm_orig_status_json(void) {
     cJSON_AddStringToObject(e, "message", it->message);
     cJSON_AddStringToObject(e, "target", it->target);
     cJSON_AddNumberToObject(e, "updated_ms", (double)it->updated_ms);
+    cJSON_AddNumberToObject(e, "armed_ms", (double)it->armed_ms);     /* when the choice was noted, right before its job began (the job's started_ms) */
     cJSON_AddItemToArray(arr, e);
   }
   cJSON_AddBoolToObject(o, "active", active);

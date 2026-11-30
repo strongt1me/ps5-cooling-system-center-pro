@@ -906,8 +906,10 @@ start_impl(const char *source, const char *mount, const char *dir, const char *n
     return fail(r, 503, "no_memory", "Zu wenig Speicher.");
   }
 
-  uint64_t deadline = now + PL_SEND_MS;
   int sock = loader_connect(now + PL_CONNECT_MS);
+  /* the send time counts from the connection, as in ps5tm_loader_inject_mem: a loader that took its time to come up (the retry) leaves it whole
+     (review 30.11.2026) */
+  const uint64_t deadline = ps5tm_mono_ms() + PL_SEND_MS;
   if(sock < 0) {
     free(buf);
     close(fd);

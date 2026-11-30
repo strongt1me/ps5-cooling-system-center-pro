@@ -99,12 +99,21 @@ sysctl_table(int *mib, u_int miblen, size_t *len_out);
    errno of the refusal into *eno. */
 static int
 filedesc_allowed(int *eno) {
+  /* a refusal is the firmware's and does not change while the app runs: remembered, so that each holders request does not write the same
+     "is not approved" block into the kernel log again (live check 30.11.2026: two per request) */
+  static int denied, denied_eno;
+  if(__atomic_load_n(&denied, __ATOMIC_ACQUIRE)) { *eno = __atomic_load_n(&denied_eno, __ATOMIC_RELAXED); return 0; }
   int fmib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_FILEDESC, (int)getpid() };
   size_t flen = 0;
   errno = 0;
   const int rc = sysctl(fmib, 4, NULL, &flen, NULL, 0);
   *eno = rc == 0 ? (flen > 0 ? 0 : -1) : errno;
-  return rc == 0 && flen > 0;
+  const int ok = rc == 0 && flen > 0;
+  if(!ok && rc != 0) {                                  /* refused (not merely an empty list): for the rest of the run */
+    __atomic_store_n(&denied_eno, *eno, __ATOMIC_RELAXED);
+    __atomic_store_n(&denied, 1, __ATOMIC_RELEASE);
+  }
+  return ok;
 }
 
 /* The descriptors of THIS process that lie on the mount: every number up to the table size is asked with fstatfs (a file, a folder, anything with a vnode on it).

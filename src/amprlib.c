@@ -816,6 +816,7 @@ probe_game(const al_kind_t *k, const char *id, const char *prefer, al_probe_t *p
   int image = !p->folder && strcmp(p->li.format, "pkg") && p->li.path[0] == '/';
   if(!p->folder && !image) {
     snprintf(p->why, sizeof(p->why), "%s", !strcmp(p->li.format, "pkg") ? "Installierte Spiele (PKG) haben keinen Spielordner, in den die Datei käme."
+                                           : p->li.kraken_pkg ? PS5TM_KRAKEN_PKG_WHY
                                                                        : "Wo die Spieldaten liegen, ist nicht bekannt.");
     return 0;
   }

@@ -1100,9 +1100,13 @@ ps5tm_gamecopy_plan(const char *title_id, char *err, size_t err_len) {
   if(ps5tm_library_copy_info(title_id, name, sizeof(name),
                              source, sizeof(source)) != 0 ||
      !strncmp(source, "/mnt/shadowmnt", 14)) {
-    snprintf(err, err_len, "Dieses Spiel lässt sich nicht kopieren: Es ist "
-             "normal installiert, oder die Datei, aus der ShadowMountPlus es "
-             "einbindet, ist nicht bekannt.");
+    ps5tm_libdel_t li;
+    if(ps5tm_library_delete_info(title_id, &li) == 0 && li.kraken_pkg)          /* not ShadowMountPlus's (audit 30.11.2026, L7) */
+      snprintf(err, err_len, "Dieses Spiel lässt sich hier nicht kopieren: Kraken Mount spielt es aus einer .pkg-Datei. Die Datei selbst lässt sich im Dateimanager kopieren.");
+    else
+      snprintf(err, err_len, "Dieses Spiel lässt sich nicht kopieren: Es ist "
+               "normal installiert, oder die Datei, aus der ShadowMountPlus es "
+               "einbindet, ist nicht bekannt.");
     return NULL;
   }
   const char *folder = strrchr(source, '/');
@@ -1482,6 +1486,7 @@ ps5tm_gamecopy_status(void) {
   if(j.note[0])    cJSON_AddStringToObject(root, "note", j.note);
   uint64_t end = j.finished_ms ? j.finished_ms : ps5tm_mono_ms();
   cJSON_AddNumberToObject(root, "elapsed_s", (double)((end - j.started_ms) / 1000));
+  cJSON_AddNumberToObject(root, "started_ms", (double)j.started_ms);   /* the monotonic clock: which "Original danach" entry is this job's (armed_ms) */
   /* Speed and time left count both passes — written, then read back — which
      is why the work is twice the size. */
   if(j.state == JOB_COPYING && j.rate > 0) {

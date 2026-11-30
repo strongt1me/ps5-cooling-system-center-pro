@@ -3956,6 +3956,7 @@ void HttpSource::poll_package_install()
     j.bytes_done = num(root, "bytes_done");
     j.percent = static_cast<int>(num(root, "percent", -1));
     j.remain_s = static_cast<int>(num(root, "remain_s", -1));
+    j.direct = flag(root, "direct");
     if (j.state.empty())
         j.state = "idle";
     cJSON_Delete(root);
@@ -5629,6 +5630,7 @@ void HttpSource::poll_jobs()
         job.finished = !idle && !job.active;
         job.name = str(root, "name");
         job.id = str(root, "title_id");
+        job.started_ms = static_cast<std::int64_t>(num(root, "started_ms"));
         if (job.name.empty())
             job.name = job.id;
         if (i == 0)
@@ -5845,6 +5847,7 @@ void HttpSource::poll_history()
         e.title = str(item, "title");
         e.detail = str(item, "detail");
         e.result = str(item, "result");
+        e.error = str(item, "error");
         e.bytes = static_cast<std::uint64_t>(num(item, "bytes"));
         history.push_back(std::move(e));
     }

@@ -71,6 +71,10 @@ int ps5tm_http_write_all(int fd, const void *buf, size_t len) {
   }
   return 0;
 }
+void ps5tm_http_drain(int fd, size_t already, size_t total) {
+  char b[4096];
+  while(already < total) { ssize_t r = read(fd, b, total - already < sizeof(b) ? total - already : sizeof(b)); if(r <= 0) return; already += (size_t)r; }
+}
 void ps5tm_http_send_error(int fd, int status, const char *code, const char *message) {
   (void)fd;
   g_status = status;

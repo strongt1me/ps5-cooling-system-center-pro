@@ -103,6 +103,15 @@ extern const unsigned long ps5tm_pkginst_helper_raw_len;
 #ifndef PI_BLIND_VERIFY_S
 #define PI_BLIND_VERIFY_S 600                /* with nobody to ask: how long the list is watched after the last byte went out */
 #endif
+#ifndef PI_DIRECT_MIN_S
+#define PI_DIRECT_MIN_S 1800                 /* without a network (the console reads the package itself): how long at least before the app gives up watching */
+#endif
+#ifndef PI_DIRECT_PER_GB_S
+#define PI_DIRECT_PER_GB_S 60                /* ... and this much more for every GB of the package */
+#endif
+#ifndef PI_DIRECT_SAME_S
+#define PI_DIRECT_SAME_S 15                  /* the content was there before: its list cannot tell the end, the system's word has to; at least this long */
+#endif
 #ifndef PI_LOADER_GONE_MS
 #define PI_LOADER_GONE_MS 3000               /* the loader's connection has closed and the helper has not reported: wait this long for it */
 #endif
@@ -127,6 +136,7 @@ static struct {
   int      blind;                                /* nobody can ask the system how far it is: the numbers are the server's */
   int      started;                              /* the system has accepted the package: from here on it may have put something on the console */
   int      verified;                             /* done: the result was found in the console's list */
+  int      direct;                               /* no network: the console reads the package itself from the drive; no figures, no stop */
   uint64_t started_ms, finished_ms;              /* the clock that only runs forward: a step of the wall clock must not show */
   unsigned seq;                                  /* which job this is: counts up with every start, so the queue can tell its own */
 } g_job;
@@ -233,7 +243,7 @@ describe_native(int code, char *out, size_t n) {
   case 0x80A30001u: t = "Die Konsole meldet einen unbekannten Fehler bei der Installation"; break;
   case 0x80A30002u: t = "Auf der Konsole ist nicht genug Speicherplatz frei"; break;
   case 0x80A30003u: t = "Die Konsole lehnt die Angaben zum Paket ab"; break;
-  case 0x80B21121u: t = "Die Konsole hat keine Netzwerkverbindung. Sie nimmt das Paket nur über das Netzwerk an, auch wenn es von der App kommt: bitte mit LAN oder WLAN verbinden (Internet ist nicht nötig)"; break;
+  case 0x80B21121u: t = "Die Konsole hat keine Netzwerkverbindung. Ein Paket in einer Datei auf einem Laufwerk liest sie dann selbst; dieses hier (geteilt oder aus dem Browser) nimmt sie nur über das Netzwerk an: bitte mit LAN oder WLAN verbinden (Internet ist nicht nötig)"; break;
   case 0x80B21164u: t = "Die Inhalts-ID des Pakets ist der Konsole unbekannt"; break;
   case 0x80B21167u: t = "Die Inhalts-ID des Pakets passt nicht zum installierten Spiel"; break;
   case 0x80B2116Au: t = "Dafür muss das Spiel schon vollständig installiert sein"; break;
@@ -1301,6 +1311,23 @@ install_run(void *arg) {
   ps5tm_pkgstream_stats_t fin;
   memset(&fin, 0, sizeof(fin));
 
+  /* Without a network the system installer does not read from http://127.0.0.1, also on the console itself: installs from a stick
+     failed (ps5-pkg-manager 1.4.1, itsPLK). A package that is one whole file on a drive then goes to the installer by its path: the
+     system reads it itself, shows how far it is only in its own notifications, and cannot be stopped from here. A split package or one
+     from the browser has no such path and stays as it is. */
+  const ps5tm_pkgslice_t *s0 = &a->slices[0];
+  const int direct = !live_id && a->nslices == 1 && s0->file_off == 0 && s0->path[0] == '/' &&
+                     (s0->file_size == 0 || s0->size == s0->file_size) && strlen(s0->path) < sizeof(((pkgi_request_t *)0)->uri) &&
+                     ps5tm_net_connected() == 0;
+  /* what of the package was there before: the list can tell the end only when it was not (a reinstall of the same version is the system's word) */
+  const int there_before = direct ? content_present(p) : -1;
+  if(direct) {
+    pthread_mutex_lock(&g_lock);
+    g_job.direct = 1;
+    pthread_mutex_unlock(&g_lock);
+    PS5TM_INFO("pkg_install_direct", "Pakete: keine Netzwerkverbindung; die Konsole liest „%.60s“ selbst vom Laufwerk (%.120s).", p->name, s0->path);
+  }
+
   for(unsigned attempt = 1; attempt <= PI_ATTEMPTS; attempt++) {
     pthread_mutex_lock(&g_lock);
     g_job.attempt = attempt;
@@ -1313,10 +1340,12 @@ install_run(void *arg) {
     ps5tm_pkgstream_cfg_t cfg = { a->slices, a->nslices, a->total, pkg_name, icon, icon_n, icon_name, PKGI_STREAM_PORT,
                                   NULL, 0, NULL, NULL, 0, NULL };
     if(stream_up) { if(live_id) ps5tm_pkglive_kick(); ps5tm_pkgstream_stop(); stream_up = 0; }
-    job_phase(J_START, attempt == 1 ? "Der Server für die Konsole wird gestartet" : "Neuer Versuch (%u von %u): der Server wird gestartet", attempt, PI_ATTEMPTS);
-    int srv = ps5tm_pkgstream_start(&cfg, err, sizeof(err));
-    if(srv != 0) { job_fail(0, "%s", err); result = J_FAILED; goto out; }
-    stream_up = 1;
+    if(!direct) {                                  /* without a network the console reads the file itself: no server */
+      job_phase(J_START, attempt == 1 ? "Der Server für die Konsole wird gestartet" : "Neuer Versuch (%u von %u): der Server wird gestartet", attempt, PI_ATTEMPTS);
+      int srv = ps5tm_pkgstream_start(&cfg, err, sizeof(err));
+      if(srv != 0) { job_fail(0, "%s", err); result = J_FAILED; goto out; }
+      stream_up = 1;
+    }
 
     job_phase(J_START, "Der Installationshelfer wird gestartet");
     char why[400];
@@ -1342,9 +1371,9 @@ install_run(void *arg) {
     pkgi_response_t rsp;
     memset(&req, 0, sizeof(req));
     req.op = PKGI_OP_INSTALL;
-    snprintf(req.uri, sizeof(req.uri), "%s", uri);
+    snprintf(req.uri, sizeof(req.uri), "%s", direct ? s0->path : uri);
     snprintf(req.name, sizeof(req.name), "%s", p->name);
-    snprintf(req.icon_url, sizeof(req.icon_url), "%s", icon ? icon_url : "");
+    snprintf(req.icon_url, sizeof(req.icon_url), "%s", icon && !direct ? icon_url : "");
     rc = helper_ask(&h, &req, &rsp, PI_INSTALL_MS, 1);
     if(rc == PKGI_E_CANCELED || cancelled()) { result = J_CANCELLED; break; }
     if(rc != 0) {
@@ -1380,6 +1409,95 @@ install_run(void *arg) {
     char cid[sizeof(rsp.content_id)];
     snprintf(cid, sizeof(cid), "%s", rsp.content_id[0] ? rsp.content_id : p->content_id);
     const uint64_t called_at = mono_ms();
+    if(direct) {
+      /* The system reads the file itself. Done is its word ("completed", or "playable" with its own count at its total), or the result
+         in its list when the content was not there before; the figures it gives (often none without a network) are shown. The helper
+         is asked as long as it answers; a lost one is not replaced, the list goes on deciding. */
+      job_note("Ohne Netzwerkverbindung liest die Konsole das Paket selbst vom Laufwerk. Den Fortschritt zeigen nur ihre Benachrichtigungen; abbrechen lässt sich die Installation hier nicht.");
+      job_phase(J_RUN, "Die Konsole installiert direkt vom Laufwerk");
+      const uint64_t limit_ms = ((uint64_t)PI_DIRECT_MIN_S + (a->total >> 30) * (uint64_t)PI_DIRECT_PER_GB_S) * 1000;
+      int dattached = 1, dverified = 0, dsystem = 0;
+      int dsys_said = 0;                           /* the system named a state of its own this round (not "none"): then its word decides, not the list */
+      unsigned dmisses = 0;
+      for(;;) {
+        if(cancelled()) { result = J_CANCELLED; goto out; }
+        const uint64_t nowm = mono_ms();
+        if(dattached) {
+          drain_loader(&h);
+          rc = 0;
+          if(!h.pending) {
+            memset(&req, 0, sizeof(req));
+            req.op = PKGI_OP_STATUS;
+            snprintf(req.content_id, sizeof(req.content_id), "%s", cid);
+            rc = helper_send(&h, &req, 1);
+          }
+          if(rc == 0) rc = helper_recv(&h, &rsp, PI_STATUS_MS, 1);
+          if(rc == PKGI_E_CANCELED) { result = J_CANCELLED; goto out; }
+          if(rc == PKGI_E_TIMEOUT && ++dmisses <= PI_STATUS_MISSES) continue;
+          if(rc != 0) {
+            PS5TM_WARN("pkg_install_helper_lost", "Pakete: Der Installationshelfer ist weg; die Konsole installiert direkt vom Laufwerk weiter, die App achtet nur noch auf ihre Liste.");
+            dump_helper_log();
+            helper_close(&h);
+            dattached = 0;
+            dsys_said = 0;
+          } else {
+            dmisses = 0;
+            dsys_said = rsp.result == 0 && rsp.status[0] && strcmp(rsp.status, "none") != 0;
+            const int none_early = !strcmp(rsp.status, "none") && rsp.error_code == 0 && nowm - called_at < (uint64_t)PI_NONE_GRACE_S * 1000;
+            if(rsp.result == 0 && !none_early && (rsp.error_code != 0 || !strcmp(rsp.status, "error"))) {
+              const int code = rsp.error_code ? rsp.error_code : -1;
+              last_native = code;
+              snprintf(last_err_type, sizeof(last_err_type), "%.9s", rsp.error_type);
+              snprintf(last_err_desc, sizeof(last_err_desc), "%.199s", rsp.error_desc);
+              if(code == -1) snprintf(why, sizeof(why), "Die Konsole hat die Installation abgebrochen (Status „%s“).", rsp.status);
+              else describe_native(code, why, sizeof(why));
+              job_fail(code, "%s%s", why, advice_for(code));
+              result = J_FAILED;
+              goto out;
+            }
+            if(rsp.result == 0) {
+              pthread_mutex_lock(&g_lock);
+              if(rsp.total > 0 && rsp.downloaded <= rsp.total) {
+                g_job.downloaded = a->total && rsp.total ? (uint64_t)((double)rsp.downloaded / (double)rsp.total * (double)a->total) : 0;
+              }
+              g_job.promote = rsp.promote_progress;
+              snprintf(g_job.sys_status, sizeof(g_job.sys_status), "%s", rsp.status);
+              pthread_mutex_unlock(&g_lock);
+              const int own_total = rsp.total > 0 && rsp.downloaded >= rsp.total;
+              if(!strcmp(rsp.status, "completed") || (!strcmp(rsp.status, "playable") && own_total)) { dsystem = 1; break; }
+            }
+          }
+        }
+        /* the list, when the system names no state of its own: a new title is entered there early, long before the end, so while the
+           system says how far it is, its word decides (a reinstall of the same version waits for it as well, and at least a moment) */
+        const int present = content_present(p);
+        if(present == 1 && there_before != 1 && !dsys_said) { dverified = 1; break; }
+        if(present == 1 && !dattached && nowm - called_at >= (uint64_t)PI_DIRECT_SAME_S * 1000) { dverified = 1; break; }
+        if(nowm - called_at > limit_ms) {
+          job_fail(0, "Die Konsole installiert direkt vom Laufwerk, und nach %u Minuten steht das Ergebnis noch nicht in ihrer Liste. Bitte in ihren Benachrichtigungen nachsehen; die App beobachtet es nicht weiter.",
+                   (unsigned)(limit_ms / 60000));
+          result = J_FAILED;
+          goto out;
+        }
+        sleep_ms_cancellable(2000);
+      }
+      job_phase(J_FINISH, "Das Ergebnis wird geprüft");
+      int present = dverified ? 1 : -1;
+      for(int i = 0; i < (PI_VERIFY_S + 2) / 3 && present != 1 && !cancelled(); i++) {
+        present = content_present(p);
+        if(present == 1) break;
+        sleep_ms_cancellable(3000);
+      }
+      pthread_mutex_lock(&g_lock);
+      g_job.downloaded = a->total;
+      g_job.verified = present == 1;
+      pthread_mutex_unlock(&g_lock);
+      if(present == 1) job_note("Installiert direkt vom Laufwerk (ohne Netzwerkverbindung).");
+      else if(dsystem) job_note("Die Konsole meldet die Installation als fertig, aber das Ergebnis steht noch nicht in ihrer Liste. Bitte an der Konsole nachsehen.");
+      else job_note("Das Ergebnis steht noch nicht in der Liste der Konsole. Bitte an der Konsole nachsehen.");
+      result = J_DONE;
+      goto out;
+    }
     job_note("");
     job_phase(J_RUN, "Die Konsole installiert");
     uint64_t last_move = called_at;
@@ -1709,7 +1827,10 @@ out:
     else PS5TM_WARN("pkg_install_unverified", "Pakete: „%.60s“: die Konsole meldet die Installation als fertig, in ihrer Liste ist das Ergebnis nicht bestätigt (nach %u s).", p->name, took_s);
     ps5tm_library_forget();
   } else if(result == J_CANCELLED) {
-    job_note("Abgebrochen. Was die Konsole schon angelegt hat, bleibt unter Umständen liegen; die App räumt das nicht selbst auf.");
+    if(direct && g_job.started)                /* the console reads the file itself: a stop only ends the watching */
+      job_note("Die App beobachtet die Installation nicht mehr. Ohne Netzwerkverbindung liest die Konsole das Paket selbst und installiert weiter; den Stand zeigen ihre Benachrichtigungen.");
+    else
+      job_note("Abgebrochen. Was die Konsole schon angelegt hat, bleibt unter Umständen liegen; die App räumt das nicht selbst auf.");
     job_end(J_CANCELLED);
     PS5TM_INFO("pkg_install_cancelled", "Pakete: Installation von „%.60s“ abgebrochen (nach %u s).", p->name, took_s);
     ps5tm_library_forget();
@@ -1902,7 +2023,8 @@ ps5tm_pkginst_job_json(void) {
   cJSON_AddStringToObject(o, "state", k_state[g_job.state]);
   cJSON_AddNumberToObject(o, "seq", g_job.seq);                                 /* which job: the queue's own is the one it started */
   cJSON_AddBoolToObject(o, "active", act);
-  cJSON_AddBoolToObject(o, "can_cancel", act && !cancelled());
+  cJSON_AddBoolToObject(o, "can_cancel", act && !cancelled() && !g_job.direct);   /* without a network the console reads the file itself: nothing to stop here */
+  cJSON_AddBoolToObject(o, "direct", g_job.direct);                           /* no network: installed straight from the drive, figures only when the system gives them */
   cJSON_AddBoolToObject(o, "cancelling", act && cancelled());                  /* the stop has been asked for and is under way */
   cJSON_AddNumberToObject(o, "helper_restarts", g_job.restarts);               /* helpers started after the first one */
   cJSON_AddBoolToObject(o, "blind", g_job.blind);                             /* nobody can ask the system: the numbers are the server's */
@@ -1919,7 +2041,9 @@ ps5tm_pkginst_job_json(void) {
   cJSON_AddNumberToObject(o, "bytes_total", (double)g_job.total);
   cJSON_AddNumberToObject(o, "bytes_done", (double)g_job.downloaded);
   cJSON_AddNumberToObject(o, "bytes_sent", (double)g_job.served);
-  cJSON_AddNumberToObject(o, "percent", g_job.total ? (g_job.state == J_DONE ? 100 : (double)(g_job.downloaded * 100 / g_job.total)) : 0);
+  /* -1: not known (no network: the console reads the file itself and gives no figures) */
+  cJSON_AddNumberToObject(o, "percent", g_job.direct && act && !g_job.downloaded ? -1
+                                        : g_job.total ? (g_job.state == J_DONE ? 100 : (double)(g_job.downloaded * 100 / g_job.total)) : 0);
   cJSON_AddNumberToObject(o, "remain_s", g_job.remain_s);
   cJSON_AddNumberToObject(o, "promote_percent", g_job.promote);
   cJSON_AddStringToObject(o, "system_status", g_job.sys_status);

@@ -1176,6 +1176,7 @@ OrigStatus parse_orig_status(const std::string &json)
         it.message = str(item, "message");
         it.target = str(item, "target");
         it.updated_ms = static_cast<std::int64_t>(num(item, "updated_ms"));
+        it.armed_ms = static_cast<std::int64_t>(num(item, "armed_ms"));
         if (it.kind.empty() || (it.id.empty() && it.name.empty()))
             continue;
         s.items.push_back(std::move(it));
@@ -1317,14 +1318,22 @@ std::vector<std::string> orig_delete_notes(const OrigPlan &plan)
 }
 
 const OrigItem *orig_status_for(const OrigStatus &status, const std::string &kind,
-                                const std::string &id, const std::string &name)
+                                const std::string &id, const std::string &name,
+                                std::int64_t started_ms)
 {
     for (const OrigItem &item : status.items)
     {
         if (item.kind != kind)
             continue;
         if (!id.empty() ? item.id == id : (!name.empty() && item.name == name))
+        {
+            // the choice is noted right before its job begins (a queue entry: when it starts); a
+            // minute either way is room enough, and an older job's entry lies far before
+            if (started_ms > 0 && item.armed_ms > 0 &&
+                (item.armed_ms + 60000 < started_ms || item.armed_ms > started_ms + 60000))
+                return nullptr;
             return &item;
+        }
     }
     return nullptr;
 }

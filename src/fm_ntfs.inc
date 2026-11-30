@@ -305,15 +305,17 @@ fmn_rclose(fmn_rf_t *f) {
 }
 
 /* wvol: the drive counts this file as written to (ps5tm_ntfs_writing) from its creation to its end */
-typedef struct { int fd; ntfs_wfile_t *nw; int replace; char tmp[PATH_MAX]; ps5tm_ntfsvol_t *wvol; } fmn_wf_t;
+typedef struct { int fd; ntfs_wfile_t *nw; int replace, beside; char tmp[PATH_MAX]; ps5tm_ntfsvol_t *wvol; } fmn_wf_t;
 
-/* A new file of size bytes at the node. On the console as copy_file makes it (0777; a file that is there is written beside it and
-   renamed over it at the end, when replace); on a drive with its final size and the source's time, never over a file that is there. */
+/* A new file of size bytes at the node. On the console as copy_file makes it (0777, written beside the target and put in its place at
+   the end, over a file that is there only when replace: open_beside); on a drive with its final size and the source's time, never over a
+   file that is there. */
 static int
 fmn_wcreate(fmn_node_t *t, uint64_t size, int64_t mtime, int replace, fmn_wf_t *w) {
   w->fd = -1;
   w->nw = NULL;
   w->replace = 0;
+  w->beside = 0;
   w->tmp[0] = 0;
   w->wvol = NULL;
   if(t->ntfs) {
@@ -326,18 +328,19 @@ fmn_wcreate(fmn_node_t *t, uint64_t size, int64_t mtime, int replace, fmn_wf_t *
     else w->wvol = t->vol;
     return rc;
   }
-  const char *dst = t->p;
   struct stat ex;
-  if(replace && lstat(t->p, &ex) == 0) {
+  if(lstat(t->p, &ex) == 0) {
+    if(!replace) return EEXIST;
     if(!S_ISREG(ex.st_mode)) return S_ISDIR(ex.st_mode) ? EISDIR : EEXIST;
-    if(snprintf(w->tmp, sizeof(w->tmp), "%s.fm-tmp", t->p) >= (int)sizeof(w->tmp)) return ENAMETOOLONG;
-    struct stat lt;
-    if(lstat(w->tmp, &lt) == 0 && S_ISREG(lt.st_mode)) unlink(w->tmp);   /* a leftover of an earlier run of this copy (audit F-127) */
-    dst = w->tmp;
     w->replace = 1;
   }
-  w->fd = open(dst, O_WRONLY | O_CREAT | O_EXCL, 0777);
-  if(w->fd < 0) return errno ? errno : EIO;
+  w->beside = 1;
+  w->fd = open_beside(t->p, w->tmp, sizeof(w->tmp));
+  if(w->fd < 0 && errno == ENAMETOOLONG && !w->replace) {     /* a name at the drive's limit: written under it, as before */
+    w->beside = 0;
+    w->fd = open(t->p, O_WRONLY | O_CREAT | O_EXCL, 0777);
+  }
+  if(w->fd < 0) { w->beside = 0; return errno ? errno : EIO; }
   (void)fchmod(w->fd, 0777);
   return 0;
 }
@@ -373,9 +376,10 @@ fmn_wclose(fmn_node_t *t, fmn_wf_t *w, int ok) {
     if(close(w->fd) != 0 && ok && !rc) rc = errno ? errno : EIO;
     w->fd = -1;
   }
-  if(w->replace) {
-    if(ok && !rc && rename(w->tmp, t->p) != 0) rc = errno ? errno : EIO;
-    if(!ok || rc) unlink(w->tmp);
+  if(w->beside) {
+    if(ok && !rc) rc = finish_beside(w->tmp, t->p, w->replace);
+    else unlink(w->tmp);
+    w->beside = 0;
   } else if(!ok || rc) unlink(t->p);
   return rc;
 }
@@ -754,27 +758,27 @@ static void
 fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *conflict, const char *prefix, size_t prefix_len, size_t total, up_reply_t *rep) {
   char name[FM_NAME], t[FM_PATH], msg[500];
   if(fmn_safe_name(name, sizeof(name), name_in) != 0) {
-    drain_body(fd, prefix_len, total);
+    ps5tm_http_drain(fd, prefix_len, total);
     up_err(rep, 400, "bad_name", "Ungültiger Ordner oder Name.");
     return;
   }
   fmn_node_t d;
   int rc = fmn_make(dir, &d);
   if(rc) {                                              /* a stick that is gone is no bad name (audit 23.11.2026) */
-    drain_body(fd, prefix_len, total);
+    ps5tm_http_drain(fd, prefix_len, total);
     up_err(rep, rc == ENODEV ? 404 : 400, rc == ENODEV ? "not_found" : "bad_name", ntfs_words(rc));
     return;
   }
   int http = fmn_writable_or(&d, msg, sizeof(msg));
-  if(http) { fmn_unmake(&d); drain_body(fd, prefix_len, total); up_err(rep, http, "read_only", msg); return; }
+  if(http) { fmn_unmake(&d); ps5tm_http_drain(fd, prefix_len, total); up_err(rep, http, "read_only", msg); return; }
   size_t was = d.len;
   fmn_st_t st;
-  if(fmn_push(&d, name) != 0) { fmn_unmake(&d); drain_body(fd, prefix_len, total); up_err(rep, 400, "bad_name", "Pfad zu lang."); return; }
+  if(fmn_push(&d, name) != 0) { fmn_unmake(&d); ps5tm_http_drain(fd, prefix_len, total); up_err(rep, 400, "bad_name", "Pfad zu lang."); return; }
   int exists = fmn_stat(&d, &st) == 0;
   fmn_pop(&d, was);
   if(exists && !strcmp(conflict, "skip")) {
     fmn_unmake(&d);
-    drain_body(fd, prefix_len, total);
+    ps5tm_http_drain(fd, prefix_len, total);
     cJSON *o = cJSON_CreateObject();
     cJSON_AddBoolToObject(o, "ok", 1);
     cJSON_AddBoolToObject(o, "skipped", 1);
@@ -785,32 +789,32 @@ fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *con
   }
   if(exists && !strcmp(conflict, "replace")) {
     fmn_unmake(&d);
-    drain_body(fd, prefix_len, total);
+    ps5tm_http_drain(fd, prefix_len, total);
     up_err(rep, 409, "no_replace", "Auf einem NTFS-Laufwerk ersetzt die App keine Datei. Bitte „Beide behalten“ oder „Überspringen“ wählen.");
     return;
   }
   if(exists && conflict[0] == 0) {
     fmn_unmake(&d);
-    drain_body(fd, prefix_len, total);
+    ps5tm_http_drain(fd, prefix_len, total);
     up_err(rep, 409, "exists", "Eine Datei dieses Namens gibt es hier schon.");
     return;
   }
   if(exists && fmn_free_name(&d, name, 0, name, sizeof(name)) != 0) {   /* "keep" */
     fmn_unmake(&d);
-    drain_body(fd, prefix_len, total);
+    ps5tm_http_drain(fd, prefix_len, total);
     up_err(rep, 500, "name_failed", "Für diese Datei ließ sich im Ziel kein freier Name finden.");
     return;
   }
   uint64_t fr = 0;
   if(fmn_free_space(&d, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < (uint64_t)total)) {
     fmn_unmake(&d);
-    drain_body(fd, prefix_len, total);
+    ps5tm_http_drain(fd, prefix_len, total);
     up_err(rep, 409, "no_space", "Auf dem Laufwerk ist dafür nicht genug Platz.");
     return;
   }
   if(join(dir, name, t, sizeof(t)) != 0 || fmn_push(&d, name) != 0) {
     fmn_unmake(&d);
-    drain_body(fd, prefix_len, total);
+    ps5tm_http_drain(fd, prefix_len, total);
     up_err(rep, 400, "bad_name", "Pfad zu lang.");
     return;
   }
@@ -818,7 +822,7 @@ fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *con
   rc = fmn_wcreate(&d, (uint64_t)total, (int64_t)time(NULL), 0, &w);
   if(rc) {
     fmn_unmake(&d);
-    drain_body(fd, prefix_len, total);
+    ps5tm_http_drain(fd, prefix_len, total);
     snprintf(msg, sizeof(msg), "Die Datei ließ sich nicht anlegen: %s", ntfs_words(rc));
     up_err(rep, rc == EEXIST ? 409 : 500, "create_failed", msg);
     return;

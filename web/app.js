@@ -1799,8 +1799,9 @@
       if (PW.cpu_live)
         cells.push(`<div class="sensor"><span>Leistung gesamt</span>
           <b>${num(PW.total_w, 0)}<em>W</em></b></div>`);
-      cells.push(`<div class="sensor"><span>Grafik (GPU)</span>
-        <b>${num(PW.gpu_w, 0)}<em>W</em></b></div>`);
+      if (typeof PW.gpu_w === "number")
+        cells.push(`<div class="sensor"><span>Grafik (GPU)</span>
+          <b>${num(PW.gpu_w, 0)}<em>W</em></b></div>`);
       if (PW.cpu_live)
         cells.push(`<div class="sensor"><span>Prozessor + SoC</span>
           <b>${num(PW.cpu_w, 0)}<em>W</em></b></div>`);
@@ -3176,6 +3177,12 @@
     try { d = await api("/api/v1/cooling-health"); } catch { return; }
     const since = healthDate(d.since_ms);
 
+    if (!d.verdict_ready && d.needs_risky) {
+      /* ohne Risikotelemetrie keine Auslastung, ohne Auslastung zählt keine Woche (Prüfung 30.11.2026) */
+      box.innerHTML = `<p class="muted">Der Vergleich braucht die Auslastung der CPU, und die liefert nur die Risikotelemetrie (System → Zusatzabfragen). Sie ist aus; solange sammelt die App hierfür nichts.</p>`;
+      box.className = "";
+      return;
+    }
     if (!d.verdict_ready) {
       const w = d.weeks_usable || 0;
       if (d.older_weeks > 0 || since) {
@@ -4512,19 +4519,35 @@
     const ejectNote = sys.usb_eject_blocked ? `<div class="note warn eject-blocked"><b>Auswerfen ist gesperrt.</b> Beim letzten Auswerfen ist die Konsole oder die App
         abgestürzt; damit sich das nicht wiederholt, wirft die App keine Laufwerke aus, bis du es erlaubst. Sicherer: die Konsole ganz ausschalten und das Laufwerk
         erst danach abziehen. <button type="button" class="btn ghost" data-eject-rearm>Auswerfen wieder erlauben</button></div>` : "";
-    $("#storage-list").innerHTML = ejectNote + (vols.length ? vols.map((v) => {
-      const pct = v.total_bytes > 0 ? Math.round((v.used_bytes / v.total_bytes) * 100) : 0;
-      const cls = pct >= 92 ? "hot" : pct >= 80 ? "warn" : "s1";
-      /* 29.10.2026: USB-Laufwerke lassen sich über ShadowMountPlus auswerfen, aber nur, solange kein Auftrag der App
-         läuft (usbeject.c prüft das und sagt sonst, welcher) */
-      const eject = v.ejectable ? `<button type="button" class="btn ghost vol-eject" data-eject="${esc(v.path)}"
-        ${usbEject.running ? "disabled" : ""} title="Sicher auswerfen. Läuft noch ein Auftrag der App, wird nicht ausgeworfen, und die App sagt, welcher Auftrag es ist.">Auswerfen</button>` : "";
-      return `<div class="vol">
-        <div class="vol-head"><b>${esc(v.label)}</b>
-          <span>${v.free_bytes === 0 && v.total_bytes > 0 ? "0 B" : bytes(v.free_bytes)} frei von ${bytes(v.total_bytes)}</span>${eject}</div>
-        <div class="bar"><span class="${cls}" style="width:${pct}%"></span></div>
-      </div>`;
-    }).join("") : `<p class="muted">Keine Laufwerke lesbar.</p>`);
+    const volPct = (v) => (v.total_bytes > 0 ? Math.round((v.used_bytes / v.total_bytes) * 100) : 0);
+    const volCls = (pct) => (pct >= 92 ? "hot" : pct >= 80 ? "warn" : "s1");
+    const volFree = (v) => `${v.free_bytes === 0 && v.total_bytes > 0 ? "0 B" : bytes(v.free_bytes)} frei von ${bytes(v.total_bytes)}`;
+    /* Neu geschrieben wird die Liste nur, wenn sich ihre Laufwerke ändern; sonst nur Zahlen und Balken. Der Abruf alle 10 s ersetzte
+       sonst jedes Mal den Knopf „Auswerfen“: Der Fokus ging verloren, und ein Klick im falschen Moment auch (Prüfung 30.11.2026). */
+    const sl = $("#storage-list");
+    const shape = JSON.stringify([!!sys.usb_eject_blocked, !!usbEject.running, vols.map((v) => [v.path, v.label, !!v.ejectable])]);
+    const volRows = sl.__shape === shape ? [...sl.children].filter((c) => c.classList.contains("vol")) : null;
+    if (volRows && volRows.length === vols.length) {
+      volRows.forEach((el, i) => {
+        const v = vols[i], pct = volPct(v), span = el.querySelector(".vol-head > span"), bar = el.querySelector(".bar > span");
+        if (span) { const t = volFree(v); if (span.textContent !== t) span.textContent = t; }
+        if (bar) { bar.className = volCls(pct); bar.style.width = `${pct}%`; }
+      });
+    } else {
+      sl.__shape = shape;
+      sl.innerHTML = ejectNote + (vols.length ? vols.map((v) => {
+        const pct = volPct(v);
+        /* 29.10.2026: USB-Laufwerke lassen sich über ShadowMountPlus auswerfen, aber nur, solange kein Auftrag der App
+           läuft (usbeject.c prüft das und sagt sonst, welcher) */
+        const eject = v.ejectable ? `<button type="button" class="btn ghost vol-eject" data-eject="${esc(v.path)}"
+          ${usbEject.running ? "disabled" : ""} title="Sicher auswerfen. Läuft noch ein Auftrag der App, wird nicht ausgeworfen, und die App sagt, welcher Auftrag es ist.">Auswerfen</button>` : "";
+        return `<div class="vol">
+          <div class="vol-head"><b>${esc(v.label)}</b>
+            <span>${volFree(v)}</span>${eject}</div>
+          <div class="bar"><span class="${volCls(pct)}" style="width:${pct}%"></span></div>
+        </div>`;
+      }).join("") : `<p class="muted">Keine Laufwerke lesbar.</p>`);
+    }
 
     const dHost = $("#drive-telemetry-list");
     if (dHost) {
@@ -4669,7 +4692,7 @@
         : "wird von dieser Firmware nicht bereitgestellt"]
     ];
     if (PW.valid && Array.isArray(PW.rails) && PW.rails.length >= 2) {
-      gpuRows.push(["Grafikleistung", `${num(PW.gpu_w, 1)} W`]);
+      gpuRows.push(["Grafikleistung", typeof PW.gpu_w === "number" ? `${num(PW.gpu_w, 1)} W` : "wird von dieser Konsole nicht gemessen"]);
       gpuRows.push(["Grafikspannung", `${num(PW.rails[0].v, 3)} V · ${num(PW.rails[0].a, 1)} A`]);
       gpuRows.push(["Grafikspeicher", typeof PW.mem_w === "number" ? `${num(PW.mem_w, 1)} W` : "wird von dieser Konsole nicht gemessen"]);
     }
@@ -4938,6 +4961,8 @@
         rows.push(["Leistung, die sich bewegt", `${num(p.live_w, 1)} W`]);
         rows.push(["Summe aller Schienen", `${num(p.total_w, 1)} W${p.cpu_live ? "" : " (enthält stillstehende Werte)"}`]);
         p.rails.forEach((r, i) => {
+          /* 0 V und 0 A: eine Schiene, die diese Konsole nicht misst (die GDDR6-Schienen der Slim), keine 0 W */
+          if (!r.w && !r.v && !r.a) { rows.push([`Schiene ${r.name}`, "wird von dieser Konsole nicht gemessen"]); return; }
           const still = !p.cpu_live && (i === 2 || i === 3) ? " — steht still, kein Messwert" : "";
           rows.push([`Schiene ${r.name}`, `${num(r.w, 2)} W · ${num(r.v, 3)} V · ${num(r.a, 2)} A${still}`]);
         });
@@ -5636,10 +5661,11 @@
       document.body.appendChild(o);
       o.addEventListener("click", () => o.remove());
     }
-    const box = (text) => `<div class="gm-overlay-box">
+    /* role/aria und data-ov-close: ein Fenster wie die anderen – der Fokus kommt hinein und bleibt dort, Escape schließt es (Prüfung 30.11.2026) */
+    const box = (text) => `<div class="gm-overlay-box" role="dialog" aria-modal="true">
         <b>▶ „${esc(name)}“ läuft</b>
         <p>${text}</p>
-        <button type="button" class="btn">OK</button>
+        <button type="button" class="btn" data-ov-close>OK</button>
       </div>`;
     const circle = "Drücke die Kreistaste ◯, um diese Oberfläche zu schließen. "
                  + "Dahinter wartet das Spiel.";
@@ -7093,7 +7119,12 @@
     const box = $("#cv-check");
     if (!box) return;
     const ic = { ok: "✓", warn: "⚠", error: "✕" };
-    box.innerHTML = c.checks.map((k) => `<div class="cv-row ${esc(k.level)}"><i aria-hidden="true">${ic[k.level] || "•"}</i>
+    /* eine Antwort ohne Liste (eine ältere App): keine Ausnahme mit rohem Text, sondern ein Satz (Prüfung 30.11.2026) */
+    const checks = Array.isArray(c && c.checks) ? c.checks : [];
+    if (!checks.length && !(c && c.target)) {
+      box.innerHTML = `<p class="cp-err">Die Konsole hat keine Prüfung geschickt. Ist die App auf der Konsole aktuell?</p>`;
+    }
+    else box.innerHTML = checks.map((k) => `<div class="cv-row ${esc(k.level)}"><i aria-hidden="true">${ic[k.level] || "•"}</i>
         <div><span>${esc(k.text)}</span>${k.hint ? `<small>${esc(k.hint)}</small>` : ""}</div></div>`).join("")
       + (c.target ? `<p class="cp-dest cv-target"><span class="muted">Ziel</span> <code>${esc(c.target)}</code></p>` : "");
     const st = $('#cp-body [data-cp="start"]'), qu = $('#cp-body [data-cp="queue"]');
@@ -7173,14 +7204,14 @@
       <ol>
         <li>Besorge dir die ELF-Datei von Dump Forge vom PC (GitHub-Projekt quer3q/ps5-dump-forge).</li>
         <li>Kopiere sie per FTP (Port 2121) oder mit dem Dateimanager der App in diesen Ordner der Konsole:<br><code>/data/PS5-Cooling-Center/dumpforge/</code><br><span class="muted">Die App legt diesen Ordner bei jedem Start selbst an.</span></li>
-        <li>Der Name muss stimmen (die Version nur aus Ziffern und Punkten und neuer als die eingebaute 0.6.0, zum Beispiel 0.6.1):<br><code>ps5-dump-forge-&lt;Version&gt;-ps5.elf</code></li>
+        <li>Der Name muss stimmen (die Version nur aus Ziffern und Punkten und neuer als die eingebaute):<br><code>ps5-dump-forge-&lt;Version&gt;-ps5.elf</code></li>
         <li>Die Datei muss zwischen 1 und 40 MiB groß sein und eine echte ELF-Datei sein.</li>
         <li>Ein Neustart der App ist nicht nötig; sie nimmt die Datei beim nächsten Auftrag.</li>
       </ol>
       <h5>Hinweise</h5>
       <ul>
         <li>Liegen mehrere Fassungen da, nimmt die App die höchste Version. Bei gleicher Version gewinnt der Ordner der App vor den Kachel-Ordnern.</li>
-        <li>Dump Forge 0.6.0 steckt in der App und damit auch in beiden Kacheln (FAKE86921, FAKE86922).</li>
+        <li>Dump Forge steckt in der App und damit auch in beiden Kacheln (FAKE86921, FAKE86922).</li>
         <li>Die App startet Dump Forge bei Bedarf selbst und beendet es nach dem Auftrag wieder. Du musst es nicht von Hand starten.</li>
       </ul>
     </div>`;
@@ -9348,7 +9379,9 @@
     saves_verify: ["💾", "Spielstände geprüft"], saves_delete: ["💾", "Spielstände gelöscht"], saves_export: ["💾", "Spielstand als ZIP ausgelesen"], saves_import: ["💾", "Spielstand eingespielt"],
     img_lz4pack: ["🗜", "LZ4 gepackt"], img_lz4copy: ["🗜", "LZ4-Kopie gemacht"], img_lz4verify: ["🔍", "LZ4-Pakete geprüft"], img_lz4unpack: ["📂", "LZ4 entpackt"], ampr_emu: ["🧩", "APR-EMU geändert"], playgo: ["🧩", "PlayGo geändert"], img_check: ["🔍", "Abbild geprüft"], img_unpack: ["📂", "Abbild entpackt"], img_repair: ["🛠", "Abbild repariert"]
   };
-  const HV_RES = { done: ["ok", "Fertig"], failed: ["bad", "Fehler"], cancelled: ["stop", "Abgebrochen"] };
+  const HV_RES = { done: ["ok", "Fertig"], failed: ["bad", "Fehler"], cancelled: ["stop", "Abgebrochen"], partial: ["stop", "Teilweise"] };
+  /* „fertig“ mit einem Fehler (das Paket des Spiels fertig, ein DLC-Paket nicht): gelb, und der Filter „Fehler“ findet es (Prüfung 30.11.2026) */
+  const hvResult = (e) => (e.result === "done" && e.error ? "partial" : e.result);
   const hv = { list: [], filter: "" };
   const hvWhen = (t) => {
     const d = new Date(t * 1000), now = new Date();
@@ -9358,11 +9391,11 @@
     return same(d, now) ? `heute, ${hm}` : same(d, y) ? `gestern, ${hm}` : `${d.toLocaleDateString(LOCALE)}, ${hm}`;
   };
   const hvRender = () => {
-    const rows = hv.list.filter((e) => !hv.filter || e.result === hv.filter);
+    const rows = hv.list.filter((e) => !hv.filter || hvResult(e) === hv.filter || (hv.filter === "failed" && hvResult(e) === "partial"));
     $$("#hv-chips .gm-chip").forEach((b) => b.classList.toggle("active", (b.dataset.hv || "") === hv.filter));
     $("#hv-list").innerHTML = rows.length ? rows.map((e) => {
       const k = HV_KIND[e.kind] || ["•", e.kind];
-      const r = HV_RES[e.result] || HV_RES.done;
+      const r = HV_RES[hvResult(e)] || HV_RES.done;
       const parts = [e.title, e.detail, e.bytes ? bytes(e.bytes) : "", hvWhen(e.t), e.ms >= 1000 ? ptDur(Math.round(e.ms / 1000)) : ""].filter(Boolean);
       return `<div class="hv-row"><div class="hv-ico" aria-hidden="true">${k[0]}</div>
         <div class="hv-main"><b>${esc(k[1])}</b><small>${parts.map(esc).join(" · ")}</small>
@@ -10430,12 +10463,13 @@
   };
   const dlGo = async () => {
     if (!dl.plan || !dl.plan.can_delete) return;
-    const seq = dl.seq;
+    const seq = dl.seq, kind = dl.kind;
     $("#dl-body").innerHTML = `<p class="muted">Wird gelöscht …</p>`;
     try {
       await api("/api/v1/library/delete", { method: "POST",
         body: JSON.stringify({ kind: dl.kind, id: dl.id, confirm: dl.plan.confirm }) });
-      if (seq === dl.seq) dlFollow();
+      /* auch wenn das Fenster inzwischen zu ist: die Liste soll erfahren, wann es vorbei ist (dlFollow wartet dann still; Prüfung 30.11.2026) */
+      dlFollow(seq, kind);
     } catch (e) {
       if (seq !== dl.seq) return;
       $("#dl-body").innerHTML = `<p class="cp-err">${esc(e.message)}</p>
@@ -11793,7 +11827,9 @@
     /* der Name bleibt, wie er ist; die Meldung und die Sätze werden je für sich übersetzt (Prüfung 30.11.2026) */
     const cancelWhy = () => {
       if (!j.started) return `<span>${esc("Nicht gestartet.")}</span>`;
-      const parts = [j.done || j.files ? `<span>${esc(`Abgebrochen: ${num(j.done)} von ${fmUpCount(j.files)} hochgeladen.`)}</span>`
+      /* die Zahl allein im Satz, das Wort steht darin: Russisch braucht nach „из“ den Genitiv („из 3 файлов“; Prüfung 30.11.2026) */
+      const parts = [j.done || j.files ? `<span>${esc(j.files === 1 ? `Abgebrochen: ${num(j.done)} von 1 Datei hochgeladen.`
+                                                                   : `Abgebrochen: ${num(j.done)} von ${num(j.files)} Dateien hochgeladen.`)}</span>`
         : `<span>${esc("Abgebrochen.")}</span>`];
       if (j.cut) parts.push(`<span>${esc("Die angefangene Datei wurde nicht gespeichert.")}</span>`);
       if (j.kind === "tree" && j.mk > 0) parts.push(`<span>${esc("Die schon angelegten Ordner bleiben.")}</span>`);
@@ -13665,11 +13701,16 @@
     const left = `<p class="muted">${j.started ? "Was die Konsole schon angelegt hat, kann liegen bleiben; die App löscht nichts." : "Auf der Konsole wurde nichts angelegt; die App löscht nichts."}</p>`;
     if (j.active) {
       txt("#pk-inst-title", j.cancelling ? "Installieren wird abgebrochen" : "Paket wird installiert");
+      /* ohne Netzwerkverbindung: die Konsole liest selbst, ohne Zahlen und ohne Abbrechen (pkginstall.c, 30.11.2026) */
+      cancel.hidden = !!j.direct && !j.can_cancel && !j.cancelling;
       const pc = Math.max(0, Math.min(100, Number.isFinite(j.percent) ? j.percent : 0));
       const sys = j.system_status ? ` · Konsole: ${esc(pkiSysWord(j.system_status))}` : "";
       const remain = j.remain_s > 0 && j.remain_s < 30 * 86400 && pc < 100 ? " · noch etwa " + esc(ptDur(j.remain_s)) : "";
       const stale = pk.ipollFail >= 3 ? `<p class="cp-warn">Die Seite erreicht die App gerade nicht. Die Anzeige kann veraltet sein; die Installation läuft auf der Konsole weiter.</p>` : "";
-      body = `<p class="cp-num"><b>${esc(j.cancelling ? "Wird abgebrochen …" : j.phase)}</b> · ${esc(String(Math.round(pc)))} %</p>
+      body = j.direct && !(j.bytes_done > 0)
+        ? `<p class="cp-num"><b>${esc(j.cancelling ? "Wird abgebrochen …" : j.phase)}</b></p>
+        <p class="muted cp-cur">${esc("Den Fortschritt zeigen die Benachrichtigungen der PS5.")}${j.elapsed_s > 0 ? " · " + esc("seit " + ptDur(j.elapsed_s)) : ""}</p>${stale}${note}`
+        : `<p class="cp-num"><b>${esc(j.cancelling ? "Wird abgebrochen …" : j.phase)}</b> · ${esc(String(Math.round(pc)))} %</p>
         <div class="cp-bar" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><div style="width:${pc}%"></div></div>
         <p class="muted cp-cur">${esc(bytes(j.bytes_done))} von ${esc(bytes(j.bytes_total))}${sys}${j.attempt > 1 ? ` · Versuch ${esc(String(j.attempt))}` : ""}${j.elapsed_s > 0 ? " · seit " + esc(ptDur(j.elapsed_s)) : ""}${remain}</p>${stale}${note}`;
       cancel.textContent = j.cancelling ? "Wird abgebrochen …" : "Abbrechen";
@@ -13677,6 +13718,7 @@
     } else {
       cancel.textContent = "Ausblenden";
       cancel.disabled = false;
+      cancel.hidden = false;
       if (j.state === "done" && j.verified) {
         txt("#pk-inst-title", "Paket installiert");
         body = `<p class="cp-ok">Die Konsole hat „${esc(j.name)}“ installiert${j.elapsed_s > 0 ? " (" + esc(ptDur(j.elapsed_s)) + ")" : ""}.</p>${note}`;
@@ -13781,6 +13823,11 @@
   const pqProgressHtml = (d) => {
     const j = pk.ijob;
     if (!j || !j.active || j.seq !== d.job_seq) return `<div class="pq-prog"><p class="muted cp-cur">Wird vorbereitet …</p></div>`;
+    /* ohne Netzwerkverbindung liest die Konsole das Paket selbst: Zahlen nur, wenn sie welche nennt (pkginstall.c, 30.11.2026) */
+    if (j.direct && !(j.bytes_done > 0))
+      return `<div class="pq-prog"><p class="cp-num"><b>${esc(d.cancelling ? "Wird abgebrochen …" : j.phase)}</b></p>
+        <p class="muted cp-cur">${esc("Den Fortschritt zeigen die Benachrichtigungen der PS5.")}${j.elapsed_s > 0 ? " · " + esc("seit " + ptDur(j.elapsed_s)) : ""}</p>
+        ${j.note ? `<p class="cp-warn">${esc(j.note)}</p>` : ""}</div>`;
     const pc = Math.max(0, Math.min(100, Number.isFinite(j.percent) ? j.percent : 0));
     const rate = j.elapsed_s > 3 ? j.bytes_sent / j.elapsed_s : 0;
     const remain = j.remain_s > 0 && j.remain_s < 30 * 86400 && pc < 100 ? " · noch etwa " + ptDur(j.remain_s) : "";
@@ -14178,43 +14225,87 @@
      geht er zurück zu dem, was ihn vorher hatte. Escape (am PS5-Browser die Kreis-Taste) schließt es über sein „×“.
      Solange es offen ist, bleibt der Fokus darin: Mit dem Steuerkreuz landete man sonst hinter dem Fenster und löste
      unsichtbare Knöpfe aus. */
+  const OV_BOX = ".cp-dialog, .gm-overlay-box";
   const openOverlay = () => {
-    const all = $$(".gm-overlay").filter((o) => !o.hidden && o.isConnected && o.querySelector(".cp-dialog"));
+    const all = $$(".gm-overlay").filter((o) => !o.hidden && o.isConnected && o.querySelector(OV_BOX));
     return all.length ? all[all.length - 1] : null;
   };
   const FOCUSABLE = "button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
   const ovFocusFirst = (o) => {
-    const box = o.querySelector(".cp-dialog") || o;
+    const box = o.querySelector(OV_BOX) || o;
     const items = Array.from(box.querySelectorAll(FOCUSABLE)).filter((x) => x.offsetParent !== null);
     const first = items.find((x) => !x.classList.contains("cp-x")) || items[0];
-    if (first) { try { first.focus({ preventScroll: true }); } catch { first.focus(); } }
+    if (!first) return;
+    first.__autoX = first.classList.contains("cp-x");   /* nur „×“, weil der Inhalt noch lädt: kommt er, geht der Fokus hinein */
+    try { first.focus({ preventScroll: true }); } catch { first.focus(); }
   };
+  /* Auch ein Fenster, das beim Schließen aus der Seite genommen wird (Kopieren, Konvertieren, Verschieben), gibt den Fokus an den
+     zurück, der es geöffnet hat: gemerkt in ovOpen, denn $$(".gm-overlay") findet es danach nicht mehr (Prüfung 30.11.2026). */
+  const ovOpen = new Set();
   const ovWatch = new MutationObserver(() => {
-    $$(".gm-overlay").forEach((o) => {
-      if (!o.querySelector(".cp-dialog")) return;
+    new Set([...$$(".gm-overlay"), ...ovOpen]).forEach((o) => {
+      if (!o.querySelector(OV_BOX)) return;
       const open = !o.hidden && o.isConnected;
       if (open && !o.__open) {
         o.__open = true;
+        ovOpen.add(o);
         o.__opener = document.activeElement;
         setTimeout(() => { if (!o.hidden && !o.contains(document.activeElement)) ovFocusFirst(o); }, 0);
       } else if (!open && o.__open) {
         o.__open = false;
+        ovOpen.delete(o);
         const back = o.__opener;
         o.__opener = null;
         if (back && back.isConnected && back.offsetParent !== null) { try { back.focus({ preventScroll: true }); } catch { back.focus(); } }
       }
     });
   });
+  /* Schreibt ein Fenster seinen Inhalt neu (Kopieren, Konvertieren, Verschieben bei jeder Wahl), ging der Fokus mit dem alten
+     Knoten verloren: Er lag auf der Seite, und Tab begann wieder oben. Gemerkt wird, was ihn zuletzt hatte (seine Kennung oder
+     seine data-Merkmale), und danach bekommt das gleiche Element ihn wieder, sonst das erste (Prüfung 30.11.2026). */
+  const focusKey = (el) => {
+    if (!el || !el.tagName || !window.CSS || !CSS.escape) return "";
+    if (el.id) return `#${CSS.escape(el.id)}`;
+    const attrs = [...el.attributes].filter((a) => a.name.startsWith("data-") || a.name === "name" ||
+      (a.name === "value" && (el.type === "radio" || el.type === "checkbox")));
+    return attrs.length ? el.tagName.toLowerCase() + attrs.map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join("") : "";
+  };
+  document.addEventListener("focusin", (e) => {
+    const o = e.target && e.target.closest ? e.target.closest(".gm-overlay") : null;
+    if (o) o.__lastKey = focusKey(e.target);
+  });
+  const ovKeepFocus = new MutationObserver(() => {
+    const o = openOverlay();
+    if (!o) return;
+    const a = document.activeElement;
+    if (a && a !== document.body && o.contains(a)) {
+      if (a.__autoX && a.classList.contains("cp-x")) {
+        const box = o.querySelector(OV_BOX) || o;
+        if ([...box.querySelectorAll(FOCUSABLE)].some((x) => !x.classList.contains("cp-x") && x.offsetParent !== null)) { a.__autoX = false; ovFocusFirst(o); }
+      }
+      return;
+    }
+    if (a && a !== document.body) return;               /* der Fokus ist mit Absicht woanders */
+    let t = null;
+    if (o.__lastKey) { try { t = o.querySelector(o.__lastKey); } catch { t = null; } }
+    if (t && t.offsetParent !== null && !t.disabled) { try { t.focus({ preventScroll: true }); } catch { t.focus(); } }
+    else ovFocusFirst(o);
+  });
   ovWatch.observe(document.body, { childList: true, subtree: false, attributes: true, attributeFilter: ["hidden"], attributeOldValue: false });
   /* die Fenster hängen direkt an body; ihr hidden-Attribut wird an ihnen selbst gesetzt */
-  const ovAttach = () => $$(".gm-overlay").forEach((o) => { if (!o.__watched) { o.__watched = true; ovWatch.observe(o, { attributes: true, attributeFilter: ["hidden"] }); } });
+  const ovAttach = () => $$(".gm-overlay").forEach((o) => {
+    if (o.__watched) return;
+    o.__watched = true;
+    ovWatch.observe(o, { attributes: true, attributeFilter: ["hidden"] });
+    ovKeepFocus.observe(o, { childList: true, subtree: true });
+  });
   new MutationObserver(ovAttach).observe(document.body, { childList: true });
   ovAttach();
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     const o = openOverlay();
     if (!o) return;
-    const x = o.querySelector(".cp-x");
+    const x = o.querySelector(".cp-x") || o.querySelector("[data-ov-close]");
     if (x) { e.preventDefault(); x.click(); }
   });
   document.addEventListener("focusin", (e) => {

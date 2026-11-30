@@ -413,7 +413,7 @@ entpacken) und wenn sich das nicht prüfen lässt; für **ffpfsc** gibt es die W
 ### Debug-FPKG mit Dump Forge
 
 Das Format **FPKG (Debug-.pkg)** schreibt **Dump Forge** (quer3q, GPL-3.0-or-later), ein eigenes PS5-Programm, das in der App steckt
-(Fassung 0.6.0, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
+(Fassung 0.6.1, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
 prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schritte und beendet es danach.
 
 - **Stufen:** **Schnell** (Kraken, empfohlen), **Ausgewogen** und **Kleinste** (rund 2,6 % kleiner, aber etwa 6- bzw.
@@ -971,8 +971,12 @@ Gelb warnt, „Jetzt installieren“ geht nur ohne Rot.
 
 **Wie das Paket zur Konsole kommt.** Die App öffnet für diese eine Installation einen Server nur auf der Konsole selbst
 (`127.0.0.1:18851`), der genau diese Datei unter einem einmaligen Namen liefert (Bereichsanfragen, bis 16 zugleich; geteilte
-Pakete als eine Datei, ohne Zusammensetzen). **Die Konsole muss mit einem Netzwerk verbunden sein** (LAN oder WLAN, kein
-Internet nötig); sonst meldet sie `0x80B21121`.
+Pakete als eine Datei, ohne Zusammensetzen). Von dieser Adresse liest die Konsole nur, wenn sie mit einem Netzwerk verbunden ist
+(LAN oder WLAN, kein Internet nötig). **Ohne Netzwerkverbindung** (seit 30.11.2026, wie ps5-pkg-manager 1.4.1) bekommt der
+Installer bei einem Paket, das eine ganze Datei auf einem Laufwerk ist, ihren Pfad: Die Konsole liest sie selbst, zeigt den Fortschritt
+nur in ihren Benachrichtigungen, und abbrechen lässt es sich in der App nicht (ein Stopp der Warteschlange beendet nur das Beobachten).
+Fertig ist es, wenn die Konsole es meldet oder das Ergebnis in ihrer Liste steht; nach 30 Minuten plus einer Minute je GB beobachtet
+die App nicht mehr. Geteilte Pakete und Pakete aus dem Browser brauchen weiter ein Netzwerk; sonst meldet die Konsole `0x80B21121`.
 
 **Das Hilfsprogramm.** Den Aufruf in die Systembibliothek macht ein kleines eingebautes Programm (`ps5cc-inst.elf`, über den
 Payload-Lader, Port 9021, verbunden über `127.0.0.1:18853` mit einem Kennwort je Start). Hängt oder stirbt es, bleibt die App

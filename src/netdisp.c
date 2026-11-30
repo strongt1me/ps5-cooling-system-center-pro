@@ -198,6 +198,30 @@ resolve(void) {
 }
 
 
+#ifndef PS5TM_HOST_TEST
+static void
+net_init_once(void) {
+  if(sceNetCtlInit) sceNetCtlInit();
+}
+#endif
+
+/* Whether the console is connected to a network (sceNetCtlGetState: 3, an address obtained): 1 yes, 0 no, -1 not known. Asked by the
+   package installation: without a network the system installer does not read a package from http://127.0.0.1 (ps5-pkg-manager 1.4.1,
+   itsPLK), and the package goes to it by its path instead. Its own once: the system pass may not have resolved anything yet. */
+int
+ps5tm_net_connected(void) {
+#ifdef PS5TM_HOST_TEST
+  return -1;
+#else
+  if(!sceNetCtlGetState) return -1;
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  pthread_once(&once, net_init_once);
+  int state = -1;
+  if(sceNetCtlGetState(&state) != 0) return -1;
+  return state == 3 ? 1 : 0;
+#endif
+}
+
 static void
 read_network(ps5tm_sysinfo_t *info) {
   /* The step-by-step diagnostic that lived here was removed once it had done
@@ -280,9 +304,22 @@ read_network(ps5tm_sysinfo_t *info) {
    is not documented well enough to trust. */
 /* The resolution is read at most every DISPLAY_EVERY_MS and carried in between: each read opens and closes a video-out handle, and the display
    driver wrote a line under our pid into the kernel log for it, every 5 s of the system pass (live check 30.11.2026, "[dce-ft:1013 ERR]"). */
-#define DISPLAY_EVERY_MS (5ull * 60 * 1000)
-static uint64_t g_disp_ms;
+#define DISPLAY_EVERY_MS  (5ull * 60 * 1000)
+#define DISPLAY_RETRY_MS  (30ull * 1000)              /* after a read that gave nothing (HDMI still settling): again soon, then less often */
+static uint64_t g_disp_due;                           /* when the next read is due (0: at the next pass) */
+static int      g_disp_fails;                         /* reads in a row that gave nothing: the wait doubles, up to DISPLAY_EVERY_MS */
 static int      g_disp_w, g_disp_h;
+
+/* Caller holds g_mon_lock. A read that gave nothing: the next one after 30 s, 60 s, 2 min, 4 min, then every 5 min. Without a picture (the TV
+   off, or switched to the other console) the open fails every time, and each try writes "[dce-ft:1013 ERR]" under our pid (live check
+   30.11.2026: 454 of 1000 kernel-log lines). */
+static void
+display_failed_locked(uint64_t now) {
+  uint64_t wait = DISPLAY_RETRY_MS << (g_disp_fails < 4 ? g_disp_fails : 4);
+  if(wait > DISPLAY_EVERY_MS) wait = DISPLAY_EVERY_MS;
+  g_disp_fails++;
+  g_disp_due = now + wait;
+}
 
 static void
 read_display(ps5tm_sysinfo_t *info) {
@@ -290,18 +327,28 @@ read_display(ps5tm_sysinfo_t *info) {
 
   pthread_mutex_lock(&g_mon_lock);
   const uint64_t now = ps5tm_mono_ms();
-  const int fresh = g_disp_ms && now - g_disp_ms < DISPLAY_EVERY_MS && !(p_vo_mon && !g_mon_name[0] && g_mon_tries < MON_TRIES_MAX);
+  /* not tied to the monitor's name: without a picture the name is never read, and every pass opened the output again (live check 30.11.2026) */
+  const int fresh = g_disp_due && now < g_disp_due;
   if(fresh && g_disp_w > 0) {
     info->tv_width            = g_disp_w;
     info->tv_height           = g_disp_h;
     info->tv_resolution_valid = 1;
   }
-  if(!fresh) g_disp_ms = now;
+  /* the display's name too: the pass clears info each time, and the name was shown only once in 5 minutes (review 30.11.2026) */
+  if(fresh && g_mon_name[0]) snprintf(info->tv_name, sizeof(info->tv_name), "%s", g_mon_name);
+  /* the next read: in DISPLAY_EVERY_MS, or as display_failed_locked says when this one gives nothing (below) */
+  if(!fresh) g_disp_due = now + DISPLAY_EVERY_MS;
   pthread_mutex_unlock(&g_mon_lock);
   if(fresh) return;
 
   int handle = p_vo_open(0xFF, 0, 0, NULL);
-  if(handle < 0) return;
+  if(handle < 0) {
+    pthread_mutex_lock(&g_mon_lock);
+    display_failed_locked(now);
+    if(g_mon_name[0]) snprintf(info->tv_name, sizeof(info->tv_name), "%s", g_mon_name);
+    pthread_mutex_unlock(&g_mon_lock);
+    return;
+  }
 
   if(p_vo_res) {
     uint32_t st[16];
@@ -317,6 +364,10 @@ read_display(ps5tm_sysinfo_t *info) {
       pthread_mutex_unlock(&g_mon_lock);
     }
   }
+  pthread_mutex_lock(&g_mon_lock);
+  if(!info->tv_resolution_valid) display_failed_locked(now);   /* nothing read: again soon, then less often */
+  else g_disp_fails = 0;
+  pthread_mutex_unlock(&g_mon_lock);
 
   /* The monitor's EDID (tvname.h): the name of the display is in it. No EDID header, no name: nothing is reported rather than mojibake. The serial
      number of the display is in the EDID and is never written to the log. */

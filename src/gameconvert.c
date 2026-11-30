@@ -124,6 +124,7 @@ typedef struct {
   char     sums[320];         /* the checksum file, once written          */
   int      quick;             /* the check afterwards is the quick one (structure and a sample; no checksum file) */
   char     note[520];         /* something that did not stop the job      */
+  unsigned skip_special;      /* links or special files the image left out: the original stays ("Original danach" does not run) */
   uint64_t started_ms, finished_ms;
   uint64_t window_ms, window_bytes;
   double   rate;
@@ -161,6 +162,7 @@ typedef struct {
   char overlay[256];          /* the folder of our own files among them, removed when the job is over */
   int  ndlc;                  /* format FPKG: the DLC that get a package of their own after the game's (Dump Forge 0.6.1), 0 = none */
   char dlc[PS5TM_CVDLC_MAX][PS5TM_DLC_ID_LEN + 1];
+  unsigned plan_skip_special; /* links or special files the plan found in the folder (0 = none, or no plan at hand): the original stays */
 } cv_args_t;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -936,10 +938,18 @@ cv_thread(void *arg) {
   const int late_cancel = st == CV_DONE && __atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE);
   /* DLC packages that failed or were cancelled: the original stays, its DLC folders are what another try needs (audit 30.11.2026) */
   const int dlc_short = st == CV_DONE && (g_job.dlc_state == 3 || g_job.dlc_state == 4);
+  /* links or special files that the image left out exist only in the original: it stays, whatever "Original danach" says (audit 30.11.2026,
+     D6a); system files (desktop.ini, thumbs.db, ._*) are no part of a game and do not count */
+  const int skip_keep = st == CV_DONE && g_job.skip_special > 0;
   if(late_cancel && g_job.dlc_state == 4)
     snprintf(g_job.note, sizeof(g_job.note), "DLC-Pakete abgebrochen; das Paket des Spiels ist fertig. Das Original bleibt liegen.");
   else if(late_cancel) snprintf(g_job.note, sizeof(g_job.note), "Abbrechen kam zu spät: Das Ergebnis war schon fertig. Das Original bleibt liegen.");
   else if(dlc_short) snprintf(g_job.note, sizeof(g_job.note), "Nicht alle DLC-Pakete wurden gebaut: Das Original bleibt liegen.");
+  if(skip_keep && !late_cancel && !dlc_short) {
+    size_t nn = strlen(g_job.note);
+    if(nn) { snprintf(g_job.note + nn, sizeof(g_job.note) - nn, " · "); nn = strlen(g_job.note); }   /* the sentence on its own: the dictionaries look it up whole */
+    snprintf(g_job.note + nn, sizeof(g_job.note) - nn, "Die ausgelassenen Verknüpfungen gibt es nur im Original: Es bleibt liegen.");
+  }
   const uint64_t began = g_job.started_ms;
   snprintf(title, sizeof(title), "%s", g_job.title_id);
   snprintf(target, sizeof(target), "%s", g_job.target);
@@ -957,8 +967,9 @@ cv_thread(void *arg) {
   /* "Original danach" (origafter.c): still before the place is given up below, so that the next entry of the queue cannot start in between */
   if(late_cancel) PS5TM_INFO("game_convert_late_cancel", "Konvertieren von %s: Abbrechen kam, als das Ergebnis schon fertig war; „Original danach“ läuft nicht.", title);
   else if(dlc_short) PS5TM_INFO("game_convert_dlc_keep_orig", "Konvertieren von %s: Nicht alle DLC-Pakete wurden gebaut; „Original danach“ läuft nicht.", title);
+  else if(skip_keep) PS5TM_INFO("game_convert_skip_keep_orig", "Konvertieren von %s: Verknüpfungen fehlen im Abbild; „Original danach“ läuft nicht.", title);
   if(st == CV_DONE || st == CV_FAILED || st == CV_CANCELLED)
-    ps5tm_orig_job_done("convert", title, st == CV_DONE && !late_cancel && !dlc_short ? (quick ? 2 : 1) : 0, target, began);   /* 2: ended well, but the result was only spot-checked ("Schnell") */
+    ps5tm_orig_job_done("convert", title, st == CV_DONE && !late_cancel && !dlc_short && !skip_keep ? (quick ? 2 : 1) : 0, target, began);   /* 2: ended well, but the result was only spot-checked ("Schnell") */
   pthread_mutex_lock(&g_lock);
   g_thread_live = 0;                                 /* only now may the next job (the queue's, a page's) take the place */
   pthread_mutex_unlock(&g_lock);
@@ -1181,7 +1192,14 @@ static void *
 cv_run(void *arg) {
   cv_args_t a = *(cv_args_t *)arg;
   free(arg);
-  if(is_fpkg_op(a.op) || a.pack.kind) return cv_run_dumpforge(&a);
+  if(is_fpkg_op(a.op) || a.pack.kind) {
+    /* Dump Forge writes it: what the plan found that an image leaves out (links, special files) keeps the original, as the check said
+       (review 30.11.2026, second round: only the app's own writer set it, and "Original danach" deleted the original) */
+    pthread_mutex_lock(&g_lock);
+    g_job.skip_special = a.plan_skip_special;
+    pthread_mutex_unlock(&g_lock);
+    return cv_run_dumpforge(&a);
+  }
 
   char part[PATH_MAX], err[640] = "";
   snprintf(part, sizeof(part), "%s" PART_SUFFIX, a.target);
@@ -1368,6 +1386,7 @@ cv_run(void *arg) {
     snprintf(g_job.note, sizeof(g_job.note), "%u Programmdateien waren nicht signiert (einfache ELF-Dateien, die die Konsole nicht startet) und stehen im Abbild als FSELF.", signed_n);
   else if(refused_n)
     snprintf(g_job.note, sizeof(g_job.note), "%u Programmdateien sind nicht signiert und ließen sich nicht signieren; sie blieben, wie sie sind.", refused_n);
+  g_job.skip_special = skip_special;
   if(skip_special || skip_system) {          /* what is not in the image says so, next to the other notes */
     char sn[300];
     skip_note(sn, sizeof(sn), skip_special, skip_system, skip_eg);
@@ -1977,7 +1996,7 @@ dlc_ini_cb(const char *name, int is_dir, void *ctx) {
 /* The bytes of the files under top (links not followed, at most DLC_WALK_MAX entries); *files counts them. A list of folders on the
    heap, not recursion: this runs on the thread of a page request. */
 static uint64_t
-dlc_walk(const char *top, unsigned *files) {
+dlc_walk(const char *top, unsigned *files, int first_only) {
   size_t cap = 32, n = 0, at = 0;
   unsigned budget = DLC_WALK_MAX;
   char **q = malloc(cap * sizeof(*q));
@@ -1996,7 +2015,11 @@ dlc_walk(const char *top, unsigned *files) {
       if(snprintf(p, PATH_MAX, "%s/%s", dir, de->d_name) >= PATH_MAX) continue;
       struct stat st;
       if(lstat(p, &st) != 0) continue;
-      if(S_ISREG(st.st_mode)) { sum += (uint64_t)st.st_size; (*files)++; }
+      if(S_ISREG(st.st_mode)) {
+        sum += (uint64_t)st.st_size;
+        (*files)++;
+        if(first_only) budget = 0;                       /* whether there is a file at all: the first one says it */
+      }
       else if(S_ISDIR(st.st_mode)) {
         if(n == cap) {
           char **g = realloc(q, cap * 2 * sizeof(*q));
@@ -2018,7 +2041,7 @@ dlc_walk(const char *top, unsigned *files) {
 /* The bytes of the DLC data folders in an image: one walk over its tree (at most DLC_IMG_WALK_MAX entries, past that the sums are what
    was seen). */
 #define DLC_IMG_WALK_MAX 2000000u
-typedef struct { int n; const char *folder[PS5TM_DLC_MAX]; uint64_t bytes[PS5TM_DLC_MAX]; unsigned files[PS5TM_DLC_MAX]; unsigned seen; } dlc_img_t;
+typedef struct { int n, first_only; const char *folder[PS5TM_DLC_MAX]; uint64_t bytes[PS5TM_DLC_MAX]; unsigned files[PS5TM_DLC_MAX]; unsigned seen; } dlc_img_t;
 
 static int
 dlc_img_cb(const imgr_entry_t *e, void *ctx) {
@@ -2028,6 +2051,10 @@ dlc_img_cb(const imgr_entry_t *e, void *ctx) {
   for(int i = 0; i < x->n; i++) {
     const size_t fl = x->folder[i] ? strlen(x->folder[i]) : 0;   /* with regard to case, as Dump Forge's data_folder (review 30.11.2026) */
     if(fl && !strncmp(e->path + 1, x->folder[i], fl) && e->path[1 + fl] == '/') { x->bytes[i] += e->size; x->files[i]++; }
+  }
+  if(x->first_only) {                                  /* every folder asked for has a file: enough */
+    for(int i = 0; i < x->n; i++) if(x->folder[i] && !x->files[i]) return 0;
+    return 1;
   }
   return 0;
 }
@@ -2124,7 +2151,7 @@ dlc_list_run(const char *source, int folder, cv_dlc_t *out, int max, int look) {
       unsigned files = 0;
       if(snprintf(p, sizeof(p), "%s/%s", source, e[i].folder) >= (int)sizeof(p)) continue;
       if(!exact_case_dir(source, e[i].folder)) continue;      /* another case: Dump Forge sees no data there */
-      out[i].bytes = dlc_walk(p, &files);
+      out[i].bytes = dlc_walk(p, &files, look == 2);
       out[i].data = files > 0;
     }
   }
@@ -2135,6 +2162,7 @@ dlc_list_run(const char *source, int folder, cv_dlc_t *out, int max, int look) {
   dlc_img_t *x = r && any_folder ? calloc(1, sizeof(*x)) : NULL;
   if(x) {
     x->n = n;
+    x->first_only = look == 2;
     for(int i = 0; i < n; i++) x->folder[i] = e[i].folder[0] ? e[i].folder : NULL;
     imgr_walk2(r, dlc_img_cb, x, NULL);
     for(int i = 0; i < n; i++) {
@@ -2352,6 +2380,7 @@ plan_body(const char *title_id, char *err, size_t err_len) {
     }
   }
 
+  const int df_old = ndlc ? dlc_df_old() : 0;          /* asked once: the cache and the page say the same (review 30.11.2026) */
   char stem[200];
   stem_of(source, folder, stem, sizeof(stem));
   ps5tm_gamestate_t gs;
@@ -2404,7 +2433,6 @@ plan_body(const char *title_id, char *err, size_t err_len) {
     pcs->unpack = fpkg_unpack;
     pcs->unpack_bytes = fpkg_unpack_bytes;
     pcs->ndlc = ndlc;
-    const int df_old = ndlc ? dlc_df_old() : 0;
     for(int i = 0; i < ndlc; i++) {
       snprintf(pcs->dlc_id[i], sizeof(pcs->dlc_id[i]), "%s", dlc[i].e.content_id);
       pcs->dlc_bytes[i] = dlc[i].bytes;
@@ -2431,7 +2459,6 @@ plan_body(const char *title_id, char *err, size_t err_len) {
   if(folder && pack_why[0]) cJSON_AddStringToObject(root, "pack_error", pack_why);
   if(ndlc) {                                                                     /* the dialog lists them under the format FPKG; none is chosen at first */
     cJSON *da = cJSON_AddArrayToObject(root, "dlc");
-    const int df_old = dlc_df_old();
     for(int i = 0; i < ndlc; i++) {
       cJSON *o = cJSON_CreateObject();
       cJSON_AddStringToObject(o, "content_id", dlc[i].e.content_id);
@@ -2682,11 +2709,11 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
     } else if(unknown >= 0) {
       chk_add(arr, "dlc", "error", "Öffne das Fenster neu: Die Liste der DLC hat sich geändert.", "Das DLC %s steht nicht in der dlc_emu.ini des Spiels.", dlc->id[unknown]);
       errors++;
-    } else if(blocked >= 0) {
-      chk_add(arr, "dlc", "error", "Nimm den Haken bei diesem DLC heraus.", "%s (%s)", "Dump Forge 0.6.1 baut ein DLC nur mit Lizenz bei diesem Spiel nicht: Es packt das Symbolbild des Spiels mit ein und verwirft das Paket bei seiner eigenen Prüfung.", dlc->id[blocked]);
-      errors++;
     } else if(ps5tm_dumpforge_older_than("0.6.1", 1, dfv, sizeof(dfv))) {   /* as the start refuses it (review 30.11.2026: the queue took it, then it failed) */
       chk_add(arr, "dlc", "error", "Dump Forge 0.6.1 oder neuer laden, oder die Haken bei den DLC herausnehmen.", "Dump Forge %s baut noch keine eigenen DLC-Pakete.", dfv);
+      errors++;
+    } else if(blocked >= 0) {
+      chk_add(arr, "dlc", "error", "Nimm den Haken bei diesem DLC heraus.", "%s (%s)", "Dump Forge 0.6.1 baut ein DLC nur mit Lizenz bei diesem Spiel nicht: Es packt das Symbolbild des Spiels mit ein und verwirft das Paket bei seiner eigenen Prüfung.", dlc->id[blocked]);
       errors++;
     } else {
       chk_add(arr, "dlc", "ok", "Ein Paket, das es dort schon gibt, bleibt und wird nicht neu gebaut.",
@@ -2700,7 +2727,8 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
   if(pc.skip_special || pc.skip_system) {
     char sn[300];
     skip_note(sn, sizeof(sn), pc.skip_special, pc.skip_system, pc.skip_eg);
-    chk_add(arr, "skipped", "warn", "Die Abbilder nehmen nur Ordner und gewöhnliche Dateien auf.", "%s", sn);
+    chk_add(arr, "skipped", "warn", pc.skip_special ? "Die Abbilder nehmen nur Ordner und gewöhnliche Dateien auf. Das Original bleibt danach liegen, auch wenn „Original danach“ etwas anderes sagt."
+                                                    : "Die Abbilder nehmen nur Ordner und gewöhnliche Dateien auf.", "%s", sn);
   }
   if(pc.max_name > 240 || pc.max_path > 800)
     chk_add(arr, "names", "warn", "exFAT erlaubt 255 Zeichen je Name und diese App 1024 Bytes je Pfad.",
@@ -2835,12 +2863,14 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
         errors++;
       }
       /* a DLC package and FAT32, by the rule of the game's package: compressed (a level), a warning; stored (fpkg-raw), it holds the data and
-         the package's own blocks, an error (review 30.11.2026) */
-      if(!strcmp(fs, "msdosfs") && dlc_max > FAT32_MAX_FILE && strcmp(op, "fpkg-raw")) {
+         the package's own blocks, an error (review 30.11.2026); the same limit for both, the package's own blocks counted (1 MiB), so that a DLC just
+         under 4 GB is not refused where a compressed one only warns (review 30.11.2026, second round) */
+      const int dlc_fat32 = !strcmp(fs, "msdosfs") && dlc_max + (1ull << 20) > FAT32_MAX_FILE;
+      if(dlc_fat32 && strcmp(op, "fpkg-raw")) {
         chk_add(arr, "fat32_dlc", "warn", "Wähle ein Laufwerk mit exFAT, wenn ein DLC-Paket über 4 GB wird.",
                 "Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf. Ein gewähltes DLC hat %s Daten; wie klein sein Paket wird, weiß erst Dump Forge.",
                 size_text(dlc_max, b1, sizeof(b1)));
-      } else if(!strcmp(fs, "msdosfs") && dlc_max + (1ull << 20) > FAT32_MAX_FILE) {
+      } else if(dlc_fat32) {
         chk_add(arr, "fat32_dlc", "error", "Wähle ein Laufwerk mit exFAT oder nimm den Haken bei diesem DLC heraus.",
                 "Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf. Ein gewähltes DLC hat %s Daten.", size_text(dlc_max, b1, sizeof(b1)));
         errors++;
@@ -2998,6 +3028,17 @@ plan_raw_for(const char *title_id, const char *op, uint64_t *payload) {
   return v;
 }
 
+/* The links or special files the plan found in the game's folder (0: none, or no plan at hand). */
+static unsigned
+plan_skip_for(const char *title_id) {
+  unsigned v = 0;
+  pthread_mutex_lock(&g_pc_lock);
+  for(int i = 0; i < PLAN_SLOTS; i++)
+    if(g_pc[i].valid && !strcmp(g_pc[i].title_id, title_id)) { v = g_pc[i].skip_special; break; }
+  pthread_mutex_unlock(&g_pc_lock);
+  return v;
+}
+
 int
 ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, const char *mount,
                         const char *mode, int quick, const char *name_tpl, const ps5tm_cvpack_t *pack, const ps5tm_cvdlc_t *dlc, int qid,
@@ -3088,11 +3129,13 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     }
     cv_dlc_t *have = calloc(PS5TM_DLC_MAX, sizeof(*have));
     if(!have) { snprintf(err, err_len, "Kein Speicher."); return 500; }
+    /* the DLC folders are looked into only when a licence alone can be refused (Dump Forge 0.6.1 or older), and then only for a first file:
+       the start runs on a connection thread with the drive gate held (review 30.11.2026) */
+    const int df_old = dlc_df_old();
     int gate = ps5tm_drive_enter(source);
-    const int nh = gate == 0 ? -1 : dlc_list(source, is_dir(source), have, PS5TM_DLC_MAX, 1);
+    const int nh = gate == 0 ? -1 : dlc_list(source, is_dir(source), have, PS5TM_DLC_MAX, df_old ? 2 : 0);
     ps5tm_drive_leave(gate);
     int unknown = nh < 0 ? 0 : -1, blocked = -1;
-    const int df_old = nh > 0 ? dlc_df_old() : 0;
     for(int i = 0; i < dlc->n && unknown < 0; i++) {
       int found = 0;
       for(int m = 0; m < nh; m++)
@@ -3138,6 +3181,7 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
   a->unpack = unpack;
   a->pack = pk;
   a->pack_raw = pk.kind ? plan_raw_for(title_id, op, &a->pack_src) : 0;
+  a->plan_skip_special = a->folder ? plan_skip_for(title_id) : 0;
   if(dlc && want_fpkg) {
     a->ndlc = dlc->n > PS5TM_CVDLC_MAX ? PS5TM_CVDLC_MAX : dlc->n;
     for(int i = 0; i < a->ndlc; i++) snprintf(a->dlc[i], sizeof(a->dlc[i]), "%s", dlc->id[i]);
@@ -3284,6 +3328,7 @@ ps5tm_gameconvert_status(void) {
   if(j.note[0]) cJSON_AddStringToObject(root, "note", j.note);
   uint64_t end = j.finished_ms ? j.finished_ms : ps5tm_mono_ms();
   cJSON_AddNumberToObject(root, "elapsed_s", (double)((end - j.started_ms) / 1000));
+  cJSON_AddNumberToObject(root, "started_ms", (double)j.started_ms);   /* the monotonic clock: which "Original danach" entry is this job's (armed_ms) */
   if(j.qid) cJSON_AddNumberToObject(root, "queue_id", j.qid);
   /* The steps with the time each took (13.11.2026): "done", "now" (running), "stopped" (the job ended in it) or "todo". */
   {

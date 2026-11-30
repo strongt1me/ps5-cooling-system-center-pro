@@ -786,6 +786,13 @@ class SystemPage final : public Page
         out.push_back(header("KÜHLLEISTUNG ÜBER DIE ZEIT"));
         if (h.root == nullptr)
             out.push_back(row("Wird gelesen …", ""));
+        else if (!yes(h.root, "verdict_ready") && yes(h.root, "needs_risky"))
+        {
+            // without the risk telemetry there is no load, and without load no week counts
+            // (review 30.11.2026)
+            out.push_back(row("Stand", "sammelt nichts"));
+            out.push_back(row("Grund", "Risikotelemetrie ist aus"));
+        }
         else if (!yes(h.root, "verdict_ready"))
         {
             out.push_back(row("Stand", "noch zu wenig Daten"));
@@ -1036,9 +1043,15 @@ class SystemPage final : public Page
                 add(kRisky, n, "Leistung jetzt", fixed(num(rp, "live_w"), 1) + " W");
                 const cJSON *rail = nullptr;
                 cJSON_ArrayForEach(rail, get(rp, "rails"))
+                {
+                    // 0 V and 0 A: a rail this console does not measure (the Slim's GDDR6), not 0 W
+                    const bool none =
+                        num(rail, "w") == 0.0 && num(rail, "v") == 0.0 && num(rail, "a") == 0.0;
                     add(kRisky, n, "Schiene " + str(rail, "name"),
-                        fixed(num(rail, "w"), 1) + " W · " + fixed(num(rail, "v"), 2) + " V · " +
-                            fixed(num(rail, "a"), 1) + " A");
+                        none ? std::string("nicht gemessen")
+                             : fixed(num(rail, "w"), 1) + " W · " + fixed(num(rail, "v"), 2) +
+                                   " V · " + fixed(num(rail, "a"), 1) + " A");
+                }
             }
             const cJSON *th = nullptr;
             cJSON_ArrayForEach(th, get(rk.root, "top_threads"))

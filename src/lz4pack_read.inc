@@ -212,6 +212,22 @@ lzp_unpack(const char *dir, const char *destroot, lzp_stats_t *st, const lzp_ui_
   uint64_t total = 0;
   unsigned nfiles = 0;
   for(size_t i = 0; i < s.m.nf; i++) if(s.m.f[i].flags & FF_PACKED) { total += s.m.f[i].logical; nfiles++; }
+  /* A loose file under a packed name that is not the packed one (another size, or no regular file) would be replaced without a word: nothing is
+     written then (audit 30.11.2026, D6b). The same size is the file the packs were made of (lzc_keep_on_disk keeps some beside their pack). */
+  for(size_t id = 0; id < s.m.nf; id++) {
+    const frec_t *f = &s.m.f[id];
+    if(!(f->flags & FF_PACKED)) continue;
+    const char *rel = file_rel(&s, id);
+    char dst[PATH_MAX];
+    struct stat lst;
+    if(snprintf(dst, sizeof(dst), "%s/%s", destroot, rel) >= (int)sizeof(dst) || lstat(dst, &lst) != 0) continue;
+    if(!S_ISREG(lst.st_mode)) { say(err, en, "Im Spielordner liegt unter einem Namen aus den Paketen etwas anderes als eine Datei: %s. Entpacken unterbleibt, nichts wurde geändert.", rel); set_close(&s); return -1; }
+    if((uint64_t)lst.st_size != f->logical) {
+      say(err, en, "Im Spielordner liegt schon eine andere Datei unter einem Namen aus den Paketen: %s (lose %llu Bytes, im Paket %llu). Entpacken würde sie ersetzen; es unterbleibt, nichts wurde geändert.", rel, (unsigned long long)lst.st_size, (unsigned long long)f->logical);
+      set_close(&s);
+      return -1;
+    }
+  }
   ui_total(ui, total);
   ui_files(ui, 0, nfiles);
   ui_phase(ui, "Die Dateien werden aus den Paketen geschrieben");

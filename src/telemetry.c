@@ -258,7 +258,10 @@ update_clocks(uint64_t now) {
       for(int i = 0; i < PS5TM_MAX_CORES; i++)
         if(!plausible_mhz(mhz[i], 6000)) ok = 0;
       if(ok) {
-        memcpy(c.core_mhz, mhz, sizeof(c.core_mhz));
+        /* The call names the cores in the other order (live check on the Slim, 30.11.2026, the same moment: the console's own table
+           "800 800 800 800 3200 3200 3200 3200", this call "3200 3200 3200 3200 800 800 800 800"). The table agrees with the load: the
+           system's cores 4-7 (CPU mask 0xea00) were the busy ones on the home screen. So core i is the call's entry 7-i. */
+        for(int i = 0; i < PS5TM_MAX_CORES; i++) c.core_mhz[i] = mhz[PS5TM_MAX_CORES - 1 - i];
         c.cores_valid = 1;
       }
     }

@@ -334,6 +334,7 @@ pwrite_full(int fd, const void *buf, size_t n, off_t off) {
 
 static int
 mkdir_p(const char *path) {
+  if(!ps5tm_path_drive_present(path)) return ENXIO;          /* the drive is gone: its mount point stays as an empty folder of the system partition, nothing is made below it (audit 30.11.2026, D3) */
   char tmp[PATH_MAX];
   size_t n = strlen(path);
   if(n == 0 || n >= sizeof(tmp)) return ENAMETOOLONG;

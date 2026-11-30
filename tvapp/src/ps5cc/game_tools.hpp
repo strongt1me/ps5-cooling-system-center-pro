@@ -137,6 +137,10 @@ class GameTools
     std::string queue_json_;
     Job convert_job_;
     bool queue_open_ = false;
+    bool queue_back_ = false; // the queue was opened from the convert window: closing it goes back
+                              // there, the choice kept
+    std::uint64_t replan_ =
+        0; // the plan asked again after a new Dump Forge: only its DLC blocks are taken
     float queue_poll_ = 0.0f;
     ui::ListView queue_list_;
     std::string

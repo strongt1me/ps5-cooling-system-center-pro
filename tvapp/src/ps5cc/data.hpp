@@ -124,8 +124,10 @@ struct Job
     bool finished = false; // ended in this session: done, failed or cancelled
     std::string state;     // as the app says it ("scanning", "running", "done", ...)
     std::string id;        // the game's title id ("" when the app did not say); "Original danach"
-    std::string name;      // the game
-    std::string detail;    // where to, or what is being done
+    std::int64_t started_ms =
+        0;              // copy, convert: when it began (the console's monotonic clock; 0: not said)
+    std::string name;   // the game
+    std::string detail; // where to, or what is being done
     double done = 0.0;
     double total = 0.0; // 0: unknown
     std::string error;
@@ -205,6 +207,8 @@ struct HistoryEntry
     std::string title;
     std::string detail;
     std::string result; // done, failed, cancelled
+    std::string
+        error; // what went wrong; with "done" a part did not (a DLC package): shown as "teilweise"
     std::uint64_t bytes = 0;
 };
 
@@ -452,8 +456,9 @@ struct PackageInstall
     std::string note;
     double bytes_total = 0.0;
     double bytes_done = 0.0;
-    int percent = -1;  // -1 unknown
-    int remain_s = -1; // -1 unknown
+    int percent = -1;    // -1 unknown
+    int remain_s = -1;   // -1 unknown
+    bool direct = false; // no network: the console reads the package itself, no figures, no stop
 };
 
 struct PackageQueueItem

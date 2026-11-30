@@ -1197,6 +1197,24 @@ zsp_unpack(const char *dir, const char *destroot, lzp_stats_t *st, const lzp_ui_
   ui_phase(ui, "Der Index wird gelesen");
   if(zidx_load(dir, &x, err, en) != 0) return -1;
   if(records_check(&x, err, en) != 0) { zidx_free(&x); return -1; }
+  /* A loose file under a packed name that is not the packed one (another size, or no regular file) would be replaced without a word: nothing is
+     written then (audit 30.11.2026, D6b). The same size is the file the packs were made of (a file kept on the disk beside its pack). */
+  for(uint64_t i = 0; i < x.nf; i++) {
+    const uint8_t *r = x.files + FILE_REC * i;
+    const uint64_t size = g64(r, 8), poff = g32(r, 20), plen = g16(r, 24);
+    char rel[PATH_MAX], fin[2 * PATH_MAX + 8];
+    if(poff + plen > x.strings_len || plen >= sizeof(rel)) continue;              /* records_check passed: does not happen */
+    memcpy(rel, x.strings + poff, plen);
+    rel[plen] = 0;
+    struct stat lst;
+    if(snprintf(fin, sizeof(fin), "%s/%s", destroot, rel) >= (int)sizeof(fin) || lstat(fin, &lst) != 0) continue;
+    if(!S_ISREG(lst.st_mode)) { say(err, en, "Im Spielordner liegt unter einem Namen aus den Paketen etwas anderes als eine Datei: %s. Entpacken unterbleibt, nichts wurde geändert.", rel); zidx_free(&x); return -1; }
+    if((uint64_t)lst.st_size != size) {
+      say(err, en, "Im Spielordner liegt schon eine andere Datei unter einem Namen aus den Paketen: %s (lose %llu Bytes, im Paket %llu). Entpacken würde sie ersetzen; es unterbleibt, nichts wurde geändert.", rel, (unsigned long long)lst.st_size, (unsigned long long)size);
+      zidx_free(&x);
+      return -1;
+    }
+  }
   uctx_t u;
   memset(&u, 0, sizeof(u));
   u.dest = destroot;

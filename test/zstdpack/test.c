@@ -191,6 +191,29 @@ main(int argc, char **argv) {
     snprintf(b, sizeof(b), "%s/eboot.bin", dst);
     CHECK(!exists(b));                                          /* loose files are not in the packs */
   }
+  /* a loose file under a packed name that is not the packed one stops the unpack before anything is written (audit 30.11.2026, D6b); one of the
+     same size is the original the packs were made of and is replaced */
+  {
+    char d2[PATH_MAX], b[PATH_MAX], mv[PATH_MAX];
+    snprintf(d2, sizeof(d2), "%s/unpacked2", argv[1]);
+    mkdirs(d2);
+    make_file(d2, "data/text.txt", 7, 0);
+    snprintf(b, sizeof(b), "%s/data/text.txt", d2);
+    snprintf(mv, sizeof(mv), "%s/movie.mp4", d2);
+    struct stat before;
+    CHECK(stat(b, &before) == 0 && before.st_size == 7);
+    CHECK(zsp_unpack(root, d2, &vs, NULL, err, sizeof(err)) != 0 && strstr(err, "data/text.txt") != NULL);
+    struct stat after;
+    CHECK(stat(b, &after) == 0 && after.st_size == 7 && !exists(mv));   /* the loose file as it was, nothing else written */
+    char a[PATH_MAX];
+    snprintf(a, sizeof(a), "%s/data/text.txt", root);
+    struct stat orig;
+    CHECK(stat(a, &orig) == 0);
+    char cmd[3 * PATH_MAX];
+    snprintf(cmd, sizeof(cmd), "cp '%s' '%s'", a, b);
+    CHECK(system(cmd) == 0);
+    CHECK(zsp_unpack(root, d2, &vs, NULL, err, sizeof(err)) == 0 && same_file(a, b) && exists(mv));
+  }
 
   if(keep) {                                                    /* a packed game for another reader (the originals stay) */
     printf("%d checks, %d failed (kept: %s)\n", g_checks, g_fail, argv[1]);

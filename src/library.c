@@ -136,6 +136,7 @@ typedef struct {
   int      smp_can_unpack;
   int      ps4mount;            /* an installed package that PS4Mount serves from a USB drive (29.10.2026) */
   int      kraken_held;         /* Kraken Mount plays it from a folder or an image that ShadowMountPlus does not list (kraken_source, 28.11.2026) */
+  int      kraken_pkg;          /* nothing else known, and Kraken Mount plays it from a .pkg file (kraken_pkg_mark) */
 } lib_game_t;
 
 /* The folder checks read the USB drive; their result is kept per title and
@@ -591,6 +592,16 @@ kraken_own_lib(const char *nm, int dlc_ini) {
    not run): its source is Kraken Mount's live mount and its data the folder or the image file Kraken Mount names, not the mount.lnk ShadowMountPlus
    wrote once (Kraken Mount writes none). Without this, such an image game pointed at a dead /mnt/shadowmnt/... and was "not mounted", and copying
    or converting it had no source (review 28.11.2026). kr: a copy of Kraken Mount's list taken before the round. */
+/* A title with no folder, image or installed package of its own that Kraken Mount plays from a .pkg file: the pages say so instead of "not
+   known" or "unpack it into a folder" (audit 30.11.2026, L7). After detect_storage. */
+static void
+kraken_pkg_mark(lib_game_t *g, const ps5tm_kraken_game_t *kr, int n) {
+  g->kraken_pkg = 0;
+  if(!kr || n <= 0 || g->kraken_held || g->ps4mount || g->format[0]) return;
+  for(int i = 0; i < n; i++)
+    if(!strcmp(kr[i].title_id, g->title_id) && !kr[i].duplicate && strcmp(kr[i].kind, "folder")) { g->kraken_pkg = 1; return; }
+}
+
 static void
 kraken_source(lib_game_t *g, const ps5tm_kraken_game_t *kr, int n) {
   ps5tm_smp_game_t s;
@@ -1331,6 +1342,7 @@ refresh(void) {
     kraken_source(&list[i], krg, krn);                          /* before the mods: they are read from the live source */
     detect_mods(&list[i]);
     detect_storage(&list[i]);
+    kraken_pkg_mark(&list[i], krg, krn);
     kraken_cache_mods(&list[i]);                                /* after the storage: only for a game with no folder, image or package */
     ps5tm_drive_leave(gate);
   }
@@ -2260,6 +2272,7 @@ ps5tm_library_delete_info(const char *title_id, ps5tm_libdel_t *out) {
     snprintf(out->version, sizeof(out->version), "%s", g->version);
     out->smp = g->smp;
     out->size = g->size;
+    out->kraken_pkg = g->kraken_pkg;
     rc = 0;
     break;
   }

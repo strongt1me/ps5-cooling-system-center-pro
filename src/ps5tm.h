@@ -661,12 +661,17 @@ void ps5tm_sysinfo_refresh(void);
    stays in it for that long, and its mount point is then a plain folder on the small system partition (about 2 MB free). The file manager showed
    such a drive as "usb0 2 MB frei" (21.11.2026). The internal storage and a drive that is being ejected are not asked. */
 int  ps5tm_volume_mounted_now(const char *path);
+/* 1 when the drive the path lies on (/mnt/usbN, /mnt/extN) is mounted, or the path is on no such drive: asked before folders are made below a
+   drive's mount point, which a pulled stick leaves behind as an empty folder of the system partition. */
+int  ps5tm_path_drive_present(const char *path);
 /* Whether SoC channel 7 may be called the graphics side on this model. */
 int  ps5tm_sysinfo_gpu_channel_known(const ps5tm_sysinfo_t *info);
 
 /* Fills the network and display fields above. Separate because it talks to
    two further system libraries that the rest of sysinfo does not need. */
 void ps5tm_netdisp_fill(ps5tm_sysinfo_t *info);
+/* 1 connected to a network (an address obtained), 0 not, -1 not known (netdisp.c). */
+int  ps5tm_net_connected(void);
 
 
 /* ------------------------------------------------------------- game state */
@@ -772,7 +777,10 @@ typedef struct {
   char    version[16];
   int     smp;             /* ShadowMountPlus manages it */
   int64_t size;            /* bytes, -1 when not known */
+  int     kraken_pkg;      /* Kraken Mount plays it from a .pkg file (format and path then empty): nothing in it can be changed */
 } ps5tm_libdel_t;
+/* What the pages say for a game Kraken Mount plays from a .pkg file, where a folder or an image would be needed (audit 30.11.2026, L7). */
+#define PS5TM_KRAKEN_PKG_WHY "Kraken Mount spielt dieses Spiel aus einer .pkg-Datei: Darin lässt sich nichts ändern."
 /* 0 and *out filled for a title on the list. */
 int           ps5tm_library_delete_info(const char *title_id, ps5tm_libdel_t *out);
 /* What the title's own sce_sys/param.json says (library.c), read in an image or dump folder without unpacking: its real version
@@ -1622,6 +1630,8 @@ typedef struct {
 } ps5tm_process_t;
 
 unsigned ps5tm_procmgr_list(ps5tm_process_t *out, unsigned max);
+/* The name of a process as the payload list shows it (a payload's label, else the kernel's name); 0, or -1 when there is none. */
+int      ps5tm_procmgr_name_of(int pid, char *out, size_t n);
 /* The loader calls every payload it starts without a name of its own "payload.elf"; the ones this app starts (Kraken Mount, Dump Forge) are
    named in the list all the same. Before the send: the pids called "payload.elf" now (at most max). After a send that worked: the payload
    that appears next under that name is label (looked for on a thread of its own for up to 10 s; kept with its start time, so that a pid used
@@ -2457,6 +2467,9 @@ int  ps5tm_http_send_download(int fd, const char *path, const char *ctype,
                               const char *filename, uint64_t max_bytes);
 void ps5tm_http_send_error(int fd, int status, const char *code,
                            const char *message);
+/* Reads off (and drops) the rest of a refused body, `already` of `total` bytes taken: at most 64 MiB and 15 s. Called before an early
+   refusal of a raw upload, else the answer is lost in a connection reset. */
+void ps5tm_http_drain(int fd, size_t already, size_t total);
 /* Writes len bytes to a client as every answer does: at least 64 KiB in every 30 s, or -1 (a client that only trickles
    would hold its connection thread, and on an NTFS drive its reference, for ever; review 24.11.2026). 0 when all went out. */
 int  ps5tm_http_write_all(int fd, const void *buf, size_t len);

@@ -25,9 +25,11 @@
 #define HISTORY_SLOTS     1440            /* one day at one sample a minute */
 #define HISTORY_PERIOD_MS 60000
 #define HISTORY_FLUSH_MS  300000          /* rewrite the file every 5 min   */
+#define PS5TM_HISTORY_SANE_MS 1767225600000ull   /* 01.01.2026: a wall clock before it is not set yet */
 
 typedef struct {
   uint64_t t_ms;
+  uint64_t m_ms;                          /* the monotonic clock at the sample, for the samples of this run (0: read from the file) */
   int16_t  cpu_c, soc_c;
   int16_t  fan_pct;
   int16_t  target_c;
@@ -35,13 +37,16 @@ typedef struct {
 
 static sample_t       g_ring[HISTORY_SLOTS];
 static unsigned       g_count = 0, g_head = 0;
-static uint64_t       g_last_sample_ms = 0, g_last_flush_ms = 0;
+static uint64_t       g_last_sample_ms = 0, g_last_flush_ms = 0;   /* monotonic: a step of the clock does not move them */
+static int64_t        g_clock_off;                                 /* wall clock minus monotonic clock at the last sample */
+static int            g_clock_off_set;
 static int            g_dirty = 0;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* Peaks survive the ring: a spike that scrolled out is still worth knowing. */
 static int      g_peak_cpu = -1, g_peak_soc = -1, g_peak_fan = -1;
 static uint64_t g_peak_cpu_at = 0;
+static int      g_peak_this_run = 0;      /* the CPU peak was taken in this run (its time moves with a step of the clock) */
 
 
 static void
@@ -49,6 +54,35 @@ push(const sample_t *s) {
   g_ring[g_head] = *s;
   g_head = (g_head + 1) % HISTORY_SLOTS;
   if(g_count < HISTORY_SLOTS) g_count++;
+  g_dirty = 1;
+}
+
+static int
+cmp_sample_t(const void *a, const void *b) {
+  const sample_t *x = a, *y = b;
+  return x->t_ms < y->t_ms ? -1 : x->t_ms > y->t_ms;
+}
+
+/* The ring again in time order, oldest first (the slots from 0), after the clock stepped: this run's samples moved by `delta` (their wall time
+   is their monotonic time plus the clock's new offset), a sample from the file newer than `now` dropped (stamped by a clock that was wrong
+   then). Seen on the Slim on 30.11.2026: 64 samples a day ahead (the clock before the network set it), then the rest; the page's chart ran
+   backwards and its span said a day too much (audit 30.11.2026, L4). Caller holds g_lock. */
+static sample_t g_tmp[HISTORY_SLOTS];
+
+static void
+ring_retime_locked(int64_t delta, uint64_t now) {
+  const unsigned start = (g_count == HISTORY_SLOTS) ? g_head : 0;
+  unsigned k = 0;
+  for(unsigned i = 0; i < g_count; i++) {
+    sample_t smp = g_ring[(start + i) % HISTORY_SLOTS];
+    if(smp.m_ms) smp.t_ms = (uint64_t)((int64_t)smp.t_ms + delta);
+    else if(smp.t_ms > now + 60000) continue;
+    g_tmp[k++] = smp;
+  }
+  qsort(g_tmp, k, sizeof(g_tmp[0]), cmp_sample_t);
+  memcpy(g_ring, g_tmp, sizeof(g_tmp[0]) * k);
+  g_count = k;
+  g_head = k % HISTORY_SLOTS;
   g_dirty = 1;
 }
 
@@ -212,13 +246,18 @@ ps5tm_history_load(void) {
       continue;
     if(cutoff && t < cutoff) continue;
     s.t_ms     = t;
+    s.m_ms     = 0;
     s.cpu_c    = (int16_t)cpu;
     s.soc_c    = (int16_t)soc;
     s.fan_pct  = (int16_t)fan;
     s.target_c = (int16_t)tgt;
     push(&s);
   }
-  g_dirty = 0;      /* what we just read is what is on disk */
+  /* in time order: a file written under a clock that stepped holds rows out of order (L4); sorted, it is written so at the next save */
+  int sorted = 1;
+  for(unsigned i = 1; i < g_count && sorted; i++) sorted = g_ring[i - 1].t_ms <= g_ring[i].t_ms;
+  if(!sorted) ring_retime_locked(0, UINT64_MAX - 60000);   /* nothing dropped here: the clock may not be set yet */
+  g_dirty = !sorted;      /* what we just read is what is on disk, unless it had to be sorted */
   pthread_mutex_unlock(&g_lock);
   fclose(f);
 
@@ -230,28 +269,52 @@ void
 ps5tm_history_tick(int cpu_c, int cpu_valid, int soc_c, int soc_valid,
                    int fan_pct, int fan_valid, int target_c) {
   uint64_t now = ps5tm_now_ms();
+  const uint64_t mono = ps5tm_mono_ms();
 
   pthread_mutex_lock(&g_lock);
 
+  /* The wall clock stepped back (the network corrected a clock that ran ahead): the samples of this run move with it, and the ring stays in
+     time order (L4). Only a step back: the wall clock goes on in rest mode while the monotonic one stands, so the offset grows by every rest,
+     and those samples were right (second review 30.11.2026); a clock set forward leaves the order as it is. A step under a minute is none. */
+  const int64_t off = (int64_t)now - (int64_t)mono;
+  if(!g_clock_off_set) {
+    g_clock_off = off;
+    g_clock_off_set = 1;
+    /* samples of an earlier run from the future (taken under a clock that ran ahead): they go, at the first tick, once the clock reads a
+       plausible date (a clock not set yet would take every stored sample for one) */
+    if(now > PS5TM_HISTORY_SANE_MS) {
+      int future = 0;
+      for(unsigned i = 0; i < g_count && !future; i++) future = !g_ring[i].m_ms && g_ring[i].t_ms > now + 60000;
+      if(future) ring_retime_locked(0, now);
+    }
+  } else if(g_clock_off - off > 60000) {
+    ring_retime_locked(off - g_clock_off, now);
+    if(g_peak_this_run && g_peak_cpu_at) g_peak_cpu_at = (uint64_t)((int64_t)g_peak_cpu_at + (off - g_clock_off));
+    g_clock_off = off;
+  } else if(off - g_clock_off > 60000) {
+    g_clock_off = off;                     /* rest mode, or a clock set forward: the samples keep their times */
+  }
+
   /* Peaks are updated on every tick, not just when a sample is stored. */
-  if(cpu_valid && cpu_c > g_peak_cpu) { g_peak_cpu = cpu_c; g_peak_cpu_at = now; g_dirty = 1; }
+  if(cpu_valid && cpu_c > g_peak_cpu) { g_peak_cpu = cpu_c; g_peak_cpu_at = now; g_peak_this_run = 1; g_dirty = 1; }
   if(soc_valid && soc_c > g_peak_soc) { g_peak_soc = soc_c; g_dirty = 1; }
   if(fan_valid && fan_pct > g_peak_fan) { g_peak_fan = fan_pct; g_dirty = 1; }
 
-  if(g_last_sample_ms == 0 || now - g_last_sample_ms >= HISTORY_PERIOD_MS) {
+  if(g_last_sample_ms == 0 || mono - g_last_sample_ms >= HISTORY_PERIOD_MS) {
     sample_t s;
     s.t_ms     = now;
+    s.m_ms     = mono ? mono : 1;
     s.cpu_c    = cpu_valid ? (int16_t)cpu_c   : -1;
     s.soc_c    = soc_valid ? (int16_t)soc_c   : -1;
     s.fan_pct  = fan_valid ? (int16_t)fan_pct : -1;
     s.target_c = (int16_t)target_c;
     push(&s);
-    g_last_sample_ms = now;
+    g_last_sample_ms = mono;
   }
 
-  if(g_last_flush_ms == 0) g_last_flush_ms = now;
-  int due = (now - g_last_flush_ms >= HISTORY_FLUSH_MS);
-  if(due) g_last_flush_ms = now;
+  if(g_last_flush_ms == 0) g_last_flush_ms = mono;
+  int due = (mono - g_last_flush_ms >= HISTORY_FLUSH_MS);
+  if(due) g_last_flush_ms = mono;
 
   pthread_mutex_unlock(&g_lock);
 

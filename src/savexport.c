@@ -581,6 +581,29 @@ savexport_run(const savexport_args_t *a, const savexport_hooks_t *h, savexport_r
   zrc = szw_finish(z);
   z = NULL;
   if(zrc != SZ_OK) { fail(r, "Die ZIP-Datei ließ sich nicht abschließen: %s", ps5tm_io_strerror(errno ? errno : EIO)); goto done; }
+  /* a file of that name that is there already (an export of the same slot in the same second, or the person's own) is never replaced: the ZIP takes
+     "<name>-2.zip" and so on, a name the lists of ZIPs accept (letters, digits, _ - .) (audit 30.11.2026, D6c) */
+  {
+    struct stat ex;
+    if(lstat(zip_fin, &ex) == 0) {
+      char base[PATH_MAX];
+      snprintf(base, sizeof(base), "%s", zip_fin);
+      char *dot = strrchr(base, '.'), *sl = strrchr(base, '/');
+      const char *ext = "";
+      if(dot && (!sl || dot > sl)) { ext = zip_fin + (dot - base); *dot = 0; }
+      int k = 2, found = 0;
+      for(; k < 100; k++) {
+        char cand[PATH_MAX];
+        if(snprintf(cand, sizeof(cand), "%s-%d%s", base, k, ext) >= (int)sizeof(cand) || strlen(cand) >= sizeof(res->zip)) break;
+        if(lstat(cand, &ex) != 0) { snprintf(zip_fin, sizeof(zip_fin), "%s", cand); found = 1; break; }
+      }
+      if(!found) {
+        unlink(zip_tmp);
+        fail(r, "Am Ziel gibt es schon eine ZIP-Datei dieses Namens, und kein freier Name daneben fand sich.");
+        goto done;
+      }
+    }
+  }
   if(rename(zip_tmp, zip_fin) != 0) {
     const int e = errno ? errno : EIO;
     unlink(zip_tmp);

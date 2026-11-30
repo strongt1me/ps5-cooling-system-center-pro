@@ -16,6 +16,7 @@
 #include <dlfcn.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,8 +121,12 @@ read_proc_table(size_t *len_out) {
 
 #define LOADER_NAME  "payload.elf"
 #define NAMED_MAX    8
-#define NAMED_FILE   PS5TM_DATA_DIR "/payload-names.txt"
-typedef struct { int pid; long long start_s; char label[64]; } named_t;
+#define NAMED_FILE   PS5TM_DATA_DIR "/payload-names2.txt"
+#define NAMED_OLD    PS5TM_DATA_DIR "/payload-names.txt"     /* absolute start times (until 30.11.2026): no longer read, removed */
+/* start_ms: when the process started, in ms since the boot. The kernel's start time is the boot time plus the uptime at the start, and the boot
+   time moves with every step of the clock (the network time set after the app started): the absolute start of the same process changed, and
+   its name was lost (audit 30.11.2026, C4). */
+typedef struct { int pid; long long start_ms; char label[64]; } named_t;
 static named_t         g_named[NAMED_MAX];
 static int             g_named_n, g_named_loaded;
 static pthread_mutex_t g_named_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -131,6 +136,7 @@ static void
 named_load_locked(void) {
   if(g_named_loaded) return;
   g_named_loaded = 1;
+  unlink(NAMED_OLD);
   FILE *f = fopen(NAMED_FILE, "r");
   if(!f) return;
   char line[160];
@@ -138,7 +144,7 @@ named_load_locked(void) {
     named_t e;
     memset(&e, 0, sizeof(e));
     int used = 0;
-    if(sscanf(line, "%d %lld %n", &e.pid, &e.start_s, &used) < 2 || used <= 0) continue;
+    if(sscanf(line, "%d %lld %n", &e.pid, &e.start_ms, &used) < 2 || used <= 0) continue;
     snprintf(e.label, sizeof(e.label), "%s", line + used);
     size_t l = strlen(e.label);
     while(l && (e.label[l - 1] == '\n' || e.label[l - 1] == '\r')) e.label[--l] = 0;
@@ -152,27 +158,51 @@ static void
 named_save_locked(void) {
   FILE *f = fopen(NAMED_FILE ".tmp", "w");
   if(!f) return;
-  for(int i = 0; i < g_named_n; i++) fprintf(f, "%d %lld %s\n", g_named[i].pid, g_named[i].start_s, g_named[i].label);
+  for(int i = 0; i < g_named_n; i++) fprintf(f, "%d %lld %s\n", g_named[i].pid, g_named[i].start_ms, g_named[i].label);
   if(fclose(f) != 0 || rename(NAMED_FILE ".tmp", NAMED_FILE) != 0) unlink(NAMED_FILE ".tmp");
 }
 
-/* The label of pid when it was named and still has the same start time, else NULL (into out). */
+/* Caller holds g_named_lock. The entry of pid with this start (a second either way: the two clocks are read apart), else -1. */
 static int
-named_label(int pid, long long start_s, char *out, size_t n) {
-  int found = 0;
-  pthread_mutex_lock(&g_named_lock);
-  named_load_locked();
-  for(int i = 0; i < g_named_n && !found; i++)
-    if(g_named[i].pid == pid && g_named[i].start_s == start_s) { snprintf(out, n, "%s", g_named[i].label); found = 1; }
-  pthread_mutex_unlock(&g_named_lock);
-  return found;
+named_find_locked(int pid, long long start_ms) {
+  for(int i = 0; i < g_named_n; i++)
+    if(g_named[i].pid == pid && g_named[i].start_ms - start_ms <= 1000 && start_ms - g_named[i].start_ms <= 1000) return i;
+  return -1;
 }
 
-typedef struct { int before[64]; int nbefore; char label[64]; } name_job_t;
+/* The label of pid when it was named and still has the same start, else 0 (into out). */
+static int
+named_label(int pid, long long start_ms, char *out, size_t n) {
+  if(start_ms < 0) return 0;
+  pthread_mutex_lock(&g_named_lock);
+  named_load_locked();
+  const int i = named_find_locked(pid, start_ms);
+  if(i >= 0) snprintf(out, n, "%s", g_named[i].label);
+  pthread_mutex_unlock(&g_named_lock);
+  return i >= 0;
+}
 
-static void *
-name_thread(void *arg) {
-  name_job_t *j = arg;
+#ifndef PS5TM_HOST_TEST
+/* When the process started, in ms since the boot (see named_t); -1 when the boot time cannot be read. */
+static long long
+start_since_boot_ms(const struct kinfo_proc *ki) {
+  struct timeval bt;
+  size_t sz = sizeof(bt);
+  int mib[2] = { CTL_KERN, KERN_BOOTTIME };
+  if(sysctl(mib, 2, &bt, &sz, NULL, 0) != 0 || sz != sizeof(bt)) return -1;
+  return ((long long)ki->ki_start.tv_sec - (long long)bt.tv_sec) * 1000 + ((long long)ki->ki_start.tv_usec - (long long)bt.tv_usec) / 1000;
+}
+#endif
+
+/* The names to be given, one after another in the order they were sent (one worker): two payloads sent a moment apart (Kraken Mount and Dump
+   Forge at the start) each looked for "the lowest new payload.elf" at once, and both could take the same one (audit 30.11.2026, C4). A process a
+   name is given to is skipped by the next; a process that started long before or after this send is not this one. */
+typedef struct name_job { struct name_job *next; int before[64]; int nbefore; char label[64]; uint64_t sent_ms; } name_job_t;
+static name_job_t *g_nq_head, *g_nq_tail;                     /* under g_named_lock */
+static int         g_nq_worker;
+
+static void
+name_one(const name_job_t *j) {
 #ifndef PS5TM_HOST_TEST
   for(int tries = 0; tries < 40; tries++) {                 /* 10 s: the loader starts it within a second or two */
     usleep(250 * 1000);
@@ -189,7 +219,14 @@ name_thread(void *arg) {
       int seen = 0;
       for(int k = 0; k < j->nbefore && !seen; k++) seen = j->before[k] == (int)ki->ki_pid;
       if(seen) continue;
-      if(best < 0 || (int)ki->ki_pid < best) { best = (int)ki->ki_pid; best_start = (long long)ki->ki_start.tv_sec; }   /* the first sent is the lowest */
+      const long long st = start_since_boot_ms(ki);
+      if(st < 0 || st + 10000 < (long long)j->sent_ms || st > (long long)j->sent_ms + 15000) continue;   /* not started around this send */
+      pthread_mutex_lock(&g_named_lock);
+      named_load_locked();
+      const int taken = named_find_locked((int)ki->ki_pid, st) >= 0;                                   /* named already (an earlier send's) */
+      pthread_mutex_unlock(&g_named_lock);
+      if(taken) continue;
+      if(best < 0 || (int)ki->ki_pid < best) { best = (int)ki->ki_pid; best_start = st; }   /* the first sent is the lowest */
     }
     free(buf);
     if(best < 0) continue;
@@ -201,15 +238,32 @@ name_thread(void *arg) {
     if(at < 0 && g_named_n == NAMED_MAX) { memmove(&g_named[0], &g_named[1], sizeof(g_named[0]) * (NAMED_MAX - 1)); g_named_n--; }
     if(at < 0) at = g_named_n++;
     g_named[at].pid = best;
-    g_named[at].start_s = best_start;
+    g_named[at].start_ms = best_start;
     snprintf(g_named[at].label, sizeof(g_named[at].label), "%s", j->label);
     named_save_locked();
     pthread_mutex_unlock(&g_named_lock);
-    break;
+    return;
   }
+#else
+  (void)j;
 #endif
-  free(j);
-  return NULL;
+}
+
+static void *
+name_worker(void *arg) {
+  (void)arg;
+  for(;;) {
+    pthread_mutex_lock(&g_named_lock);
+    name_job_t *j = g_nq_head;
+    if(!j) { g_nq_worker = 0; pthread_mutex_unlock(&g_named_lock); return NULL; }
+    pthread_mutex_unlock(&g_named_lock);
+    name_one(j);
+    pthread_mutex_lock(&g_named_lock);
+    g_nq_head = j->next;
+    if(!g_nq_head) g_nq_tail = NULL;
+    pthread_mutex_unlock(&g_named_lock);
+    free(j);
+  }
 }
 
 int
@@ -240,9 +294,46 @@ ps5tm_procmgr_name_next(const int *before, int nbefore, const char *label) {
   j->nbefore = nbefore < 0 ? 0 : nbefore > 64 ? 64 : nbefore;
   if(j->nbefore) memcpy(j->before, before, sizeof(int) * (size_t)j->nbefore);
   snprintf(j->label, sizeof(j->label), "%s", label);
+  j->sent_ms = ps5tm_mono_ms();
+  pthread_mutex_lock(&g_named_lock);
+  if(g_nq_tail) g_nq_tail->next = j;
+  else g_nq_head = j;
+  g_nq_tail = j;
+  const int start = !g_nq_worker;
+  if(start) g_nq_worker = 1;
+  pthread_mutex_unlock(&g_named_lock);
+  if(!start) return;
   pthread_t th;
-  if(ps5tm_thread_create(&th, NULL, name_thread, j) == 0) pthread_detach(th);
-  else free(j);
+  if(ps5tm_thread_create(&th, NULL, name_worker, NULL) == 0) { pthread_detach(th); return; }
+  /* no worker: the names wait for the next send, which tries again */
+  pthread_mutex_lock(&g_named_lock);
+  g_nq_worker = 0;
+  pthread_mutex_unlock(&g_named_lock);
+}
+
+/* The name of a process as the payload list shows it: the label of a payload this app sent (Kraken Mount, Dump Forge), else the kernel's name.
+   0, or -1 when there is no such process. For the log lines that name a process by its number alone (cpu_hog, audit 30.11.2026, L6). */
+int
+ps5tm_procmgr_name_of(int pid, char *out, size_t n) {
+  if(!out || !n) return -1;
+  out[0] = 0;
+#ifdef PS5TM_HOST_TEST
+  (void)pid;
+  return -1;
+#else
+  /* room for a record larger than the SDK's (the table is read by ki_structsize for that reason): only the fields read here must be in it
+     (second review 30.11.2026: "the whole struct" refused the record when the console's is another size) */
+  union { struct kinfo_proc ki; unsigned char raw[8192]; } u;
+  size_t sz = sizeof(u);
+  int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, pid };
+  memset(&u, 0, sizeof(u));
+  const size_t need_comm = offsetof(struct kinfo_proc, ki_comm) + sizeof(u.ki.ki_comm);
+  const size_t need_start = offsetof(struct kinfo_proc, ki_start) + sizeof(u.ki.ki_start);
+  if(pid <= 0 || sysctl(mib, 4, &u, &sz, NULL, 0) != 0 || sz < need_comm || sz < need_start || (int)u.ki.ki_pid != pid) return -1;
+  u.ki.ki_comm[sizeof(u.ki.ki_comm) - 1] = 0;
+  if(strcmp(u.ki.ki_comm, LOADER_NAME) || !named_label(pid, start_since_boot_ms(&u.ki), out, n)) snprintf(out, n, "%s", u.ki.ki_comm);
+  return 0;
+#endif
 }
 
 unsigned
@@ -283,7 +374,7 @@ ps5tm_procmgr_list(ps5tm_process_t *out, unsigned max) {
        That is fixed at the source now; see main(). */
     if(ki->ki_pid == self)
       snprintf(e->name, sizeof(e->name), "%s (diese App)", PS5TM_APP_NAME);
-    else if(strcmp(ki->ki_comm, LOADER_NAME) || !named_label((int)ki->ki_pid, (long long)ki->ki_start.tv_sec, e->name, sizeof(e->name)))
+    else if(strcmp(ki->ki_comm, LOADER_NAME) || !named_label((int)ki->ki_pid, start_since_boot_ms(ki), e->name, sizeof(e->name)))
       snprintf(e->name, sizeof(e->name), "%s", ki->ki_comm);
     e->memory_mb = (int)((double)ki->ki_rssize * (double)PAGE_SIZE /
                          (1024.0 * 1024.0));

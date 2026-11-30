@@ -357,6 +357,28 @@ ps5tm_volume_mounted_now(const char *path) {
 }
 
 
+/* Whether the drive a path lies on is mounted: 1 for a path that is not below /mnt/usbN or /mnt/extN. A stick that was pulled leaves its mount
+   point behind as an empty folder of the system partition, and making folders below it (mkdir -p) filled the system partition instead of the
+   stick (audit 30.11.2026, D3). No gate here: the writer asks it right before it makes the folders. */
+int
+ps5tm_path_drive_present(const char *path) {
+#ifdef PS5TM_HOST_TEST
+  (void)path;
+  return 1;
+#else
+  if(!path || (strncmp(path, "/mnt/usb", 8) && strncmp(path, "/mnt/ext", 8))) return 1;
+  const char *e = strchr(path + 5, '/');
+  const size_t l = e ? (size_t)(e - path) : strlen(path);
+  char mnt[32];
+  if(l >= sizeof(mnt)) return 0;
+  memcpy(mnt, path, l);
+  mnt[l] = 0;
+  struct statfs sf;
+  return statfs(mnt, &sf) == 0 && !strcmp(sf.f_mntonname, mnt);
+#endif
+}
+
+
 void
 ps5tm_sysinfo_get(ps5tm_sysinfo_t *out) {
   pthread_mutex_lock(&g_lock);

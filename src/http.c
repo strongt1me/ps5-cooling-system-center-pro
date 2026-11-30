@@ -341,6 +341,31 @@ json_escape(const char *in, char *out, size_t out_len) {
 }
 
 
+/* Reads and throws away whatever of a refused body has not been read yet. Without this, closing the connection on an early refusal
+   (name taken, no room, wrong size, another upload running) while the sender is still streaming resets the TCP connection instead of
+   delivering the answer: the browser then reports a bare "connection broke" instead of the JSON error (review 04.11.2026, console report).
+   A sender that claims 10^12 bytes and sends one every few seconds must not hold the thread (and an upload lock) for good: at most 64 MiB
+   and 15 s (audit 11.11.2026, F-15), then the answer goes out and the connection closes. Best-effort: a read error is not reported, the
+   real error already is. Shared by the file manager and the other raw-body receivers (audit 30.11.2026). */
+void
+ps5tm_http_drain(int fd, size_t already, size_t total) {
+  if(already >= total) return;
+  char     buf[4096];
+  size_t   left = total - already, budget = (size_t)64 << 20;
+  uint64_t t0 = ps5tm_mono_ms();
+  while(left && budget) {
+    if(ps5tm_mono_ms() - t0 > 15000) return;
+    size_t want = left < sizeof(buf) ? left : sizeof(buf);
+    if(want > budget) want = budget;
+    ssize_t r = read(fd, buf, want);
+    if(r < 0 && errno == EINTR) continue;
+    if(r <= 0) return;
+    left -= (size_t)r;
+    budget -= (size_t)r;
+  }
+}
+
+
 void
 ps5tm_http_send_error(int fd, int status, const char *code,
                       const char *message) {

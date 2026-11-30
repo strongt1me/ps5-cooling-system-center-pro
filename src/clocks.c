@@ -251,7 +251,9 @@ ps5tm_clocks_refresh(void) {
   int same = g_clocks.valid &&
              g_clocks.gfx_mhz == c.gfx_mhz &&
              memcmp(g_clocks.core_mhz, c.core_mhz, sizeof(c.core_mhz)) == 0;
-  c.seen_ms = same ? g_clocks.seen_ms : ps5tm_now_ms();
+  /* The first table after the app's start may be hours old: its age is not known (0, the page then names none, and the
+     same-moment comparison in telemetry.c leaves it out). Only figures that change while the app runs get a time (review 30.11.2026). */
+  c.seen_ms = same ? g_clocks.seen_ms : g_clocks.valid ? ps5tm_now_ms() : 0;
   g_clocks = c;
   pthread_mutex_unlock(&g_lock);
 #endif

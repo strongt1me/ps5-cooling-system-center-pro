@@ -923,7 +923,9 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
             {0.9f, 0, Direction::none},
-            {0.2f, 0, Direction::down}, // the row of Dump Forge (the format FPKG), then "Ziel"
+            // the two rows of Dump Forge ("Neue Fassung laden", "Anleitung"), then "Ziel"
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::right},
             {0.8f, 0, Direction::none, "plan-konvertieren-laeuft"},
@@ -2246,7 +2248,8 @@ class Ps5cc final : public app::Concept
                                : i == static_cast<std::size_t>(JobKind::storage) ? "unpack"
                                                                                  : "";
             if (const ps5cc::OrigItem *orig =
-                    kind[0] != 0 ? ps5cc::orig_status_for(orig_status_, kind, job.id, job.name)
+                    kind[0] != 0 ? ps5cc::orig_status_for(orig_status_, kind, job.id, job.name,
+                                                          job.started_ms)
                                  : nullptr)
             {
                 const std::string text = ps5cc::orig_card_text(*orig, job.active);
@@ -2276,8 +2279,9 @@ class Ps5cc final : public app::Concept
             if (job.state == "scanning")
             {
                 if (is_measuring(job))
-                    return std::to_string(static_cast<int>(std::clamp(
-                               job.measure_done * 100.0 / job.measure_total, 0.0, 100.0))) +
+                    // rounded as the bar's own figure is (it said 59 % beside the bar's 60 %)
+                    return std::to_string(static_cast<int>(std::lround(std::clamp(
+                               job.measure_done * 100.0 / job.measure_total, 0.0, 100.0)))) +
                            " % · wird für die Packs vermessen · " + ps5cc::pack_label(job.pack);
                 return job.pack.empty() ? "wird vermessen"
                                         : "Das Spiel wird für die Packs vermessen …";
@@ -2294,7 +2298,7 @@ class Ps5cc final : public app::Concept
                 // come, so no "x of y GB" (the sizes would not be the game's)
                 if (!job.pack.empty())
                     return std::to_string(static_cast<int>(
-                               std::clamp(job.done * 100.0 / job.total, 0.0, 100.0))) +
+                               std::lround(std::clamp(job.done * 100.0 / job.total, 0.0, 100.0)))) +
                            " % · wird gepackt und geschrieben · " + ps5cc::pack_label(job.pack);
                 return ps5cc::format_bytes(static_cast<std::uint64_t>(job.done)) + " von " +
                        ps5cc::format_bytes(static_cast<std::uint64_t>(job.total));
@@ -2325,10 +2329,15 @@ class Ps5cc final : public app::Concept
             ui::ListItem item;
             item.title = std::string(history_kind(e.kind)) + " · " + e.title;
             item.subtitle = e.detail;
-            item.value = e.result == "done"        ? "fertig"
+            // "done" with an error: a part did not (the game's package built, a DLC package not),
+            // as in the browser (review 30.11.2026)
+            const bool partial = e.result == "done" && !e.error.empty();
+            item.value = partial                   ? "teilweise"
+                         : e.result == "done"      ? "fertig"
                          : e.result == "cancelled" ? "abgebrochen"
                                                    : "gescheitert";
-            item.swatch = e.result == "done"        ? kGood
+            item.swatch = partial                   ? kWarning
+                          : e.result == "done"      ? kGood
                           : e.result == "cancelled" ? kWarning
                                                     : kCritical;
             items.push_back(item);
@@ -3014,7 +3023,7 @@ class Ps5cc final : public app::Concept
         ui::Painter paint(list, fonts, theme_);
         float x = states.x + 26.0f;
         float y = states.y + 24.0f;
-        for (const ui::Chip &chip : chips_)
+        for (ui::Chip &chip : chips_)
         {
             const float w = chip.width(paint);
             if (x + w > states.x + states.w - 26.0f)
@@ -3022,8 +3031,7 @@ class Ps5cc final : public app::Concept
                 x = states.x + 26.0f;
                 y += 54.0f;
             }
-            ui::Chip &c = const_cast<ui::Chip &>(chip);
-            c.set_bounds({x, y, w, 42.0f});
+            chip.set_bounds({x, y, w, 42.0f});
             chip.draw(canvas);
             x += w + 12.0f;
         }
@@ -3149,12 +3157,24 @@ class Ps5cc final : public app::Concept
         const float span = r.w - 64.0f;
         std::vector<float> need;
         float total = 0.0f;
-        for (const ps5cc::StageText &s : steps)
+        // five steps with their times (an image packed by Dump Forge, the DLC packages) did not fit
+        // at 18 px and lost the times: a smaller size first, "…" only when that does not do either
+        // (review 30.11.2026)
+        float fs = 18.0f;
+        for (int pass = 0; pass < 2; ++pass)
         {
-            const float n = 18.0f + fonts.semibold.font->measure(s.label, 18.0f) + 6.0f +
-                            fonts.regular.font->measure(s.detail, 18.0f) + 14.0f;
-            need.push_back(n);
-            total += n;
+            need.clear();
+            total = 0.0f;
+            for (const ps5cc::StageText &s : steps)
+            {
+                const float n = 18.0f + fonts.semibold.font->measure(s.label, fs) + 6.0f +
+                                fonts.regular.font->measure(s.detail, fs) + 14.0f;
+                need.push_back(n);
+                total += n;
+            }
+            if (total <= span)
+                break;
+            fs = 15.0f;
         }
         const float spare = (span - total) / static_cast<float>(steps.size());
         const float scale = total > span ? span / total : 1.0f;
@@ -3170,12 +3190,12 @@ class Ps5cc final : public app::Concept
                                : s.state == "now"     ? Color::rgb(0x6aa2ff)
                                                       : kMuted;
             list.rounded_rect({x0, r.y + 122.0f, 12.0f, 12.0f}, 6.0f, tone);
-            const float w = ui::text(list, fonts.semibold, s.label, x0 + 18.0f, r.y + 134.0f, 18.0f,
+            const float w = ui::text(list, fonts.semibold, s.label, x0 + 18.0f, r.y + 134.0f, fs,
                                      s.state == "todo" ? kMuted : kInk);
             const float room = cell - 18.0f - w - 6.0f - 4.0f;
             if (room > 30.0f)
-                ui::text(list, fonts.regular, ui::fit_label(paint, s.detail, 18.0f, room),
-                         x0 + 18.0f + w + 6.0f, r.y + 134.0f, 18.0f, kMuted);
+                ui::text(list, fonts.regular, ui::fit_label(paint, s.detail, fs, room),
+                         x0 + 18.0f + w + 6.0f, r.y + 134.0f, fs, kMuted);
         }
     }
 
@@ -3319,7 +3339,9 @@ class Ps5cc final : public app::Concept
     float chart_clock_ = 0.0f;
     std::deque<float> temp_points_;
     std::deque<float> fan_points_;
-    std::array<ui::Chip, 4> chips_;
+    // mutable: their places are laid out where they are drawn (they wrap by the measured width of
+    // their text, which only the painter knows); nothing else of them changes there
+    mutable std::array<ui::Chip, 4> chips_;
 
     int target_ = 75;
     int pending_target_ = 0;

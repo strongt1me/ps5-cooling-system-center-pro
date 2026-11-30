@@ -220,6 +220,10 @@ class PackagesPage final : public Page
         const std::string remain = job_.active ? remain_text(job_.remain_s) : std::string();
         if (!remain.empty())
             label += " · " + remain;
+        // no network: the console reads the package itself and shows how far it is only in its own
+        // notifications (pkginstall.c, 30.11.2026)
+        if (job_.active && job_.direct && !known)
+            label += " · Fortschritt in den Benachrichtigungen";
         bar_.label = label;
         bar_.set_value(known ? std::clamp(static_cast<float>(job_.percent) / 100.0f, 0.0f, 1.0f)
                              : (job_.state == "done" ? 1.0f : 0.0f));

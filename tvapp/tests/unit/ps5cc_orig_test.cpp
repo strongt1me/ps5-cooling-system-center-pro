@@ -504,6 +504,21 @@ TEST(Ps5ccOrig, AJobCardFindsItsOwnOriginal)
     EXPECT_EQ(hui::ps5cc::orig_status_for(OrigStatus{}, "convert", "PPSA23000", ""), nullptr);
 }
 
+TEST(Ps5ccOrig, AnOlderJobsEntryIsNotThisJobs)
+{
+    // the choice is noted right before its job begins; a later job of the same game that kept its
+    // original must not show the earlier job's "deleted" (review 30.11.2026)
+    const OrigStatus s = hui::ps5cc::parse_orig_status(
+        R"({"ok":true,"items":[{"id":"PPSA23000","kind":"copy","state":"done","message":"weg",)"
+        R"("armed_ms":1000000}]})");
+    ASSERT_EQ(s.items.size(), 1u);
+    EXPECT_EQ(s.items[0].armed_ms, 1000000);
+    EXPECT_NE(hui::ps5cc::orig_status_for(s, "copy", "PPSA23000", "", 1000400), nullptr);
+    EXPECT_EQ(hui::ps5cc::orig_status_for(s, "copy", "PPSA23000", "", 5000000), nullptr);
+    // a job or an entry that does not say when: as before
+    EXPECT_NE(hui::ps5cc::orig_status_for(s, "copy", "PPSA23000", "", 0), nullptr);
+}
+
 TEST(Ps5ccOrig, TheCardShowsTheMessageButNotWhileTheJobStillRunsAndTheEntryWaits)
 {
     const OrigStatus s = hui::ps5cc::parse_orig_status(kStatus);

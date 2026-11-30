@@ -1245,7 +1245,7 @@ backup_complete(const char *dir) {
 }
 
 /* The drives a backup can go to. */
-typedef struct { char mount[40]; char base[48]; char label[40]; uint64_t free_bytes; } drive_t;
+typedef struct { char mount[40]; char base[48]; char label[40]; uint64_t free_bytes; int gate; } drive_t;   /* gate: drives_enter, else -1 */
 
 static unsigned
 drives_get(drive_t *out, unsigned max) {
@@ -1261,9 +1261,33 @@ drives_get(drive_t *out, unsigned max) {
     snprintf(out[n].base, sizeof(out[n].base), "%s", !strcmp(p, "/user") ? "/data" : p);
     snprintf(out[n].label, sizeof(out[n].label), "%s", info.volumes[i].label);
     out[n].free_bytes = info.volumes[i].free_bytes;
+    out[n].gate = -1;
     n++;
   }
   return n;
+}
+
+/* The drives as drives_get gives them, each entered through its gate (drivegate.c) for as long as the caller reads them: a drive that is being
+   ejected, or has just been, is left out, and an eject that starts meanwhile waits for drives_leave (audit 30.11.2026, D5: the page's lists read
+   the sticks beside an eject). */
+static unsigned
+drives_enter(drive_t *out, unsigned max) {
+  drive_t all[16];
+  const unsigned n = drives_get(all, max < 16 ? max : 16);
+  unsigned k = 0;
+  for(unsigned i = 0; i < n; i++) {
+    const int g = ps5tm_drive_enter(all[i].base);
+    if(g == 0) continue;
+    out[k] = all[i];
+    out[k].gate = g;
+    k++;
+  }
+  return k;
+}
+
+static void
+drives_leave(drive_t *dr, unsigned n) {
+  for(unsigned i = 0; i < n; i++) ps5tm_drive_leave(dr[i].gate);
 }
 
 /* A path the page names, accepted only when it is a backup folder of one of the
@@ -2880,8 +2904,13 @@ ps5tm_saves_import_plan_json(const char *name, const char *from, char *err, size
   char zip[PATH_MAX], sdir[128];
   *status = 200;
   if(import_zip_locate(from, name, zip, sizeof(zip), sdir, sizeof(sdir)) != 0) { snprintf(err, err_len, "Diese Datei gibt es nicht (mehr)."); *status = 404; return NULL; }
+  /* a ZIP on a stick is read through the drive's gate (audit 30.11.2026, D5) */
+  const int gate = ps5tm_drive_enter(zip);
+  if(gate == 0) { snprintf(err, err_len, "Das Laufwerk wird gerade ausgeworfen."); *status = 409; return NULL; }
   saveimport_info_t info;
-  if(saveimport_inspect(zip, &info, err, err_len) != 0) { *status = 400; return NULL; }
+  const int irc = saveimport_inspect(zip, &info, err, err_len);
+  ps5tm_drive_leave(gate);
+  if(irc != 0) { *status = 400; return NULL; }
   if(info.importable && title_is_app(info.title_id)) {            /* an app is shown, but not offered: its data is left alone */
     info.importable = 0;
     snprintf(info.why, sizeof(info.why), "%s", SV_APP_REFUSED);
@@ -3355,7 +3384,7 @@ exports_json(void) {
 static cJSON *
 zips_json(void) {
   drive_t dr[16];
-  const unsigned nd = drives_get(dr, 16);
+  const unsigned nd = drives_enter(dr, 16);
   jlist_t found = { 0 };
   for(unsigned i = 0; i < nd; i++) {
     char dir[128];
@@ -3378,6 +3407,7 @@ zips_json(void) {
     }
     closedir(d);
   }
+  drives_leave(dr, nd);
   return jlist_array(&found);
 }
 
@@ -3490,7 +3520,7 @@ ps5tm_saves_json(void) {
      a power cut in the middle of a backup) are only counted. */
   cJSON *drives = cJSON_AddArrayToObject(root, "drives");
   drive_t dr[16];
-  unsigned nd = drives_get(dr, 16);
+  unsigned nd = drives_enter(dr, 16);
   bname_t *bn = malloc(SV_NAMES_MAX * sizeof(*bn));
   unsigned nbn = 0, unfinished = 0;
   for(unsigned d = 0; d < nd; d++) {
@@ -3571,6 +3601,7 @@ ps5tm_saves_json(void) {
     found[nfound++] = b;
   }
   free(bn);
+  drives_leave(dr, nd);
   qsort(found, nfound, sizeof(found[0]), cmp_backups_by_created);
   cJSON *bl = cJSON_AddArrayToObject(root, "backups");
   for(unsigned i = 0; i < nfound; i++) cJSON_AddItemToArray(bl, found[i]);

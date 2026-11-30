@@ -924,6 +924,12 @@ handle_thermal(int fd) {
   cJSON_AddNumberToObject(root, "weeks_needed", 4);
   cJSON_AddNumberToObject(root, "since_ms", (double)since);
   cJSON_AddNumberToObject(root, "older_weeks", older);
+  /* The record counts only times of comparable load, and the load comes only with the risk telemetry: without it nothing is counted, ever. Said,
+     so that the page does not wait for weeks that never come (audit 30.11.2026, L3). */
+  ps5tm_config_lock();
+  const int risky_on = (g_config.probe_mask & PS5TM_PROBE_RISKY) != 0;
+  ps5tm_config_unlock();
+  cJSON_AddBoolToObject(root, "needs_risky", !risky_on);
 
   char *txt = cJSON_PrintUnformatted(root);
   cJSON_Delete(root);
@@ -4364,15 +4370,15 @@ static pthread_mutex_t g_upload_lock = PTHREAD_MUTEX_INITIALIZER;
 #define AVATAR_UPLOAD_BUDGET_MS (2u * 60 * 1000)
 
 /* Puts the body on disk: what already arrived together with the headers, then
-   the rest from the socket. Returns how many bytes made it. */
+   the rest from the socket. Returns how many bytes made it. A file that cannot
+   take more (full disk) has the rest read off and dropped, so that the error
+   answer reaches the sender instead of a connection reset (audit 30.11.2026). */
 static size_t
 receive_body(int fd, FILE *f, const char *prefix, size_t prefix_len,
              size_t total, uint64_t budget_ms) {
-  size_t written = 0;
-  if(prefix_len) {
-    size_t n = prefix_len < total ? prefix_len : total;
-    written = fwrite(prefix, 1, n, f);
-  }
+  size_t written = 0, taken = prefix_len < total ? prefix_len : total;
+  if(taken) written = fwrite(prefix, 1, taken, f);
+  if(written != taken) { ps5tm_http_drain(fd, prefix_len, total); return written; }
 
   uint64_t deadline = ps5tm_mono_ms() + budget_ms;
   char     buf[16384];
@@ -4382,7 +4388,8 @@ receive_body(int fd, FILE *f, const char *prefix, size_t prefix_len,
     ssize_t n = read(fd, buf, chunk);
     if(n < 0 && errno == EINTR) continue;
     if(n <= 0) break;
-    if(fwrite(buf, 1, (size_t)n, f) != (size_t)n) break;
+    taken += (size_t)n;
+    if(fwrite(buf, 1, (size_t)n, f) != (size_t)n) { ps5tm_http_drain(fd, taken, total); break; }
     written += (size_t)n;
   }
   return written;
@@ -4401,6 +4408,7 @@ static void
 receive_tile_package(int fd, const char *prefix, size_t prefix_len,
                      size_t total) {
   if(total == 0 || total > 64u * 1024 * 1024) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 400, "bad_upload",
                           "Ungültige Paketgröße.");
     return;
@@ -4412,6 +4420,7 @@ receive_tile_package(int fd, const char *prefix, size_t prefix_len,
   FILE *f = fopen(tmp, "wb");
   if(!f) {
     PS5TM_ERROR("upload_open_failed", "%s ist nicht beschreibbar.", tmp);
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 500, "write_failed",
                           "Datei konnte nicht angelegt werden.");
     return;
@@ -4453,6 +4462,7 @@ void
 ps5tm_api_receive_upload(int fd, const char *prefix, size_t prefix_len,
                          size_t total) {
   if(pthread_mutex_trylock(&g_upload_lock) != 0) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 409, "upload_busy",
                           "Es läuft bereits eine Übertragung.");
     return;
@@ -4518,6 +4528,7 @@ receive_avatar_file(int fd, const char *query, const char *prefix,
                     size_t prefix_len, size_t total) {
   char name[64];
   if(query_name(query, name, sizeof(name)) != 0 || !avatar_name_ok(name)) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 400, "bad_name",
                           "Unbekannter Dateiname.");
     return;
@@ -4526,6 +4537,7 @@ receive_avatar_file(int fd, const char *query, const char *prefix,
   /* 440×440 as DXT5 is 189 KiB; the PNG is capped well below this. Anything
      larger is not something this pipeline produced. */
   if(total == 0 || total > 4u * 1024 * 1024) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 400, "bad_upload", "Ungültige Dateigröße.");
     return;
   }
@@ -4539,6 +4551,7 @@ receive_avatar_file(int fd, const char *query, const char *prefix,
 
   FILE *f = fopen(tmp, "wb");
   if(!f) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 500, "write_failed",
                           "Datei konnte nicht angelegt werden.");
     return;
@@ -4578,6 +4591,7 @@ void
 ps5tm_api_receive_avatar_file(int fd, const char *query, const char *prefix,
                               size_t prefix_len, size_t total) {
   if(pthread_mutex_trylock(&g_upload_lock) != 0) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 409, "upload_busy",
                           "Es läuft bereits eine Übertragung.");
     return;
@@ -4611,12 +4625,14 @@ query_tz(const char *query) {
 static void
 receive_klog_save(int fd, const char *query, const char *prefix, size_t prefix_len, size_t total) {
   if(total == 0 || total > KLOG_SAVE_MAX) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 400, "bad_upload", "Ungültige Größe (höchstens 8 MB).");
     return;
   }
   char name[64], path[320];
   int  ofd = ps5tm_klogfiles_create("klog", query_tz(query), name, sizeof(name));
   if(ofd < 0) {
+    ps5tm_http_drain(fd, prefix_len, total);
     char msg[160];
     snprintf(msg, sizeof(msg), "Die Datei ließ sich nicht anlegen: %s", ps5tm_io_strerror(-ofd));
     ps5tm_http_send_error(fd, 500, "write_failed", msg);
@@ -4627,6 +4643,7 @@ receive_klog_save(int fd, const char *query, const char *prefix, size_t prefix_l
   if(!f) {
     close(ofd);
     if(path[0]) unlink(path);
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 500, "write_failed", "Die Datei ließ sich nicht öffnen.");
     return;
   }
@@ -4648,6 +4665,7 @@ receive_klog_save(int fd, const char *query, const char *prefix, size_t prefix_l
 void
 ps5tm_api_receive_klog_save(int fd, const char *query, const char *prefix, size_t prefix_len, size_t total) {
   if(pthread_mutex_trylock(&g_upload_lock) != 0) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 409, "upload_busy", "Es läuft bereits eine Übertragung.");
     return;
   }
@@ -4665,10 +4683,12 @@ receive_backdrop(int fd, const char *query, const char *prefix, size_t prefix_le
   query_param(query, "area", name, sizeof(name));
   int area = ps5tm_backdrops_area(name);
   if(area < 0 || ps5tm_backdrops_path(area, path, sizeof(path)) != 0) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 400, "bad_area", "Unbekannter Bereich.");
     return;
   }
   if(total == 0 || total > BACKDROP_MAX) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 400, "bad_upload", "Ungültige Größe (höchstens 3 MB).");
     return;
   }
@@ -4677,6 +4697,7 @@ receive_backdrop(int fd, const char *query, const char *prefix, size_t prefix_le
   snprintf(part, sizeof(part), "%s.part", path);
   FILE *f = fopen(part, "wb");
   if(!f) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 500, "write_failed", "Die Datei ließ sich nicht anlegen.");
     return;
   }
@@ -4701,6 +4722,7 @@ receive_backdrop(int fd, const char *query, const char *prefix, size_t prefix_le
 void
 ps5tm_api_receive_backdrop(int fd, const char *query, const char *prefix, size_t prefix_len, size_t total) {
   if(pthread_mutex_trylock(&g_upload_lock) != 0) {
+    ps5tm_http_drain(fd, prefix_len, total);
     ps5tm_http_send_error(fd, 409, "upload_busy", "Es läuft bereits eine Übertragung.");
     return;
   }

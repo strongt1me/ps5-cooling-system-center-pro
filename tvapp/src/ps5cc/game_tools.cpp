@@ -451,6 +451,15 @@ void GameTools::init(const ui::Theme &theme)
                         choice_.drive == row.id - kRowDrive ? 1.0f : 0.0f, look);
             right -= 46.0f;
         }
+        // "this opens something" (Warteschlange ansehen): the kit draws the chevron only without a
+        // trailing slot, so it is drawn here as the kit does (review 30.11.2026)
+        if (row.kind == ui::FormRowKind::action && row.chevron)
+        {
+            const float cx = right - 7.0f + 4.0f * focus;
+            canvas.list.line(cx - 5.0f, cy - 9.0f, cx + 4.0f, cy, 2.5f, kMuted);
+            canvas.list.line(cx + 4.0f, cy, cx - 5.0f, cy + 9.0f, 2.5f, kMuted);
+            right -= 30.0f;
+        }
         if (row.text.empty())
             return;
         const Color ink = row.disabled && row.id >= kRowDrive ? kWarning : kMuted;
@@ -660,7 +669,26 @@ void GameTools::absorb(const Snapshot &data)
             plan_.dumpforge.version = data.dumpforge.version;
             check_key_.clear();
             refresh();
+            // whether a DLC can be built hangs on the Dump Forge version: the plan is asked again
+            // and only its blocks are taken over, what was chosen stays (review 30.11.2026)
+            if (!plan_.dlc.empty())
+                replan_ = source().request_plan(tool_, game_.id);
         }
+    }
+    if (open_ && replan_ != 0 && data.plan.ticket == replan_)
+    {
+        replan_ = 0;
+        const Plan fresh = parse_plan(tool_, data.plan);
+        bool changed = false;
+        for (PlanDlc &d : plan_.dlc)
+            for (const PlanDlc &f : fresh.dlc)
+                if (f.content_id == d.content_id && f.blocked != d.blocked)
+                {
+                    d.blocked = f.blocked;
+                    changed = true;
+                }
+        if (changed)
+            build_form(form_.focus_id());
     }
     if (open_ && tool_ == Tool::convert && check_pending_ && check_ticket_ != 0 &&
         data.convert_check.ticket == check_ticket_)
@@ -834,9 +862,12 @@ void GameTools::build_form(int keep_focus)
                                    : d.bytes > 0 ? format_bytes(d.bytes) + " Daten"
                                                  : std::string("mit Daten"));
                 // one Dump Forge cannot build now (a licence alone of a game with an icon): greyed
-                // out, its reason in the side panel
+                // out, said in its own line, its reason in the side panel
                 if (!d.blocked.empty())
+                {
                     row.disabled = true;
+                    row.description = d.content_id + " · geht so nicht (siehe Hinweis)";
+                }
             }
         }
         if (plan_.kind == "folder" && !plan_.ps4)
@@ -1485,6 +1516,9 @@ void GameTools::queue_up(ui::Feedback &feedback)
 
 void GameTools::open_queue(ui::Feedback &feedback)
 {
+    // from the convert window: back there on closing, with what was chosen (it was dropped, and the
+    // window had to be filled in again; review 30.11.2026)
+    queue_back_ = open_;
     open_ = false;
     awaiting_ = 0;
     prompt_.dismiss();
@@ -1538,7 +1572,7 @@ void GameTools::open_guide(ui::Feedback &feedback)
         TextBlock::code("/data/PS5-Cooling-Center/dumpforge/"),
         TextBlock::paragraph("Die App legt diesen Ordner bei jedem Start selbst an."),
         TextBlock::numbered("Der Name muss stimmen (die Version nur aus Ziffern und Punkten und "
-                            "neuer als die eingebaute 0.6.0, zum Beispiel 0.6.1):",
+                            "neuer als die eingebaute):",
                             "3."),
         TextBlock::code("ps5-dump-forge-<Version>-ps5.elf"),
         TextBlock::numbered(
@@ -1550,7 +1584,7 @@ void GameTools::open_guide(ui::Feedback &feedback)
         TextBlock::bullet(
             "Liegen mehrere Fassungen da, nimmt die App die höchste Version. "
             "Bei gleicher Version gewinnt der Ordner der App vor den Kachel-Ordnern."),
-        TextBlock::bullet("Dump Forge 0.6.0 steckt in der App und damit auch in beiden Kacheln "
+        TextBlock::bullet("Dump Forge steckt in der App und damit auch in beiden Kacheln "
                           "(FAKE86921, FAKE86922)."),
         TextBlock::bullet(
             "Die App startet Dump Forge bei Bedarf selbst und beendet es nach dem Auftrag wieder. "
@@ -1609,6 +1643,12 @@ void GameTools::draw_guide(ui::Canvas &canvas) const
 void GameTools::close_queue(ui::Feedback &feedback)
 {
     queue_open_ = false;
+    if (queue_back_)
+    {
+        queue_back_ = false;
+        open_ = true;
+        refresh();
+    }
     feedback.play(audio::Cue::back);
 }
 
@@ -1820,6 +1860,14 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
     float y = box.y + 26.0f;
     const auto heading = [&](const std::string &label, Color ink)
     {
+        // a heading with no room for a line of its text under it is not drawn, nor what follows it
+        // (an orphan heading at the panel's end; review 30.11.2026); what blocks the start keeps
+        // its room below the limit
+        if (y + 30.0f + 20.0f * 1.34f > para_limit_)
+        {
+            y = std::max(y, para_limit_ + 1.0f);
+            return;
+        }
         ui::text(list, fonts.semibold, label, x, y, 21.0f, ink);
         y += 30.0f;
     };
@@ -2026,6 +2074,14 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
             para("Bei diesem Spiel nicht möglich: " + plan_.ffpkg_error, kCritical, 3);
         if (choice_.op == kOpFpkg && !plan_.fpkg_error.empty())
             para("Bei diesem Spiel nicht möglich: " + plan_.fpkg_error, kCritical, 3);
+        // the DLC that cannot be built, or why there are none: before the long warnings below,
+        // which pushed it past the panel's end where it was never read (review 30.11.2026)
+        const auto dlc_blocked = std::find_if(plan_.dlc.begin(), plan_.dlc.end(),
+                                              [](const PlanDlc &d) { return !d.blocked.empty(); });
+        if (choice_.op == kOpFpkg && plan_.dlc.empty() && !plan_.dlc_note.empty())
+            para(plan_.dlc_note, kMuted, 3);
+        else if (choice_.op == kOpFpkg && dlc_blocked != plan_.dlc.end())
+            para(dlc_blocked->blocked, kWarning, 4);
         if (choice_.op == 0 && !stream_reasons(plan_).empty())
             para("Achtung: Bei diesem Spiel sind Ruckler möglich (viele Daten oder "
                  "Texture-Streaming). Ein "
@@ -2049,7 +2105,7 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
         if (choice_.op == kOpFpkg && plan_.dumpforge.known && !plan_.dumpforge.installed)
         {
             heading("Dump Forge fehlt noch", kWarning);
-            para("Die Zeile „Dump Forge laden“ holt es von GitHub. Selbst laden: Die ELF-Datei "
+            para("Die Zeile „Neue Fassung laden“ holt es von GitHub. Selbst laden: Die ELF-Datei "
                  "(Name: ps5-dump-forge-VERSION-ps5.elf) gehört in diesen Ordner der PS5:",
                  kWarning, 3);
             para(plan_.dumpforge.folder.empty() ? std::string("/data/PS5-Cooling-Center/dumpforge")
@@ -2065,15 +2121,9 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
                  "Prüfsummen-Datei entsteht nicht.",
                  kMuted, 4);
             para(level_text(choice_.level), kMuted, 3);
-            // the DLC: why there are none, or what the switches are for (the row says it in one
-            // line only); last, so the warnings above keep their room (review 30.11.2026)
-            const auto blocked = std::find_if(plan_.dlc.begin(), plan_.dlc.end(),
-                                              [](const PlanDlc &d) { return !d.blocked.empty(); });
-            if (plan_.dlc.empty() && !plan_.dlc_note.empty())
-                para(plan_.dlc_note, kMuted, 3);
-            else if (blocked != plan_.dlc.end())
-                para(blocked->blocked, kWarning, 4);
-            else if (!plan_.dlc.empty())
+            // what the DLC switches are for (the row says it in one line only); last, the reasons
+            // stand above (review 30.11.2026)
+            if (!plan_.dlc.empty() && dlc_blocked == plan_.dlc.end())
                 para("Für Kraken Mount nicht nötig: Die DLC stecken im Paket des Spiels. Zum "
                      "Installieren bekommt jedes eingeschaltete DLC ein eigenes .pkg neben dem "
                      "Spiel (Seite Pakete).",

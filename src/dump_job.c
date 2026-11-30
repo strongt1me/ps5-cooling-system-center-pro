@@ -204,6 +204,7 @@ lis_reg(const char *p, uint64_t *size) {
 
 static int
 mkdir_p(const char *path) {
+  if(!ps5tm_path_drive_present(path)) return ENXIO;          /* the drive is gone: its mount point stays as an empty folder of the system partition, nothing is made below it (audit 30.11.2026, D3) */
   char tmp[PATH_MAX];
   snprintf(tmp, sizeof(tmp), "%s", path);
   for(char *p = tmp + 1; *p; p++) {
@@ -621,42 +622,109 @@ find_existing(const char *dest, const char *tid, char names[4][DJ_NAME_MAX], int
   return find_existing_each(dest, tid, names, worst, NULL);
 }
 
-/* Depth first, never following a link (everything is looked at with lstat; a link is unlinked, not entered). */
-static void
+/* Depth first, never following a link (everything is looked at with lstat; a link is unlinked, not entered). 0 when the folder is gone (or was
+   not there), else the first error: the deletion of a dump said "deleted" whatever was left (audit 30.11.2026, D1). */
+static int
 remove_tree(char *path, size_t len, int depth) {
-  if(depth > DJ_DEPTH + 2) return;
+  if(depth > DJ_DEPTH + 2) return ELOOP;
+  int err = 0;
   for(int pass = 0; pass < 4; pass++) {
     DIR *d = opendir(path);
-    if(!d) break;
+    if(!d) return errno == ENOENT ? 0 : (errno ? errno : EIO);
+    err = 0;
     struct dirent *e;
     while((e = readdir(d)) != NULL) {
       if(!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
       size_t n = strlen(e->d_name);
-      if(len + 1 + n >= PATH_MAX) continue;
+      if(len + 1 + n >= PATH_MAX) { if(!err) err = ENAMETOOLONG; continue; }
       path[len] = '/';
       memcpy(path + len + 1, e->d_name, n + 1);
       struct stat st;
       if(lstat(path, &st) == 0) {
-        if(S_ISDIR(st.st_mode)) remove_tree(path, len + 1 + n, depth + 1);
-        else unlink(path);
+        int r = S_ISDIR(st.st_mode) ? remove_tree(path, len + 1 + n, depth + 1) : (unlink(path) == 0 || errno == ENOENT ? 0 : (errno ? errno : EIO));
+        if(r && !err) err = r;
       }
       path[len] = 0;
     }
     closedir(d);
-    if(rmdir(path) == 0) return;
+    if(rmdir(path) == 0 || errno == ENOENT) return 0;
+    if(!err) err = errno ? errno : EIO;
   }
+  return err;
 }
 
-/* Removes one dump folder of ours (named for the title), its info file and its checksum file. */
-static void
+/* Removes one dump folder of ours (named for the title), its info file and its checksum file. 0, or the error that left part of the folder: the
+   info file then stays, so that the list still shows the rest as a dump of the title (and it can be deleted again). */
+static int
 remove_dump_folder(const char *dest, const char *folder) {
   char path[PATH_MAX];
-  if(snprintf(path, sizeof(path), "%s/%s", dest, folder) >= (int)sizeof(path)) return;
-  remove_tree(path, strlen(path), 0);
+  if(snprintf(path, sizeof(path), "%s/%s", dest, folder) >= (int)sizeof(path)) return ENAMETOOLONG;
+  const int rc = remove_tree(path, strlen(path), 0);
+  if(rc) return rc;
   info_path(dest, folder, path, sizeof(path));
   unlink(path);
   snprintf(path, sizeof(path), "%s/%s" PS5TM_SUMS_EXT, dest, folder);
   unlink(path);
+  return 0;
+}
+
+/* Moves a dump (its folder, info file and checksum file) to another name in the same place: the folder first, and nothing when that fails. Never
+   over anything that is there (EEXIST). 0 or an errno. */
+static int
+rename_dump(const char *dest, const char *from, const char *to) {
+  char a[PATH_MAX], b[PATH_MAX];
+  struct stat st;
+  if(snprintf(a, sizeof(a), "%s/%s", dest, from) >= (int)sizeof(a) || snprintf(b, sizeof(b), "%s/%s", dest, to) >= (int)sizeof(b)) return ENAMETOOLONG;
+  if(lstat(b, &st) == 0) return EEXIST;
+  if(rename(a, b) != 0) return errno ? errno : EIO;
+  info_path(dest, from, a, sizeof(a));
+  info_path(dest, to, b, sizeof(b));
+  if(lstat(b, &st) != 0) (void)rename(a, b);
+  if(snprintf(a, sizeof(a), "%s/%s" PS5TM_SUMS_EXT, dest, from) < (int)sizeof(a) && snprintf(b, sizeof(b), "%s/%s" PS5TM_SUMS_EXT, dest, to) < (int)sizeof(b) &&
+     lstat(b, &st) != 0)
+    (void)rename(a, b);
+  return 0;
+}
+
+/* A finished dump that a new one replaces waits under this name (a leading dot: the list and the search for dumps pass it by) until the new one is
+   whole; then it goes, else it comes back (audit 30.11.2026, D4: the old dump was deleted before the new one was written). */
+#define DJ_ASIDE_PREFIX ".ps5cc-old-"
+
+/* A dump laid aside by a replace whose job did not reach its end (the app or the console went down during it): put back when its place is
+   free or holds only that try, unfinished; removed when a finished dump stands there (the replace got through, only its last step was
+   missed). Looked at before every dump into the same place, so that a dump laid aside is never left hidden for good (second review 30.11.2026). */
+static void
+aside_recover(const char *dest) {
+  DIR *d = opendir(dest);
+  if(!d) return;
+  char names[8][DJ_NAME_MAX + 16];
+  int n = 0;
+  const size_t pl = strlen(DJ_ASIDE_PREFIX);
+  struct dirent *e;
+  while((e = readdir(d)) != NULL && n < 8) {
+    if(strncmp(e->d_name, DJ_ASIDE_PREFIX, pl) || !e->d_name[pl] || strlen(e->d_name) >= sizeof(names[0])) continue;
+    snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
+  }
+  closedir(d);
+  for(int i = 0; i < n; i++) {
+    const char *orig = names[i] + pl;
+    char full[PATH_MAX], op[PATH_MAX], st[16] = "";
+    if(snprintf(full, sizeof(full), "%s/%s", dest, names[i]) >= (int)sizeof(full) || !is_dir(full)) continue;   /* an info file alone: its folder decides */
+    if(snprintf(op, sizeof(op), "%s/%s", dest, orig) >= (int)sizeof(op)) continue;
+    if(info_present(dest, orig)) info_state(dest, orig, st, sizeof(st));
+    if(is_dir(op) && !strcmp(st, "done")) {
+      const int rr = remove_dump_folder(dest, names[i]);
+      dlog("Ein früher beiseitegelegter Dump (%s) wird entfernt: Sein Nachfolger ist fertig%s.", orig, rr ? " (nicht ganz)" : "");
+      continue;
+    }
+    if(is_dir(op)) {
+      if(!info_present(dest, orig)) continue;                  /* a folder of that name that is no dump: neither is touched */
+      if(remove_dump_folder(dest, orig) != 0) continue;        /* the unfinished try would not go: the dump stays aside, the next look tries again */
+    }
+    const int br = rename_dump(dest, names[i], orig);
+    dlog("Ein früher beiseitegelegter Dump (%s) %s.", orig, br ? "ließ sich nicht zurückholen" : "ist wieder an seinem Platz");
+    PS5TM_INFO("dump_old_back", "Der beiseitegelegte Dump %s in %s %s.", orig, dest, br ? "ließ sich nicht zurückholen" : "ist wieder an seinem Platz");
+  }
 }
 
 /* ---------------------------------------------------------------- measuring */
@@ -1575,6 +1643,10 @@ dump_run(void *arg) {
   char *buf = malloc(DJ_BUF);
   char *src = malloc(PATH_MAX), *dst = malloc(PATH_MAX);
   dlc_plan_t *dp = calloc(DJ_DLC_MAX, sizeof(*dp));
+  /* the dumps this one replaces (below), and which of them wait aside until it is whole: set before any way out, the end looks at them */
+  char old_dump[4][DJ_NAME_MAX];
+  int old_unfinished[4] = {0, 0, 0, 0}, old_aside[4] = {0, 0, 0, 0};
+  int n_old = 0;
   if(!buf || !src || !dst || !dp) {
     job_fail("Kein Speicher für den Kopierpuffer.");
     goto out;
@@ -1602,9 +1674,7 @@ dump_run(void *arg) {
 
   /* An earlier dump of this title in the way: looked at here, removed only once the new one is measured and has room (below), so
      that a measuring error, a cancel or too little room never costs the finished dump that was to be replaced. */
-  char old_dump[4][DJ_NAME_MAX];
-  int old_unfinished[4] = {0, 0, 0, 0};
-  int n_old = 0;
+  aside_recover(a.dest);                   /* what a replace that did not reach its end left aside */
   if(!a.dlc_only) {
     int worst = 0;
     n_old = find_existing_each(a.dest, a.title_id, old_dump, &worst, old_unfinished);
@@ -1763,6 +1833,7 @@ dump_run(void *arg) {
     job_state(DJ_CANCELLED, "cancelled");
     goto out;
   }
+  const uint64_t avail_kept = avail;       /* the room with the old dumps still there */
   avail += freed;
   uint64_t reserve = a.console ? DJ_RESERVE : 0;
   if(all.bytes + reserve > avail) {
@@ -1777,11 +1848,27 @@ dump_run(void *arg) {
   dlog("Gemessen: %u Dateien, %.2f GB; frei: %.2f GB%s", all.files, (double)all.bytes / 1073741824.0, (double)avail / 1073741824.0,
        a.console ? " (10 GB bleiben frei)" : "");
 
-  /* everything is measured and fits: now the dumps that this one replaces go */
+  /* everything is measured and fits: now the dumps that this one replaces make way. A finished one waits aside when the new one fits beside it, and
+     goes only once the new one is whole (it comes back when not); an unfinished one, or one the room is needed of, goes now. */
   for(int i = 0; i < n_old; i++) {
+    if(!old_unfinished[i] && all.bytes + reserve <= avail_kept) {
+      char aside[DJ_NAME_MAX + 16];
+      snprintf(aside, sizeof(aside), DJ_ASIDE_PREFIX "%s", old_dump[i]);
+      const int ar = rename_dump(a.dest, old_dump[i], aside);
+      if(!ar) {
+        old_aside[i] = 1;
+        dlog("Der vorhandene Dump %s/%s bleibt beiseite (%s), bis der neue fertig ist.", a.dest, old_dump[i], aside);
+        continue;
+      }
+      dlog("Der vorhandene Dump %s ließ sich nicht beiseitelegen (%s); er wird entfernt.", old_dump[i], errno_text(ar));
+    }
     job_state(DJ_MEASURING, "Alten Dump entfernen");
     dlog("Entferne den vorhandenen Dump %s/%s (%s)", a.dest, old_dump[i], old_unfinished[i] ? "unfertig" : "fertig, ersetzen");
-    remove_dump_folder(a.dest, old_dump[i]);
+    const int rr = remove_dump_folder(a.dest, old_dump[i]);
+    if(rr) {
+      job_fail("Der vorhandene Dump %s ließ sich nicht ganz entfernen: %s. Der neue wird nicht in seine Reste geschrieben.", old_dump[i], errno_text(rr));
+      goto out;
+    }
   }
 
   pthread_mutex_lock(&g_lock);
@@ -2062,7 +2149,7 @@ dump_run(void *arg) {
     job_current(p->folder);
     if(is_dir(ddlc)) {                     /* an unfinished earlier try (finished ones were left out above) */
       dlog("Entferne den unfertigen DLC-Dump %s", ddlc);
-      remove_dump_folder(a.dest, p->folder);
+      (void)remove_dump_folder(a.dest, p->folder);
     }
     write_info(a.dest, p->folder, a.title_id, p->folder, "dlc", "running", 0, time(NULL), 0, a.origin);
     if(mkdir(ddlc, 0777) != 0 && errno != EEXIST) {
@@ -2167,6 +2254,28 @@ out:
   }
   if(st == DJ_CANCELLED) {
     PS5TM_INFO("dump_cancelled", "Dump von %s abgebrochen; was geschrieben wurde, bleibt unfertig im Ziel.", a.title_id);
+  }
+  /* the old dumps that waited aside: gone when the new one is whole (its game part at least: a DLC that failed after it does not bring the old
+     game back over a finished new one), else back under their names, in place of what the try left unfinished there */
+  for(int i = 0; i < n_old; i++) {
+    if(!old_aside[i]) continue;
+    char aside[DJ_NAME_MAX + 16], ist[16] = "";
+    snprintf(aside, sizeof(aside), DJ_ASIDE_PREFIX "%s", old_dump[i]);
+    if(info_present(a.dest, old_dump[i])) info_state(a.dest, old_dump[i], ist, sizeof(ist));
+    const int new_whole = st == DJ_DONE || !strcmp(ist, "done");
+    if(new_whole) {
+      const int rr = remove_dump_folder(a.dest, aside);
+      if(rr) dlog("Der alte Dump %s ließ sich nicht ganz entfernen (%s); seine Reste liegen unter %s.", old_dump[i], errno_text(rr), aside);
+      else dlog("Der alte Dump %s ist entfernt.", old_dump[i]);
+      continue;
+    }
+    char np[PATH_MAX];
+    snprintf(np, sizeof(np), "%s/%s", a.dest, old_dump[i]);
+    if(is_dir(np) && info_present(a.dest, old_dump[i])) (void)remove_dump_folder(a.dest, old_dump[i]);   /* this try's own, unfinished */
+    const int br = rename_dump(a.dest, aside, old_dump[i]);
+    if(br) dlog("Der alte Dump %s ließ sich nicht zurückholen (%s); er liegt unter %s.", old_dump[i], errno_text(br), aside);
+    else dlog("Der neue Dump ist nicht fertig geworden: der alte Dump %s ist wieder da.", old_dump[i]);
+    PS5TM_INFO("dump_old_back", "Dump von %s nicht fertig: der vorige Dump %s %s.", a.title_id, old_dump[i], br ? "liegt beiseite" : "ist wieder da");
   }
   hist_note();
   log_close();
@@ -2517,12 +2626,58 @@ ps5tm_dump_delete(const char *mount, const char *dir, const char *folder, char *
   int http = ps5tm_dumplib_locate(mount, dir, folder, dest, sizeof(dest), state, sizeof(state), msg, n);
   if(http != 200) { __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE); return http; }
   if(!strcmp(state, "running")) { __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE); snprintf(msg, n, "Dieser Dump wird gerade geschrieben."); return 409; }
+  /* A game can run from a dump (registered with ShadowMountPlus): not taken from under it. Its title id is the start of the folder's name (a DLC
+     dump's name starts otherwise and matches nothing: nothing runs from it). Deleting a registered one goes through the Games tab, which
+     unregisters it first (audit 30.11.2026, D1). */
+  char tid[16] = "";
+  if(strlen(folder) >= 9) snprintf(tid, sizeof(tid), "%.9s", folder);
+  char full[PATH_MAX];
+  if(snprintf(full, sizeof(full), "%s/%s", dest, folder) >= (int)sizeof(full)) {
+    __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE);
+    snprintf(msg, n, "Der Pfad des Dumps ist zu lang.");
+    return 400;
+  }
+  if(tid[0]) {
+    char run[16] = "";
+    ps5tm_gamestate_t gs;
+    if(!(ps5tm_procmgr_appinfo_ready() && ps5tm_procmgr_game_title(0, run, sizeof(run)) == 0 && run[0])) {
+      ps5tm_gamestate_get(&gs);
+      snprintf(run, sizeof(run), "%s", gs.title_id);
+    }
+    if(run[0] && !strcmp(run, tid)) {
+      __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE);
+      snprintf(msg, n, "Dieses Spiel läuft gerade. Ein Dump davon lässt sich erst löschen, wenn es beendet ist.");
+      return 409;
+    }
+    ps5tm_smp_game_t sg;
+    const size_t fl = strlen(full);
+    if(ps5tm_smp_find(tid, &sg) == 0 && !strncmp(sg.path, full, fl) && (sg.path[fl] == 0 || sg.path[fl] == '/')) {
+      __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE);
+      snprintf(msg, n, "ShadowMountPlus hat diesen Dump als Spiel angemeldet. Lösche ihn im Reiter Spiele: Dort wird er vorher abgemeldet.");
+      return 409;
+    }
+  }
+  const int gate = ps5tm_drive_enter(full);
+  if(gate == 0) {
+    __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE);
+    snprintf(msg, n, "Das Laufwerk wird gerade ausgeworfen.");
+    return 409;
+  }
   uint64_t t0 = ps5tm_mono_ms();
-  remove_dump_folder(dest, folder);
+  const int rr = remove_dump_folder(dest, folder);
+  ps5tm_drive_leave(gate);
   __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE);
+  (void)ps5tm_dumplib_start(0);
+  if(rr) {
+    PS5TM_WARN("dump_delete_failed", "Dump %s nicht ganz gelöscht: %s.", folder, errno_text(rr));
+    char why[160];
+    snprintf(why, sizeof(why), "%s", errno_text(rr));
+    ps5tm_hist_add("delete", folder, "Dump", "error", why, 0, ps5tm_mono_ms() - t0);
+    snprintf(msg, n, "Der Dump ließ sich nicht ganz löschen: %s. Was übrig ist, steht weiter in der Liste.", why);
+    return 500;
+  }
   PS5TM_INFO("dump_deleted", "Dump gelöscht: %s.", folder);
   ps5tm_hist_add("delete", folder, "Dump", "done", "", 0, ps5tm_mono_ms() - t0);
-  (void)ps5tm_dumplib_start(0);
   snprintf(msg, n, "Der Dump ist gelöscht.");
   return 200;
 }

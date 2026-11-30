@@ -182,6 +182,10 @@ UMLAUT = re.compile(r"[äöüÄÖÜß]")
 GERMAN_LOWER = {"von", "bis", "und", "oder", "aus", "nach", "mit", "ohne", "bei", "für", "auf", "im", "als", "zu", "zum", "zur",
                 "an", "am", "in", "ist", "sind", "wird", "kein", "keine", "nicht", "noch", "nur", "auch", "über", "unter", "dann",
                 "wenn", "dem", "den", "der", "die", "das", "ein", "eine", "einen", "einem", "dateien", "datei", "gelöscht"}
+# Verbs and states that follow a name ("„{0}“ kopieren", "{0} fertig"): with only a placeholder beside them such a text was taken for code
+# and never reached the dictionaries; the page then showed it in German in every language (browser audit 30.11.2026).
+NAME_WORDS = {"kopieren", "verschieben", "entpacken", "konvertieren", "installieren", "aufteilen", "fertig", "fehlgeschlagen",
+              "gescheitert", "abgebrochen", "beendet", "geladen", "gestartet", "aktiv", "frei", "läuft"}
 PLACEHOLDER = re.compile(r"\{\d+\}")
 
 
@@ -208,6 +212,8 @@ def candidate(text):
     if re.search(r"[;{}]\s*(const|let|if|return|var)\b|\)\s*[;{]", t):
         return False                      # code that slipped in
     words = t.split(" ")
+    if PLACEHOLDER.search(text) and len(words) <= 4 and any(re.sub(r"[^a-zäöüß]", "", x.lower()) in NAME_WORDS for x in words):
+        return True                       # "„{0}“ kopieren", "{0} fertig": a name and a German word
     if len(words) == 1:
         w = words[0].rstrip(":")
         if re.search(r"[-_/.#:=\[\]@()$]", w) and not UMLAUT.search(w):

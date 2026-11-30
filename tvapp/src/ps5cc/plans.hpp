@@ -416,6 +416,8 @@ struct OrigItem
 {
     std::string id, name, kind, mode, state, message, target;
     std::int64_t updated_ms = 0;
+    std::int64_t armed_ms =
+        0; // when the choice was noted (the console's monotonic clock); 0: an older app
 };
 
 struct OrigStatus
@@ -458,9 +460,12 @@ std::string orig_delete_warning(const OrigPlan &plan);
 // The lines under the name in the question that comes before a delete: where it lies, what stays.
 std::vector<std::string> orig_delete_notes(const OrigPlan &plan);
 // The entry of the status that belongs to a job: the newest one of this kind ("copy", "convert",
-// "unpack") for this title id (when the job knows it), else for this name; null when none.
+// "unpack") for this title id (when the job knows it), else for this name; null when none. With the
+// job's start (started_ms, the console's monotonic clock; 0: not known) only an entry chosen at
+// that start counts: an older job's entry of the same game is not this job's (review 30.11.2026).
 const OrigItem *orig_status_for(const OrigStatus &status, const std::string &kind,
-                                const std::string &id, const std::string &name);
+                                const std::string &id, const std::string &name,
+                                std::int64_t started_ms = 0);
 // The words a job card adds for its original: the entry's message; "" when there is none, or while
 // the job still runs and the entry only waits (the card has the progress then).
 std::string orig_card_text(const OrigItem &item, bool job_active);

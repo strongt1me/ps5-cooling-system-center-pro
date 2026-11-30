@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "dump_image.h"
+#include "ps5tm.h"                                    /* ps5tm_path_drive_present */
 
 #define SFO_MAX      (256u * 1024)
 #define NPBIND_MAX   (1024u * 1024)
@@ -99,6 +100,7 @@ is_dir(const char *p) {
 
 static int
 mkdir_p(const char *path) {
+  if(!ps5tm_path_drive_present(path)) return -1;              /* the drive is gone: its mount point stays as an empty folder of the system partition, nothing is made below it (audit 30.11.2026, D3) */
   char tmp[1024];
   if(snprintf(tmp, sizeof(tmp), "%s", path) >= (int)sizeof(tmp)) return -1;
   for(char *p = tmp + 1; *p; p++) {

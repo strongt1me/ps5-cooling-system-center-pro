@@ -219,11 +219,16 @@ class MockSource final : public Source
         move.total = 22.0e9;
         move.done = move.total * 0.42;
         data_.history = {
-            {1793098000, "convert", "Maneater", "ffpfs → /mnt/usb0/exfat", "done", 22000000000ull},
-            {1793091000, "copy", "Double Dragon Revive", "→ USB-Laufwerk", "done", 9700000000ull},
-            {1793080000, "image", "Lantern Pass", "Abbild geprüft", "done", 18500000000ull},
-            {1793070000, "convert", "Iron Tide", "exFAT → ffpkg", "cancelled", 0},
-            {1793060000, "copy", "Sky Drifters", "→ Interne SSD", "failed", 0},
+            {1793098000, "convert", "Maneater", "ffpfs → /mnt/usb0/exfat", "done", "",
+             22000000000ull},
+            {1793095000, "convert", "Lantern Pass", "zu fpkg · USB-Laufwerk", "done",
+             "DLC-Pakete: 1 von 2 gebaut.", 31000000000ull},
+            {1793091000, "copy", "Double Dragon Revive", "→ USB-Laufwerk", "done", "",
+             9700000000ull},
+            {1793080000, "image", "Lantern Pass", "Abbild geprüft", "done", "", 18500000000ull},
+            {1793070000, "convert", "Iron Tide", "exFAT → ffpkg", "cancelled", "", 0},
+            {1793060000, "copy", "Sky Drifters", "→ Interne SSD", "failed", "Das Ziel ist voll.",
+             0},
         };
         // A queue of conversions with something in it: one finished, one that stopped because the
         // source changed, one waiting (the queue is stopped; the tour starts it).
@@ -1000,8 +1005,8 @@ class MockSource final : public Source
         {
             if (data_.dumpforge.installed)
                 add("engine", "ok",
-                    packing ? "Dump Forge 0.6.0 schreibt das Abbild"
-                            : "Dump Forge 0.6.0 schreibt das Paket");
+                    packing ? "Dump Forge 0.6.1 schreibt das Abbild"
+                            : "Dump Forge 0.6.1 schreibt das Paket");
             else
                 add("engine", "error",
                     packing ? "Dump Forge, das die Abbilder packt, ist noch nicht da."
@@ -1566,7 +1571,7 @@ class MockSource final : public Source
         data_.dumpforge.fetching = false;
         data_.dumpforge.version = "0.6.1";
         ++data_.dumpforge.epoch;
-        notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.6.0 ist geladen.");
+        notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.6.1 ist geladen.");
         changed();
     }
 

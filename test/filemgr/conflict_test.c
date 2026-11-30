@@ -92,6 +92,10 @@ int ps5tm_http_write_all(int fd, const void *buf, size_t len) {
   }
   return 0;
 }
+void ps5tm_http_drain(int fd, size_t already, size_t total) {
+  char b[4096];
+  while(already < total) { ssize_t r = read(fd, b, total - already < sizeof(b) ? total - already : sizeof(b)); if(r <= 0) return; already += (size_t)r; }
+}
 void ps5tm_http_send_error(int fd, int status, const char *code, const char *message) {
   (void)fd;
   g_status = status;
@@ -234,7 +238,32 @@ main(void) {
   CHECK(transfer("/api/v1/files/copy", "/data/src/f.txt", "/data/dst", "replace") == 200, "replace file: %d %s", g_status, g_body);
   CHECK(is("/data/dst/f.txt", "NEW"), "file replaced");
   CHECK(is("/data/src/f.txt", "NEW"), "copy keeps the original");
-  CHECK(!has("/data/dst/f.txt.fm-tmp"), "no temporary file left");
+  CHECK(!has("/data/dst/f.txt.ps5cc-part"), "no temporary file left");
+
+  /* 2a. a file of the user's own under the copy's working name is never touched (audit 30.11.2026, D6d: `<name>.fm-tmp` was deleted);
+     the copy takes the next name and leaves nothing behind. A plain copy (no name taken) goes the same way (D2). */
+  put("/data/dst/f.txt.ps5cc-part", "MINE");
+  CHECK(transfer("/api/v1/files/copy", "/data/src/f.txt", "/data/dst", "replace") == 200, "replace beside a foreign part: %d %s", g_status, g_body);
+  CHECK(is("/data/dst/f.txt", "NEW"), "replaced beside a foreign part");
+  CHECK(is("/data/dst/f.txt.ps5cc-part", "MINE"), "the user's own .ps5cc-part kept");
+  CHECK(!has("/data/dst/f.txt.ps5cc-part2"), "no second working file left");
+  /* a name at the limit has no room for ".ps5cc-part": the copy takes a short working name in the same folder and replaces all the same
+     (second review 30.11.2026: it failed with "name too long") */
+  {
+    char lname[300], lsrc[320], ldst[320];
+    memset(lname, 'L', 246);
+    snprintf(lname + 246, sizeof(lname) - 246, ".txt");
+    snprintf(lsrc, sizeof(lsrc), "/data/src/%s", lname);
+    snprintf(ldst, sizeof(ldst), "/data/dst/%s", lname);
+    put(lsrc, "LONGNEW");
+    put(ldst, "LONGOLD");
+    CHECK(transfer("/api/v1/files/copy", lsrc, "/data/dst", "replace") == 200, "replace a long name: %d %s", g_status, g_body);
+    CHECK(is(ldst, "LONGNEW"), "long name replaced");
+    CHECK(!has("/data/dst/.ps5cc-part-1"), "long name: no working file left");
+  }
+  put("/data/src/g.txt", "PLAIN");
+  CHECK(transfer("/api/v1/files/copy", "/data/src/g.txt", "/data/dst", NULL) == 200, "plain copy: %d %s", g_status, g_body);
+  CHECK(is("/data/dst/g.txt", "PLAIN") && !has("/data/dst/g.txt.ps5cc-part"), "plain copy in place, no working file left");
 
   /* 2b. replace, but the copy fails (the source cannot be read): the old file stays. The clean-up after a failed item took the
      name in the target for its own and deleted it, though the copy goes to a temporary file and the old one is still there (review
@@ -247,7 +276,7 @@ main(void) {
     int st = transfer("/api/v1/files/copy", "/data/src/f.txt", "/data/dst", "replace");
     call("GET", "/api/v1/files/job", NULL);
     CHECK(is("/data/dst/f.txt", "OLD"), "failed replace keeps the old file (HTTP %d, job %s)", st, g_body);
-    CHECK(!has("/data/dst/f.txt.fm-tmp"), "failed replace: no temporary file left");
+    CHECK(!has("/data/dst/f.txt.ps5cc-part"), "failed replace: no temporary file left");
     chmod(p, 0644);
   }
 
