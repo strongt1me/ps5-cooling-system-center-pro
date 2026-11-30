@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.1.0 – 30.11.2026
 
 ### Gesamtprüfung nach DLC und Warteschlange (Wunsch des Users, 30.11.2026)
 Sieben unabhängige Prüfer (Konvertieren/DLC, HTTP und Dateien, Lüfter mit Simulation, Browser, Vollbild-App mit Tests und Bildern, Abbild-/Packer-Aufträge, Binärprüfung mit REA und Live-Abfragen beider Konsolen). Jeder Fund im Code nachgeprüft, dann behoben:
