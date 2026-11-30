@@ -2,6 +2,11 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Medien-Kachel kommt nach dem Löschen wieder (Wunsch des Users, 30.11.2026)
+- Wer nur die ELF nutzt, bekommt einmal eine einfache Medien-Kachel (`PSCC69690`). Wurde sie im Menü der PS5 gelöscht, legte die App sie nie wieder an, auch nicht beim erneuten Senden der ELF: die Notiz `/data/PS5-Cooling-Center/tile-auto` sagte „schon erledigt“ und musste von Hand gelöscht werden. Jetzt merkt die App beim Start, dass die Kachel fehlt, verwirft die Notiz und legt die Kachel nach einer Minute neu an (wie beim ersten Mal: nicht, solange ein Spiel läuft oder eine der Kacheln FAKE86921/FAKE86922 da ist).
+
 ## v2.2.0 – 30.11.2026
 
 ### Offene Punkte nach der Abendrunde (30.11.2026)

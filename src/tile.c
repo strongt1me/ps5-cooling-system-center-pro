@@ -842,9 +842,11 @@ ps5tm_tile_request_install(void) {
    the home-screen tile is put in the Medien row once, when
    - none of the app's tiles is there (the old one, or a FAKE folder in /data/homebrew: that one starts the app itself),
    - no game is running (registering takes the ShellCore identity, and the fan answers badly while it is held),
-   - this console has not been served before: "ok" in the note stays for good, a "fail <version>" blocks the same
-     version only. Written BEFORE the call, so a crash in it cannot lead to a second try. A tile the person deletes
-     later does not come back by itself.
+   - this version has not failed here before: a "fail <version>" blocks the same version only. Written BEFORE the call,
+     so a crash in it cannot lead to a second try. "ok" (the tile was put in) with no tile left means the person deleted
+     it in the PS5's menu – the app is not told of that: the note goes, and the tile is put in again the next time the
+     app starts, so sending the ELF again brings it back (user, 30.11.2026; until then "ok" blocked for good and the
+     note had to be deleted by hand).
    The same request as the web call, so the same safeguards (no batch call that would take other titles with it). */
 #define PS5TM_TILE_AUTO_MARK  PS5TM_DATA_DIR "/tile-auto"
 #define TILE_AUTO_DELAY_SEC   60
@@ -865,7 +867,12 @@ tile_auto_blocked_for_good(void) {
   }
   size_t n = strlen(line);
   while(n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
-  if(!strcmp(line, "ok")) return 1;
+  if(!strcmp(line, "ok")) {
+    /* called only when no tile is there (tile_auto_consider): put in once, deleted since */
+    unlink(PS5TM_TILE_AUTO_MARK);
+    PS5TM_INFO("tile_auto_again", "Die Medien-Kachel der App ist nicht mehr da (im Menü der PS5 gelöscht): Die App legt sie neu an.");
+    return 0;
+  }
   return !strcmp(line, "fail " PS5TM_VERSION);
 }
 

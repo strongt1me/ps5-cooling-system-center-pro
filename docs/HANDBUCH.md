@@ -1294,7 +1294,9 @@ Kacheln löschen – ShadowMountPlus hielt eine offene PPSA-Kachel für ein lauf
   laufende App, zeigt die Vollbild-App das gelb neben der Version und bittet einmal, die Kachel neu zu kopieren.
 - **Nur die ELF, keine Kachel:** Liegt keiner der beiden Ordner in `/data/homebrew` und gibt es keine Kachel, legt die App etwa
   eine Minute nach dem Start einmal selbst eine einfache Medien-Kachel `PSCC69690` an, die nur die Weboberfläche öffnet
-  (Notiz `tile-auto` im Datenordner; die App muss trotzdem nach jedem Neustart der Konsole gesendet werden).
+  (Notiz `tile-auto` im Datenordner; die App muss trotzdem nach jedem Neustart der Konsole gesendet werden). Wird diese
+  Kachel im Menü der PS5 gelöscht, legt die App sie beim nächsten Senden der ELF wieder an (seit 30.11.2026; vorher blieb sie
+  weg, bis man `tile-auto` von Hand löschte).
 
 ## Tasten am Controller im Browser
 
