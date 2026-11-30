@@ -772,7 +772,8 @@ dlc_helper_make(const char *source, int folder, const char *title_id, char *dir,
     dlc_helper_remove(dir);                                  /* what an earlier run left (the app's own folder) */
     char p[PATH_MAX];
     snprintf(p, sizeof(p), "%s/sce_sys", dir);
-    if(mkdir(dir, 0755) != 0 || mkdir(p, 0755) != 0) snprintf(err, en, "Der Hilfsordner ließ sich nicht anlegen: %s", ps5tm_io_strerror(errno));
+    /* a folder an earlier run could not empty (something else in it) is used as it is: Dump Forge reads only the two files (audit 30.11.2026 abends) */
+    if((mkdir(dir, 0755) != 0 && errno != EEXIST) || (mkdir(p, 0755) != 0 && errno != EEXIST)) snprintf(err, en, "Der Hilfsordner ließ sich nicht anlegen: %s", ps5tm_io_strerror(errno));
     else {
       char q[PATH_MAX];
       snprintf(p, sizeof(p), "%s/dlc_emu.ini", dir);
@@ -894,7 +895,7 @@ cv_run_dlc(const cv_args_t *a) {
       }
       /* only once the job is over: while it runs the folder is its source. One that Dump Forge may still be working on (no answer, a cancel
          it did not take) stays; the next run clears it (dlc_helper_make) */
-      if(final2 < 0 || !force2) dlc_helper_remove(helper);    /* not started (nobody reads it), or over */
+      if(!force2) dlc_helper_remove(helper);                  /* refused (nobody reads it), or over; kept when no answer came (audit 30.11.2026 abends) */
     }
   }
   /* what is there now: a package of each that it built (or kept), whatever it reported */
@@ -1347,10 +1348,49 @@ cv_run_dumpforge(const cv_args_t *a) {
   return NULL;
 }
 
+/* Whether the tree under path (a folder) holds a link or a special file, at any depth: 1 yes, 0 no, -1 it could not be read all the way. One
+   PATH_MAX buffer on the heap, the names appended in place (never large buffers on a thread's stack). */
+static int
+tree_has_special(char *path, size_t len, int depth) {
+  if(depth > 64) return -1;
+  DIR *d = opendir(path);
+  if(!d) return -1;
+  int found = 0;
+  struct dirent *e;
+  while(!found && (e = readdir(d)) != NULL) {
+    if(!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    const size_t nl = strlen(e->d_name);
+    if(len + 1 + nl >= PATH_MAX) { found = -1; break; }
+    path[len] = '/';
+    memcpy(path + len + 1, e->d_name, nl + 1);
+    struct stat st;
+    if(lstat(path, &st) != 0) found = -1;
+    else if(S_ISDIR(st.st_mode)) found = tree_has_special(path, len + 1 + nl, depth + 1);
+    else if(!S_ISREG(st.st_mode)) found = 1;
+    path[len] = 0;
+  }
+  closedir(d);
+  return found;
+}
+
 static void *
 cv_run(void *arg) {
   cv_args_t a = *(cv_args_t *)arg;
   free(arg);
+  if(a.plan_skip_special == UINT_MAX && !(is_fpkg_op(a.op) || a.pack.kind)) a.plan_skip_special = 0;   /* the own writer counts while it writes */
+  if(a.plan_skip_special == UINT_MAX) {
+    /* the plan was no longer at hand (only four are kept: a queue of five or more, or other games' windows opened meanwhile): counted here,
+       so that "Original danach" never deletes an original whose links the package leaves out (review 30.11.2026 abends) */
+    a.plan_skip_special = 0;
+    char *pb = malloc(PATH_MAX);
+    if(pb && strlen(a.source) < PATH_MAX) {
+      snprintf(pb, PATH_MAX, "%s", a.source);
+      if(tree_has_special(pb, strlen(pb), 0) != 0) a.plan_skip_special = 1;   /* found one, or not sure: the original stays */
+    } else {
+      a.plan_skip_special = 1;
+    }
+    free(pb);
+  }
   if(is_fpkg_op(a.op) || a.pack.kind) {
     /* Dump Forge writes it: what the plan found that an image leaves out (links, special files) keeps the original, as the check said
        (review 30.11.2026, second round: only the app's own writer set it, and "Original danach" deleted the original) */
@@ -3185,10 +3225,10 @@ plan_raw_for(const char *title_id, const char *op, uint64_t *payload) {
   return v;
 }
 
-/* The links or special files the plan found in the game's folder (0: none, or no plan at hand). */
+/* The links or special files the plan found in the game's folder (0: none; UINT_MAX: no plan at hand, the job counts them itself). */
 static unsigned
 plan_skip_for(const char *title_id) {
-  unsigned v = 0;
+  unsigned v = UINT_MAX;
   pthread_mutex_lock(&g_pc_lock);
   for(int i = 0; i < PLAN_SLOTS; i++)
     if(g_pc[i].valid && !strcmp(g_pc[i].title_id, title_id)) { v = g_pc[i].skip_special; break; }

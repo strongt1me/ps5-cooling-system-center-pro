@@ -2357,7 +2357,8 @@
     }).join("");
     $$("#sg-list [data-sg-take]").forEach((b) => b.addEventListener("click", async () => {
       const g = sgGame(b.dataset.sgTake);
-      if (!g || !g.suggest) return;
+      if (!g || !g.suggest || b.disabled) return;
+      b.disabled = true;      /* ein Doppelklick schickt es nicht zweimal (Prüfung 30.11.2026 abends) */
       try {
         await api("/api/v1/games", { method: "PUT", body: JSON.stringify({
           title_id: g.id, title_name: g.name || g.id,
@@ -2365,15 +2366,17 @@
         toast(`Profil für ${g.name || g.id} gespeichert.`);
         sgAt = 0;
         loadRules();
-      } catch (e) { toast(e.message, "error"); }
+      } catch (e) { toast(e.message, "error"); } finally { b.disabled = false; }
     }));
     $$("#sg-list [data-sg-hide]").forEach((b) => b.addEventListener("click", async () => {
+      if (b.disabled) return;
+      b.disabled = true;
       try {
         await api("/api/v1/cooling/suggestions", { method: "POST",
           body: JSON.stringify({ title_id: b.dataset.sgHide, hide: true }) });
         sgAt = 0;
         loadRules();
-      } catch (e) { toast(e.message, "error"); }
+      } catch (e) { toast(e.message, "error"); } finally { b.disabled = false; }
     }));
   };
 
@@ -2970,7 +2973,7 @@
         <select id="pl-ed-pick" aria-label="Payload hinzufügen"${opts ? "" : " disabled"}><option value="">${opts ? "Payload aus dem Ordner wählen …" : "Keine weiteren Payloads im Ordner"}</option>${opts}</select>
         <button class="btn" data-pp-add type="button"${opts ? "" : " disabled"}>Hinzufügen</button>
         <button class="btn" data-pp-pause type="button">Pause einfügen</button>
-        <label class="btn" for="pl-ed-import">Vom PC importieren und hinzufügen</label>
+        <label class="btn" for="pl-ed-import" tabindex="0" role="button">Vom PC importieren und hinzufügen</label>
         <input type="file" id="pl-ed-import" accept=".elf" multiple hidden>
       </div>
       <div class="pl-ed-foot">
@@ -7286,7 +7289,8 @@
   const cvDlcHtml = (p) => {
     const list = cvDlcList(p);
     if (!list.length) return p && p.dlc_note ? `<h5>DLC als eigene Pakete</h5><p class="muted cv-dlc-note">${esc(p.dlc_note)}</p>` : "";
-    /* x.blocked: Dump Forge 0.6.1 cannot build this one (a licence alone of a game with an icon): shown greyed out with the reason */
+    /* x.blocked: a DLC the console cannot build now, greyed out with the reason (no longer sent since 9767bf9: a licence alone of a game with an
+       icon is built from a helper folder, "helper": true; kept for an older app or a future reason) */
     const rows = list.map((x) => `<label class="cp-choice${x.blocked ? " off" : ""}">
         <input type="checkbox" name="cv-dlc" value="${esc(x.content_id)}" ${cv.dlc.has(x.content_id) && !x.blocked ? "checked" : ""}${x.blocked ? " disabled" : ""}>
         <span class="cp-choice-text"><b data-no-i18n>${esc(x.name || x.content_id)}</b>
@@ -12679,8 +12683,17 @@
       svImRender();
     }
   });
-  const svImPickBtn = $("#sv-im-pick");
-  if (svImPickBtn) svImPickBtn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#sv-im-file").click(); } });
+  /* Dateiwähler, die als <label class="btn"> aussehen wie Knöpfe: mit Tab erreichbar (tabindex) und mit Enter/Leertaste zu öffnen, wie
+     ein Knopf (Prüfung 30.11.2026 abends: nur „ZIP-Datei wählen …“ ging) */
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const l = e.target && e.target.closest ? e.target.closest("label.btn[role=button]") : null;
+    if (!l || e.target !== l) return;
+    const c = l.control || l.querySelector("input[type=file]");
+    if (!c || c.disabled) return;
+    e.preventDefault();
+    c.click();
+  });
   svPane.addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -12716,17 +12729,19 @@
     if (b.dataset.svDelete) {
       const key = b.dataset.svDelete, name = b.dataset.name;
       const [uid, id] = key.split("/");
+      const drive = sv.drive;     /* the drive the question names: a different one (or none) at the click is not what was agreed to */
       /* Asks first (06.11.2026). Then the state before is backed up to the chosen drive (the first suitable one by
          default); with no drive at all the console allows no_backup, and the question says so. */
-      const yes = await askDelete(sv.drive
-        ? { title: "Spielstände löschen?", lead: "Das wird gelöscht:", items: [{ name, info: "Spielstände" }], notes: [`Sie werden vorher auf ${sv.drive} gesichert.`], warn: "" }
+      const yes = await askDelete(drive
+        ? { title: "Spielstände löschen?", lead: "Das wird gelöscht:", items: [{ name, info: "Spielstände" }], notes: [`Sie werden vorher auf ${drive} gesichert.`], warn: "" }
         : { title: "Spielstände löschen?", items: [{ name, info: "Spielstände" }],
             notes: [`Kein Laufwerk für eine Sicherung da: Die Spielstände von „${name}“ werden ohne Sicherung gelöscht.`] });
       if (!yes) return;
+      if ((sv.drive || "") !== (drive || "")) { toast("Das Laufwerk für die Sicherung hat sich geändert. Bitte noch einmal löschen.", "error"); return; }
       b.disabled = true;
       try {
         svStarted(await api("/api/v1/saves/delete", { method: "POST",
-          body: JSON.stringify(sv.drive ? { uid, id, mount: sv.drive } : { uid, id, no_backup: true }) }));
+          body: JSON.stringify(drive ? { uid, id, mount: drive } : { uid, id, no_backup: true }) }));
       } catch (err) { toast(err.message, "error"); } finally { b.disabled = false; }
       return;
     }
@@ -12786,7 +12801,10 @@
       if (x.backport) tags.push("Backport");
       const where = `${x.mount}${x.dir ? "/" + x.dir : ""}`;
       const fields = `data-mount="${esc(x.mount)}" data-dir="${esc(x.dir)}" data-folder="${esc(x.folder)}"`;
-      const img = `<div class="p4m-btns">${x.state === "running" ? "" : `<button type="button" class="btn ghost" data-dpdel="1" ${fields}>Löschen</button>`}</div>`;
+      // "running" is also a try a crash left behind: deletable while no dump job and no dump queue runs (as the fullscreen app; the app
+      // refuses with 409 meanwhile anyway)
+      const dpBusy = !!(dm.data && ((dm.data.job && dm.data.job.active) || (dm.data.queue && dm.data.queue.active)));
+      const img = `<div class="p4m-btns">${x.state === "running" && dpBusy ? "" : `<button type="button" class="btn ghost" data-dpdel="1" ${fields}>Löschen</button>`}</div>`;
       return `<div class="p4m-row">
         <div class="p4m-main"><div class="p4m-name" title="${esc(x.title || x.folder)}">${esc(x.title || x.folder)}</div>
           <div class="p4m-meta">${esc(x.folder)} · ${esc(where)}${size ? " · " + esc(size) : ""}${tags.length ? " · " + esc(tags.join(" · ")) : ""}</div></div>
@@ -13432,7 +13450,8 @@
         <p class="muted pk-note">Die Konsole installiert das Paket selbst, mit ihrer eigenen Installation. Die App stellt es ihr dafür bereit
           (nur auf der Konsole selbst, für diese eine Installation) und zeigt den Fortschritt. Das Paket wird nur gelesen; es wird nichts
           gelöscht oder überschrieben. Bricht man ab, stoppt die Installation; was die Konsole schon angelegt hat, kann liegen bleiben.
-          Dazu muss die Konsole mit einem Netzwerk verbunden sein (LAN oder WLAN, Internet ist nicht nötig).</p>`;
+          Mit Netzwerkverbindung (LAN oder WLAN, Internet ist nicht nötig) läuft es so. Ohne Netzwerkverbindung liest die Konsole ein Paket
+          aus einer einzigen Datei selbst vom Laufwerk; den Fortschritt zeigen dann nur ihre Benachrichtigungen, und abbrechen lässt es sich hier nicht.</p>`;
     }
     const ok = !!(q && q.can_install && !pkActive() && !pkiActive() && !(pk.data && pk.data.scanning));
     return `<div class="pk-split" data-pk-ipanel="${esc(p.id)}">
@@ -13847,7 +13866,13 @@
     const label = verified ? "fertig, nicht bestätigt" : lab[1];
     let act = "";
     if (it.state === "waiting") act = `<button type="button" class="btn ghost" data-pq-remove="${esc(it.id)}">Entfernen</button>`;
-    else if (it.state === "running") act = `<button type="button" class="btn ghost" data-pq-cancel${d.cancelling ? " disabled" : ""}>Abbrechen</button>`;
+    else if (it.state === "running") {
+      /* ohne Netzwerkverbindung liest die Konsole das Paket selbst: nichts abzubrechen (wie die Karte der Einzelinstallation); ein „Abbrechen“
+         hier beendete nur das Beobachten, und „Wiederholen“ startete dasselbe Paket ein zweites Mal (Prüfung 30.11.2026 abends) */
+      const j = pk.ijob;
+      const direct = !!(j && j.active && j.seq === d.job_seq && j.direct && !j.can_cancel);
+      if (!direct) act = `<button type="button" class="btn ghost" data-pq-cancel${d.cancelling ? " disabled" : ""}>Abbrechen</button>`;
+    }
     else if (it.state === "failed" || it.state === "cancelled")
       act = `<button type="button" class="btn ghost" data-pq-retry="${esc(it.id)}">Wiederholen</button><button type="button" class="btn ghost" data-pq-remove="${esc(it.id)}">Entfernen</button>`;
     else act = `<button type="button" class="btn ghost" data-pq-remove="${esc(it.id)}">Entfernen</button>`;
@@ -14165,7 +14190,7 @@
     try { sessionStorage.setItem("ps5page", state.page); } catch { /* ohne Speicher: kein Merken */ }
     $$(".tab").forEach((x) => {
       x.classList.toggle("active", x === b);
-      x.setAttribute("aria-selected", x === b ? "true" : "false");
+      if (x.getAttribute("role") === "tab") x.setAttribute("aria-selected", x === b ? "true" : "false");   /* nicht an Handbuch/FAQ-Links */
     });
     txt("#page-title", b.textContent.trim());
     $$(".page").forEach((p) =>
@@ -14242,6 +14267,25 @@
   /* Auch ein Fenster, das beim Schließen aus der Seite genommen wird (Kopieren, Konvertieren, Verschieben), gibt den Fokus an den
      zurück, der es geöffnet hat: gemerkt in ovOpen, denn $$(".gm-overlay") findet es danach nicht mehr (Prüfung 30.11.2026). */
   const ovOpen = new Set();
+  /* Was zuletzt außerhalb eines Fensters den Fokus hatte: Fragen wie askDelete fokussieren ihren Knopf schon, bevor der Beobachter
+     unten läuft – dann wäre der eigene „Abbrechen“-Knopf der Öffner, und nach dem Schließen landete der Fokus auf der Seite (Prüfung
+     30.11.2026 abends). */
+  const ovFocusHist = [];      /* die zuletzt fokussierten Elemente, das neueste zuletzt (auch in einem Fenster, das ein zweites öffnet) */
+  document.addEventListener("focusin", (ev) => {
+    const t = ev.target;
+    if (!t || !t.tagName) return;
+    const i = ovFocusHist.indexOf(t);
+    if (i >= 0) ovFocusHist.splice(i, 1);
+    ovFocusHist.push(t);
+    if (ovFocusHist.length > 12) ovFocusHist.shift();
+  }, true);
+  const ovOpenerFor = (o) => {
+    for (let i = ovFocusHist.length - 1; i >= 0; i--) {
+      const el = ovFocusHist[i];
+      if (el.isConnected && !o.contains(el)) return el;
+    }
+    return null;
+  };
   const ovWatch = new MutationObserver(() => {
     new Set([...$$(".gm-overlay"), ...ovOpen]).forEach((o) => {
       if (!o.querySelector(OV_BOX)) return;
@@ -14249,7 +14293,8 @@
       if (open && !o.__open) {
         o.__open = true;
         ovOpen.add(o);
-        o.__opener = document.activeElement;
+        const act = document.activeElement;
+        o.__opener = act && o.contains(act) ? ovOpenerFor(o) : act;
         setTimeout(() => { if (!o.hidden && !o.contains(document.activeElement)) ovFocusFirst(o); }, 0);
       } else if (!open && o.__open) {
         o.__open = false;

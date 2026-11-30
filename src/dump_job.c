@@ -719,6 +719,7 @@ aside_recover(const char *dest) {
     }
     if(is_dir(op)) {
       if(!info_present(dest, orig)) continue;                  /* a folder of that name that is no dump: neither is touched */
+      if(!st[0]) continue;                                     /* its state unreadable: not taken for an unfinished try (audit 30.11.2026 abends) */
       if(remove_dump_folder(dest, orig) != 0) continue;        /* the unfinished try would not go: the dump stays aside, the next look tries again */
     }
     const int br = rename_dump(dest, names[i], orig);
@@ -2625,7 +2626,9 @@ ps5tm_dump_delete(const char *mount, const char *dir, const char *folder, char *
   char dest[PATH_MAX], state[16];
   int http = ps5tm_dumplib_locate(mount, dir, folder, dest, sizeof(dest), state, sizeof(state), msg, n);
   if(http != 200) { __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE); return http; }
-  if(!strcmp(state, "running")) { __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE); snprintf(msg, n, "Dieser Dump wird gerade geschrieben."); return 409; }
+  /* "running" with no dump being written (checked above, under the claim): a try the app or the console went down during, never finished;
+     it may be deleted, and a dump a replace laid aside for it comes back afterwards (audit 30.11.2026 abends: it stayed undeletable) */
+  const int stale_try = !strcmp(state, "running");
   /* A game can run from a dump (registered with ShadowMountPlus): not taken from under it. Its title id is the start of the folder's name (a DLC
      dump's name starts otherwise and matches nothing: nothing runs from it). Deleting a registered one goes through the Games tab, which
      unregisters it first (audit 30.11.2026, D1). */
@@ -2665,6 +2668,7 @@ ps5tm_dump_delete(const char *mount, const char *dir, const char *folder, char *
   }
   uint64_t t0 = ps5tm_mono_ms();
   const int rr = remove_dump_folder(dest, folder);
+  if(!rr && stale_try) aside_recover(dest);         /* inside the gate: the drive stays */
   ps5tm_drive_leave(gate);
   __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE);
   (void)ps5tm_dumplib_start(0);
@@ -2672,7 +2676,7 @@ ps5tm_dump_delete(const char *mount, const char *dir, const char *folder, char *
     PS5TM_WARN("dump_delete_failed", "Dump %s nicht ganz gelöscht: %s.", folder, errno_text(rr));
     char why[160];
     snprintf(why, sizeof(why), "%s", errno_text(rr));
-    ps5tm_hist_add("delete", folder, "Dump", "error", why, 0, ps5tm_mono_ms() - t0);
+    ps5tm_hist_add("delete", folder, "Dump", "failed", why, 0, ps5tm_mono_ms() - t0);   /* "failed" like every job (web: HV_RES) */
     snprintf(msg, n, "Der Dump ließ sich nicht ganz löschen: %s. Was übrig ist, steht weiter in der Liste.", why);
     return 500;
   }

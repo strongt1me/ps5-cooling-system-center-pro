@@ -169,7 +169,7 @@ class SavesPage final : public Page
                                         "{\"name\":" + json_text(menu_zip_.name) +
                                             ",\"mount\":" + json_text(menu_zip_.mount) + "}");
                 else
-                    delete_saves();
+                    delete_saves(feedback);
             }
             return;
         }
@@ -702,6 +702,9 @@ class SavesPage final : public Page
     void ask_delete(ui::Feedback &feedback)
     {
         const SaveDrive *d = target();
+        ask_mount_ = d != nullptr
+                         ? target_
+                         : std::string(); // what the question names; checked again at "Löschen"
         const std::string name = menu_title_.name.empty() ? menu_title_.id : menu_title_.name;
         std::vector<std::string> notes;
         if (d != nullptr)
@@ -717,12 +720,20 @@ class SavesPage final : public Page
                                : std::string("Das lässt sich nicht rückgängig machen."));
     }
 
-    void delete_saves()
+    // Deletes with the backup drive the question named (audit 30.11.2026 abends): when that drive
+    // went or another took its place meanwhile, nothing is deleted, the question is asked again.
+    void delete_saves(ui::Feedback &feedback)
     {
-        if (target() != nullptr)
+        const std::string now = target() != nullptr ? target_ : std::string();
+        if (now != ask_mount_)
+        {
+            ask_delete(feedback);
+            return;
+        }
+        if (!ask_mount_.empty())
             source().saves_post("delete", "{\"uid\":" + json_text(menu_title_.uid) +
                                               ",\"id\":" + json_text(menu_title_.id) +
-                                              ",\"mount\":" + json_text(target_) + "}");
+                                              ",\"mount\":" + json_text(ask_mount_) + "}");
         else
             source().saves_post("delete", "{\"uid\":" + json_text(menu_title_.uid) + ",\"id\":" +
                                               json_text(menu_title_.id) + ",\"no_backup\":true}");
@@ -1007,6 +1018,8 @@ class SavesPage final : public Page
     std::vector<SaveTitle> titles_;
     std::set<std::string> picked_; // "uid/id"
     std::string target_;
+    std::string ask_mount_; // the backup drive the open delete question names ("" = none, deleted
+                            // without a backup)
     SaveTitle menu_title_;
     SaveBackup menu_backup_;
     SaveZip menu_zip_;

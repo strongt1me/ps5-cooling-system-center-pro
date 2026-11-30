@@ -211,6 +211,11 @@ name_one(const name_job_t *j) {
     if(!buf) continue;
     int best = -1;
     long long best_start = 0;
+    /* the next send, when it came a good while after this one: a process started after it is that one's, not this one's (a payload that never
+       came up must not take the next one's name; review 30.11.2026 abends) */
+    pthread_mutex_lock(&g_named_lock);
+    const uint64_t next_sent = j->next && j->next->sent_ms >= j->sent_ms + 2000 ? j->next->sent_ms : 0;
+    pthread_mutex_unlock(&g_named_lock);
     for(char *p = buf; p < (char *)buf + need; ) {
       struct kinfo_proc *ki = (struct kinfo_proc *)p;
       if(ki->ki_structsize == 0) break;
@@ -221,6 +226,7 @@ name_one(const name_job_t *j) {
       if(seen) continue;
       const long long st = start_since_boot_ms(ki);
       if(st < 0 || st + 10000 < (long long)j->sent_ms || st > (long long)j->sent_ms + 15000) continue;   /* not started around this send */
+      if(next_sent && st >= (long long)next_sent) continue;                                              /* the next send's */
       pthread_mutex_lock(&g_named_lock);
       named_load_locked();
       const int taken = named_find_locked((int)ki->ki_pid, st) >= 0;                                   /* named already (an earlier send's) */

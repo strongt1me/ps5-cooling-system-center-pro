@@ -221,9 +221,8 @@ class PackagesPage final : public Page
         if (!remain.empty())
             label += " · " + remain;
         // no network: the console reads the package itself and shows how far it is only in its own
-        // notifications (pkginstall.c, 30.11.2026)
-        if (job_.active && job_.direct && !known)
-            label += " · Fortschritt in den Benachrichtigungen";
+        // notifications (pkginstall.c, 30.11.2026); said in the line below the bar (draw), which
+        // stays empty while the job runs: at the bar it was cut off (audit 30.11.2026 abends)
         bar_.label = label;
         bar_.set_value(known ? std::clamp(static_cast<float>(job_.percent) / 100.0f, 0.0f, 1.0f)
                              : (job_.state == "done" ? 1.0f : 0.0f));
@@ -345,27 +344,25 @@ class PackagesPage final : public Page
         const float line_y = kStatusY;
         list.line(card.x + 30.0f, line_y, card.x + card.w - 30.0f, line_y, 1.0f,
                   Color::rgb(0x3880ff, 0.18f));
-        ui::text(list, fonts.semibold, queue_line(), card.x + 30.0f, line_y + 38.0f, 21.0f,
-                 queue_.halted ? kWarning : kMuted);
+        // a halt names the app's whole refusal: fitted to the card (audit 30.11.2026 abends)
+        ui::text(list, fonts.semibold, ui::fit_label(paint, queue_line(), 21.0f, card.w - 60.0f),
+                 card.x + 30.0f, line_y + 38.0f, 21.0f, queue_.halted ? kWarning : kMuted);
         if (showing_split())
         {
             split_bar_.draw(canvas);
             const std::string why = !split_.error.empty() ? split_.error : split_.note;
             if (!why.empty() && !split_.active)
-                ui::text(list, fonts.regular,
-                         fonts.regular.font->wrap(why, 19.0f, card.w - 60.0f).front(),
-                         card.x + 30.0f, kStatusY + 150.0f, 19.0f,
-                         split_.state == "failed" ? kCritical : kMuted);
+                reason(canvas, paint, why, card, split_.state == "failed" ? kCritical : kMuted);
         }
         else if (job_.state != "idle")
         {
             bar_.draw(canvas);
             const std::string why = !job_.error.empty() ? job_.error : job_.note;
             if (!why.empty() && !job_.active)
-                ui::text(list, fonts.regular,
-                         fonts.regular.font->wrap(why, 19.0f, card.w - 60.0f).front(),
-                         card.x + 30.0f, kStatusY + 150.0f, 19.0f,
-                         job_.state == "failed" ? kCritical : kMuted);
+                reason(canvas, paint, why, card, job_.state == "failed" ? kCritical : kMuted);
+            else if (job_.active && job_.direct && !(job_.bytes_total > 0.0 && job_.percent >= 0))
+                reason(canvas, paint, "Den Fortschritt zeigen die Benachrichtigungen der PS5.",
+                       card, kMuted);
         }
         else if (scan_.scanning)
         {
@@ -465,6 +462,24 @@ class PackagesPage final : public Page
                !queue_.running && !scan_.scanning;
     }
 
+    // A reason under the bar: up to three lines, the last one ended with "…" when there is more (it
+    // showed only its first line, cut mid-sentence).
+    void reason(ui::Canvas &canvas, const ui::Painter &paint, const std::string &why,
+                const Rect &card, Color ink) const
+    {
+        const float w = card.w - 60.0f;
+        const std::vector<std::string> lines = canvas.fonts.regular.font->wrap(why, 19.0f, w);
+        float y = kStatusY + 150.0f;
+        for (std::size_t i = 0; i < lines.size() && i < 3; ++i)
+        {
+            std::string line = lines[i];
+            if (i == 2 && lines.size() > 3)
+                line = ui::fit_body(paint, line + " " + lines[3], 19.0f, w);
+            ui::text(canvas.list, canvas.fonts.regular, line, card.x + 30.0f, y, 19.0f, ink);
+            y += 25.0f;
+        }
+    }
+
     std::string queue_line() const
     {
         if (queue_.items.empty())
@@ -500,11 +515,13 @@ class PackagesPage final : public Page
         else
             add(queue_.halted ? "Warteschlange fortsetzen" : "Warteschlange starten", kQueueGo);
         items.back().disabled = queue_.pause_requested || (!queue_.running && queue_.waiting == 0);
-        if (job_.active)
+        if (job_.active &&
+            (job_.can_cancel || job_.cancelling)) // without a network it cannot be stopped: left
+                                                  // out, as in the browser
         {
             add(job_.cancelling ? "Wird abgebrochen …" : "Installation abbrechen", kInstallCancel,
                 true);
-            items.back().disabled = job_.cancelling || !job_.can_cancel;
+            items.back().disabled = job_.cancelling;
         }
         if (queue_.failed > 0)
             add("Fehlgeschlagene wiederholen", kQueueRetry);

@@ -573,7 +573,9 @@ class DiscPage final : public Page
         case kQueue:
             return dump_.queue.active ? "" : "Entfernen";
         case kDumps:
-            return dumps_.dumps[index_of(tag)].state == "running" ? "" : "Löschen";
+            // "running" with no dump job: a try left by a crash, deletable (the app refuses while
+            // one is written)
+            return dumps_.dumps[index_of(tag)].state == "running" && dump_busy() ? "" : "Löschen";
         case kImages:
             return "Löschen";
         default:

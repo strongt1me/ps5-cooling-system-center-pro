@@ -734,7 +734,7 @@ ps5tm_ampr_info(const char *id, int *http) {
     else can = 1;
   } else {
     why = !strcmp(li.format, "pkg") ? "Installierte Spiele (PKG) haben keinen Spielordner, in den der Index käme."
-        : li.kraken_pkg ? PS5TM_KRAKEN_PKG_WHY
+        : li.kraken_pkg ? PS5TM_KRAKEN_WHY(li.kraken_pkg)
                                      : "Wo die Spieldaten liegen, ist nicht bekannt.";
   }
   cJSON_AddBoolToObject(o, "has_index", have);

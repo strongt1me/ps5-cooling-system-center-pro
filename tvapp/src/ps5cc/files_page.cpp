@@ -280,6 +280,32 @@ class FilesPage final : public Page
         places_ = data.fs_places;
         note_eject(data.usb_eject);
         job_ = data.fs_job;
+        // the clipboard after "Hier einfügen" (audit 30.11.2026 abends, as the browser): a copy is
+        // forgotten once its job has started, what was cut once the move is done; a refused paste
+        // keeps it, to paste again elsewhere
+        if (paste_wait_ != 0 && job_.dest == paste_dest_ &&
+            job_.kind == (clip_move_ ? "move" : "copy"))
+        {
+            // an end after the paste (younger than the one there was then): a job that ran between
+            // two polls; the end of an earlier job into the same folder is not this paste's (second
+            // review 30.11.2026 abends)
+            const float since = clock_ - paste_clock_;
+            const bool new_end =
+                job_.finished_ago_s >= 0 &&
+                (paste_base_ago_ < 0 || static_cast<float>(job_.finished_ago_s) + 1.0f <
+                                            static_cast<float>(paste_base_ago_) + since);
+            const bool seen = job_.active || new_end;
+            if (paste_wait_ == 1 && seen)
+                paste_wait_ = clip_move_ ? 2 : 0;
+            if (paste_wait_ == 0 && !clip_move_ && seen)
+                clip_paths_.clear();
+            if (paste_wait_ == 2 && !job_.active && job_.finished_ago_s >= 0)
+            {
+                if (job_.state == "done")
+                    clip_paths_.clear();
+                paste_wait_ = 0;
+            }
+        }
         if (data.fs_conflict.seq != conflict_seq_)
         {
             conflict_seq_ = data.fs_conflict.seq;
@@ -1451,8 +1477,12 @@ class FilesPage final : public Page
             source().files_post(clip_move_ ? "move" : "copy",
                                 "{\"paths\":" + paths_json(clip_paths_) +
                                     ",\"dest\":" + json_text(folder_.path) + "}");
-            // a copy can be pasted again; what was cut is gone from its place
-            clip_paths_.clear();
+            // kept until the job has started (a copy) or is done (a move): see absorb
+            paste_wait_ = 1;
+            paste_dest_ = folder_.path;
+            paste_clock_ = clock_;
+            paste_base_ago_ = job_.finished_ago_s; // no job runs now (the item is grey then): this
+                                                   // is the last end, or -1
             break;
         case kForget:
             clip_paths_.clear();
@@ -2555,6 +2585,10 @@ class FilesPage final : public Page
     std::string gone_mount_; // a drive just ejected: its folders are left at the next update
 
     bool clip_move_ = false;
+    int paste_wait_ = 0; // after "Hier einfügen": 1 until its job is seen, 2 while the move runs
+    std::string paste_dest_;   // where it was pasted
+    float paste_clock_ = 0.0f; // clock_ at the paste
+    int paste_base_ago_ = -1;  // finished_ago_s of the last job at the paste (-1: none)
     std::string clip_from_;
     std::vector<std::string> clip_paths_;
     std::string came_from_;            // the folder just left with O, until its row has the focus

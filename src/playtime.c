@@ -433,7 +433,7 @@ trim_locked(void) {
     size_t kl = (size_t)(end - keep);
     ok = fwrite(PT_HEADER, 1, hl, o) == hl && fwrite(keep, 1, kl, o) == kl;
     newsize = (long)(hl + kl);
-    if(fflush(o) != 0 || ferror(o)) ok = 0;
+    if(fflush(o) != 0 || ferror(o) || fsync(fileno(o)) != 0) ok = 0;   /* the data on the drive before the rename (history.c, 30.11.2026) */
     eno = errno;
     if(fclose(o) != 0 && ok) { ok = 0; eno = errno; }
     if(ok && rename(tmp, PT_PATH) != 0) { ok = 0; eno = errno; }

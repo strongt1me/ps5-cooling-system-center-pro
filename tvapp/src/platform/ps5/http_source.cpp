@@ -3964,7 +3964,8 @@ void HttpSource::poll_package_install()
     const PackageInstall &o = data_.package_install;
     if (o.state == j.state && o.active == j.active && o.cancelling == j.cancelling &&
         o.name == j.name && o.percent == j.percent && o.bytes_done == j.bytes_done &&
-        o.error == j.error && o.remain_s == j.remain_s)
+        o.error == j.error && o.remain_s == j.remain_s && o.direct == j.direct &&
+        o.can_cancel == j.can_cancel && o.note == j.note && o.bytes_total == j.bytes_total)
         return;
     // A run that ended: the library may have a new game now.
     if (o.active && !j.active)

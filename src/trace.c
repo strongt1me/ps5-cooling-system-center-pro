@@ -1200,7 +1200,7 @@ ps5tm_trace_info(const char *id, int *http) {
   const char *why = NULL;
   char buf[300];
   int packed;
-  if(strcmp(li.format, "folder") || li.path[0] != '/') why = li.kraken_pkg ? PS5TM_KRAKEN_PKG_WHY : "Nur für Spiele, die als Ordner vorliegen. Ein Abbild lässt sich vorher mit „In einen Ordner entpacken“ in einen Ordner bringen.";
+  if(strcmp(li.format, "folder") || li.path[0] != '/') why = li.kraken_pkg ? PS5TM_KRAKEN_WHY(li.kraken_pkg) : "Nur für Spiele, die als Ordner vorliegen. Ein Abbild lässt sich vorher mit „In einen Ordner entpacken“ in einen Ordner bringen.";
   else if((packed = ps5tm_lz4_packed_dir(li.path)) != 0)
     why = packed == 2 ? "Das Spiel liegt in zstd-Paketen. Zuerst „zstd entpacken“." : "Das Spiel liegt in LZ4-Paketen. Zuerst „LZ4 entpacken“.";
   else if(ps5tm_lz4_ampr_import(li.path) == 0) why = "Dieses Spiel lädt libSceAmpr nicht selbst: Ein Mitschnitt bliebe leer.";

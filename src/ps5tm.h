@@ -777,10 +777,13 @@ typedef struct {
   char    version[16];
   int     smp;             /* ShadowMountPlus manages it */
   int64_t size;            /* bytes, -1 when not known */
-  int     kraken_pkg;      /* Kraken Mount plays it from a .pkg file (format and path then empty): nothing in it can be changed */
+  int     kraken_pkg;      /* Kraken Mount plays it (format and path then empty): 1 from a .pkg file, 2 from its folder Kraken-Games */
 } ps5tm_libdel_t;
 /* What the pages say for a game Kraken Mount plays from a .pkg file, where a folder or an image would be needed (audit 30.11.2026, L7). */
 #define PS5TM_KRAKEN_PKG_WHY "Kraken Mount spielt dieses Spiel aus einer .pkg-Datei: Darin lässt sich nichts ändern."
+/* ... and for one it plays from a folder or an image in Kraken-Games (audit 30.11.2026 abends: those got ShadowMountPlus's "not known") */
+#define PS5TM_KRAKEN_GAMES_WHY "Kraken Mount spielt dieses Spiel aus dem Ordner Kraken-Games. Das geht hier nur für Spiele von ShadowMountPlus; die Dateien selbst lassen sich im Dateimanager kopieren."
+#define PS5TM_KRAKEN_WHY(k) ((k) == 2 ? PS5TM_KRAKEN_GAMES_WHY : PS5TM_KRAKEN_PKG_WHY)
 /* 0 and *out filled for a title on the list. */
 int           ps5tm_library_delete_info(const char *title_id, ps5tm_libdel_t *out);
 /* What the title's own sce_sys/param.json says (library.c), read in an image or dump folder without unpacking: its real version
@@ -2151,6 +2154,7 @@ typedef struct {
 
   char     power_mode[40];               /* e.g. NAVIGATION_ACTIVE_1 */
   int      idle_sec;                     /* -1 when not reported */
+  uint64_t idle_seen_ms;                 /* monotonic clock when that figure last changed (the log keeps an old line long after input came back) */
   uint64_t seen_ms;
 } ps5tm_sysstate_t;
 

@@ -3159,9 +3159,9 @@ class MockSource final : public Source
              "01.000", "dlc", 5, 1.1, 0, 0},
             {"d4c37f51ce0a6349", "Iron Tide", "/mnt/usb0", "usb0", "CUSA18842", "01.000", "base", 4,
              22.7, 0, 0},
-            {"e5b48062df1b745a", "Sky Drifters", "/user", "Konsolenspeicher", "PPSA07730", "01.000",
+            {"e5b48062df1b745a", "Sky Drifters", "/user", "Interne SSD", "PPSA07730", "01.000",
              "base", 5, 61.0, 3, 2},
-            {"f6a59173e02c856b", "Paper Harbor", "/user", "Konsolenspeicher", "PPSA02954", "01.003",
+            {"f6a59173e02c856b", "Paper Harbor", "/user", "Interne SSD", "PPSA02954", "01.003",
              "base", 5, 12.4, 0, 0},
         };
         data_.packages.clear();
@@ -3189,7 +3189,7 @@ class MockSource final : public Source
         }
         data_.package_drives = {{"/mnt/usb0", "usb0", 182ull << 30},
                                 {"/mnt/ext1", "M.2-Speicher", 640ull << 30},
-                                {"/data", "Konsolenspeicher", 9ull << 30}};
+                                {"/data", "Interne SSD", 9ull << 30}};
         data_.package_scan.loaded = true;
         data_.package_scan.ever = true;
         data_.package_scan.parsed = static_cast<int>(data_.packages.size());
@@ -3756,7 +3756,7 @@ class MockSource final : public Source
         SystemData &d = data_.system_data;
         d.system =
             R"({"ok":true,"model":"CFI-7021 B01Y","serial_masked":"••••8023","firmware_raw":"0x12000043","firmware_version":"12.00",)"
-            R"("firmware_group":"12.00-12.70","app_version":"1.75.7","firmware_reported":"12.000.043","uptime_sec":7425,)"
+            R"("firmware_group":"12.00-12.70","app_version":"2.1.0","firmware_reported":"12.000.043","uptime_sec":7425,)"
             R"("network":{"probed":true,"up":true,"kind":"wlan","ip":"192.168.1.20","ssid":"Heimnetz-5G","signal_pct":86,"band_ghz":5,"link_mbit":866},)"
             R"("display":{"name":"Wohnzimmer-TV","width":3840,"height":2160,"refresh_hz":60,"hdr":true},)"
             R"("controller":{"in_use":true,"press_age_s":4,"battery_pct":80,"charging":false,"from_log":true,"restored":false,"age_s":30},)"

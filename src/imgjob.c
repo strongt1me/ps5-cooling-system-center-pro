@@ -1037,7 +1037,7 @@ ps5tm_imgjob_info(const char *id, int *http) {
   if(!is_image) {
     why = !strcmp(li.format, "pkg") ? "Installierte Spiele (PKG) haben kein Abbild."
         : !strcmp(li.format, "folder") ? "Dieses Spiel liegt als Ordner vor, nicht als Abbild."
-        : li.kraken_pkg ? PS5TM_KRAKEN_PKG_WHY
+        : li.kraken_pkg ? PS5TM_KRAKEN_WHY(li.kraken_pkg)
         : "Wo die Spieldaten liegen, ist nicht bekannt.";
     cJSON_AddStringToObject(o, "format", li.format);
   } else if(!x || read_info(&li, x) != 0) {

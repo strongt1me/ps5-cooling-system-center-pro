@@ -27,7 +27,7 @@
           </div>
         </div>
         <nav class="tabs" role="tablist" aria-label="Bereiche">
-          <button class="tab active" data-page="cooling" role="tab">
+          <button class="tab active" data-page="cooling" role="tab" aria-selected="true">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Kühlung
           </button>
           <!-- Seit 1.46.0: die Spiele-Reihe des Startbildschirms (library.c). -->
@@ -417,7 +417,7 @@
               <div class="card-head">
                 <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-upload"/></svg></span><div class="ck-text"><h2>Vom PC installieren</h2><p class="sub" id="pk-live-sub">Eine .pkg-Datei von diesem Rechner direkt installieren</p></div></div>
                 <div class="row-gap">
-                  <label class="btn" for="pk-live-file" id="pk-live-pick">Paketdatei wählen …</label>
+                  <label class="btn" for="pk-live-file" id="pk-live-pick" tabindex="0" role="button">Paketdatei wählen …</label>
                   <input type="file" id="pk-live-file" accept=".pkg" hidden>
                   <button class="btn ghost" id="pk-live-cancel" type="button" hidden>Abbrechen</button>
                 </div>
@@ -799,7 +799,7 @@
               <button class="btn" id="pl-refresh" type="button">Aktualisieren</button>
               <button class="btn primary" id="pl-prof-new" type="button">Neues Profil</button>
               <button class="btn" id="pl-prof-export" type="button">Profile sichern</button>
-              <label class="btn" for="pl-prof-import-file">Profile laden</label>
+              <label class="btn" for="pl-prof-import-file" tabindex="0" role="button">Profile laden</label>
               <input type="file" id="pl-prof-import-file" accept=".json,application/json" hidden>
             </div>
           </div>
@@ -840,7 +840,7 @@
               <h3 id="pl-h-stored">Gespeicherte Payloads</h3>
               <span class="pl-count" id="pl-count-stored">–</span>
               <span class="pl-head-actions">
-                <label class="btn" for="pl-import-file">Vom PC importieren</label>
+                <label class="btn" for="pl-import-file" tabindex="0" role="button">Vom PC importieren</label>
                 <input type="file" id="pl-import-file" accept=".elf" multiple hidden>
               </span>
             </header>
@@ -1980,9 +1980,9 @@
             <div class="fm-tools">
               <button class="btn ghost" id="fm-up" type="button" title="Eine Ebene höher">↑ Hoch</button>
               <button class="btn ghost" id="fm-mkdir" type="button">Neuer Ordner</button>
-              <label class="btn ghost fm-upload" id="fm-upload-lbl">Hochladen
+              <label class="btn ghost fm-upload" id="fm-upload-lbl" tabindex="0" role="button">Hochladen
                 <input type="file" id="fm-upload" multiple hidden></label>
-              <label class="btn ghost fm-upload" id="fm-updir-lbl">Ordner hochladen
+              <label class="btn ghost fm-upload" id="fm-updir-lbl" tabindex="0" role="button">Ordner hochladen
                 <input type="file" id="fm-updir" webkitdirectory multiple hidden></label>
               <button class="btn ghost" id="fm-reload" type="button">Aktualisieren</button>
               <span class="fm-ro" id="fm-ro" hidden>Nur ansehen – hier darf nichts geändert werden</span>

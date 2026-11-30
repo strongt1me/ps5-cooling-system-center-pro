@@ -1102,7 +1102,9 @@ ps5tm_gamecopy_plan(const char *title_id, char *err, size_t err_len) {
      !strncmp(source, "/mnt/shadowmnt", 14)) {
     ps5tm_libdel_t li;
     if(ps5tm_library_delete_info(title_id, &li) == 0 && li.kraken_pkg)          /* not ShadowMountPlus's (audit 30.11.2026, L7) */
-      snprintf(err, err_len, "Dieses Spiel lässt sich hier nicht kopieren: Kraken Mount spielt es aus einer .pkg-Datei. Die Datei selbst lässt sich im Dateimanager kopieren.");
+      snprintf(err, err_len, "%s", li.kraken_pkg == 2
+               ? "Dieses Spiel lässt sich hier nicht kopieren: Kraken Mount spielt es aus dem Ordner Kraken-Games. Ordner oder Abbild selbst lassen sich im Dateimanager kopieren."
+               : "Dieses Spiel lässt sich hier nicht kopieren: Kraken Mount spielt es aus einer .pkg-Datei. Die Datei selbst lässt sich im Dateimanager kopieren.");
     else
       snprintf(err, err_len, "Dieses Spiel lässt sich nicht kopieren: Es ist "
                "normal installiert, oder die Datei, aus der ShadowMountPlus es "

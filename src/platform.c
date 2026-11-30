@@ -809,14 +809,17 @@ rank_threads(const usage_bank_t *old, const usage_bank_t *cur, double span) {
     char pname[64] = "", pdesc[96] = "";
     if(best[0].pid == (uint32_t)getpid()) snprintf(pdesc, sizeof(pdesc), ", diese App");
     else if(ps5tm_procmgr_name_of((int)best[0].pid, pname, sizeof(pname)) == 0 && pname[0]) snprintf(pdesc, sizeof(pdesc), ", %s", pname);
-    PS5TM_INFO("cpu_hog",
-               "Thread \"%s\" (tid %u, Prozess %u%s) belegte über %.0f s eine "
-               "CPU zu %.0f %%. Danach \"%s\" mit %.0f %%.",
-               best[0].name[0] ? best[0].name : "?", best[0].tid, best[0].pid,
-               pdesc, span,
-               best[0].pct,
-               nb > 1 && best[1].name[0] ? best[1].name : "-",
-               nb > 1 ? best[1].pct : 0.0);
+    /* names of threads in other processes cannot be read: the tid says which one; a second one without a name is left out instead of
+       'Danach "-"' (audit 30.11.2026 abends). Two whole sentences, so that the pages can translate them. */
+    if(nb > 1 && best[1].name[0])
+      PS5TM_INFO("cpu_hog",
+                 "Thread \"%s\" (tid %u, Prozess %u%s) belegte über %.0f s eine "
+                 "CPU zu %.0f %%. Danach \"%s\" mit %.0f %%.",
+                 best[0].name[0] ? best[0].name : "?", best[0].tid, best[0].pid, pdesc, span, best[0].pct, best[1].name, best[1].pct);
+    else
+      PS5TM_INFO("cpu_hog",
+                 "Thread \"%s\" (tid %u, Prozess %u%s) belegte über %.0f s eine CPU zu %.0f %%.",
+                 best[0].name[0] ? best[0].name : "?", best[0].tid, best[0].pid, pdesc, span, best[0].pct);
   }
 }
 

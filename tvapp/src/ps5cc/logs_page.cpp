@@ -104,6 +104,24 @@ class LogsPage final : public Page
         files_key_ = files_key;
         files_ = data.klog_files;
         files_loaded_ = data.klog_files_loaded;
+        // Both are rings (1000 kernel lines, the app's last 150): what fell off the front moves a
+        // paused cursor back by as many rows, so it stays on the line it was on (audit 30.11.2026
+        // abends: it walked on its own once the ring was full).
+        dropped_ = 0;
+        if (view_ == kKernel && !klog_.empty() && !data.klog.empty())
+            for (const KlogLine &k : klog_)
+            {
+                if (k.n >= data.klog.front().n)
+                    break;
+                ++dropped_;
+            }
+        if (view_ == kApp && !log_.empty() && !data.log.empty())
+            for (const LogEntry &e : log_)
+            {
+                if (e.t_ms >= data.log.front().t_ms)
+                    break;
+                ++dropped_;
+            }
         log_ = data.log;
         klog_ = data.klog;
         if ((view_ == kApp && app_changed) || (view_ == kKernel && kernel_changed) ||
@@ -340,7 +358,8 @@ class LogsPage final : public Page
             none.tag = -1;
             items.push_back(none);
         }
-        const int keep = list_.focus();
+        const int keep = std::max(0, list_.focus() - dropped_);
+        dropped_ = 0;
         list_.set_items(items);
         list_.set_focus(follow_ ? last() : std::min(keep, last()));
     }
@@ -434,6 +453,7 @@ class LogsPage final : public Page
     DeleteAsk ask_; // asked before the saved kernel-log files are deleted
     int view_ = kApp;
     bool follow_ = true;
+    int dropped_ = 0; // rows that fell off the front of the ring since the last rebuild
     bool lost_ = false;
     int tz_ = 0;
     std::vector<LogEntry> log_;

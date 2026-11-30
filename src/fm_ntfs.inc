@@ -1137,7 +1137,9 @@ fmn_run_copy(fm_args_t *a, int move) {
       /* what this item left behind is its own and goes again, unless the very first step found the name taken (made by someone else) */
       /* a replaced file neither: the copy went to a temporary file beside it (fmn_wcreate), the name still holds the old file
          (review 24.11.2026: the clean-up deleted it after "Ersetzen" with a source that could not be read) */
-      int ours = ss.type == 'd' ? g_made_top : (!replacing && rc != EEXIST);
+      /* a single file onto the console is written beside its name (fmn_wcreate: open_beside) and its part file is removed by
+         fmn_wclose, so what has the name then is someone else's (audit 30.11.2026); on NTFS it is written under the name itself */
+      int ours = ss.type == 'd' ? g_made_top : (t.ntfs && !replacing && rc != EEXIST);
       fmn_st_t ps;
       if(ours && fmn_stat(&t, &ps) == 0) (void)fmn_delete(&t, vs, strlen(vs), ps.dev, 0, 0);
     } else if(move && skipped_some) {

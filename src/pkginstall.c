@@ -1410,18 +1410,43 @@ install_run(void *arg) {
     snprintf(cid, sizeof(cid), "%s", rsp.content_id[0] ? rsp.content_id : p->content_id);
     const uint64_t called_at = mono_ms();
     if(direct) {
-      /* The system reads the file itself. Done is its word ("completed", or "playable" with its own count at its total), or the result
-         in its list when the content was not there before; the figures it gives (often none without a network) are shown. The helper
-         is asked as long as it answers; a lost one is not replaced, the list goes on deciding. */
+      /* The system reads the file itself. Done is its word ("completed", or "playable" with its own count at its total), its task
+         gone ("none" after the grace), or the result in its list when the content was not there before and the system names no
+         progress of its own; the figures it gives (often none without a network) are shown. A lost helper is replaced like on the
+         network path, so the system's word keeps deciding; only when none can be started any more does the list alone decide, and
+         the end then says that the console may still be reading the drive. */
       job_note("Ohne Netzwerkverbindung liest die Konsole das Paket selbst vom Laufwerk. Den Fortschritt zeigen nur ihre Benachrichtigungen; abbrechen lässt sich die Installation hier nicht.");
       job_phase(J_RUN, "Die Konsole installiert direkt vom Laufwerk");
       const uint64_t limit_ms = ((uint64_t)PI_DIRECT_MIN_S + (a->total >> 30) * (uint64_t)PI_DIRECT_PER_GB_S) * 1000;
-      int dattached = 1, dverified = 0, dsystem = 0;
-      int dsys_said = 0;                           /* the system named a state of its own this round (not "none"): then its word decides, not the list */
-      unsigned dmisses = 0;
+      int dattached = 1, dverified = 0, dsystem = 0, dblind = 0, dplayable = 0;
+      int dend = 0;                                /* how it ended: 0 the system's word, 1 its list, 2 "playable" without figures, 3 no helper, 4 the deadline */
+      int dsys_said = 0;                           /* the system names progress of its own this round: then its word decides, not the list */
+      int dtask_gone = 0;                          /* "none" after the grace: the system has no task for it any more */
+      unsigned dmisses = 0, drestarts = 0;
+      uint64_t dnext_restart_ms = 0;
       for(;;) {
         if(cancelled()) { result = J_CANCELLED; goto out; }
         const uint64_t nowm = mono_ms();
+        if(!dattached && !dblind && nowm >= dnext_restart_ms) {
+          drestarts++;
+          pthread_mutex_lock(&g_lock);
+          g_job.restarts = drestarts;
+          pthread_mutex_unlock(&g_lock);
+          rc = helper_start(&h, why, sizeof(why), 1);
+          if(rc == PKGI_E_CANCELED || cancelled()) { result = J_CANCELLED; goto out; }
+          if(rc == 0) {
+            dattached = 1;
+            dmisses = 0;
+            PS5TM_INFO("pkg_install_helper_restarted", "Pakete: Ein neuer Installationshelfer fragt jetzt nach dem Fortschritt (Versuch %u von %d).", drestarts, PI_RESTARTS_MAX);
+            continue;
+          }
+          PS5TM_WARN("pkg_install_helper_restart_failed", "Pakete: Der neue Installationshelfer ließ sich nicht starten (Versuch %u von %d): %.200s", drestarts, PI_RESTARTS_MAX, why);
+          dnext_restart_ms = mono_ms() + (uint64_t)PI_RESTART_WAIT_MS * drestarts;
+          if(drestarts >= PI_RESTARTS_MAX) {
+            dblind = 1;
+            PS5TM_WARN("pkg_install_blind", "Pakete: Kein Installationshelfer mehr. Die Konsole installiert direkt vom Laufwerk weiter, die App achtet nur noch auf ihre Liste.");
+          }
+        }
         if(dattached) {
           drain_loader(&h);
           rc = 0;
@@ -1435,15 +1460,24 @@ install_run(void *arg) {
           if(rc == PKGI_E_CANCELED) { result = J_CANCELLED; goto out; }
           if(rc == PKGI_E_TIMEOUT && ++dmisses <= PI_STATUS_MISSES) continue;
           if(rc != 0) {
-            PS5TM_WARN("pkg_install_helper_lost", "Pakete: Der Installationshelfer ist weg; die Konsole installiert direkt vom Laufwerk weiter, die App achtet nur noch auf ihre Liste.");
+            PS5TM_WARN("pkg_install_helper_lost", "Pakete: Der Installationshelfer ist weg; die Konsole installiert direkt vom Laufwerk weiter, ein neuer Helfer wird gestartet.");
             dump_helper_log();
             helper_close(&h);
             dattached = 0;
-            dsys_said = 0;
+            dmisses = 0;
+            dnext_restart_ms = nowm;
+            if(drestarts >= PI_RESTARTS_MAX) {
+              dblind = 1;
+              dsys_said = 0;
+            }
+            continue;                                /* keeps the last word until a new helper answers */
           } else {
             dmisses = 0;
-            dsys_said = rsp.result == 0 && rsp.status[0] && strcmp(rsp.status, "none") != 0;
             const int none_early = !strcmp(rsp.status, "none") && rsp.error_code == 0 && nowm - called_at < (uint64_t)PI_NONE_GRACE_S * 1000;
+            /* "playable" without any figures: the system says nothing about how far it is, so for a new title its list decides */
+            dplayable = rsp.result == 0 && !strcmp(rsp.status, "playable") && rsp.total == 0;
+            dsys_said = rsp.result == 0 && rsp.status[0] && strcmp(rsp.status, "none") != 0 && !dplayable;
+            dtask_gone = rsp.result == 0 && !strcmp(rsp.status, "none") && rsp.error_code == 0 && !none_early;
             if(rsp.result == 0 && !none_early && (rsp.error_code != 0 || !strcmp(rsp.status, "error"))) {
               const int code = rsp.error_code ? rsp.error_code : -1;
               last_native = code;
@@ -1464,16 +1498,22 @@ install_run(void *arg) {
               snprintf(g_job.sys_status, sizeof(g_job.sys_status), "%s", rsp.status);
               pthread_mutex_unlock(&g_lock);
               const int own_total = rsp.total > 0 && rsp.downloaded >= rsp.total;
-              if(!strcmp(rsp.status, "completed") || (!strcmp(rsp.status, "playable") && own_total)) { dsystem = 1; break; }
+              if(!strcmp(rsp.status, "completed") || (!strcmp(rsp.status, "playable") && own_total)) { dsystem = 1; dend = 0; break; }
             }
           }
         }
-        /* the list, when the system names no state of its own: a new title is entered there early, long before the end, so while the
-           system says how far it is, its word decides (a reinstall of the same version waits for it as well, and at least a moment) */
+        /* the list, when the system names no progress of its own: a new title is entered there early, long before the end, so while
+           the system says how far it is, its word decides; a reinstall of the same version waits for the system's word, or for its
+           task to be gone, and at least a moment. Without any helper the list alone decides. */
         const int present = content_present(p);
-        if(present == 1 && there_before != 1 && !dsys_said) { dverified = 1; break; }
-        if(present == 1 && !dattached && nowm - called_at >= (uint64_t)PI_DIRECT_SAME_S * 1000) { dverified = 1; break; }
+        if(present == 1 && there_before != 1 && (dblind || (dattached && !dsys_said))) { dverified = 1; dend = dblind ? 3 : dplayable ? 2 : 1; break; }
+        if(present == 1 && (dblind || (dattached && dtask_gone)) && nowm - called_at >= (uint64_t)PI_DIRECT_SAME_S * 1000) { dverified = 1; dend = dblind ? 3 : 1; break; }
         if(nowm - called_at > limit_ms) {
+          if(present == 1) {                        /* in its list, but the system never said it is through: not a failure */
+            dverified = 1;
+            dend = 4;
+            break;
+          }
           job_fail(0, "Die Konsole installiert direkt vom Laufwerk, und nach %u Minuten steht das Ergebnis noch nicht in ihrer Liste. Bitte in ihren Benachrichtigungen nachsehen; die App beobachtet es nicht weiter.",
                    (unsigned)(limit_ms / 60000));
           result = J_FAILED;
@@ -1490,9 +1530,17 @@ install_run(void *arg) {
       }
       pthread_mutex_lock(&g_lock);
       g_job.downloaded = a->total;
-      g_job.verified = present == 1;
+      /* only the system's word or its list while it named nothing confirm it; the other ends are "fertig, nicht bestätigt" with the drive
+         warning (second review 30.11.2026 abends) */
+      g_job.verified = present == 1 && dend <= 1;
       pthread_mutex_unlock(&g_lock);
-      if(present == 1) job_note("Installiert direkt vom Laufwerk (ohne Netzwerkverbindung).");
+      if(present == 1 && dend == 3)
+        job_note("Das Spiel steht in der Liste der Konsole. Ob sie noch vom Laufwerk liest, konnte die App nicht mehr erfahren: das Laufwerk erst entfernen, wenn die Benachrichtigung der PS5 die Installation als fertig meldet.");
+      else if(present == 1 && dend == 2)
+        job_note("Die Konsole meldet das Spiel als spielbar, nennt aber keinen Fortschritt; es steht in ihrer Liste. Das Laufwerk erst entfernen, wenn ihre Benachrichtigung die Installation als fertig meldet.");
+      else if(present == 1 && dend == 4)
+        job_note("Die Konsole hat das Ende nicht gemeldet; das Spiel steht in ihrer Liste. Das Laufwerk erst entfernen, wenn ihre Benachrichtigung die Installation als fertig meldet.");
+      else if(present == 1) job_note("Installiert direkt vom Laufwerk (ohne Netzwerkverbindung).");
       else if(dsystem) job_note("Die Konsole meldet die Installation als fertig, aber das Ergebnis steht noch nicht in ihrer Liste. Bitte an der Konsole nachsehen.");
       else job_note("Das Ergebnis steht noch nicht in der Liste der Konsole. Bitte an der Konsole nachsehen.");
       result = J_DONE;
@@ -1828,7 +1876,7 @@ out:
     ps5tm_library_forget();
   } else if(result == J_CANCELLED) {
     if(direct && g_job.started)                /* the console reads the file itself: a stop only ends the watching */
-      job_note("Die App beobachtet die Installation nicht mehr. Ohne Netzwerkverbindung liest die Konsole das Paket selbst und installiert weiter; den Stand zeigen ihre Benachrichtigungen.");
+      job_note("Die App beobachtet die Installation nicht mehr. Ohne Netzwerkverbindung liest die Konsole das Paket selbst und installiert weiter; den Stand zeigen ihre Benachrichtigungen. Das Laufwerk erst entfernen, wenn sie die Installation als fertig meldet.");
     else
       job_note("Abgebrochen. Was die Konsole schon angelegt hat, bleibt unter Umständen liegen; die App räumt das nicht selbst auf.");
     job_end(J_CANCELLED);

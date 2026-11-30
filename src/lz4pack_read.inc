@@ -170,7 +170,7 @@ write_packed(set_t *s, const frec_t *f, const char *rel, const char *dst, lzp_st
   char *sl = strrchr(parent, '/');
   if(sl) { *sl = 0; int mr = mkdir_p(parent); if(mr) { say(err, en, "Ein Ordner ließ sich nicht anlegen (%s): %s", strerror(mr), rel); return -1; } }
   snprintf(tmp, sizeof(tmp), "%s%s", dst, LZP_PART_SUFFIX);
-  int ofd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, LZP_FILE_MODE);
+  int ofd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, LZP_FILE_MODE);   /* a link under the part name is not followed */
   if(ofd < 0) { say(err, en, "Eine Datei ließ sich nicht anlegen (%s): %s", strerror(errno), rel); return -1; }
   (void)fchmod(ofd, LZP_FILE_MODE);
   int rc = -1;

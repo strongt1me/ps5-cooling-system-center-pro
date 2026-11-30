@@ -40,6 +40,7 @@ static unsigned       g_count = 0, g_head = 0;
 static uint64_t       g_last_sample_ms = 0, g_last_flush_ms = 0;   /* monotonic: a step of the clock does not move them */
 static int64_t        g_clock_off;                                 /* wall clock minus monotonic clock at the last sample */
 static int            g_clock_off_set;
+static int            g_clock_unset;         /* the wall clock read no plausible date at the first tick (not set yet) */
 static int            g_dirty = 0;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -120,7 +121,10 @@ write_file(const sample_t *ring, unsigned count, unsigned start,
       fprintf(f, "%llu,%d,%d,%d,%d\n", (unsigned long long)s->t_ms,
               s->cpu_c, s->soc_c, s->fan_pct, s->target_c);
     }
-    ok  = (fflush(f) == 0 && !ferror(f));
+    /* fsync before the rename (own writer thread, so a slow drive delays nobody): without it a console switched off right after a save
+       came back with an empty history.csv – the rename had reached the drive, the data had not (Slim, 30.11.2026 14:05: 1440 values and
+       the peaks gone) */
+    ok  = (fflush(f) == 0 && !ferror(f) && fsync(fileno(f)) == 0);
     eno = errno;
     if(fclose(f) != 0 && ok) { ok = 0; eno = errno; }
     if(ok && rename(tmp, HISTORY_PATH) != 0) { ok = 0; eno = errno; }
@@ -280,6 +284,7 @@ ps5tm_history_tick(int cpu_c, int cpu_valid, int soc_c, int soc_valid,
   if(!g_clock_off_set) {
     g_clock_off = off;
     g_clock_off_set = 1;
+    g_clock_unset = now <= PS5TM_HISTORY_SANE_MS;
     /* samples of an earlier run from the future (taken under a clock that ran ahead): they go, at the first tick, once the clock reads a
        plausible date (a clock not set yet would take every stored sample for one) */
     if(now > PS5TM_HISTORY_SANE_MS) {
@@ -292,6 +297,13 @@ ps5tm_history_tick(int cpu_c, int cpu_valid, int soc_c, int soc_valid,
     if(g_peak_this_run && g_peak_cpu_at) g_peak_cpu_at = (uint64_t)((int64_t)g_peak_cpu_at + (off - g_clock_off));
     g_clock_off = off;
   } else if(off - g_clock_off > 60000) {
+    if(g_clock_unset && now > PS5TM_HISTORY_SANE_MS) {
+      /* the clock was not set at the start and is now: the samples of this run (stamped near 1970) move to the real time, and stored
+         ones from the future go, as at a first tick under a set clock (audit 30.11.2026 abends) */
+      ring_retime_locked(off - g_clock_off, now);
+      if(g_peak_this_run && g_peak_cpu_at) g_peak_cpu_at = (uint64_t)((int64_t)g_peak_cpu_at + (off - g_clock_off));
+      g_clock_unset = 0;
+    }
     g_clock_off = off;                     /* rest mode, or a clock set forward: the samples keep their times */
   }
 

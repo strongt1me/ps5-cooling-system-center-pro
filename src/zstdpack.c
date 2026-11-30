@@ -1164,7 +1164,7 @@ u_begin(void *c, size_t fi, const char *rel, uint64_t size, char *err, size_t en
   snprintf(dirp, sizeof(dirp), "%s", u->fin);
   char *sl = strrchr(dirp, '/');
   if(sl && sl != dirp) { *sl = 0; if(mkdir_p(dirp) != 0) { say(err, en, "Ein Ordner ließ sich nicht anlegen: %s", rel); return -1; } }
-  u->fd = open(u->tmp, O_WRONLY | O_CREAT | O_TRUNC, LZP_FILE_MODE);
+  u->fd = open(u->tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, LZP_FILE_MODE);   /* a link under the part name is not followed */
   if(u->fd < 0) { say(err, en, "Eine Datei ließ sich nicht anlegen (%s): %s", strerror(errno), rel); return -1; }
   (void)fchmod(u->fd, LZP_FILE_MODE);
   return 0;

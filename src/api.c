@@ -2843,7 +2843,8 @@ handle_system(int fd) {
       cJSON *pw = cJSON_AddObjectToObject(root, "power_state");
       if(st.power_mode[0])
         cJSON_AddStringToObject(pw, "mode", st.power_mode);
-      if(st.idle_sec >= 0)
+      /* the figure of a "No user input" line that has not changed for five minutes is an old one: left out */
+      if(st.idle_sec >= 0 && st.idle_seen_ms && ps5tm_mono_ms() - st.idle_seen_ms < 300000u)
         cJSON_AddNumberToObject(pw, "idle_s", st.idle_sec);
       cJSON_AddNumberToObject(pw, "age_s",
         st.seen_ms ? (double)((ps5tm_now_ms() - st.seen_ms) / 1000) : -1);

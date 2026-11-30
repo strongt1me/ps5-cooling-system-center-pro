@@ -129,6 +129,14 @@ parse_sysstate(const char *buf) {
     s.valid = 1;
   }
   if(idle) { s.idle_sec = atoi(idle); s.valid = 1; }
+  /* the same "No user input" line stays in the log long after someone used the console again: when its figure last changed is kept, and
+     the page leaves out a figure that has not changed for minutes (audit 30.11.2026 abends: "191 Min." stood still on the Pro) */
+  {
+    static int last_idle = -2;
+    static uint64_t idle_changed_ms;
+    if(s.idle_sec != last_idle) { last_idle = s.idle_sec; idle_changed_ms = ps5tm_mono_ms(); }   /* monotonic: a clock set back changes nothing */
+    s.idle_seen_ms = idle_changed_ms;
+  }
 
   /* The page-table figures come from the kernel when it will give them, and
      from the log only as a fallback.

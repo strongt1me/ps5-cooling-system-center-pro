@@ -177,8 +177,9 @@ typedef struct { char *buf; size_t len; uint32_t seq; } flush_job_t;
  * file stays as it is and the data stays in memory, to be tried again at the
  * next flush.
  *
- * No fsync, unlike the settings file: an fsync on a busy drive can take
- * seconds. */
+ * With fsync before the rename (this is its own thread, so a busy drive delays
+ * nobody): without it a console switched off right after a save can come back
+ * with an empty file (history.csv on the Slim, 30.11.2026). */
 static void *
 flush_thread(void *arg) {
   flush_job_t *job = (flush_job_t *)arg;
@@ -198,7 +199,7 @@ flush_thread(void *arg) {
       eno = errno;
     } else {
       size_t w = fwrite(job->buf, 1, job->len, f);
-      ok  = (w == job->len && fflush(f) == 0 && !ferror(f));
+      ok  = (w == job->len && fflush(f) == 0 && !ferror(f) && fsync(fileno(f)) == 0);
       eno = errno;
       if(fclose(f) != 0 && ok) { ok = 0; eno = errno; }
       if(ok && rename(tmp, THERMAL_PATH) != 0) { ok = 0; eno = errno; }
@@ -360,6 +361,10 @@ ps5tm_thermal_sample(int temp_c, int temp_valid,
   adopt_stamp_locked(cur, now);
 
   uint32_t week = (uint32_t)(now / MS_PER_WEEK);
+  /* A clock set back (it ran ahead, the network corrected it): the samples go into the newest week there is, never in a week older than it,
+     which would put the weeks out of order for good (audit 30.11.2026 abends, as history.c L4). A clock that ran ahead by more than a week
+     leaves one week from the future; it falls out after a year like any other. */
+  if(g_count && week < g_weeks[g_count - 1].week) week = g_weeks[g_count - 1].week;
 
   week_acc_t *slot = NULL;
   if(g_count && g_weeks[g_count - 1].week == week) {

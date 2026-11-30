@@ -1615,7 +1615,9 @@ open_beside(const char *rt, char *tmp, size_t tn) {
 }
 
 /* Puts the copy written beside `rt` in its place: over the file that is there (replace), else only while the name is still free (a name
-   taken meanwhile is EEXIST). 0 or an errno; on an error the copy beside it is gone. */
+   taken meanwhile is EEXIST). 0 or an errno; on an error the copy beside it is gone. Between the look and the rename a name made by someone
+   else in that instant would be replaced: exFAT has no link(), so no rename that refuses an existing name is at hand; the window is a
+   single system call (audit 30.11.2026 abends, accepted). */
 static int
 finish_beside(const char *tmp, const char *rt, int replace) {
   struct stat ex;
@@ -1944,7 +1946,9 @@ run_copy(fm_args_t *a, int move) {
         struct stat ps;
         /* A replaced file is not ours either: the copy went to a temporary file beside it (copy_file), so the name still holds
            the old file, and the clean-up deleted it (review 24.11.2026: "Ersetzen" and a source that could not be read). */
-        int ours = S_ISDIR(ss.st_mode) ? g_made_top : (!replacing && rc != EEXIST);
+        /* A single file is never written under its final name (copy_file: open_beside, and its rare fallback removes what it
+           wrote itself), so whatever has that name after a failure or a cancel was made by someone else (audit 30.11.2026). */
+        int ours = S_ISDIR(ss.st_mode) ? g_made_top : 0;
         merged = S_ISDIR(ss.st_mode) && !g_made_top;
         if(ours && lstat(rt, &ps) == 0) delete_tree(rt, t, ps.st_dev, 0, 0);
       } else if(move && skipped_some) {

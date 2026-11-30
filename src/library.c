@@ -136,7 +136,7 @@ typedef struct {
   int      smp_can_unpack;
   int      ps4mount;            /* an installed package that PS4Mount serves from a USB drive (29.10.2026) */
   int      kraken_held;         /* Kraken Mount plays it from a folder or an image that ShadowMountPlus does not list (kraken_source, 28.11.2026) */
-  int      kraken_pkg;          /* nothing else known, and Kraken Mount plays it from a .pkg file (kraken_pkg_mark) */
+  int      kraken_pkg;          /* nothing else known, and Kraken Mount plays it: 1 from a .pkg file, 2 from Kraken-Games (kraken_pkg_mark) */
 } lib_game_t;
 
 /* The folder checks read the USB drive; their result is kept per title and
@@ -598,8 +598,13 @@ static void
 kraken_pkg_mark(lib_game_t *g, const ps5tm_kraken_game_t *kr, int n) {
   g->kraken_pkg = 0;
   if(!kr || n <= 0 || g->kraken_held || g->ps4mount || g->format[0]) return;
-  for(int i = 0; i < n; i++)
-    if(!strcmp(kr[i].title_id, g->title_id) && !kr[i].duplicate && strcmp(kr[i].kind, "folder")) { g->kraken_pkg = 1; return; }
+  for(int i = 0; i < n; i++) {
+    if(strcmp(kr[i].title_id, g->title_id) || kr[i].duplicate) continue;
+    if(strcmp(kr[i].kind, "folder")) { g->kraken_pkg = 1; return; }
+    /* a folder or an image in Kraken-Games (kraken_source leaves those as they are): the pages name Kraken Mount, not ShadowMountPlus */
+    const char *data = kr[i].image[0] ? kr[i].image : kr[i].path;
+    if(strstr(data, "/" PS5TM_KRAKEN_GAMES "/") || strstr(data, "/" PS5TM_KRAKEN_GAMES_OLD "/")) { g->kraken_pkg = 2; return; }
+  }
 }
 
 static void
