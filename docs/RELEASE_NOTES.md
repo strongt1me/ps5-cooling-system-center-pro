@@ -8,7 +8,7 @@
 - The sentence the payload store shows before its list is loaded stayed German in every language; it is translated now.
 
 ## Notes
-- **On the console:** the Slim and the Pro ran this state. The button opens Kraken Mount's page on both (port 8097 answers). The media tile was tried on the Pro: put in, deleted in the PS5 menu, ELF sent again – back after a minute. The fullscreen menu entry was checked in the PC preview; opening the browser from it was not tried on the console.
+- **On the console:** the Slim and the Pro ran this state. The button opens Kraken Mount's page on both (port 8097 answers). The media tile was tried on the Pro: put in, deleted in the PS5 menu, ELF sent again – back after a minute. In the fullscreen app the menu entry opens Kraken Mount's web interface in the console's browser as well (tried on the console).
 - **Tested on the PC:** 51 host tests with the fan simulation, 407 tests of the fullscreen app.
 - Send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that). After that, reload an open web page once.
 

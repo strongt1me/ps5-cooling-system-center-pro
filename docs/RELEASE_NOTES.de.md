@@ -8,7 +8,7 @@
 - Der Satz, den der Payload-Store vor dem Laden seiner Liste zeigt, blieb in allen Sprachen deutsch; jetzt ist er übersetzt.
 
 ## Hinweise
-- **An der Konsole:** Slim und Pro liefen diesen Stand. Der Knopf öffnet auf beiden die Seite von Kraken Mount (Port 8097 antwortet). Die Medien-Kachel an der Pro erprobt: angelegt, im Menü der PS5 gelöscht, ELF erneut gesendet – nach einer Minute wieder da. Der Menüpunkt im Vollbild ist in der Vorschau am PC geprüft; das Öffnen des Browsers daraus wurde an der Konsole nicht ausprobiert.
+- **An der Konsole:** Slim und Pro liefen diesen Stand. Der Knopf öffnet auf beiden die Seite von Kraken Mount (Port 8097 antwortet). Die Medien-Kachel an der Pro erprobt: angelegt, im Menü der PS5 gelöscht, ELF erneut gesendet – nach einer Minute wieder da. In der Vollbild-App öffnet der Menüpunkt die Weboberfläche von Kraken Mount ebenfalls im Browser der Konsole (an der Konsole erprobt).
 - **Am PC geprüft:** 51 Host-Tests mit Lüfter-Simulation, 407 Tests der Vollbild-App.
 - Die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein). Danach eine offene Webseite einmal neu laden.
 
