@@ -1651,15 +1651,9 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
             {0.8f, 0, Direction::none, "dateien-zeile"},
-            {0.3f, action_bit(Action::confirm)},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::right},
-            {0.2f, 0, Direction::right},
-            {0.2f, 0, Direction::right},
-            {0.2f, 0, Direction::right},
+            // the keyboard opens on "Fertig": Triangle types a space into the line, then
+            // "Fertig" takes it back into the file (which is then changed)
+            {0.3f, action_bit(Action::north)},
             {0.3f, action_bit(Action::confirm)},
             {0.7f, 0, Direction::none, "dateien-geaendert"},
             {0.3f, action_bit(Action::west)},

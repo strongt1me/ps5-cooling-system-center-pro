@@ -1335,7 +1335,8 @@
 
   /* ── Diagramme ──────────────────────────────────────────────────── */
 
-  const buildPath = (vals, lo, hi) => {
+  /* brk (optional): brk[i] wahr = vor Punkt i liegt eine Lücke (Konsole aus); die Linie setzt dort ab */
+  const buildPath = (vals, lo, hi, brk) => {
     const pts = vals.map((v, i) => {
       if (v === null || v === undefined) return null;
       const x = vals.length === 1 ? W : (i / (vals.length - 1)) * W;
@@ -1343,7 +1344,9 @@
       return [x, Math.max(2, Math.min(H - 2, y))];
     });
     let d = "", pen = false;
-    for (const p of pts) {
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (brk && brk[i]) pen = false;
       if (!p) { pen = false; continue; }
       d += (pen ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1) + " ";
       pen = true;
@@ -1351,7 +1354,12 @@
     return d.trim();
   };
 
-  const areaFrom = (d) => d ? `${d} L${W} ${H} L0 ${H} Z` : "";
+  /* je Teilstück der Linie eine eigene Fläche bis zur Grundlinie (eine Linie mit Lücken hat mehrere; eine Fläche über alle zog Schrägen) */
+  const areaFrom = (d) => d ? d.split("M").map((seg) => seg.trim()).filter(Boolean).map((seg) => {
+    const pts = seg.split(/\s*L\s*/);
+    const x0 = pts[0].split(" ")[0], xn = pts[pts.length - 1].split(" ")[0];
+    return `M${seg} L${xn} ${H} L${x0} ${H} Z`;
+  }).join(" ") : "";
 
   const miniPath = (vals, lo, hi, w = 280, h = 56) => {
     const pts = vals.map((v, i) => {
@@ -2267,7 +2275,7 @@
       txt("#hist-range", "noch keine Aufzeichnung");
       /* After a reset the old curve has to go as well, and the tooltip data
          with it; only the numbers were cleared before. */
-      ["#line-hcpu", "#area-hcpu", "#line-hsoc"].forEach((sel) => {
+      ["#line-hcpu", "#area-hcpu", "#line-hsoc", "#gap-hist"].forEach((sel) => {
         const el = $(sel);
         if (el) el.setAttribute("d", "");
       });
@@ -2281,15 +2289,25 @@
     state.hist2 = { t: h.t_ms, cpu, soc, fan: clean(h.fan_pct) };
 
     const span = (h.t_ms[n - 1] - h.t_ms[0]) / 3600000;
-    txt("#hist-range", span >= 1 ? `letzte ${num(span, 1)} Stunden`
-                                 : `letzte ${Math.round(span * 60)} Minuten`);
+    /* ein Messwert je Minute: mehr als fünf Minuten zwischen zweien = die Konsole war aus (Ruhemodus, abgeschaltet). Die Linie
+       setzt dort ab, statt eine Gerade über die Lücke zu ziehen, und der Zeitraum sagt es (Prüfung 30.11.2026 abends: an der Pro
+       16,5 Stunden ohne Werte, unsichtbar) */
+    const brk = h.t_ms.map((t, i) => i > 0 && t - h.t_ms[i - 1] > 5 * 60000);
+    const gaps = brk.filter(Boolean).length;
+    const hrs = num(span, 1), mins = Math.round(span * 60);
+    txt("#hist-range", span >= 1
+      ? (!gaps ? `letzte ${hrs} Stunden` : gaps === 1 ? `letzte ${hrs} Stunden · mit einer Lücke` : `letzte ${hrs} Stunden · mit ${gaps} Lücken`)
+      : (!gaps ? `letzte ${mins} Minuten` : gaps === 1 ? `letzte ${mins} Minuten · mit einer Lücke` : `letzte ${mins} Minuten · mit ${gaps} Lücken`));
 
     const [lo, hi] = niceRange([...cpu, ...soc], 6, 40, 80);
     drawGrid("#grid-hist", lo, hi, "#axis-hist", "°");
-    const dc = buildPath(cpu, lo, hi);
+    const dc = buildPath(cpu, lo, hi, brk);
     $("#line-hcpu").setAttribute("d", dc);
     $("#area-hcpu").setAttribute("d", areaFrom(dc));
-    $("#line-hsoc").setAttribute("d", buildPath(soc, lo, hi));
+    $("#line-hsoc").setAttribute("d", buildPath(soc, lo, hi, brk));
+    /* je Lücke eine gestrichelte Senkrechte in der Mitte zwischen den beiden Messwerten */
+    const gm = $("#gap-hist");
+    if (gm) gm.setAttribute("d", brk.map((b, i) => b ? `M${(((i - 0.5) / Math.max(1, n - 1)) * W).toFixed(1)} 0 V${H}` : "").join(" ").trim());
   };
 
   /* ── Spielprofile ───────────────────────────────────────────────── */

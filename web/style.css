@@ -546,6 +546,8 @@ body.offline .offline-note { display: flex; }
 .tgtline { fill: none; stroke: rgba(225,235,255,.75); stroke-width: 1.6; stroke-dasharray: 6 6;
   vector-effect: non-scaling-stroke; }
 .cross { stroke: var(--ink-2); stroke-width: 1; opacity: 0; vector-effect: non-scaling-stroke; }
+/* where the console was off (a gap in the long-term history): a dashed vertical mark */
+.gap-mark { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 4; opacity: .55; fill: none; vector-effect: non-scaling-stroke; }
 .chart-host.hover .cross { opacity: .5; }
 
 .axis-y { position: absolute; left: 12px; top: 16px; bottom: 12px; width: 32px;

@@ -2253,8 +2253,11 @@ out:
   if(st < DJ_DONE) {                       /* a path above left without saying how it ended */
     job_state(DJ_FAILED, "failed");
   }
+  int any_aside = 0;
+  for(int i = 0; i < n_old; i++) any_aside |= old_aside[i];
   if(st == DJ_CANCELLED) {
-    PS5TM_INFO("dump_cancelled", "Dump von %s abgebrochen; was geschrieben wurde, bleibt unfertig im Ziel.", a.title_id);
+    if(any_aside) PS5TM_INFO("dump_cancelled", "Dump von %s abgebrochen; der angefangene wird entfernt, der vorige Dump kommt zurück.", a.title_id);
+    else PS5TM_INFO("dump_cancelled", "Dump von %s abgebrochen; was geschrieben wurde, bleibt unfertig im Ziel.", a.title_id);
   }
   /* the old dumps that waited aside: gone when the new one is whole (its game part at least: a DLC that failed after it does not bring the old
      game back over a finished new one), else back under their names, in place of what the try left unfinished there */
@@ -2275,7 +2278,10 @@ out:
     if(is_dir(np) && info_present(a.dest, old_dump[i])) (void)remove_dump_folder(a.dest, old_dump[i]);   /* this try's own, unfinished */
     const int br = rename_dump(a.dest, aside, old_dump[i]);
     if(br) dlog("Der alte Dump %s ließ sich nicht zurückholen (%s); er liegt unter %s.", old_dump[i], errno_text(br), aside);
-    else dlog("Der neue Dump ist nicht fertig geworden: der alte Dump %s ist wieder da.", old_dump[i]);
+    else {
+      dlog("Der neue Dump ist nicht fertig geworden: der alte Dump %s ist wieder da.", old_dump[i]);
+      job_note("Der vorige Dump %s ist wieder da.", old_dump[i]);   /* the page says it, not "unfertig im Ziel" (Slim test 30.11.2026) */
+    }
     PS5TM_INFO("dump_old_back", "Dump von %s nicht fertig: der vorige Dump %s %s.", a.title_id, old_dump[i], br ? "liegt beiseite" : "ist wieder da");
   }
   hist_note();
@@ -2547,7 +2553,7 @@ ps5tm_dump_action(const cJSON *b, char *msg, size_t n) {
   }
   if(!strcmp(act, "cancel")) {
     if(!cancel_if_busy()) { snprintf(msg, n, "Es läuft kein Dump."); return 409; }
-    snprintf(msg, n, "Der Dump wird gestoppt. Was bis dahin geschrieben wurde, bleibt unfertig im Ziel.");
+    snprintf(msg, n, "Der Dump wird gestoppt. Was bis dahin geschrieben wurde, bleibt unfertig im Ziel; ersetzte er einen fertigen Dump, kommt dieser zurück.");
     return 200;
   }
   if(!strcmp(act, "settings")) {
