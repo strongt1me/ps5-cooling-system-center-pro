@@ -662,9 +662,13 @@ void GameTools::absorb(const Snapshot &data)
     if (data.dumpforge.epoch != engine_epoch_)
     {
         engine_epoch_ = data.dumpforge.epoch;
+        // the wait ends with the answer, whatever is on screen then: taken in only by the convert
+        // dialog, it stayed "wird geladen …" when the answer came while the queue view was open
+        // (audit 01.12.2026)
+        if (!data.dumpforge.fetching)
+            engine_fetching_ = false;
         if (open_ && tool_ == Tool::convert && plan_.ok && !data.dumpforge.fetching)
         {
-            engine_fetching_ = false;
             plan_.dumpforge.installed = data.dumpforge.installed;
             plan_.dumpforge.version = data.dumpforge.version;
             check_key_.clear();
@@ -916,7 +920,7 @@ void GameTools::build_form(int keep_focus)
     case Tool::image_repair:
     {
         form_.add_header("Abbild");
-        form_.add_value(kRowInfo, "Format", plan_.format);
+        form_.add_value(kRowInfo, "Format", plan_.format == "folder" ? "Ordner" : plan_.format);
         form_.add_value(kRowInfo + 1, "Größe",
                         plan_.image_bytes > 0 ? format_bytes(plan_.image_bytes) : "–");
         if (tool_ == Tool::image_check)
@@ -1788,7 +1792,10 @@ void GameTools::press_start(ui::Feedback &feedback)
     // Only a delete of the original asks (the rule of every delete, 06.11.2026); there is no
     // ffpfsc question here: the stutter warning stands in the dialog's side text (nothing is asked
     // twice).
-    if (choice_.orig == kOrigDelete)
+    // ... and the old switch "Abbild danach löschen" (shown when the app gave no plan for "Original
+    // danach"): it deletes too, so it asks too (audit 01.12.2026).
+    if (choice_.orig == kOrigDelete ||
+        (tool_ == Tool::unpack && !orig_plan_.ok && choice_.delete_source))
     {
         ask_delete_original(false, feedback);
         return;
@@ -2408,8 +2415,8 @@ void GameTools::draw_overlay(ui::Canvas &canvas) const
         std::string about = game_.id;
         if (!game_.platform.empty())
             about += " · " + game_.platform;
-        if (!game_.format.empty())
-            about += " · " + game_.format;
+        if (!game_.format.empty()) // the app's word for a game folder is not one to show
+            about += " · " + (game_.format == "folder" ? std::string("Ordner") : game_.format);
         if (game_.size_bytes > 0)
             about += " · " + format_bytes(game_.size_bytes);
         ui::text(list, fonts.regular, about, panel.x + 40.0f, panel.y + 104.0f, 21.0f, kMuted);

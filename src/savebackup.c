@@ -124,6 +124,7 @@
 #define SV_RESERVE    (64ull << 20)           /* never fill a drive up           */
 #define SV_MAX_FILES  5000
 #define SV_MAX_TITLES 400
+#define SV_TOO_MANY "Das sind mehr als %d Titel auf einmal. Bitte in mehreren Durchgängen sichern (Benutzer oder Titel einzeln wählen)."
 #define SV_MAX_USERS  16               /* a PS5 has sixteen accounts                  */
 #define SV_MAX_DEPTH  6
 #define SV_REL_MAX    240
@@ -1017,6 +1018,9 @@ bk_write(bk_t *b, const char *tag, const char *phase, char *err, size_t err_len)
   struct statvfs sv;
   char root[PATH_MAX];
   snprintf(root, sizeof(root), "%s/%s", b->base, SV_DIR);
+  /* a drive that was pulled leaves its mount point behind as a folder of the system partition: nothing is made below it (core audit
+     01.12.2026, as dump_job.c since 30.11.) */
+  if(!ps5tm_path_drive_present(root)) { snprintf(err, err_len, "%s", "Das Laufwerk ist nicht mehr da (abgezogen oder ausgeworfen)."); return ENXIO; }
   rc = mkdir_p(root, 0755);
   if(rc) { snprintf(err, err_len, "Der Zielordner ließ sich nicht anlegen: %s", err_text(rc)); return rc; }
   if(statvfs(root, &sv) != 0) { snprintf(err, err_len, "Der Platz auf dem Ziel ließ sich nicht lesen: %s", err_text(errno)); return errno ? errno : EIO; }
@@ -2087,6 +2091,15 @@ delete_main(void *arg) {
   char data[PATH_MAX], meta[PATH_MAX];
   title_dirs(a->uid, area, a->id, data, sizeof(data), meta, sizeof(meta));
 
+  /* Folders without a single file (what a restore that failed at its first file leaves behind) are no state to save: the copy before
+     the delete answered "Es gibt nichts zu sichern", and with a backup target such a title could never be deleted (core audit
+     01.12.2026). The restore knows the same case. */
+  if(a->base[0] && !title_has_files(a->uid, area, a->id)) {
+    a->base[0] = 0;
+    pthread_mutex_lock(&g_lock);
+    snprintf(g_job.note, sizeof(g_job.note), "Der Titel enthielt keine Dateien, deshalb gibt es keine Sicherung davor.");
+    pthread_mutex_unlock(&g_lock);
+  }
   if(a->base[0]) {
     undo.sel   = calloc(1, sizeof(*undo.sel));
     undo.users = calloc(1, sizeof(*undo.users));
@@ -2188,7 +2201,8 @@ title_find(const char *uid, const char *id) {
   return -1;
 }
 
-/* All titles of one user, every area. Returns how many fit. */
+/* All titles of one user, every area. Returns how many there are; the first `max` of them are in out (more than fit is for the
+   caller to say - they were cut without a word, and a backup of "all" reported "done"; core audit 01.12.2026). */
 static unsigned
 titles_of(const char *uid, tsel_t *out, unsigned max) {
   unsigned n = 0;
@@ -2198,16 +2212,18 @@ titles_of(const char *uid, tsel_t *out, unsigned max) {
     DIR *d = opendir(dir);
     if(!d) continue;
     struct dirent *e;
-    while((e = readdir(d)) != NULL && n < max) {
+    while((e = readdir(d)) != NULL) {
       if(!tid_ok(e->d_name)) continue;
       char full[PATH_MAX];
       struct stat st;
       snprintf(full, sizeof(full), "%s/%s", dir, e->d_name);
       if(stat(full, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
       if(title_is_app(e->d_name)) continue;
-      snprintf(out[n].uid, sizeof(out[n].uid), "%s", uid);
-      snprintf(out[n].id, sizeof(out[n].id), "%s", e->d_name);
-      out[n].area = a;
+      if(n < max) {
+        snprintf(out[n].uid, sizeof(out[n].uid), "%s", uid);
+        snprintf(out[n].id, sizeof(out[n].id), "%s", e->d_name);
+        out[n].area = a;
+      }
       n++;
     }
     closedir(d);
@@ -2268,6 +2284,7 @@ ps5tm_saves_backup_start(const char *target_mount, const char **users, unsigned 
   }
 
   /* which titles: the ones named ("<user>/<id>"), else all of the chosen users */
+  if(ntitles > SV_MAX_TITLES) { args_free(a); snprintf(err, err_len, SV_TOO_MANY, SV_MAX_TITLES); return 400; }
   if(ntitles) {
     for(unsigned i = 0; i < ntitles && a->nsel < SV_MAX_TITLES; i++) {
       char uid[9], id[10];
@@ -2288,16 +2305,32 @@ ps5tm_saves_backup_start(const char *target_mount, const char **users, unsigned 
       a->nsel++;
     }
   } else {
-    for(unsigned u = 0; u < a->nusers && a->nsel < SV_MAX_TITLES; u++)
-      a->nsel += titles_of(a->users[u], a->sel + a->nsel, SV_MAX_TITLES - a->nsel);
+    for(unsigned u = 0; u < a->nusers; u++) {
+      const unsigned room = SV_MAX_TITLES - a->nsel;
+      const unsigned there = titles_of(a->users[u], a->sel + a->nsel, room);
+      if(there > room) { args_free(a); snprintf(err, err_len, SV_TOO_MANY, SV_MAX_TITLES); return 400; }
+      a->nsel += there;
+    }
   }
   if(a->nsel == 0) { args_free(a); snprintf(err, err_len, "Es gibt nichts zu sichern."); return 400; }
 
   return job_launch(backup_main, a, "backup", err, err_len);
 }
 
-int
-ps5tm_saves_verify_start(const char *path, char *err, size_t err_len) {
+/* The start requests below look at a removable drive before their job counts as busy (the backup's info, up to 16 ZIP files, an unlink):
+   inside the drive gate, so that an eject claimed in that moment sees the reader and waits, or the request is refused (core audit
+   01.12.2026). */
+#define GATED(path_, call_)                                                                 \
+  do {                                                                                      \
+    const int gate_ = (path_) && (path_)[0] ? ps5tm_drive_enter(path_) : -1;                \
+    if(gate_ == 0) { snprintf(err, err_len, "Das Laufwerk wird gerade ausgeworfen."); return 409; }      \
+    const int rc_ = (call_);                                                                \
+    ps5tm_drive_leave(gate_);                                                               \
+    return rc_;                                                                             \
+  } while(0)
+
+static int
+verify_start_gated(const char *path, char *err, size_t err_len) {
   char dir[PATH_MAX];
   if(backup_path_resolve(path, NULL, dir, sizeof(dir)) != 0) {
     snprintf(err, err_len, "Diese Sicherung gibt es nicht (mehr).");
@@ -2311,8 +2344,21 @@ ps5tm_saves_verify_start(const char *path, char *err, size_t err_len) {
 }
 
 int
+ps5tm_saves_verify_start(const char *path, char *err, size_t err_len) {
+  GATED(path, verify_start_gated(path, err, err_len));
+}
+
+static int restore_start_gated(const char *path, const char *uid, const char *title, char *err, size_t err_len);
+
+int
 ps5tm_saves_restore_start(const char *path, const char *uid, const char *title,
                           char *err, size_t err_len) {
+  GATED(path, restore_start_gated(path, uid, title, err, err_len));
+}
+
+static int
+restore_start_gated(const char *path, const char *uid, const char *title,
+                    char *err, size_t err_len) {
   char dir[PATH_MAX];
   if(!uid_ok(uid) || !tid_ok(title)) { snprintf(err, err_len, "Benutzer oder Titel sind falsch angegeben."); return 400; }
   if(title_is_app(title)) { snprintf(err, err_len, SV_APP_REFUSED); return 403; }
@@ -2637,6 +2683,7 @@ ps5tm_saves_export_start(const char *uid, const char *id, const char *slot, cons
     if(drive_resolve(mount, &dr) != 0) { snprintf(err, err_len, "Dieses Ziel gibt es an der Konsole gerade nicht."); return 404; }
     if(zip_dir_of(&dr, outdir, sizeof(outdir)) != 0) { snprintf(err, err_len, "Der Pfad auf dem Laufwerk ist zu lang."); return 400; }
     if(dr.free_bytes < image_total + (32ull << 20)) { snprintf(err, err_len, "Auf %s ist nicht genug Platz für die ZIP-Datei.", dr.label); return 409; }
+    if(!ps5tm_path_drive_present(outdir)) { snprintf(err, err_len, "%s", "Das Laufwerk ist nicht mehr da (abgezogen oder ausgeworfen)."); return 409; }
     if(mkdir_p(outdir, 0755) != 0) { snprintf(err, err_len, "Auf %s lässt sich kein Ordner für die ZIP-Datei anlegen. Ist das Laufwerk beschreibbar?", dr.label); return 503; }
   }
 
@@ -2674,8 +2721,15 @@ static int drive_zip_dir(const char *from, char *out, size_t n);
 /* mount: a ZIP in the ZIP folder of that drive (the fullscreen app lists those), else one of the export folder (the browser's). Never
    while a job with the saved games runs: it may read or write that very file (audit 23.11.2026; before, mount was not looked at and the
    export folder's file of that name went instead). */
+static int export_delete_gated(const char *name, const char *mount, char *err, size_t err_len);
+
 int
 ps5tm_saves_export_delete(const char *name, const char *mount, char *err, size_t err_len) {
+  GATED(mount, export_delete_gated(name, mount, err, err_len));
+}
+
+static int
+export_delete_gated(const char *name, const char *mount, char *err, size_t err_len) {
   char p[PATH_MAX];
   if(mount && mount[0]) {
     char dir[128];
@@ -3148,8 +3202,15 @@ out:
   return NULL;
 }
 
+static int import_start_gated(const char *name, const char *from, const char *uid, const char *target_mount, int no_backup, char *err, size_t err_len);
+
 int
 ps5tm_saves_import_start(const char *name, const char *from, const char *uid, const char *target_mount, int no_backup, char *err, size_t err_len) {
+  GATED(from, import_start_gated(name, from, uid, target_mount, no_backup, err, err_len));
+}
+
+static int
+import_start_gated(const char *name, const char *from, const char *uid, const char *target_mount, int no_backup, char *err, size_t err_len) {
   char gid[16];
   if(game_running(gid, sizeof(gid))) {
     snprintf(err, err_len, "Es läuft ein Spiel (%s). Spielstände werden nur eingespielt, wenn kein Spiel läuft, auch kein pausiertes.", gid);
@@ -3489,6 +3550,7 @@ ps5tm_saves_json(void) {
     cJSON *tl = cJSON_AddArrayToObject(uj, "titles");
     tsel_t *sel = calloc(SV_MAX_TITLES, sizeof(*sel));
     unsigned nt = sel ? titles_of(uids[u], sel, SV_MAX_TITLES) : 0;
+    if(nt > SV_MAX_TITLES) nt = SV_MAX_TITLES;                 /* the list shows what fits */
     uint64_t user_bytes = 0;
     for(unsigned i = 0; i < nt; i++) {
       cJSON *tj = cJSON_CreateObject();

@@ -255,7 +255,8 @@ float Form::fold_size(int index) const
     const FormRow &row = rows_[static_cast<std::size_t>(index)];
     if (!style.description_inline || row.description.empty() || row.kind == FormRowKind::header)
         return 0.0f;
-    return type(style.description_size) * 1.5f;
+    // (ps5cc) a description that needs two lines gets them (audit 01.12.2026)
+    return type(style.description_size) * (row.description_lines >= 2 ? 2.8f : 1.5f);
 }
 
 // The layout once every fold has settled: only the focused row is unfolded.
@@ -787,9 +788,38 @@ void Form::draw_row(Canvas &canvas, Painter &paint, const FormRow &row, const Re
     if (style.description_inline && !row.description.empty() && unfolded > 0.01f)
     {
         const float size = type(style.description_size);
+        const float width = rect.w - 2.0f * style.padding;
+        // (ps5cc) One line when it fits, else two, the second one fitted: cut after one line, the
+        // rest of a description was shown nowhere (audit 01.12.2026). Cut from the rewritten text
+        // (a translation is longer or shorter than its German), and the pieces go to the font as
+        // they are.
+        const std::string whole(gfx::filter_text(row.description));
+        const gfx::RawText raw;
+        std::string first = whole;
+        std::string second;
+        if (paint.body_width(whole, size) > width)
+        {
+            std::size_t cut = std::string::npos;
+            for (std::size_t at = whole.find(' '); at != std::string::npos;
+                 at = whole.find(' ', at + 1))
+            {
+                if (paint.body_width(std::string_view(whole).substr(0, at), size) > width)
+                    break;
+                cut = at;
+            }
+            if (cut != std::string::npos)
+            {
+                first = whole.substr(0, cut);
+                second = whole.substr(cut + 1);
+            }
+        }
+        row.description_lines = second.empty() ? 1 : 2;
+        const float baseline = rect.y + base - 9.0f * scale() + size * 0.8f;
         list.push_opacity(tween::clamp01(unfolded));
-        paint.body(fit_body(paint, row.description, size, rect.w - 2.0f * style.padding), left,
-                   rect.y + base - 9.0f * scale() + size * 0.8f, size, quiet);
+        paint.body(fit_body(paint, first, size, width), left, baseline, size, quiet);
+        if (!second.empty())
+            paint.body(fit_body(paint, second, size, width), left, baseline + size * 1.3f, size,
+                       quiet);
         list.pop_opacity();
     }
 }

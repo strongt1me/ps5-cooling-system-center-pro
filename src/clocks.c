@@ -134,7 +134,9 @@ parse_sysstate(const char *buf) {
   {
     static int last_idle = -2;
     static uint64_t idle_changed_ms;
-    if(s.idle_sec != last_idle) { last_idle = s.idle_sec; idle_changed_ms = ps5tm_mono_ms(); }   /* monotonic: a clock set back changes nothing */
+    /* monotonic: a clock set back changes nothing. The line found at the first look after the start is of unknown age (it may be hours
+       old): no time for it, so the page leaves the figure out until it changes (review 01.12.2026) */
+    if(s.idle_sec != last_idle) { idle_changed_ms = last_idle == -2 ? 0 : ps5tm_mono_ms(); last_idle = s.idle_sec; }
     s.idle_seen_ms = idle_changed_ms;
   }
 

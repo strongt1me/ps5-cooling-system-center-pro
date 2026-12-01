@@ -97,8 +97,8 @@ static int g_flush_failed;
  * stream error flag and close, every one of which can be where a full drive
  * shows up — and stays as it is otherwise. Returns 1 when written.
  *
- * No fsync, unlike the settings file: an fsync on a drive that a copy job has
- * busy can take seconds. */
+ * With fsync before the rename (since 30.11.2026; the writer thread does it, so
+ * a busy drive delays nobody). */
 static int
 write_file(const sample_t *ring, unsigned count, unsigned start,
            int peak_cpu, int peak_soc, int peak_fan, uint64_t peak_cpu_at) {

@@ -1343,6 +1343,7 @@ ps5tm_amprlib_run(const char *lib, const char *op, const char *id, const char *r
   if(apply) {
     rc = put_lib(k, fakelib, &ver, data, dn, own, own_len, note, note_len, why, why_len);
     if(!rc) note_emus(k, note, note_len);
+    else if(bp_dir[0]) drop_empty_backport(fakelib, bp_dir);   /* a backport folder made for this file and left empty would hide the game's own fakelib for nothing (core audit 01.12.2026) */
   } else {
     char orig[PATH_MAX], target[PATH_MAX];
     snprintf(orig, sizeof(orig), "%s/%s" AL_ORIG, fakelib, k->lib);

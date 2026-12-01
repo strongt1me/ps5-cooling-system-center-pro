@@ -388,11 +388,14 @@ ps5tm_dumpforge_stop(int force) {
   const char *body = force ? "{}" : "{\"if_idle\":true}";
   int st = ps5tm_lhttp(DF_PORT, "POST", "/api/quit", "application/json", body, strlen(body), 5000, NULL, NULL);
   if(st == 409) return 1;
-  for(int i = 0; i < 60 && ps5tm_dumpforge_running(); i++) usleep(500 * 1000);    /* it cancels its jobs and cleans up first */
+  int still = 1;
+  for(int i = 0; i < 60 && (still = ps5tm_dumpforge_running()) != 0; i++) usleep(500 * 1000);    /* it cancels its jobs and cleans up first */
   pthread_mutex_lock(&g_lock);
   g_started_ms = 0;
   pthread_mutex_unlock(&g_lock);
-  PS5TM_INFO("dumpforge_stop", "Dump Forge beendet.");
+  /* said as it is: after 30 s it may still be there (core audit 01.12.2026) */
+  if(still) PS5TM_WARN("dumpforge_stop_slow", "Dump Forge läuft 30 Sekunden nach dem Beenden noch.");
+  else PS5TM_INFO("dumpforge_stop", "Dump Forge beendet.");
   return 0;
 }
 

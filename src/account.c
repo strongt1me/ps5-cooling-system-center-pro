@@ -158,6 +158,9 @@ read_slot(int slot, ps5tm_account_entry_t *e)
 #define RKEY_EXT_1141      125874193
 #define RKEY_EXT_114C      125874195
 #define RKEY_NP_DC         125854723
+#define RKEY_FIELD_1F4     125874194   /* np-fake-signin writes these two as well (its config.dat, offsets 0x1F4 and 0x1FC) */
+#define RKEY_FIELD_1FC     125874186
+#define RKEY_SLOT_STEP     65536       /* the same entry of the next place */
 
 
 /* ---------------------------------------------------------------- file helpers */
@@ -348,31 +351,75 @@ ps5tm_account_restore(const char **why)
      account name, id, flags and type (KEY_ACCOUNT_NAME/ID/FLAGS/TYPE(1) above),
      so clearing them here would deactivate an offline account that may still
      be in use — this function undoes fake-signin only. */
+  /* np-fake-signin writes this state twice: to the base entries (those of place 1) and, for a user on another place, to the same
+     entries of that place (source 1.1, set_registry_from_config: "both base and per-slot"). Only the base was cleared, so a user on
+     place 2-16 kept the sign-in flag (core audit 01.12.2026). The place is found as np-fake-signin finds it: by the user's name. */
+  int slot = 1, refused = 0, flag_rc = 0;
+  int bad[12];                               /* the entries the console refused, for the log line */
   if(sceRegMgrSetStr && sceRegMgrSetBin && sceRegMgrSetInt) {
+    ps5tm_account_entry_t list[PS5TM_ACCOUNT_SLOTS];
+    int n = ps5tm_account_list(list, PS5TM_ACCOUNT_SLOTS);
+    for(int i = 0; i < n; i++)
+      if(!strcmp(list[i].name, u.username)) { slot = list[i].slot; break; }
+
+    /* The text entries with the lengths np-fake-signin writes them with (source 1.1, write_registry_state). They were cleared with
+       128, 4, 8 and 40 bytes, and the console refuses a text longer than the entry holds: at the Slim six entries were refused at
+       every reset (01.12.2026) - never seen before, because no answer was looked at. */
+    static const struct { int key; int len; } k_str[] = {
+      { RKEY_EMAIL, 65 }, { RKEY_ONLINE_ID, 17 }, { RKEY_EXT_1100, 65 }, { RKEY_COUNTRY, 3 }, { RKEY_LANGUAGE, 6 }, { RKEY_LOCALE, 36 },
+      { RKEY_EXT_1141, 11 }, { RKEY_EXT_114C, 65 },
+    };
+    /* np-fake-signin writes these as numbers (sceRegMgrSetInt); the reset wrote four zero bytes (SetBin), which an entry kept as a
+       number may refuse. The number first, the bytes when that is refused - one of the two is the entry's kind. */
+    static const int k_int[] = { RKEY_FIELD_1F4, RKEY_FIELD_1FC, RKEY_FLAG_1, RKEY_FLAG_3, RKEY_FLAG_5C, RKEY_NP_A4, RKEY_NP_B4,
+                                 RKEY_NP_D0, RKEY_NP_D4, RKEY_NP_DC, RKEY_NP_F4 };
     char empty[128];
     memset(empty, 0, sizeof(empty));
     int zeroi = 0;
-
-    sceRegMgrSetStr(RKEY_EMAIL,       empty, sizeof(empty));
-    sceRegMgrSetStr(RKEY_ONLINE_ID,   empty, PS5TM_USERNAME_MAX + 1);
-    sceRegMgrSetStr(RKEY_EXT_1100,    empty, sizeof(empty));
-    sceRegMgrSetStr(RKEY_COUNTRY,     empty, 4);
-    sceRegMgrSetStr(RKEY_LANGUAGE,    empty, 8);
-    sceRegMgrSetStr(RKEY_LOCALE,      empty, 40);
-    sceRegMgrSetInt(RKEY_SIGNIN_FLAG, 0);
-    sceRegMgrSetBin(RKEY_FLAG_1,     &zeroi, 4);
-    sceRegMgrSetBin(RKEY_FLAG_3,     &zeroi, 4);
-    sceRegMgrSetBin(RKEY_FLAG_5C,    &zeroi, 4);
-    sceRegMgrSetBin(RKEY_NP_A4,     &zeroi, 4);
-    sceRegMgrSetBin(RKEY_NP_B4,     &zeroi, 4);
-    sceRegMgrSetBin(RKEY_NP_D0,     &zeroi, 4);
-    sceRegMgrSetBin(RKEY_NP_D4,     &zeroi, 4);
-    sceRegMgrSetBin(RKEY_NP_DC,     &zeroi, 4);
-    sceRegMgrSetBin(RKEY_NP_F4,     &zeroi, 4);
-    sceRegMgrSetStr(RKEY_EXT_1141,   empty, 4);
-    sceRegMgrSetStr(RKEY_EXT_114C,   empty, 4);
+    for(int pass = 0; pass < 2; pass++) {
+      if(pass == 1 && slot <= 1) break;
+      const int off = pass ? (slot - 1) * RKEY_SLOT_STEP : 0;
+      const int frc = sceRegMgrSetInt(RKEY_SIGNIN_FLAG + off, 0);
+      if(frc != 0 && !flag_rc) flag_rc = frc;
+      for(size_t i = 0; i < sizeof(k_str) / sizeof(k_str[0]); i++)
+        if(sceRegMgrSetStr(k_str[i].key + off, empty, (size_t)k_str[i].len) != 0) {
+          if(refused < (int)(sizeof(bad) / sizeof(bad[0]))) bad[refused] = k_str[i].key + off;
+          refused++;
+        }
+      for(size_t i = 0; i < sizeof(k_int) / sizeof(k_int[0]); i++)
+        if(sceRegMgrSetInt(k_int[i] + off, 0) != 0 && sceRegMgrSetBin(k_int[i] + off, &zeroi, 4) != 0) {
+          if(refused < (int)(sizeof(bad) / sizeof(bad[0]))) bad[refused] = k_int[i] + off;
+          refused++;
+        }
+    }
   }
 
-  PS5TM_INFO("account_restored", "Fake-Signin fuer UID 0x%08X zurueckgesetzt (Offline-Konto blieb unangetastet).", u.uid);
+  /* np-fake-signin also writes the flags of the account (its config.dat, offset 0x50: the same entry as the flags of the offline
+     account) - at the Slim they went from 4098, what the activation sets, to 6 and stayed there after the reset (console test of
+     01.12.2026). An account that is activated gets the value of the activation back; one that is not is left alone. */
+  int flags_back = 0;
+  if(sceRegMgrSetInt) {
+    ps5tm_account_entry_t e;
+    if(read_slot(slot, &e) == 0 && e.active && e.flags != ACCOUNT_FLAGS_ACTIVE &&
+       sceRegMgrSetInt(KEY_ACCOUNT_FLAGS(slot), ACCOUNT_FLAGS_ACTIVE) == 0)
+      flags_back = 1;
+  }
+
+  /* the sign-in flag is the entry that decides: when the console refused that one, nothing is "zurückgesetzt" */
+  if(flag_rc != 0) {
+    static char ring[8][128];
+    static atomic_uint turn;
+    char *msg = ring[atomic_fetch_add(&turn, 1u) % 8u];
+    snprintf(msg, sizeof(ring[0]), "Die Konsole hat das Zurücksetzen der Anmeldung nicht angenommen (0x%08X).", (unsigned)flag_rc);
+    if(why) *why = msg;
+    PS5TM_WARN("account_restore_failed", "Fake-Signin fuer UID 0x%08X (Platz %d) nicht zurueckgesetzt: Anmelde-Kennzeichen abgelehnt (0x%08X).",
+               u.uid, slot, (unsigned)flag_rc);
+    return -1;
+  }
+  char which[12 * 11 + 4] = "";
+  for(int i = 0, k = 0; i < refused && i < (int)(sizeof(bad) / sizeof(bad[0])); i++)
+    k += snprintf(which + k, sizeof(which) - (size_t)k, "%s%d", i ? " " : ": ", bad[i]);
+  PS5TM_INFO("account_restored", "Fake-Signin fuer UID 0x%08X (Platz %d) zurueckgesetzt, %d Nebeneintraege abgelehnt%s (Offline-Konto bleibt aktiviert%s).",
+             u.uid, slot, refused, which, flags_back ? ", Kennzeichen wieder 4098" : "");
   return 0;
 }

@@ -8899,7 +8899,6 @@
    * Kraken Mount von quer3q (GPL-3.0-or-later) meldet (F)PKG-Spiele und Spielordner an, ohne sie zu installieren. Die App bringt das Programm mit,
    * startet und beendet es und zeigt seine Liste (GET /api/v1/kraken; „kraken“ darin ist die Antwort seiner eigenen Schnittstelle). */
   const fp = { data: null, timer: 0 };
-  const FP_OPEN_T = Date.now();   /* once per page load: the ?t= of the link to Kraken Mount's page */
   const FP_STATE = {
     pending: ["warn", "Wartet"], checking: ["warn", "Wird geprüft"], building: ["warn", "Wird aufgebaut"], ready: ["ok", "Bereit"],
     error: ["bad", "Fehlgeschlagen"], duplicate: ["", "Liegt schon an anderer Stelle"]
@@ -8937,8 +8936,10 @@
     txt("#fp-prog", prog.join(" · "));
     /* the page of Kraken Mount answers only while it runs: the link is grey then (a dead tab helps nobody) */
     const fpOpen = $("#fp-open");
-    /* ?t= changes with every page load: a browser's stored copy of an older Kraken Mount page cannot stand in for it (PS5 browser, 30.11.2026) */
-    fpOpen.href = `http://${location.hostname}:8097/?t=${FP_OPEN_T}`;
+    /* ?t= changes every minute: a browser's stored copy of an older Kraken Mount page cannot stand in for it (PS5 browser, 30.11.2026;
+       per page load was not enough, the page stays open across an update of Kraken Mount) */
+    const fpHref = `http://${location.hostname}:8097/?t=${Math.floor(Date.now() / 60000)}`;
+    if (fpOpen.getAttribute("href") !== fpHref) fpOpen.href = fpHref;
     const fpOff = !k || !!d.stopping;
     fpOpen.classList.toggle("is-off", fpOff);
     fpOpen.setAttribute("aria-disabled", fpOff ? "true" : "false");
@@ -13767,6 +13768,12 @@
       if (j.state === "done" && j.verified) {
         txt("#pk-inst-title", "Paket installiert");
         body = `<p class="cp-ok">Die Konsole hat „${esc(j.name)}“ installiert${j.elapsed_s > 0 ? " (" + esc(ptDur(j.elapsed_s)) + ")" : ""}.</p>${note}`;
+      } else if (j.state === "done" && j.direct) {
+        /* ohne Netzwerkverbindung, und die Konsole hat das Ende nicht selbst gemeldet: Der Hinweis des Auftrags sagt, was gilt */
+        txt("#pk-inst-title", "Fertig, nicht bestätigt");
+        body = `<p class="cp-warn">${j.elapsed_s > 0
+          ? esc(`„${j.name}“: Die App konnte das Ende der Installation nicht bestätigen (${ptDur(j.elapsed_s)}).`)
+          : esc(`„${j.name}“: Die App konnte das Ende der Installation nicht bestätigen.`)}</p>${note}`;
       } else if (j.state === "done" && j.blind) {
         /* Der Installationshelfer war nicht mehr zu haben: die App hat das ganze Paket geliefert, die Konsole aber nie nach dem Ergebnis fragen können. */
         txt("#pk-inst-title", "Paket geliefert, Ergebnis nicht bestätigt");

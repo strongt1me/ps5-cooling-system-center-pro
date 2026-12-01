@@ -829,7 +829,7 @@ static int
 header_check(const uint8_t *h, uint64_t file_len, zidx_t *x, char *why, size_t wn) {
   if(memcmp(h, k_index_magic, 8)) { say(why, wn, "Das ist kein Index von zstd-Paketen."); return -1; }
   if(g32(h, 8) != 1 || g32(h, 12) != INDEX_HEADER) { say(why, wn, "Der Index hat eine unbekannte Fassung."); return -1; }
-  if(h[16] != CHUNK_SHIFT) { say(why, wn, "Der Index teilt in Stücke von %u KiB (nötig sind 256 KiB). Bitte neu packen.", h[16] < 31 ? 1u << (h[16] - 10) : 0u); return -1; }
+  if(h[16] != CHUNK_SHIFT) { say(why, wn, "Der Index teilt in Stücke von %u KiB (nötig sind 256 KiB). Bitte neu packen.", h[16] >= 10 && h[16] < 31 ? 1u << (h[16] - 10) : 0u); return -1; }   /* below 10 the shift was negative: undefined, found by fuzzing (audit 01.12.2026) */
   if(h[17] < ZSP_LEVEL_MIN || h[17] > ZSP_LEVEL_MAX) { say(why, wn, "Der Index nennt eine ungültige zstd-Stufe."); return -1; }
   uint8_t t[INDEX_HEADER];
   memcpy(t, h, sizeof(t));

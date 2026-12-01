@@ -516,6 +516,33 @@ main(void) {
   ps5tm_smphold_test_reset();
   unlink(PS5TM_DATA_DIR "/smp-mounted.txt");
 
+  /* the clock is set while the app runs (the boot time of the system moves with it): the file is written under the new number, and a
+     restart of the app still knows the game (core audit 01.12.2026: it took the file for one of another boot and forgot it) */
+  world();
+  g_boot = 1234;
+  ps5tm_smphold_note("PPSA02664", 1);
+  CHECK(file_has("boot=1234"));
+  ps5tm_smphold_clock_check();
+  CHECK(file_has("boot=1234"));                                                           /* nothing moved: nothing written */
+  g_boot = 5234;
+  ps5tm_smphold_clock_check();
+  CHECK(file_has("boot=5234") && file_has("PPSA02664") && !file_has("boot=1234"));
+  ps5tm_smphold_test_reset();                                                             /* the app starts again, same boot, new clock */
+  ps5tm_smphold_test_load();
+  CHECK(ps5tm_smphold_count() == 1);
+  /* a file read at the start is watched the same way */
+  g_boot = 9234;
+  ps5tm_smphold_clock_check();
+  CHECK(file_has("boot=9234") && file_has("PPSA02664"));
+  /* nothing held: no file comes back */
+  ps5tm_smphold_note("PPSA02664", 0);
+  CHECK(!file_exists());
+  g_boot = 9999;
+  ps5tm_smphold_clock_check();
+  CHECK(!file_exists());
+  ps5tm_smphold_test_reset();
+  unlink(PS5TM_DATA_DIR "/smp-mounted.txt");
+
   /* a second release of the same title at the same moment does nothing more: the entry is gone, and the clock of a re-mounted one has not run out */
   world();
   ps5tm_smphold_note("PPSA02664", 1);

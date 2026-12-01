@@ -82,7 +82,7 @@ class HttpSource final : public Source
     void apply_avatar(const std::string &file) override;
     void apply_own_avatar(const std::string &path) override;
     void restore_avatar() override;
-    void account_action(const std::string &action, const std::string &name) override;
+    void account_action(const std::string &action, const std::string &name, int slot) override;
     void klog_save(const std::string &text) override;
     void klog_files_clear() override;
     void files_open(const std::string &path) override;
@@ -105,6 +105,10 @@ class HttpSource final : public Source
     // The download of KrakenMount / Dump Forge (minutes): a thread of its own, so that plans,
     // checks and starts of the tool thread do not wait behind it (audit 15.11.2026).
     void run_engine_fetch(const std::string &id, const std::string &body);
+    // One POST of the Extras window (route below /api/v1/). The check for a newer AMPR EMU NG asks
+    // GitHub and takes up to three minutes: that one runs on a thread of its own, the status poll
+    // (temperatures, target, power) does not wait behind it (audit 01.12.2026).
+    void run_extras_post(const std::string &route, const std::string &text);
 
   private:
     struct Request
@@ -257,7 +261,9 @@ class HttpSource final : public Source
     // An eject was asked for and has not been seen to end: the Dateien page asks the app for
     // nothing about the drives meanwhile (no places, no job), as the System page does not
     // (21.11.2026; the console cuts the drive off with a forced unmount that asks nobody).
-    std::atomic<bool> eject_pending_{false};
+    // 0 none, 1 asked for (the request waits in the queue), 2 sent: only a state read after it was
+    // sent may say "it is over"
+    std::atomic<int> eject_pending_{0};
     std::atomic<unsigned> queue_seq_{
         0}; // counts actions on the convert queue (twice each): a list fetched across one is older
     std::string store_force_id_; // worker thread only: the store entry whose next "install"

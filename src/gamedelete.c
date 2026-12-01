@@ -630,7 +630,7 @@ make_plan(const char *kind, const char *id, plan_t *p) {
          off and after the pkgs were deleted). PS4Mount takes it out; the pkgs on the drive are not touched. First: ShadowMountPlus lists these
          games as well (with /user/app/<TID>/app.pkg as their data), and its way refused them (Slim, 22.11.2026). */
       snprintf(p->kind, sizeof(p->kind), "ps4mount");
-      snprintf(p->note, sizeof(p->note), "Die PKG-Dateien auf dem USB-Laufwerk bleiben liegen; PS4Mount nimmt das Spiel nicht von selbst wieder auf.");
+      snprintf(p->note, sizeof(p->note), "Die PKG-Dateien auf dem USB-Laufwerk bleiben liegen; PS4Mount nimmt das Spiel erst wieder auf, wenn das Laufwerk neu angeschlossen wird.");
       char why[160];
       if(!ps4m_running() && ps4m_standalone_active(why, sizeof(why))) {   /* its games are its own: said before the start (review of 22.11.2026) */
         snprintf(p->why, sizeof(p->why), "Ein eigenständiges PS4Mount läuft. %s Entferne das Spiel dort.", why);

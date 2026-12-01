@@ -252,7 +252,12 @@ int
 ps5tm_klogfiles_clear(unsigned *deleted, uint64_t *bytes, unsigned *kept) {
   *deleted = 0; *bytes = 0; *kept = 0;
   char act[64];
-  active_name(act, sizeof(act));
+  /* A recording that is just being started has its slot but not yet its name (the file is made outside the lock): its new file must
+     not go with the others, so every recording stays for this one call (core audit 01.12.2026). */
+  pthread_mutex_lock(&g_lock);
+  snprintf(act, sizeof(act), "%s", g_rec.running ? g_rec.name : "");
+  const int starting = g_rec.running && !g_rec.name[0];
+  pthread_mutex_unlock(&g_lock);
   DIR *d = opendir(PS5TM_KLOG_DIR);
   if(!d) return errno == ENOENT ? 0 : (errno ? errno : EIO);
   struct dirent *e;
@@ -262,7 +267,7 @@ ps5tm_klogfiles_clear(unsigned *deleted, uint64_t *bytes, unsigned *kept) {
     struct stat st;
     snprintf(p, sizeof(p), "%s/%s", PS5TM_KLOG_DIR, e->d_name);
     if(lstat(p, &st) != 0 || !S_ISREG(st.st_mode)) continue;
-    if(act[0] && !strcmp(act, e->d_name)) { (*kept)++; continue; }
+    if((act[0] && !strcmp(act, e->d_name)) || (starting && e->d_name[0] == 'a')) { (*kept)++; continue; }
     if(unlink(p) == 0) { (*deleted)++; *bytes += (uint64_t)st.st_size; }
     else (*kept)++;
   }

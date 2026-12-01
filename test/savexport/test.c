@@ -17,6 +17,9 @@
 extern const char *ps5tm_savemnt_test_tree, *ps5tm_savemnt_test_param;
 extern int ps5tm_savemnt_test_fail, ps5tm_savemnt_test_opened, ps5tm_savemnt_test_closed, ps5tm_savemnt_test_param_rc;
 
+int ps5tm_path_drive_present(const char *path);   /* sysinfo.c in the app: the test's drives are always there */
+int ps5tm_path_drive_present(const char *path) { (void)path; return 1; }
+
 static int g_fail, g_n;
 #define CHECK(c) do { g_n++; if(!(c)) { g_fail++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while(0)
 

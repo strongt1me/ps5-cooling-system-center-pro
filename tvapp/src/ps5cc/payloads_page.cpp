@@ -59,10 +59,23 @@ enum MenuTag
     kMenuPause2,
     kMenuPause5,
     kMenuPause10,
-    kMenuFileBase = 100, // + index into the internal payload files
+    kMenuFileBase = 100, // + index into menu_files_, the names the menu showed
 };
 
 const Rect kDialog{360.0f, 150.0f, 1200.0f, 760.0f};
+
+// The store's categories by the names the web page gives them (PS_CAT in app.js): the dictionaries
+// know those, the list's own English ones only by chance (audit 01.12.2026).
+std::string store_category(const std::string &category)
+{
+    if (category == "Utilities & Tools")
+        return "Werkzeuge";
+    if (category == "Networking & Servers")
+        return "Netzwerk & Server";
+    if (category == "Loaders")
+        return "Lader";
+    return category.empty() ? "Sonstiges" : category;
+}
 
 // "!2000" -> 2000, -1 when the entry is a file.
 int pause_ms(const std::string &item)
@@ -600,6 +613,9 @@ class PayloadsPage final : public Page
                 out[n++] = {ui::Button::cross,
                             run_.running && run_.id == prof->id ? "Anhalten" : "Ausführen"};
                 out[n++] = {ui::Button::square, "Bearbeiten"};
+                // the menu with "Beim Start ausführen" and "Profil löschen": it was nowhere to be
+                // found (audit 01.12.2026)
+                out[n++] = {ui::Button::triangle, "Mehr"};
             }
             else if (focused_tag() == kNewProfile)
                 out[n++] = {ui::Button::cross, "Neues Profil"};
@@ -932,15 +948,16 @@ class PayloadsPage final : public Page
         std::vector<std::size_t> order(store_.size());
         for (std::size_t i = 0; i < order.size(); ++i)
             order[i] = i;
-        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b)
-                         { return store_[a].category < store_[b].category; });
+        std::stable_sort(
+            order.begin(), order.end(), [&](std::size_t a, std::size_t b)
+            { return store_category(store_[a].category) < store_category(store_[b].category); });
         std::string category;
         for (std::size_t i : order)
         {
             const StoreItem &s = store_[i];
-            if (s.category != category)
+            if (store_category(s.category) != category)
             {
-                category = s.category;
+                category = store_category(s.category);
                 out.push_back(header(category));
             }
             ui::ListItem item;
@@ -967,7 +984,25 @@ class PayloadsPage final : public Page
         if (!switched && key == key_)
             return;
         key_ = std::move(key);
-        const int keep = switched ? focus_[static_cast<std::size_t>(view_)] : list_.focus();
+        // The lists that change by themselves (a payload ends, a stick goes) keep the focus on its
+        // row, not on its place: the tags are indexes and shift with the rows above. A running
+        // payload is its name and PID (the megabytes after it move), a file its name, size and
+        // date. The profile editor stays by place: there the person removes rows, and equal
+        // entries (the same pause twice) are common (audit of 01.12.2026).
+        const bool by_row = !switched && !editing_ && (view_ == kRunning || view_ == kFiles);
+        const int keep =
+            switched ? focus_[static_cast<std::size_t>(view_)]
+            : by_row ? refocus_by(list_, next,
+                                  [this](const ui::ListItem &i)
+                                  {
+                                      if (i.header || i.tag < 0)
+                                          return std::string();
+                                      return i.title + '\t' +
+                                             (view_ == kRunning
+                                                  ? i.subtitle.substr(0, i.subtitle.find(" · "))
+                                                  : i.subtitle);
+                                  })
+                     : list_.focus();
         // profiles and their entries have no picture: no empty column for one
         list_.style.leading_width = view_ == kProfiles ? 0.0f : 72.0f;
         list_.set_items(next);
@@ -1009,7 +1044,7 @@ class PayloadsPage final : public Page
         else if (item.store != nullptr)
         {
             rows.push_back({"Version", item.store->version});
-            rows.push_back({"Kategorie", item.store->category});
+            rows.push_back({"Kategorie", store_category(item.store->category)});
             rows.push_back({"Datei", item.store->filename});
             rows.push_back({"Geladen", item.store->installed_version.empty()
                                            ? "nein"
@@ -1172,13 +1207,17 @@ class PayloadsPage final : public Page
             return;
         if (tag == kEditAddPayload)
         {
+            // the names as they stand in the menu: files_ is read anew every few seconds, and an
+            // index into it could name another file by the time X is pressed (audit 01.12.2026)
             std::vector<ui::MenuItem> items;
-            for (std::size_t i = 0; i < files_.size(); ++i)
+            menu_files_.clear();
+            for (const PayloadFile &f : files_)
             {
-                const PayloadFile &f = files_[i];
                 if (f.source != "internal" || !f.valid)
                     continue;
-                items.push_back(menu_item(f.name.c_str(), kMenuFileBase + static_cast<int>(i)));
+                items.push_back(menu_item(f.name.c_str(),
+                                          kMenuFileBase + static_cast<int>(menu_files_.size())));
+                menu_files_.push_back(f.name);
             }
             if (items.empty() || draft_.items.size() >= 64)
             {
@@ -1224,8 +1263,8 @@ class PayloadsPage final : public Page
             if (tag >= kMenuFileBase)
             {
                 const std::size_t i = static_cast<std::size_t>(tag - kMenuFileBase);
-                if (i < files_.size() && draft_.items.size() < 64)
-                    draft_.items.push_back(files_[i].name);
+                if (i < menu_files_.size() && draft_.items.size() < 64)
+                    draft_.items.push_back(menu_files_[i]);
                 rebuild(false);
                 return;
             }
@@ -1316,8 +1355,9 @@ class PayloadsPage final : public Page
     bool profiles_loaded_ = false;
     ProfileRun run_;
     bool editing_ = false;
-    PayloadProfile draft_; // the profile in the editor (id "" for a new one)
-    int edit_index_ = -1;  // the entry the △ menu is about
+    PayloadProfile draft_;                // the profile in the editor (id "" for a new one)
+    int edit_index_ = -1;                 // the entry the △ menu is about
+    std::vector<std::string> menu_files_; // the files of the menu "Payload hinzufügen", by name
     std::string menu_profile_;
     ui::Menu menu_;
     DeleteAsk ask_;              // asked before a file or a profile is deleted

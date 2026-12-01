@@ -5393,6 +5393,7 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
       if(ps5tm_gameconvert_busy()) { http = 409; snprintf(msg, sizeof(msg), "Es läuft gerade eine Konvertierung."); }
       else if(ps5tm_dumpforge_probe() < 0) { http = 409; snprintf(msg, sizeof(msg), "Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen."); }   /* listens, stays silent: not "ended" (audit F-264) */
       else if(ps5tm_dumpforge_stop(0)) { http = 409; snprintf(msg, sizeof(msg), "Dump Forge arbeitet gerade (ein Auftrag läuft oder ein Gerät überträgt). Es lässt sich erst danach beenden."); }
+      else if(ps5tm_dumpforge_running()) { http = 502; snprintf(msg, sizeof(msg), "Dump Forge hat sich nach 30 Sekunden noch nicht beendet."); }   /* not "ended" when it is still there (core audit 01.12.2026) */
       else snprintf(msg, sizeof(msg), "Dump Forge ist beendet.");
     } else { http = 400; snprintf(msg, sizeof(msg), "Diese Aktion kennt die App nicht."); }
     if(http != 200) { ps5tm_http_send_error(fd, http, http == 409 ? "busy" : "dumpforge_failed", msg); return; }
@@ -5442,12 +5443,15 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
       if(cJSON_IsBool(jdc)) snprintf(dc, sizeof(dc), "&dlc_copy=%d", cJSON_IsTrue(jdc) ? 1 : 0);
       char form[1600], enc[1300];
       size_t o = 0;
+      int paths_cut = 0;          /* a list that does not fit is refused: cut, the module kept half a folder name without a word (core audit 01.12.2026) */
       if(cJSON_IsString(jp)) {
-        for(const unsigned char *p = (const unsigned char *)jp->valuestring; *p && o + 4 < sizeof(enc); p++) {
+        const unsigned char *p = (const unsigned char *)jp->valuestring;
+        for(; *p && o + 4 < sizeof(enc); p++) {
           if((*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || *p == '/' || *p == '_' || *p == '-' || *p == '.')
             enc[o++] = (char)*p;
           else o += (size_t)snprintf(enc + o, sizeof(enc) - o, "%%%02X", *p);
         }
+        paths_cut = *p != 0;
       }
       enc[o] = 0;
       /* restore_batch (since 0.5.0): games per group when moving pkgs back; left out, the module keeps its value */
@@ -5460,7 +5464,8 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
       if(cJSON_IsBool(jf)) snprintf(fr, sizeof(fr), "&fast_reg=%d", cJSON_IsTrue(jf) ? 1 : 0);
       snprintf(form, sizeof(form), "batch=%d&batch_size=%d&dlc=%d%s%s%s&paths=%s",
                cJSON_IsTrue(jb) ? 1 : 0, cJSON_IsNumber(js) ? ps5tm_num_i32(js->valuedouble) : 5, cJSON_IsTrue(jd) ? 1 : 0, dc, rb, fr, enc);
-      rc = ps4m_do_config(form, msg, sizeof(msg));
+      if(paths_cut) snprintf(msg, sizeof(msg), "Die Ordnerliste ist zu lang.");
+      else rc = ps4m_do_config(form, msg, sizeof(msg));
     } else if(!strcmp(action, "restore") && cJSON_IsArray(cJSON_GetObjectItem(b, "ids"))) {
       /* several games at once (since 0.5.0): {"action":"restore","ids":["CUSA…",…]}; the module checks each title id */
       static char ids[256 * 10 + 1];
@@ -5742,7 +5747,9 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     char id[16] = "", lv[8] = "", profile[128] = "", format[8] = "";
     query_param(req->query, "id", id, sizeof(id));
     query_param(req->query, "level", lv, sizeof(lv));
-    query_param(req->query, "profile", profile, sizeof(profile));
+    /* decoded: the ids of the built-in profiles are "builtin:<id>", and the pages send the colon as %3A (review 01.12.2026: the plan of the
+       default mode "Getestetes Profil" answered 400, and the full-screen view waited for ever) */
+    query_param_decoded(req->query, "profile", profile, sizeof(profile));
     query_param(req->query, "format", format, sizeof(format));
     int http = 200;
     cJSON *o = ps5tm_lz4_plan(id, atoi(lv), profile, format, &http);

@@ -346,6 +346,11 @@ avatar_files(const std::uint8_t *encoded, std::size_t size, const std::string &u
     if (encoded == nullptr || size == 0 || size > (16u << 20))
         return files;
     int w = 0, h = 0, channels = 0;
+    // The size from the header first, as the covers do: a photo of 48 megapixels fits into the 16
+    // MB of the file and is some 190 MB of pixels, more than the tile has (audit 01.12.2026).
+    if (stbi_info_from_memory(encoded, static_cast<int>(size), &w, &h, &channels) == 0 || w <= 0 ||
+        h <= 0 || w > 8192 || h > 8192 || static_cast<long long>(w) * h > 20000000LL)
+        return files;
     unsigned char *pixels =
         stbi_load_from_memory(encoded, static_cast<int>(size), &w, &h, &channels, 4);
     if (pixels == nullptr)

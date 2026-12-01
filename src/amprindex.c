@@ -522,8 +522,14 @@ ai_thread(void *arg) {
       usleep(250 * 1000);
     }
     rc = -1;
+    /* an image that holds LZ4 or zstd packs: its index belongs to exactly those packs, as in a folder (core audit 01.12.2026: only the
+       folder branch refused; rebuilt from the pack files, the game no longer found its files) */
+    const int packed = !a->emu && where[0] ? ps5tm_lz4_packed_dir(where) : 0;
     if(!where[0]) snprintf(ctx.why, sizeof(ctx.why), "Das eingehängte Abbild war nicht zu finden.");
-    else {
+    else if(packed) {
+      snprintf(ctx.why, sizeof(ctx.why), "%s", packed == 2 ? "Gesperrt, solange das Spiel in zstd-Paketen liegt: Die Pakete gehören zu genau diesem Index. Zuerst „zstd entpacken“."
+                                                           : "Gesperrt, solange das Spiel in LZ4-Paketen liegt: Die Pakete gehören zu genau diesem Index. Zuerst „LZ4 entpacken“.");
+    } else {
       rc = root_job(where, &ctx);
       if(rc == EROFS || rc == EACCES || rc == EPERM) {
         if(a->emu) snprintf(ctx.why, sizeof(ctx.why), !strcmp(a->lib, "playgo") ? "ShadowMountPlus hat das Abbild nur zum Lesen eingehängt. Die PlayGo-Datei lässt sich so nicht ändern."

@@ -2011,6 +2011,14 @@ static int installed_internally(const char *tid) {
     if (mounted_from(p, NULL, 0))
         return 0;
     snprintf(p, sizeof(p), "/user/app/%s/app.pkg", tid);
+    if (exists(p))
+        return 1;
+    /* installed on extended storage (USB /mnt/ext0, M.2 /mnt/ext1), as kraken.c, pkginstall.c and library.c count it: the same real
+     * install, never to be registered over, removed or "re-added" (review 01.12.2026) */
+    snprintf(p, sizeof(p), "/mnt/ext0/user/app/%s/app.pkg", tid);
+    if (exists(p))
+        return 1;
+    snprintf(p, sizeof(p), "/mnt/ext1/user/app/%s/app.pkg", tid);
     return exists(p);
 }
 
@@ -3389,6 +3397,7 @@ static int game_open(const char *tid) {
 
 /* Changes asked in the panel, made by the worker loop between scans (PS4Mount 0.7.0). */
 static char g_upd_tid[10], g_upd_rel[64], g_dlc_tid[10], *g_dlc_on;
+static volatile int g_alive; /* (app) the worker thread is running; defined with the worker further down */
 
 static int tid_ok(const char *t);
 
@@ -3404,6 +3413,10 @@ int ps4m_choose_update(const char *tid, const char *rel, char *msg, size_t cap) 
     if (!by_version && (strncmp(rel, "replaced/", 9) || strlen(rel) >= sizeof(g_upd_rel) || strchr(name, '/') ||
                         name[0] == '.' || strlen(name) < 5 || strcasecmp(name + strlen(name) - 4, ".pkg"))) {
         snprintf(msg, cap, "ungültige Update-Datei");
+        return -1;
+    }
+    if (!g_alive) { /* (app) only the worker carries a choice out: taken while it is off, it stayed set and blocked every later one (core audit 01.12.2026) */
+        snprintf(msg, cap, "PS4Mount ist ausgeschaltet");
         return -1;
     }
     if (lock_for_page(3000)) {
@@ -3430,6 +3443,10 @@ int ps4m_choose_update(const char *tid, const char *rel, char *msg, size_t cap) 
 /* on: content IDs of the add-ons to keep on, comma separated (empty: all off). */
 int ps4m_choose_dlc(const char *tid, const char *on, char *msg, size_t cap) {
     char root[32];
+    if (!g_alive) { /* (app) as for an update: only while the worker runs (core audit 01.12.2026) */
+        snprintf(msg, cap, "PS4Mount ist ausgeschaltet");
+        return -1;
+    }
     for (const char *p = on; *p;) {
         size_t len = strcspn(p, ",");
         if (len != 36 || strspn(p, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") < 36) {
@@ -4822,6 +4839,7 @@ static void *ps4m_worker(void *arg) {
         notify("PS4Mount wurde beendet");
     }
     printf("[main] worker stopped\n");
+    g_upd_tid[0] = g_dlc_tid[0] = 0; /* (app) a choice nobody carried out does not wait for the next start (core audit 01.12.2026) */
     if (g_lock_sock >= 0) {
         close(g_lock_sock);
         g_lock_sock = -1;

@@ -467,6 +467,7 @@ upd_http(const upd_req_t *req, upd_res_t *res) {
       const char *ip = ans.ip[(first + (unsigned)i) % (unsigned)ans.n];
       if(conn_open_tcp(&c, ip, cport, req->connect_ms > 0 ? req->connect_ms : 10000) == 0) {
         connected = 1;
+        c.timed_out = 0;      /* an address before this one did not answer: that is not what a later failure of THIS connection is (it read "timeout" and dropped the DNS answer; core audit 01.12.2026) */
         snprintf(res->ip, sizeof res->ip, "%s", ip);
       }
       if(c.aborted) break;

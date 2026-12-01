@@ -302,7 +302,9 @@ runner_main(void *arg) {
       PS5TM_WARN("pkg_queue_lost", "Pakete: Das Ergebnis der Installation von „%.60s“ ließ sich nicht feststellen.", name);
     } else if(r->state == 1) {
       const char *m = "";
-      if(!r->verified)
+      if(!r->verified && r->note[0])
+        m = r->note;                               /* the job's own words: why it is not confirmed, and what to do (review 01.12.2026) */
+      else if(!r->verified)
         m = r->blind
           ? "Die App hat das Paket vollständig geliefert, die Konsole ließ sich aber nicht nach dem Ergebnis fragen. Bitte in der Spielebibliothek nachsehen."
           : "Die Konsole meldet das Paket als fertig. Dass es in ihrer Liste steht, ließ sich nicht bestätigen. Bitte in der Spielebibliothek nachsehen.";

@@ -305,8 +305,8 @@ class KrakenPage final : public Page
         const float line_y = kBottom - 96.0f;
         list.line(card.x + 30.0f, line_y, card.x + card.w - 30.0f, line_y, 1.0f,
                   Color::rgb(0x3880ff, 0.18f));
-        ui::text(list, fonts.semibold, ui::fit_label(paint, status_line(), 21.0f, card.w - 60.0f),
-                 card.x + 30.0f, line_y + 40.0f, 21.0f, state_.running ? kMuted : kWarning);
+        footer_lines(canvas, paint, status_line(), card.x + 30.0f, line_y + 40.0f, card.w - 60.0f,
+                     21.0f, state_.running ? kMuted : kWarning);
     }
 
     void draw_overlay(ui::Canvas &canvas) const override
@@ -572,7 +572,7 @@ class KrakenPage final : public Page
         std::string s = "Kraken Mount";
         if (!state_.running)
             return s + (state_.starting ? " · startet gleich …" : " · ausgeschaltet") +
-                   " · In der App: Kraken Mount " + state_.embedded_version +
+                   " · eingebaut: " + state_.embedded_version +
                    (state_.fetch_result.empty() ? "" : " · " + state_.fetch_result);
         if (!state_.version.empty())
             s += " " + state_.version;
@@ -597,8 +597,10 @@ class KrakenPage final : public Page
         // storage, and that one is nearly full
         if (state_.low_space)
             s += " · wenig Platz auf der internen SSD";
-        // a newer release was loaded: the next start takes it (the web page says the same)
-        if (!state_.fetched_version.empty())
+        // a newer release was loaded: the next start takes it (the web page says the same). Not
+        // beside the note below, which says what to do about it: the two lines of the footer hold
+        // one of them whole (audit 01.12.2026)
+        if (!state_.fetched_version.empty() && !state_.restart_needed)
             s += " · geladen: " + state_.fetched_version + " (wird beim Start genommen)";
         if (!state_.fetch_result.empty())
             s += " · " + state_.fetch_result;
@@ -661,7 +663,10 @@ class KrakenPage final : public Page
             m.disabled = disabled;
             items.push_back(m);
         };
-        add(state_.running ? "Kraken Mount beenden" : "Kraken Mount starten", kPageSwitch,
+        // the entry does what it says here, also when the state turns while the menu is open
+        // (audit 01.12.2026)
+        menu_stop_ = state_.running;
+        add(menu_stop_ ? "Kraken Mount beenden" : "Kraken Mount starten", kPageSwitch,
             !state_.loaded || state_.starting || state_.stopping);
         add("Jetzt suchen", kPageScan, !state_.running || state_.stopping);
         add("Alle neu aufbauen", kPageRebuildAll, !state_.running || state_.stopping);
@@ -698,8 +703,7 @@ class KrakenPage final : public Page
             break;
         }
         case kPageSwitch:
-            source().kraken_post(state_.running ? "{\"action\":\"stop\"}"
-                                                : "{\"action\":\"start\"}");
+            source().kraken_post(menu_stop_ ? "{\"action\":\"stop\"}" : "{\"action\":\"start\"}");
             break;
         case kPageScan:
             source().kraken_post("{\"action\":\"rescan\"}");
@@ -827,6 +831,7 @@ class KrakenPage final : public Page
     std::string menu_name_;
     std::uint64_t menu_size_ = 0;
     bool menu_playgo_off_ = false; // the PlayGo stub of the game in the menu is off now
+    bool menu_stop_ = false;       // the page menu's first entry read "beenden" when it opened
     bool log_open_ = false;
 };
 

@@ -56,6 +56,7 @@ void ps5tm_smphold_note(const char *title_id, int mounted);
 void ps5tm_smphold_start(void);
 /* One look at everything written down; how many games it unmounted. The thread calls it every 3 s. */
 int  ps5tm_smphold_step(void);
+void ps5tm_smphold_clock_check(void);               /* the clock was set while the app runs: the file of held games is written under the new boot time */
 /* One look at the console's refusals to start a title: if another title than a held one was refused, the held games are unmounted
    at once (they were what refused it) and the person is told to start again. How many it unmounted. The thread calls it every second. */
 int  ps5tm_smphold_check_launch(void);

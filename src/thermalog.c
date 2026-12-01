@@ -86,6 +86,7 @@
 #define WEEK_MIN_SAMPLES 120
 
 #define MS_PER_WEEK 604800000ull
+#define THERMAL_FUTURE_SMALL 720u          /* samples: under an hour at one per 5 s */
 
 typedef struct {
   uint32_t week;          /* whole weeks since the epoch */
@@ -361,10 +362,20 @@ ps5tm_thermal_sample(int temp_c, int temp_valid,
   adopt_stamp_locked(cur, now);
 
   uint32_t week = (uint32_t)(now / MS_PER_WEEK);
-  /* A clock set back (it ran ahead, the network corrected it): the samples go into the newest week there is, never in a week older than it,
-     which would put the weeks out of order for good (audit 30.11.2026 abends, as history.c L4). A clock that ran ahead by more than a week
-     leaves one week from the future; it falls out after a year like any other. */
-  if(g_count && week < g_weeks[g_count - 1].week) week = g_weeks[g_count - 1].week;
+  /* A clock set back (it ran ahead, the network corrected it): the weeks stay in order (audit 30.11.2026 abends, as history.c L4). A week
+     from the future that holds little (under an hour of samples) was taken under the wrong clock and goes; clamping into it instead made
+     it swallow every later sample for as long as real time took to reach it (review 01.12.2026, proven with a harness). A full week from
+     the future is real data, so it is the clock now that is off: nothing is recorded until it has caught up. */
+  if(g_count && week < g_weeks[g_count - 1].week) {
+    while(g_count && g_weeks[g_count - 1].week > week && g_weeks[g_count - 1].samples < THERMAL_FUTURE_SMALL) {
+      g_count--;
+      g_dirty = 1;
+    }
+    if(g_count && g_weeks[g_count - 1].week > week) {
+      pthread_mutex_unlock(&g_lock);
+      return;
+    }
+  }
 
   week_acc_t *slot = NULL;
   if(g_count && g_weeks[g_count - 1].week == week) {

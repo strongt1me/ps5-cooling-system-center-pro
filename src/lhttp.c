@@ -66,7 +66,7 @@ ps5tm_lhttp(int port, const char *method, const char *path, const char *content_
     if(len + 4096 + 1 > cap) {
       if(cap >= LHTTP_REPLY_MAX) { truncated = 1; break; }
       unsigned char *nb = realloc(buf, cap * 2);
-      if(!nb) break;
+      if(!nb) { truncated = 1; break; }   /* no room for the rest: cut off, not complete (core audit 01.12.2026) */
       buf = nb;
       cap *= 2;
     }

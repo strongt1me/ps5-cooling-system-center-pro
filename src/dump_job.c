@@ -2253,12 +2253,7 @@ out:
   if(st < DJ_DONE) {                       /* a path above left without saying how it ended */
     job_state(DJ_FAILED, "failed");
   }
-  int any_aside = 0;
-  for(int i = 0; i < n_old; i++) any_aside |= old_aside[i];
-  if(st == DJ_CANCELLED) {
-    if(any_aside) PS5TM_INFO("dump_cancelled", "Dump von %s abgebrochen; der angefangene wird entfernt, der vorige Dump kommt zurück.", a.title_id);
-    else PS5TM_INFO("dump_cancelled", "Dump von %s abgebrochen; was geschrieben wurde, bleibt unfertig im Ziel.", a.title_id);
-  }
+  int old_back = 0, old_gone = 0;          /* what became of the dumps laid aside (below) */
   /* the old dumps that waited aside: gone when the new one is whole (its game part at least: a DLC that failed after it does not bring the old
      game back over a finished new one), else back under their names, in place of what the try left unfinished there */
   for(int i = 0; i < n_old; i++) {
@@ -2268,6 +2263,7 @@ out:
     if(info_present(a.dest, old_dump[i])) info_state(a.dest, old_dump[i], ist, sizeof(ist));
     const int new_whole = st == DJ_DONE || !strcmp(ist, "done");
     if(new_whole) {
+      old_gone = 1;
       const int rr = remove_dump_folder(a.dest, aside);
       if(rr) dlog("Der alte Dump %s ließ sich nicht ganz entfernen (%s); seine Reste liegen unter %s.", old_dump[i], errno_text(rr), aside);
       else dlog("Der alte Dump %s ist entfernt.", old_dump[i]);
@@ -2279,10 +2275,20 @@ out:
     const int br = rename_dump(a.dest, aside, old_dump[i]);
     if(br) dlog("Der alte Dump %s ließ sich nicht zurückholen (%s); er liegt unter %s.", old_dump[i], errno_text(br), aside);
     else {
+      old_back = 1;
       dlog("Der neue Dump ist nicht fertig geworden: der alte Dump %s ist wieder da.", old_dump[i]);
       job_note("Der vorige Dump %s ist wieder da.", old_dump[i]);   /* the page says it, not "unfertig im Ziel" (Slim test 30.11.2026) */
     }
     PS5TM_INFO("dump_old_back", "Dump von %s nicht fertig: der vorige Dump %s %s.", a.title_id, old_dump[i], br ? "liegt beiseite" : "ist wieder da");
+  }
+  if(st == DJ_CANCELLED) {
+    /* said after the fact: a cancel during the DLC part, with the game's dump already whole, removes the old dump instead of bringing it
+       back (review 01.12.2026: the line always said it comes back) */
+    if(old_back) PS5TM_INFO("dump_cancelled", "Dump von %s abgebrochen; der angefangene ist entfernt, der vorige Dump ist wieder da.", a.title_id);
+    else if(old_gone) {
+      PS5TM_INFO("dump_cancelled", "Dump von %s abgebrochen; der neue Dump des Spiels war schon fertig und bleibt, der vorige ist entfernt.", a.title_id);
+      job_note("Der neue Dump des Spiels war schon fertig und bleibt; der vorige ist entfernt.");
+    } else PS5TM_INFO("dump_cancelled", "Dump von %s abgebrochen; was geschrieben wurde, bleibt unfertig im Ziel.", a.title_id);
   }
   hist_note();
   log_close();
@@ -2553,7 +2559,7 @@ ps5tm_dump_action(const cJSON *b, char *msg, size_t n) {
   }
   if(!strcmp(act, "cancel")) {
     if(!cancel_if_busy()) { snprintf(msg, n, "Es läuft kein Dump."); return 409; }
-    snprintf(msg, n, "Der Dump wird gestoppt. Was bis dahin geschrieben wurde, bleibt unfertig im Ziel; ersetzte er einen fertigen Dump, kommt dieser zurück.");
+    snprintf(msg, n, "Der Dump wird gestoppt. Was bis dahin geschrieben wurde, bleibt unfertig im Ziel; ersetzte er einen fertigen Dump, kommt dieser zurück, solange der neue noch nicht fertig war.");
     return 200;
   }
   if(!strcmp(act, "settings")) {

@@ -1767,10 +1767,10 @@ class MockSource final : public Source
     void extras_lz4_plan(const std::string &id, int level, const std::string &profile,
                          const std::string &format) override
     {
-        (void)id;
         (void)profile;
         ExtrasLz4Plan &l = data_.extras_lz4_plan;
         ++l.seq;
+        l.id = id;
         const bool zstd = format == "zstd";
         l.json =
             std::string(
@@ -1918,7 +1918,7 @@ class MockSource final : public Source
         changed();
     }
 
-    void account_action(const std::string &action, const std::string &name) override
+    void account_action(const std::string &action, const std::string &name, int slot) override
     {
         AccountInfo &a = data_.account;
         a.loaded = true;
@@ -1926,7 +1926,7 @@ class MockSource final : public Source
         {
             for (AccountSlot &s : a.slots)
             {
-                if (s.name == name)
+                if (slot > 0 ? s.slot == slot : s.name == name)
                     s.active = true;
             }
             a.activated = true;
@@ -1943,7 +1943,7 @@ class MockSource final : public Source
         else
         {
             a.fakesignin = false;
-            notice(Notice::Kind::success, "Konto zurückgesetzt");
+            notice(Notice::Kind::success, "Fake-Anmeldung zurückgesetzt");
         }
         changed();
     }
@@ -2801,7 +2801,8 @@ class MockSource final : public Source
             if (ps4mount)
                 cJSON_AddStringToObject(root, "note",
                                         "Die PKG-Dateien auf dem USB-Laufwerk bleiben liegen; "
-                                        "PS4Mount nimmt das Spiel nicht von selbst wieder auf.");
+                                        "PS4Mount nimmt das Spiel erst wieder auf, wenn das "
+                                        "Laufwerk neu angeschlossen wird.");
             cJSON_AddStringToObject(root, "path", g->path.c_str());
             cJSON_AddStringToObject(root, "format", g->format.c_str());
             cJSON_AddStringToObject(root, "version", g->version.c_str());
@@ -3250,12 +3251,16 @@ class MockSource final : public Source
             {
                 job.active = false;
                 job.state = "done";
+                job.verified = true;
                 job.percent = 100;
                 notice(Notice::Kind::success, "„" + job.name + "“ installiert");
                 for (PackageQueueItem &i : data_.package_queue.items)
                 {
                     if (i.state == "running")
+                    {
                         i.state = "done";
+                        i.verified = true;
+                    }
                 }
                 count_queue();
             }

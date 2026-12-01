@@ -283,6 +283,8 @@ class FilesPage final : public Page
         // the clipboard after "Hier einfügen" (audit 30.11.2026 abends, as the browser): a copy is
         // forgotten once its job has started, what was cut once the move is done; a refused paste
         // keeps it, to paste again elsewhere
+        if (paste_wait_ == 1 && clock_ - paste_clock_ > 20.0f)
+            paste_wait_ = 0; // no job came: the console refused the paste, the clipboard stays
         if (paste_wait_ != 0 && job_.dest == paste_dest_ &&
             job_.kind == (clip_move_ ? "move" : "copy"))
         {
@@ -1445,6 +1447,8 @@ class FilesPage final : public Page
             break;
         case kCopy:
         case kCut:
+            paste_wait_ =
+                0; // an earlier paste's job must not clear this new clipboard (review 01.12.2026)
             clip_move_ = tag == kCut;
             clip_paths_ = menu_paths_;
             // "aus …" and the bar on pasting where they came from belong to the folder the entries
@@ -1485,6 +1489,7 @@ class FilesPage final : public Page
                                                    // is the last end, or -1
             break;
         case kForget:
+            paste_wait_ = 0;
             clip_paths_.clear();
             break;
         case kNewFolder:

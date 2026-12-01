@@ -63,6 +63,9 @@ struct FormRow
     tween::Spring shown;     // the slider's thumb, 0..1
     tween::Spring open;      // how far the description line is unfolded
     Pulse press;
+    // (ps5cc) the lines the description takes, 1 or 2: measured when the row is drawn (the fonts
+    // arrive there), read by the layout from the next update on
+    mutable int description_lines = 1;
 };
 
 struct FormStyle : ComponentStyle

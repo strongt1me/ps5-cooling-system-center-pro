@@ -217,7 +217,8 @@ class PlaytimePage final : public Page
                          base + 22.0f, 15.0f, i == 13 ? kInk : kMuted, gfx::Align::center);
             }
         }
-        std::string foot = std::to_string(play_.total) + " Sitzungen";
+        std::string foot =
+            std::to_string(play_.total) + (play_.total == 1 ? " Sitzung" : " Sitzungen");
         if (!play_.sessions.empty())
             foot += " seit dem " + play_date(play_.sessions.front().start, tz_);
         if (play_.kept > 0 && play_.total >= play_.kept)
@@ -345,12 +346,15 @@ class PlaytimePage final : public Page
             const PlayRank &r = rank_[i];
             ui::ListItem item;
             item.title = r.name;
+            // The peak temperature before the date, the average as "Ø": the line is cut at the
+            // badge, and the temperature stood last - three of four rows ended "· bis..." (audit
+            // 01.12.2026).
             std::string sub = std::to_string(r.sessions) +
-                              (r.sessions == 1 ? " Sitzung" : " Sitzungen") + " · im Schnitt " +
-                              play_duration(r.seconds / std::max(1, r.sessions)) + " · zuletzt " +
-                              play_date(r.last, tz_);
+                              (r.sessions == 1 ? " Sitzung" : " Sitzungen") + " · Ø " +
+                              play_duration(r.seconds / std::max(1, r.sessions));
             if (r.temp_max >= 0)
                 sub += " · bis " + std::to_string(r.temp_max) + " °C";
+            sub += " · zuletzt " + play_date(r.last, tz_);
             item.subtitle = sub;
             item.value = play_duration(r.seconds);
             if (total > 0)

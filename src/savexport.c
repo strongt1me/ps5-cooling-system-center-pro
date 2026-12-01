@@ -20,6 +20,8 @@
 #include "savexport.h"
 #include "savezip.h"
 
+int ps5tm_path_drive_present(const char *path);   /* sysinfo.c: 0 when the drive of a /mnt/usbN or /mnt/extN path is not mounted */
+
 #define SX_BUF      (1u << 20)
 #define SX_MAX_ENT  5000u
 #define SX_REL_MAX  200u
@@ -208,7 +210,15 @@ walk(const char *root, const char *rel, int depth, list_t *l, char *bad, size_t 
   if(!d) { snprintf(bad, bad_len, "%s", rel[0] ? rel : "/"); return errno ? errno : EIO; }
   int rc = 0;
   struct dirent *e;
-  while(rc == 0 && (e = readdir(d)) != NULL) {
+  for(;;) {
+    /* readdir() returns NULL at the end and on an error alike: a listing that broke off must not pass for a folder that ends there,
+       the ZIP would lack the rest and still be reported complete (savebackup.c does the same; core audit 01.12.2026). */
+    errno = 0;
+    e = readdir(d);
+    if(!e) {
+      if(errno) { rc = errno; snprintf(bad, bad_len, "%s", rel[0] ? rel : "/"); }
+      break;
+    }
     if(!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
     char child[SX_REL_MAX + 8];
     if(snprintf(child, sizeof(child), rel[0] ? "%s/%s" : "%s%s", rel, e->d_name) >= (int)SX_REL_MAX) {
@@ -226,6 +236,7 @@ walk(const char *root, const char *rel, int depth, list_t *l, char *bad, size_t 
     rc = list_add(l, child, &st, S_ISDIR(st.st_mode));
     if(rc != 0) { snprintf(bad, bad_len, "%s", child); break; }
     if(S_ISDIR(st.st_mode)) rc = walk(root, child, depth + 1, l, bad, bad_len);
+    if(rc != 0) break;
   }
   closedir(d);
   return rc;
@@ -323,6 +334,8 @@ savexport_run(const savexport_args_t *a, const savexport_hooks_t *h, savexport_r
 
   /* room: the copy of the image, then the files out of it, then the ZIP (the copy is gone before the ZIP is written, so the larger of the two counts) */
   {
+    /* the target drive may have gone since the request: no folders under its bare mount point (core audit 01.12.2026) */
+    if(!ps5tm_path_drive_present(a->out_dir) || !ps5tm_path_drive_present(a->work_dir)) return fail(r, "Das Laufwerk ist nicht mehr da (abgezogen oder ausgeworfen).");
     int e = mkdir_p(a->work_dir, 0755);
     if(e == 0) e = mkdir_p(a->out_dir, 0755);
     if(e != 0) return fail(r, "Der Arbeitsordner ließ sich nicht anlegen: %s", ps5tm_io_strerror(e));

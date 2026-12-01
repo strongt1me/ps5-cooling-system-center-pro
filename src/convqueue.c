@@ -74,7 +74,11 @@ wait_for_job(int qid) {
     char s[16] = "", err[300] = "";
     uint64_t ob = 0;
     int have = ps5tm_gameconvert_queue_result(qid, s, sizeof(s), err, sizeof(err), &ob);
-    if(!have && ps5tm_gameconvert_busy()) continue;
+    if(!have) {
+      if(ps5tm_gameconvert_busy()) continue;
+      /* it ended between the two looks: its result is there now, and it is not "no longer to be seen" (core audit 01.12.2026) */
+      have = ps5tm_gameconvert_queue_result(qid, s, sizeof(s), err, sizeof(err), &ob);
+    }
     pthread_mutex_lock(&g_lock);
     cq_item_t *it = find_locked(qid);
     if(it) {

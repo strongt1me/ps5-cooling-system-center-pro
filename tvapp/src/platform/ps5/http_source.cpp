@@ -263,6 +263,15 @@ void *engine_main(void *arg)
     return nullptr;
 }
 
+// The same job record for a slow POST of the Extras window: id is the route, body the JSON.
+void *extras_main(void *arg)
+{
+    EngineJob *job = static_cast<EngineJob *>(arg);
+    job->self->run_extras_post(job->id, job->body);
+    delete job;
+    return nullptr;
+}
+
 // A title id for a query string: letters, digits, '-' and '_' as they are, everything else
 // percent-encoded.
 // A file name inside a path (/avatars/<file>): as url_encoded, but the dot stays, since the
@@ -461,8 +470,8 @@ void HttpSource::disc_post(const std::string &route, const std::string &json)
 }
 void HttpSource::usb_eject(const std::string &mount)
 {
-    eject_pending_ = true; // before the request is queued: what the worker does from now on reads
-                           // nothing from the drives
+    eject_pending_ = 1; // before the request is queued: what the worker does from now on reads
+                        // nothing from the drives
     push({Request::Kind::eject, 0, mount, {}});
 }
 void HttpSource::usb_eject_rearm()
@@ -570,12 +579,16 @@ void HttpSource::restore_avatar()
 {
     push({Request::Kind::avatar_restore, 0, {}, "{}"});
 }
-void HttpSource::account_action(const std::string &action, const std::string &name)
+void HttpSource::account_action(const std::string &action, const std::string &name, int slot)
 {
     std::string json = "{}";
     if (action == "activate")
     {
         cJSON *o = cJSON_CreateObject();
+        // the place decides when it is known (the app takes it before the name): a name can stand
+        // twice
+        if (slot > 0)
+            cJSON_AddNumberToObject(o, "slot", slot);
         cJSON_AddStringToObject(o, "username", name.c_str());
         char *text = cJSON_PrintUnformatted(o);
         cJSON_Delete(o);
@@ -1352,7 +1365,13 @@ void HttpSource::run()
                 requests_.pop_front();
             }
             if (request.kind == Request::Kind::reload)
+            {
                 library_wanted = true;
+                // "Neu einlesen" on Spielstände and Sicherungen: their lists are read on entry
+                // only, so they count as just entered (audit 01.12.2026: the menu item did nothing)
+                saves_open = false;
+                backups_open = false;
+            }
             handle(request);
         }
 
@@ -2437,29 +2456,22 @@ void HttpSource::handle(const Request &request)
     }
     case Request::Kind::extras_post:
     {
-        const std::string route = "/api/v1/" + request.id;
-        // the check for a new AMPR EMU NG version loads up to three files from GitHub (about 3
-        // minutes at most)
-        const int wait_s = request.id == "ampr-emu/fetch-ng" ? 190 : 30;
-        const Net net = exchange("POST", route.c_str(), request.text, &status, &body, wait_s);
         if (request.id == "ampr-emu/fetch-ng")
-            ng_fetching_.store(false);
-        if (net != Net::ok || status >= 300)
-            notice(Notice::Kind::error, "Extras",
-                   message_of(body, "Die App hat nicht geantwortet."));
-        else
         {
-            const std::string msg = message_of(body, "");
-            if (!msg.empty())
-                notice(Notice::Kind::success, "Extras", msg);
+            // minutes, on a thread of its own; without one, here as before
+            EngineJob *job = new EngineJob{this, request.id, request.text};
+            pthread_attr_t attr;
+            pthread_attr_init(&attr);
+            pthread_attr_setstacksize(&attr, 1024 * 1024);
+            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            pthread_t thread;
+            const int rc = pthread_create(&thread, &attr, extras_main, job);
+            pthread_attr_destroy(&attr);
+            if (rc == 0)
+                break;
+            delete job;
         }
-        std::string id;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            id = extras_id_;
-        }
-        if (!id.empty())
-            poll_extras(id);
+        run_extras_post(request.id, request.text);
         break;
     }
     case Request::Kind::orig_plan:
@@ -2506,6 +2518,7 @@ void HttpSource::handle(const Request &request)
         const Net net = exchange("GET", route.c_str(), {}, &status, &body, 30);
         std::lock_guard<std::mutex> lock(mutex_);
         data_.extras_lz4_plan.seq++;
+        data_.extras_lz4_plan.id = request.id;
         data_.extras_lz4_plan.json = net == Net::ok && status == 200 ? body : std::string();
         ++data_.serial;
         break;
@@ -2686,7 +2699,7 @@ void HttpSource::handle(const Request &request)
             notice(Notice::Kind::success,
                    activate ? "Offline-Konto aktiviert"
                    : fake   ? "Fake-Anmeldung gesendet"
-                            : "Konto zurückgesetzt",
+                            : "Fake-Anmeldung zurückgesetzt",
                    activate ? "Die Konsole zeigt jetzt diesen Namen."
                    : fake   ? "Die Meldung der Konsole erscheint gleich."
                             : "");
@@ -2971,9 +2984,13 @@ void HttpSource::handle(const Request &request)
         // with the next poll.
         if (net != Net::ok || status >= 300)
         {
-            eject_pending_ = false; // refused: the drive stays, the page may ask for it again
+            eject_pending_ = 0; // refused: the drive stays, the page may ask for it again
             notice(Notice::Kind::error, "Nicht ausgeworfen",
                    message_of(body, "Die App hat nicht geantwortet."));
+        }
+        else
+        {
+            eject_pending_ = 2; // sent: from here on "no eject runs" means it is over
         }
         poll_storage();
         break;
@@ -3576,6 +3593,15 @@ void HttpSource::poll_klog()
     const bool lost = flag(root, "lost");
     cJSON_Delete(root);
     std::lock_guard<std::mutex> lock(mutex_);
+    // The app was restarted while the tile stayed open: it numbers its lines from 1 again and says
+    // "lost" for the old cursor, and its newest number is below the last one kept. The lines kept
+    // so far stay on screen as older than anything new (number 0); before, every new line was
+    // dropped as "seen" and the log stood still (audit 01.12.2026).
+    if (lost && !fresh.empty() && !data_.klog.empty() && fresh.back().n < data_.klog.back().n)
+    {
+        for (KlogLine &old : data_.klog)
+            old.n = 0;
+    }
     const bool added = klog_append(data_.klog, fresh, kKlogKeep);
     if (added || lost != data_.klog_lost)
     {
@@ -3965,6 +3991,7 @@ void HttpSource::poll_package_install()
     j.percent = static_cast<int>(num(root, "percent", -1));
     j.remain_s = static_cast<int>(num(root, "remain_s", -1));
     j.direct = flag(root, "direct");
+    j.verified = flag(root, "verified");
     if (j.state.empty())
         j.state = "idle";
     cJSON_Delete(root);
@@ -3973,7 +4000,8 @@ void HttpSource::poll_package_install()
     if (o.state == j.state && o.active == j.active && o.cancelling == j.cancelling &&
         o.name == j.name && o.percent == j.percent && o.bytes_done == j.bytes_done &&
         o.error == j.error && o.remain_s == j.remain_s && o.direct == j.direct &&
-        o.can_cancel == j.can_cancel && o.note == j.note && o.bytes_total == j.bytes_total)
+        o.can_cancel == j.can_cancel && o.note == j.note && o.bytes_total == j.bytes_total &&
+        o.verified == j.verified)
         return;
     // A run that ended: the library may have a new game now.
     if (o.active && !j.active)
@@ -4011,6 +4039,7 @@ void HttpSource::poll_package_queue()
         i.kind = str(it, "kind");
         i.state = str(it, "state");
         i.message = str(it, "message");
+        i.verified = flag(it, "verified");
         i.size = static_cast<std::uint64_t>(num(it, "size"));
         q.items.push_back(std::move(i));
     }
@@ -4020,7 +4049,7 @@ void HttpSource::poll_package_queue()
         std::string key = std::to_string(x.running) + std::to_string(x.pause_requested) +
                           std::to_string(x.halted) + x.halt_reason;
         for (const PackageQueueItem &i : x.items)
-            key += ';' + i.id + i.state + i.message;
+            key += ';' + i.id + i.state + i.message + (i.verified ? "v" : "");
         return key;
     };
     std::lock_guard<std::mutex> lock(mutex_);
@@ -4883,8 +4912,13 @@ bool HttpSource::read_usb_eject(UsbEject &e)
     e.blocked = flag(root, "blocked");
     e.running = flag(root, "running");
     if (!e.running)
-        // the eject is over (or was refused): the page asks the drives again
-        eject_pending_ = false;
+    {
+        // the eject is over: the page asks the drives again. Not while the request still waits in
+        // the queue - "no eject runs" is then the state before it, and clearing the mark let the
+        // page ask the drive right before the eject (audit 01.12.2026).
+        int sent = 2;
+        eject_pending_.compare_exchange_strong(sent, 0);
+    }
     e.state = str(root, "state");
     e.mount = str(root, "mount");
     e.message = str(root, "message");
@@ -5000,6 +5034,14 @@ void HttpSource::handle_engine(const ToolRequest &request)
     {
         notice(Notice::Kind::error, request.id == "kraken" ? "KrakenMount" : "Dump Forge",
                "Es wird schon etwas geladen.");
+        // a refused Dump Forge download is an answer too: the dialog that waits for it counts the
+        // epoch, and without this it showed "wird geladen …" for good (audit 01.12.2026)
+        if (request.id == "dumpforge")
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            ++data_.dumpforge.epoch;
+            ++data_.serial;
+        }
         return;
     }
     EngineJob *job = new EngineJob{this, request.id, request.body};
@@ -5016,6 +5058,34 @@ void HttpSource::handle_engine(const ToolRequest &request)
         handle_engine_now(request); // no thread: on this one, as before
         engine_fetching_.store(false);
     }
+}
+
+void HttpSource::run_extras_post(const std::string &id, const std::string &text)
+{
+    int status = 0;
+    std::string body;
+    const std::string route = "/api/v1/" + id;
+    // the check for a new AMPR EMU NG version loads up to three files from GitHub (about 3
+    // minutes at most)
+    const int wait_s = id == "ampr-emu/fetch-ng" ? 190 : 30;
+    const Net net = exchange("POST", route.c_str(), text, &status, &body, wait_s);
+    if (id == "ampr-emu/fetch-ng")
+        ng_fetching_.store(false);
+    if (net != Net::ok || status >= 300)
+        notice(Notice::Kind::error, "Extras", message_of(body, "Die App hat nicht geantwortet."));
+    else
+    {
+        const std::string msg = message_of(body, "");
+        if (!msg.empty())
+            notice(Notice::Kind::success, "Extras", msg);
+    }
+    std::string open_id;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        open_id = extras_id_;
+    }
+    if (!open_id.empty())
+        poll_extras(open_id);
 }
 
 void HttpSource::run_engine_fetch(const std::string &id, const std::string &body)
@@ -5373,8 +5443,17 @@ void HttpSource::poll_disc()
                         s.serial + s.name + s.title_state + s.job_state +
                         std::to_string(static_cast<long long>(s.job_done)) + s.job_error +
                         std::to_string(s.events.size()) + std::to_string(s.images.size());
+        // everything the page shows: a full ring of events keeps its size, and the note, the title
+        // flags and the check marks of the images came only with the next other change (audit
+        // 01.12.2026)
+        k += std::to_string(s.has_title) + std::to_string(s.dumpable) +
+             std::to_string(s.image_bytes) + s.job_name + '\t' + s.job_note + '\t' +
+             std::to_string(static_cast<long long>(s.job_total)) + std::to_string(s.job_eta_s) +
+             s.dir + std::to_string(s.redump);
+        if (!s.events.empty())
+            k += s.events.front() + '\t' + s.events.back();
         for (const DiscImage &i : s.images)
-            k += i.name;
+            k += i.name + i.crc32 + std::to_string(i.verified) + std::to_string(i.size);
         return k;
     };
     std::lock_guard<std::mutex> lock(mutex_);

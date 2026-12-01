@@ -456,9 +456,10 @@ struct PackageInstall
     std::string note;
     double bytes_total = 0.0;
     double bytes_done = 0.0;
-    int percent = -1;    // -1 unknown
-    int remain_s = -1;   // -1 unknown
-    bool direct = false; // no network: the console reads the package itself, no figures, no stop
+    int percent = -1;      // -1 unknown
+    int remain_s = -1;     // -1 unknown
+    bool direct = false;   // no network: the console reads the package itself, no figures, no stop
+    bool verified = false; // done: the console itself confirmed the end
 };
 
 struct PackageQueueItem
@@ -470,6 +471,7 @@ struct PackageQueueItem
     std::string state; // waiting, running, done, failed, skipped, cancelled
     std::string message;
     std::uint64_t size = 0;
+    bool verified = false; // done: confirmed
 };
 
 // GET /api/v1/packages/queue
@@ -718,6 +720,7 @@ struct ExtrasVersions
 struct ExtrasLz4Plan
 {
     std::uint64_t seq = 0;
+    std::string id;   // the game it was asked for
     std::string json; // GET /api/v1/library/lz4/plan
 };
 
@@ -1596,7 +1599,9 @@ class Source
     virtual void restore_avatar() = 0;
     // POST /api/v1/profile/account/<action>: "activate" (needs the name), "fakesignin" (the app
     // sends np-fake-signin to the loader) and "restore" (everything back).
-    virtual void account_action(const std::string &action, const std::string &name) = 0;
+    // slot: the user's place for "activate" (1-16; 0: by the name alone, as before 01.12.2026 - two
+    // users of the same name were not to be told apart)
+    virtual void account_action(const std::string &action, const std::string &name, int slot) = 0;
     // POST /api/v1/klog/save (the text as it is, a few MB at most) and /klog/files/clear (all but
     // the recording that runs).
     virtual void klog_save(const std::string &text) = 0;

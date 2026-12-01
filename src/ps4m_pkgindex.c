@@ -19,6 +19,18 @@ static int skip_folder(const char *name) {
     return name[0] == '.' || !strcasecmp(name, "$RECYCLE.BIN") || !strcasecmp(name, "System Volume Information");
 }
 
+/* The console's own install tree on extended storage (/mnt/ext0/user, /mnt/ext1/user: app, patch, addcont): what is installed there
+ * is no pkg of the player's, and the search must not offer or register it (review 01.12.2026: the walk reached
+ * /mnt/ext0/user/app/<TID>/app.pkg). */
+static int system_tree(const char *path) {
+    if (strncmp(path, "/mnt/ext", 8))
+        return 0;
+    const char *p = path + 8;
+    while (*p >= '0' && *p <= '9')
+        p++;
+    return p > path + 8 && !strcmp(p, "/user");
+}
+
 static int is_pkg_name(const char *name) {
     size_t n = strlen(name);
     return n > 4 && !strcasecmp(name + n - 4, ".pkg");
@@ -101,14 +113,14 @@ static void walk(p4m_pidx_t *idx, int sorted, const char *dir, int depth, p4m_pi
         if ((size_t)snprintf(path, sizeof(path), "%s/%s", dir, e->d_name) >= sizeof(path))
             continue;
         if (e->d_type == DT_DIR) {
-            if (depth < PIDX_MAX_DEPTH && !skip_folder(e->d_name))
+            if (depth < PIDX_MAX_DEPTH && !skip_folder(e->d_name) && !system_tree(path))
                 walk(idx, sorted, path, depth + 1, read);
             continue;
         }
         if (lstat(path, &st))
             continue;
         if (S_ISDIR(st.st_mode)) {
-            if (depth < PIDX_MAX_DEPTH && !skip_folder(e->d_name))
+            if (depth < PIDX_MAX_DEPTH && !skip_folder(e->d_name) && !system_tree(path))
                 walk(idx, sorted, path, depth + 1, read);
         } else if (S_ISREG(st.st_mode) && is_pkg_name(e->d_name)) {
             visit_pkg(idx, sorted, path, &st, read);

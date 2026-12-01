@@ -350,7 +350,8 @@ class DiscPage final : public Page
         info_.draw(canvas);
         const std::string note = card_note(tag);
         if (!note.empty())
-            paragraph(canvas, note, card.x + 30.0f, kTop + 470.0f, card.w - 60.0f, kMuted, 2);
+            // 12 px higher than it was: its second line sat on the divider below
+            paragraph(canvas, note, card.x + 30.0f, kTop + 458.0f, card.w - 60.0f, kMuted, 2);
 
         // The bottom of the card: the dump (or the disc image) that runs or ran last, and where
         // dumps go.
@@ -366,8 +367,8 @@ class DiscPage final : public Page
             paragraph(
                 canvas, bar_note_, card.x + 30.0f, kTop + 620.0f, card.w - 60.0f,
                 dump_.job.state == "failed" || disc_.job_state == "failed" ? kCritical : kMuted, 3);
-        ui::text(list, fonts.semibold, ui::fit_label(paint, target_line(), 20.0f, card.w - 60.0f),
-                 card.x + 30.0f, kBottom - 40.0f, 20.0f, kMuted);
+        footer_lines(canvas, paint, target_line(), card.x + 30.0f, kBottom - 40.0f, card.w - 60.0f,
+                     20.0f, kMuted);
     }
 
     void draw_overlay(ui::Canvas &canvas) const override
@@ -849,15 +850,20 @@ class DiscPage final : public Page
             m.danger = danger;
             items.push_back(m);
         };
-        add(disc_.enabled ? "Laufwerk ausschalten" : "Laufwerk einschalten", kDriveSwitch,
+        // each entry does what it says here, also when the state turns while the menu is open (the
+        // queue started from the browser: "starten" would have stopped it; audit 01.12.2026)
+        menu_drive_on_ = disc_.enabled;
+        menu_auto_dump_ = disc_.auto_dump;
+        menu_queue_active_ = dump_.queue.active;
+        add(menu_drive_on_ ? "Laufwerk ausschalten" : "Laufwerk einschalten", kDriveSwitch,
             disc_.job_state == "running" || disc_.job_state == "verifying");
-        add(disc_.auto_dump ? "Neue Disc nicht mehr automatisch sichern"
+        add(menu_auto_dump_ ? "Neue Disc nicht mehr automatisch sichern"
                             : "Neue Disc automatisch sichern",
             kAutoDump, !disc_.enabled);
         ui::MenuItem line;
         line.separator = true;
         items.push_back(line);
-        add(dump_.queue.active ? "Warteschlange stoppen" : "Warteschlange starten", kQueueGo,
+        add(menu_queue_active_ ? "Warteschlange stoppen" : "Warteschlange starten", kQueueGo,
             !dump_.queue.active && dump_.queue.items.empty());
         if (dump_.queue.active)
             add("Diesen Titel überspringen", kQueueSkip);
@@ -880,15 +886,15 @@ class DiscPage final : public Page
         switch (tag)
         {
         case kDriveSwitch:
-            source().disc_post("disc", disc_.enabled ? "{\"action\":\"disable\"}"
-                                                     : "{\"action\":\"enable\"}");
+            source().disc_post("disc", menu_drive_on_ ? "{\"action\":\"disable\"}"
+                                                      : "{\"action\":\"enable\"}");
             break;
         case kAutoDump:
             source().disc_post("disc", std::string("{\"action\":\"settings\",\"auto_dump\":") +
-                                           (disc_.auto_dump ? "false}" : "true}"));
+                                           (menu_auto_dump_ ? "false}" : "true}"));
             break;
         case kQueueGo:
-            source().disc_post("dump", dump_.queue.active
+            source().disc_post("dump", menu_queue_active_
                                            ? "{\"action\":\"queue_stop\"}"
                                            : "{\"action\":\"queue_start\",\"confirm_close\":true}");
             break;
@@ -929,17 +935,28 @@ class DiscPage final : public Page
         settings_shown_ = true;
         form_.clear();
         form_.add_header("SPEICHERORT");
+        // The mounts behind the choices as they are now: the row's index is read against this list
+        // when it is saved, not against a list of drives that may have changed since (audit
+        // 01.12.2026). With no target set (the app's default), or its drive gone, the first choice
+        // says so; before, the first drive stood there as if chosen and nothing was saved.
         std::vector<std::string> targets;
-        int target = 0;
+        set_targets_.clear();
+        int target = -1;
         for (std::size_t i = 0; i < dump_.targets.size(); ++i)
         {
             const DumpTarget &t = dump_.targets[i];
             targets.push_back(t.label + " · " + format_bytes(t.free_bytes) + " frei");
+            set_targets_.push_back(t.mount);
             if (t.mount == s.target)
                 target = static_cast<int>(i);
         }
-        if (targets.empty())
-            targets.push_back("kein Laufwerk");
+        if (target < 0)
+        {
+            targets.insert(targets.begin(),
+                           dump_.targets.empty() ? "kein Laufwerk" : "— Ziel wählen —");
+            set_targets_.insert(set_targets_.begin(), std::string());
+            target = 0;
+        }
         form_.add_choice(kSetTarget, "Ziel", targets, target);
         {
             ui::FormRow &row = form_.add_action(kSetSubdir, "Ordner");
@@ -1083,8 +1100,10 @@ class DiscPage final : public Page
                 subdir_pending_.empty() ? dump_.settings.subdir : subdir_pending_;
             subdir_pending_.clear();
             const int t = form_.choice_index(kSetTarget);
-            const std::string target = t >= 0 && t < static_cast<int>(dump_.targets.size())
-                                           ? dump_.targets[static_cast<std::size_t>(t)].mount
+            // "" is the choice "— Ziel wählen —": the target stays as it is
+            const std::string target = t >= 0 && t < static_cast<int>(set_targets_.size()) &&
+                                               !set_targets_[static_cast<std::size_t>(t)].empty()
+                                           ? set_targets_[static_cast<std::size_t>(t)]
                                            : dump_.settings.target;
             const bool dec = form_.toggle_value(kSetDecrypt);
             source().disc_post(
@@ -1221,8 +1240,11 @@ class DiscPage final : public Page
                 sub += " · Backport";
             item.subtitle = sub;
             item.value = d.bytes > 0 ? format_bytes(d.bytes) : "";
+            // as the web page: a cancelled dump is not an error, and "running" without a job is
+            // what an interrupted one left behind (it read LÄUFT beside "Kein Dump läuft")
             item.badge = d.state == "done"      ? "FERTIG"
-                         : d.state == "running" ? "LÄUFT"
+                         : d.state == "running" ? (dump_busy() ? "LÄUFT" : "UNFERTIG")
+                         : d.state == "aborted" ? "ABGEBROCHEN"
                          : d.state.empty()      ? ""
                                                 : "FEHLER";
             item.tag = kDumps * kSectionStep + static_cast<int>(i);
@@ -1264,7 +1286,17 @@ class DiscPage final : public Page
             return;
         }
         key_ = std::move(key);
-        const int keep = list_.focus();
+        // The focus follows its row (section and name): a queue entry that is done or a dump that
+        // appears shifts every tag below it, and the place alone slid another row under the X
+        // button (audit of 01.12.2026).
+        const int keep =
+            refocus_by(list_, next,
+                       [](const ui::ListItem &i)
+                       {
+                           return i.header || i.tag < 0
+                                      ? std::string()
+                                      : std::to_string(i.tag / kSectionStep) + '\t' + i.title;
+                       });
         list_.set_items(next);
         const int count = static_cast<int>(next.size());
         int focus = std::clamp(keep, 0, std::max(count - 1, 0));
@@ -1361,7 +1393,12 @@ class DiscPage final : public Page
     ui::Keyboard keys_; // the folder name
     std::string name_;
     std::string subdir_pending_; // the folder name typed and not yet sent
+    std::vector<std::string>
+        set_targets_; // the mounts behind the choices of the row "Ziel"; "" = none chosen
     bool naming_ = false;
+    // what the menu's entries read when it opened: the press does that, whatever the state is by
+    // then
+    bool menu_drive_on_ = false, menu_auto_dump_ = false, menu_queue_active_ = false;
     float clock_ = 0.0f;
     tween::Spring shown_;
     std::string key_;

@@ -115,7 +115,7 @@ const char *install_state(const PackageInstall &j)
     if (j.state == "finishing")
         return "wird abgeschlossen …";
     if (j.state == "done")
-        return "installiert";
+        return j.verified ? "installiert" : "fertig, nicht bestätigt";
     if (j.state == "failed")
         return "gescheitert";
     if (j.state == "cancelled")
@@ -209,10 +209,13 @@ class PackagesPage final : public Page
         bar_.style.mode =
             job_.active && !known ? ui::ProgressMode::indeterminate : ui::ProgressMode::determinate;
         bar_.style.percent = known;
-        bar_.style.status = job_.state == "failed"      ? ui::Status::danger
-                            : job_.state == "cancelled" ? ui::Status::warning
-                            : job_.active               ? ui::Status::accent
-                                                        : ui::Status::success;
+        bar_.style.status =
+            job_.state == "failed"      ? ui::Status::danger
+            : job_.state == "cancelled" ? ui::Status::warning
+            : job_.active               ? ui::Status::accent
+            : job_.state == "done" && !job_.verified
+                ? ui::Status::warning // done, but the console did not confirm the end
+                : ui::Status::success;
         // the state through the dictionary on its own: joined to the game's name it matched no
         // entry (review of 21.11.2026)
         std::string label =
@@ -757,7 +760,7 @@ class PackagesPage final : public Page
                 std::string state = queue_badge(q->state);
                 state = state == "WARTET"   ? "wartet"
                         : state == "LÄUFT"  ? "wird installiert"
-                        : state == "FERTIG" ? "erledigt"
+                        : state == "FERTIG" ? (q->verified ? "erledigt" : "fertig, nicht bestätigt")
                                             : "Fehler";
                 rows.push_back(
                     {"Warteschlange", q->message.empty() ? state : state + " – " + q->message});

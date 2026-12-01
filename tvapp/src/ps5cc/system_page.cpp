@@ -964,8 +964,10 @@ class SystemPage final : public Page
         const cJSON *ps = get(s.root, "power_state");
         if (!str(ps, "mode").empty())
             add(kMemory, n, "Betriebszustand",
-                str(ps, "mode") + " · " + std::to_string(static_cast<int>(num(ps, "idle_s"))) +
-                    " s ohne Eingabe");
+                get(ps, "idle_s") != nullptr
+                    ? str(ps, "mode") + " · " +
+                          std::to_string(static_cast<int>(num(ps, "idle_s"))) + " s ohne Eingabe"
+                    : str(ps, "mode")); // no fresh figure (api.c leaves an old one out)
         if (n == 0)
             add(kMemory, n, "Arbeitsspeicher", "keine Angabe");
 

@@ -178,11 +178,14 @@ class BackupsPage final : public Page
         std::uint64_t total = 0;
         for (const GameBackup &x : backups_.backups)
             total += x.size_bytes;
-        const std::string foot = !backups_.loaded ? "Wird eingelesen …"
-                                 : !backups_.error.empty()
-                                     ? backups_.error
-                                     : std::to_string(backups_.backups.size()) +
-                                           " Sicherungen, zusammen " + format_bytes(total);
+        const std::string foot =
+            !backups_.loaded ? "Wird eingelesen …"
+            : !backups_.error.empty()
+                ? backups_.error
+                : std::to_string(backups_.backups.size()) +
+                      (backups_.backups.size() == 1 ? " Sicherung, zusammen "
+                                                    : " Sicherungen, zusammen ") +
+                      format_bytes(total);
         ui::text(list, fonts.semibold, ui::fit_label(paint, foot, 21.0f, card.w - 60.0f),
                  card.x + 30.0f, kBottom - 56.0f, 21.0f,
                  backups_.error.empty() ? kMuted : kWarning);

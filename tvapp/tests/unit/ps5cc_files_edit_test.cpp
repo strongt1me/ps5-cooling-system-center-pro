@@ -30,6 +30,54 @@ FsEntry file(const char *name, std::uint64_t size, bool writable)
     return e;
 }
 
+hui::ui::ListItem row(const char *title, int tag, bool header = false)
+{
+    hui::ui::ListItem i;
+    i.title = title;
+    i.tag = tag;
+    i.header = header;
+    return i;
+}
+
+std::string row_id(const hui::ui::ListItem &i)
+{
+    return i.header || i.tag < 0 ? std::string() : i.title;
+}
+
+// The lists with indexes as tags: the focus follows the row when one above it goes or comes.
+TEST(Refocus, FollowsTheRowWhenTagsShift)
+{
+    hui::ui::ListView list;
+    list.set_items({row("GELADEN", -1, true), row("alpha", 0), row("beta", 1), row("gamma", 2)});
+    list.set_focus(3); // gamma
+    // alpha ended: gamma is now the second row and carries tag 1
+    EXPECT_EQ(refocus_by(list, {row("GELADEN", -1, true), row("beta", 0), row("gamma", 1)}, row_id),
+              2);
+    // a row came above it
+    EXPECT_EQ(refocus_by(list,
+                         {row("GELADEN", -1, true), row("aaa", 0), row("alpha", 1), row("beta", 2),
+                          row("gamma", 3)},
+                         row_id),
+              4);
+    // the row itself is gone: the same place, clamped
+    EXPECT_EQ(refocus_by(list, {row("GELADEN", -1, true), row("alpha", 0)}, row_id), 1);
+    EXPECT_EQ(refocus_by(list, {}, row_id), 0);
+}
+
+TEST(Refocus, OfEqualNamesTheNearestOne)
+{
+    hui::ui::ListView list;
+    list.set_items({row("pause", 0), row("x", 1), row("pause", 2), row("y", 3)});
+    list.set_focus(2);
+    EXPECT_EQ(refocus_by(list, {row("pause", 0), row("pause", 1), row("y", 2)}, row_id), 1);
+    list.set_focus(0);
+    EXPECT_EQ(refocus_by(list, {row("x", 0), row("pause", 1), row("y", 2)}, row_id), 1);
+    // a note is nobody's row: by place, although a row with the same text exists further down
+    list.set_items({row("Noch nichts", -1), row("a", 0)});
+    list.set_focus(0);
+    EXPECT_EQ(refocus_by(list, {row("b", 0), row("Noch nichts", -1), row("a", 1)}, row_id), 0);
+}
+
 TEST(FilesEdit, TextNamesFollowTheWebList)
 {
     for (const char *n : {"config.ini", "a.TXT", "x.json", "run.sh", "playlist.m3u", ".gitignore"})

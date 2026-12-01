@@ -159,6 +159,7 @@ drive_in_use(const char *mount, char *why, size_t n) {
   count = getfsstat(list, (long)(sizeof(*list) * (size_t)(count + 16)), MNT_NOWAIT);
   size_t ml = strlen(mount);
   int ps4 = 0, other = 0;
+  int unknown = 0;       /* per call: it was a thread-local whose reset never ran, so one refused lock held every later question of the same thread back (core audit 01.12.2026) */
   char first[64] = "";
   for(int i = 0; i < count; i++) {
     const char *from = list[i].f_mntfromname, *on = list[i].f_mntonname;
@@ -166,8 +167,6 @@ drive_in_use(const char *mount, char *why, size_t n) {
        mount table never names the drive. The module knows which drive a game's pkgs are on, and whether it is played (ps4m_core.c). */
     if(!strncmp(on, "/user/app/CUSA", 14) && strlen(on) == 19 && !strncmp(from, "/system_data/ps4mount/", 22)) {
       /* -1, not to be known: held back. Once the module's lock was not to be had, the others are not asked again (1.5 s each). */
-      static __thread int unknown;
-      if(i == 0) unknown = 0;
       int r = unknown ? -1 : ps4m_game_running_from(on + 10, mount);
       if(r < 0) unknown = 1;
       if(r != 0 && !ps4++) snprintf(first, sizeof(first), "%s", on + 10);

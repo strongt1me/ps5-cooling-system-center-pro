@@ -1020,8 +1020,15 @@ class Ps4MountPage final : public Page
     void save_settings()
     {
         save_in_ = 0.0f;
-        if (pending_.empty() || !mount_.config.valid)
+        if (pending_.empty())
             return;
+        if (!mount_.config.valid)
+        {
+            // the settings cannot be read at this moment: sent a moment later, not dropped (the
+            // row kept showing the change, and the form was never filled anew; audit 01.12.2026)
+            save_in_ = kSaveDelay;
+            return;
+        }
         pending_.clear();
         std::string paths;
         for (const std::string &p : mount_.config.paths)
@@ -1058,9 +1065,11 @@ class Ps4MountPage final : public Page
                          "Mehr → PS4Mount einschalten: Dann sucht die App PS4-Spiele (Fake-PKG) "
                          "auf den USB-Laufwerken.")};
         if (!mount_.running && !mount_.standalone.empty())
-            return {note("Das eigenständige PS4Mount läuft",
-                         "Die App übernimmt von selbst, sobald es beendet ist (Payloads → Bereits "
-                         "geladen).")};
+            return {note(
+                "Das eigenständige PS4Mount läuft",
+                // without " von ": the dictionary pattern "{0} von {1}" took the sentence apart
+                "Die App übernimmt selbst, sobald es beendet ist (Payloads → Bereits "
+                "geladen).")};
         if (mount_.games.empty() && mount_.skipped.empty())
             return {note("Keine PS4-Spiele gefunden",
                          "Spiel, Update und Zusatzinhalte (.pkg) in die oberste Ebene eines "

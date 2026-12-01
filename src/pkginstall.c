@@ -109,6 +109,12 @@ extern const unsigned long ps5tm_pkginst_helper_raw_len;
 #ifndef PI_DIRECT_PER_GB_S
 #define PI_DIRECT_PER_GB_S 60                /* ... and this much more for every GB of the package */
 #endif
+#ifndef PI_DIRECT_NOINFO
+#define PI_DIRECT_NOINFO 5                   /* answers in a row without a usable status: then nobody can be asked, as without a helper */
+#endif
+#ifndef PI_DIRECT_GONE_S
+#define PI_DIRECT_GONE_S 60                  /* the console lists no task for it and nothing is in its list this long after the call: it gave up */
+#endif
 #ifndef PI_DIRECT_SAME_S
 #define PI_DIRECT_SAME_S 15                  /* the content was there before: its list cannot tell the end, the system's word has to; at least this long */
 #endif
@@ -1419,8 +1425,8 @@ install_run(void *arg) {
       job_phase(J_RUN, "Die Konsole installiert direkt vom Laufwerk");
       const uint64_t limit_ms = ((uint64_t)PI_DIRECT_MIN_S + (a->total >> 30) * (uint64_t)PI_DIRECT_PER_GB_S) * 1000;
       int dattached = 1, dverified = 0, dsystem = 0, dblind = 0, dplayable = 0;
-      int dend = 0;                                /* how it ended: 0 the system's word, 1 its list, 2 "playable" without figures, 3 no helper, 4 the deadline */
-      int dsys_said = 0;                           /* the system names progress of its own this round: then its word decides, not the list */
+      int dend = 0;                                /* how it ended: 0 the system's word, 2 "playable" without figures, 3 nobody to ask, 4 the deadline, 5 its task gone */
+      unsigned dnoinfo = 0;                        /* answers in a row without a usable status (the call failed, or an empty word) */
       int dtask_gone = 0;                          /* "none" after the grace: the system has no task for it any more */
       unsigned dmisses = 0, drestarts = 0;
       uint64_t dnext_restart_ms = 0;
@@ -1468,7 +1474,6 @@ install_run(void *arg) {
             dnext_restart_ms = nowm;
             if(drestarts >= PI_RESTARTS_MAX) {
               dblind = 1;
-              dsys_said = 0;
             }
             continue;                                /* keeps the last word until a new helper answers */
           } else {
@@ -1476,8 +1481,8 @@ install_run(void *arg) {
             const int none_early = !strcmp(rsp.status, "none") && rsp.error_code == 0 && nowm - called_at < (uint64_t)PI_NONE_GRACE_S * 1000;
             /* "playable" without any figures: the system says nothing about how far it is, so for a new title its list decides */
             dplayable = rsp.result == 0 && !strcmp(rsp.status, "playable") && rsp.total == 0;
-            dsys_said = rsp.result == 0 && rsp.status[0] && strcmp(rsp.status, "none") != 0 && !dplayable;
             dtask_gone = rsp.result == 0 && !strcmp(rsp.status, "none") && rsp.error_code == 0 && !none_early;
+            dnoinfo = rsp.result == 0 && rsp.status[0] ? 0 : dnoinfo + 1;
             if(rsp.result == 0 && !none_early && (rsp.error_code != 0 || !strcmp(rsp.status, "error"))) {
               const int code = rsp.error_code ? rsp.error_code : -1;
               last_native = code;
@@ -1502,12 +1507,23 @@ install_run(void *arg) {
             }
           }
         }
-        /* the list, when the system names no progress of its own: a new title is entered there early, long before the end, so while
-           the system says how far it is, its word decides; a reinstall of the same version waits for the system's word, or for its
-           task to be gone, and at least a moment. Without any helper the list alone decides. */
+        /* The list never confirms on its own: a new title is entered there early, long before the end. While the system says how far
+           it is, its word decides. The list ends the wait, as "done, not verified", only when nothing better can come: nobody can be
+           asked (no helper, or answers without a status), "playable" without any figures, or the console lists no task for it any more
+           (a reinstall waits a moment for that, its content was there before). "none" inside the grace and a single failed answer decide
+           nothing (review 01.12.2026: the first "none" with the title already listed ended as installed after seconds). */
         const int present = content_present(p);
-        if(present == 1 && there_before != 1 && (dblind || (dattached && !dsys_said))) { dverified = 1; dend = dblind ? 3 : dplayable ? 2 : 1; break; }
-        if(present == 1 && (dblind || (dattached && dtask_gone)) && nowm - called_at >= (uint64_t)PI_DIRECT_SAME_S * 1000) { dverified = 1; dend = dblind ? 3 : 1; break; }
+        const int nobody = dblind || (dattached && dnoinfo >= PI_DIRECT_NOINFO);
+        const int waited = nowm - called_at >= (uint64_t)PI_DIRECT_SAME_S * 1000;
+        if(present == 1 && nobody && (there_before != 1 || waited)) { dverified = 1; dend = 3; break; }
+        if(present == 1 && dattached && dplayable && there_before != 1) { dverified = 1; dend = 2; break; }
+        if(present == 1 && dattached && dtask_gone && waited) { dverified = 1; dend = 5; break; }
+        if(present != 1 && dattached && dtask_gone && nowm - called_at >= (uint64_t)PI_DIRECT_GONE_S * 1000) {
+          /* no task and no result: the console dropped it (as the network path takes a "none" after the grace) */
+          job_fail(0, "Die Konsole führt die Installation nicht mehr, und das Ergebnis steht nicht in ihrer Liste: Sie hat sie abgebrochen oder abgelehnt. Bitte in ihren Benachrichtigungen nachsehen.");
+          result = J_FAILED;
+          goto out;
+        }
         if(nowm - called_at > limit_ms) {
           if(present == 1) {                        /* in its list, but the system never said it is through: not a failure */
             dverified = 1;
@@ -1530,9 +1546,9 @@ install_run(void *arg) {
       }
       pthread_mutex_lock(&g_lock);
       g_job.downloaded = a->total;
-      /* only the system's word or its list while it named nothing confirm it; the other ends are "fertig, nicht bestätigt" with the drive
-         warning (second review 30.11.2026 abends) */
-      g_job.verified = present == 1 && dend <= 1;
+      /* only the system's own word confirms it; the other ends are "fertig, nicht bestätigt" with their note (review 01.12.2026) */
+      g_job.verified = present == 1 && dend == 0;
+      g_job.blind = dend == 3;
       pthread_mutex_unlock(&g_lock);
       if(present == 1 && dend == 3)
         job_note("Das Spiel steht in der Liste der Konsole. Ob sie noch vom Laufwerk liest, konnte die App nicht mehr erfahren: das Laufwerk erst entfernen, wenn die Benachrichtigung der PS5 die Installation als fertig meldet.");
@@ -1540,6 +1556,8 @@ install_run(void *arg) {
         job_note("Die Konsole meldet das Spiel als spielbar, nennt aber keinen Fortschritt; es steht in ihrer Liste. Das Laufwerk erst entfernen, wenn ihre Benachrichtigung die Installation als fertig meldet.");
       else if(present == 1 && dend == 4)
         job_note("Die Konsole hat das Ende nicht gemeldet; das Spiel steht in ihrer Liste. Das Laufwerk erst entfernen, wenn ihre Benachrichtigung die Installation als fertig meldet.");
+      else if(present == 1 && dend == 5)
+        job_note("Die Konsole führt die Installation nicht mehr als Aufgabe; das Spiel steht in ihrer Liste. Bitte an der Konsole prüfen, ob es vollständig installiert ist, und das Laufwerk erst danach entfernen.");
       else if(present == 1) job_note("Installiert direkt vom Laufwerk (ohne Netzwerkverbindung).");
       else if(dsystem) job_note("Die Konsole meldet die Installation als fertig, aber das Ergebnis steht noch nicht in ihrer Liste. Bitte an der Konsole nachsehen.");
       else job_note("Das Ergebnis steht noch nicht in der Liste der Konsole. Bitte an der Konsole nachsehen.");

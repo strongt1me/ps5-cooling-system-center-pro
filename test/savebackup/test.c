@@ -44,6 +44,7 @@ void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (voi
 uint64_t ps5tm_mono_ms(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000; }
 void ps5tm_powerguard_hold(void) {}
 int ps5tm_drive_enter(const char *path) { (void)path; return -1; }
+int ps5tm_path_drive_present(const char *path) { (void)path; return 1; }
 void ps5tm_drive_leave(int token) { (void)token; }
 void ps5tm_powerguard_release(void) {}
 int ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)self; (void)flags; (void)why; (void)n; return 0; }

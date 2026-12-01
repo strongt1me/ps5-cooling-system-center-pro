@@ -978,9 +978,13 @@ Gelb warnt, „Jetzt installieren“ geht nur ohne Rot.
 Pakete als eine Datei, ohne Zusammensetzen). Von dieser Adresse liest die Konsole nur, wenn sie mit einem Netzwerk verbunden ist
 (LAN oder WLAN, kein Internet nötig). **Ohne Netzwerkverbindung** (seit 30.11.2026, wie ps5-pkg-manager 1.4.1) bekommt der
 Installer bei einem Paket, das eine ganze Datei auf einem Laufwerk ist, ihren Pfad: Die Konsole liest sie selbst, zeigt den Fortschritt
-nur in ihren Benachrichtigungen, und abbrechen lässt es sich in der App nicht (ein Stopp der Warteschlange beendet nur das Beobachten).
-Fertig ist es, wenn die Konsole es meldet oder das Ergebnis in ihrer Liste steht; nach 30 Minuten plus einer Minute je GB beobachtet
-die App nicht mehr. Geteilte Pakete und Pakete aus dem Browser brauchen weiter ein Netzwerk; sonst meldet die Konsole `0x80B21121`.
+nur in ihren Benachrichtigungen, und abbrechen lässt es sich in der App nicht (Karte und Warteschlange bieten es nicht an).
+Bestätigt („installiert“) ist es nur, wenn die Konsole selbst das Ende meldet („completed“, oder „playable“ mit ihrer eigenen Zählung am
+Ziel). Die Liste der Konsole allein bestätigt nichts, ein neuer Titel steht dort lange vor dem Ende: Nennt die Konsole „playable“ ohne
+Zahlen, führt sie die Aufgabe nicht mehr, lässt sie sich nicht fragen (kein Hilfsprogramm, fünf Antworten ohne Zustand) oder läuft die
+Frist ab (30 Minuten plus eine Minute je GB), endet der Auftrag als „fertig, nicht bestätigt“ mit einem Hinweis, der sagt, was gilt und
+dass das Laufwerk erst nach der Benachrichtigung der PS5 entfernt werden soll (01.12.2026). Führt die Konsole die Aufgabe eine Minute nach
+dem Aufruf nicht mehr und steht nichts in ihrer Liste, ist es ein Fehler. Geteilte Pakete und Pakete aus dem Browser brauchen weiter ein Netzwerk; sonst meldet die Konsole `0x80B21121`.
 
 **Das Hilfsprogramm.** Den Aufruf in die Systembibliothek macht ein kleines eingebautes Programm (`ps5cc-inst.elf`, über den
 Payload-Lader, Port 9021, verbunden über `127.0.0.1:18853` mit einem Kennwort je Start). Hängt oder stirbt es, bleibt die App
@@ -990,9 +994,10 @@ stehen in `/data/PS5-Cooling-Center/pkginst-helper.log`.
 
 **Fortschritt und Ende.** Die Karte „Paket wird installiert“ steht oben (auch nach Neuladen): Phase, Prozent, Bytes, Zustand
 der Konsole (läuft, spielbar, abgeschlossen …), Versuch, Dauer, Restzeit. Danach prüft die App bis zu 90 s die Datenbank der
-Konsole. Vier Ausgänge: **„Paket installiert“** (grün, in der Liste gefunden), **„Von der Konsole als fertig gemeldet“** (gelb,
-nicht in der Liste), **„Paket geliefert, Ergebnis nicht bestätigt“** (gelb, kein Hilfsprogramm mehr) und **„Installieren
-fehlgeschlagen“**. Nach einem Neustart der App steht „Installieren unterbrochen“; Näheres in der Download-Liste der Konsole.
+Konsole. Fünf Ausgänge: **„Paket installiert“** (grün, in der Liste gefunden), **„Von der Konsole als fertig gemeldet“** (gelb,
+nicht in der Liste), **„Paket geliefert, Ergebnis nicht bestätigt“** (gelb, kein Hilfsprogramm mehr), **„Fertig, nicht bestätigt“**
+(gelb, nur ohne Netzwerkverbindung: in der Liste, aber die Konsole hat das Ende nicht selbst gemeldet; der Hinweis nennt den Grund) und
+**„Installieren fehlgeschlagen“**. In der Warteschlange steht bei einem unbestätigten Ende der Hinweis des Auftrags am Eintrag. Nach einem Neustart der App steht „Installieren unterbrochen“; Näheres in der Download-Liste der Konsole.
 
 - **Fehler:** Vorübergehende Codes (`0x80B2116F`, `0x80B2100D`, `0x80B2100E`) versucht die App bis zu dreimal neu (nach 2 und
   5 s). Andere stehen im Klartext mit Code (zum Beispiel `0x80A30002`: zu wenig Speicher). Drei Minuten ohne Fortschritt geben
@@ -1158,6 +1163,9 @@ ShadowMountPlus). „Ausführen“ startet sie Schritt für Schritt, „Anhalten
   Systemregistrierung (wie OffAct); der Name bleibt. Braucht einen aktiven Jailbreak.
 - **Fake-Anmeldung schreiben / zurücksetzen:** sendet die ELF np-fake-signin (earthonion) an den ELF-Lader; sie schreibt
   `auth.dat`, `config.dat` und Registrierungseinträge für den aktiven Benutzer (`/system_data/priv/home/<uid>/`).
+  Zurücksetzen löscht die beiden Dateien und leert die Einträge wieder – die der Basis und die des Platzes, auf dem der
+  Benutzer steht (np-fake-signin schreibt beide; 01.12.2026). Name, Konto-ID und Typ des Offline-Kontos bleiben; seine Kennzeichen,
+  die np-fake-signin mit überschreibt (an der Slim 4098 → 6), stehen danach wieder auf dem Wert der Aktivierung (4098).
 - **Profile sichern und übertragen:** **Web-Profil** (Einstellungen dieses Browsers wie Expertenmodus und eigene Alarme, Format
   `ps5tm-web-profile-v1`) und **Spielprofile** (Zieltemperaturen je Spiel) als Datei exportieren und auf einem anderen Gerät
   oder einer anderen Konsole importieren.

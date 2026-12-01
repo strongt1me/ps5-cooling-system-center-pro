@@ -1239,11 +1239,14 @@ dump_thread(void *arg) {
   }
   /* an unfinished image of this name is replaced, a finished one of another disc is not */
   if(iso_complete(DISC_DIR, stem, 0)) {
-    for(int i = 2; i < 10; i++) {
+    int free_name = 0;
+    for(int i = 2; i < 10 && !free_name; i++) {
       char alt[320];
       snprintf(alt, sizeof alt, "%s (%d)", stem, i);
-      if(!iso_complete(DISC_DIR, alt, 0)) { snprintf(stem, sizeof stem, "%s", alt); break; }
+      if(!iso_complete(DISC_DIR, alt, 0)) { snprintf(stem, sizeof stem, "%s", alt); free_name = 1; }
     }
+    /* all nine names taken by finished images: the first one is not written over (core audit 01.12.2026) */
+    if(!free_name) { job_fail("Im Ordner liegen schon neun fertige Abbilder mit diesem Namen."); goto end; }
   }
   snprintf(part, sizeof part, "%s/%s.iso.part", DISC_DIR, stem);
   snprintf(final_path, sizeof final_path, "%s/%s.iso", DISC_DIR, stem);

@@ -15,7 +15,9 @@
 #include "ui/glyphs.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace hui::ps5cc
@@ -96,6 +98,50 @@ inline int refocus(const ui::ListView &list, const std::vector<ui::ListItem> &ne
                 return static_cast<int>(i);
     }
     return std::clamp(keep, 0, std::max(static_cast<int>(next.size()) - 1, 0));
+}
+
+// As refocus, for lists whose tags are indexes into their source and so shift when a row above goes
+// or comes (a payload that ended, a queue entry that is done): `id` names a row by what it shows,
+// "" for a row that is nobody's (a section title, a note). Of several rows with the same name the
+// one nearest to the old place; without one the same place, clamped (audit of 01.12.2026).
+template <typename Id>
+int refocus_by(const ui::ListView &list, const std::vector<ui::ListItem> &next, Id id)
+{
+    const int keep = list.focus();
+    const std::vector<ui::ListItem> &old = list.items();
+    int best = -1;
+    if (keep >= 0 && keep < static_cast<int>(old.size()))
+    {
+        const std::string was = id(old[static_cast<std::size_t>(keep)]);
+        if (!was.empty())
+            for (std::size_t i = 0; i < next.size(); ++i)
+                if (id(next[i]) == was &&
+                    (best < 0 || std::abs(static_cast<int>(i) - keep) < std::abs(best - keep)))
+                    best = static_cast<int>(i);
+    }
+    return best >= 0 ? best : std::clamp(keep, 0, std::max(static_cast<int>(next.size()) - 1, 0));
+}
+
+// A footer text in one line, or in two when one is not enough (the second one fitted): `y` is where
+// the single line stands, two lines sit around it - the first 10 px above, the second a step below
+// that (audit 01.12.2026).
+inline void footer_lines(ui::Canvas &canvas, const ui::Painter &paint, const std::string &text,
+                         float x, float y, float width, float size, gfx::Color ink)
+{
+    const std::vector<std::string> rows = canvas.fonts.semibold.font->wrap(text, size, width);
+    if (rows.size() <= 1)
+    {
+        ui::text(canvas.list, canvas.fonts.semibold, rows.empty() ? std::string() : rows[0], x, y,
+                 size, ink);
+        return;
+    }
+    std::string rest;
+    for (std::size_t i = 1; i < rows.size(); ++i)
+        rest += (rest.empty() ? "" : " ") + rows[i];
+    const float step = size + 8.0f;
+    ui::text(canvas.list, canvas.fonts.semibold, rows[0], x, y - 10.0f, size, ink);
+    ui::text(canvas.list, canvas.fonts.semibold, ui::fit_label(paint, rest, size, width), x,
+             y - 10.0f + step, size, ink);
 }
 
 // The on-screen keyboard's pages: letters, the German ones (ä ö ü ß), symbols (files_page.cpp).

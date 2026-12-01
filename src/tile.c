@@ -882,7 +882,20 @@ tile_auto_consider(void) {
   if(finished) return;
   if(ticks < TILE_AUTO_DELAY_SEC) { ticks++; return; }
 
-  if(ps5tm_tile_file_count == 0 || tile_installed() || tile_auto_blocked_for_good()) {
+  if(tile_installed()) {
+    /* there although the note says "fail <version>": it showed up after the half minute the app waited. "ok" now, so that deleting it
+       later is seen as that (review 01.12.2026) */
+    char line[96] = "";
+    FILE *f = fopen(PS5TM_TILE_AUTO_MARK, "r");
+    if(f) {
+      if(!fgets(line, sizeof(line), f)) line[0] = 0;
+      fclose(f);
+    }
+    if(!strncmp(line, "fail ", 5)) note_write(PS5TM_TILE_AUTO_MARK, "ok\n");
+    finished = 1;
+    return;
+  }
+  if(ps5tm_tile_file_count == 0 || tile_auto_blocked_for_good()) {
     finished = 1;
     return;
   }
@@ -890,6 +903,14 @@ tile_auto_consider(void) {
   ps5tm_gamestate_t gs;
   ps5tm_gamestate_get(&gs);
   if(gs.title_id[0] || gs.foreground) return;   /* try again next second */
+  /* "no game" has to be known, not assumed: with the game probe switched off the id above is simply empty. The kernel's own list of
+     running titles decides then; while neither can tell, the tile waits (core audit 01.12.2026) */
+  if(ps5tm_procmgr_appinfo_ready()) {
+    char run[16] = "";
+    if(ps5tm_procmgr_game_title(0, run, sizeof(run)) == 0 && run[0]) return;
+  } else if(!ps5tm_gamestate_measured()) {
+    return;
+  }
 
   finished = 1;
   if(note_write(PS5TM_TILE_AUTO_MARK, "fail " PS5TM_VERSION "\n") != 0) return;
@@ -964,16 +985,21 @@ ps5tm_tile_service(void) {
   PS5TM_INFO("tile_authid", "Identität auf ShellCore umgestellt.");
 
   char msg[256];
+  g_guard_refused = 0;                           /* per attempt: a later failure of another kind is not "another title waits" */
   ps5tm_tile_state_t st = ps5tm_tile_ensure(msg, sizeof(msg));
   /* The lock stays held through the wait below until the identity is back (review 31.10.2026): released here, another
      thread's call into the system ran under the ShellCore identity for up to 30 s. Other callers wait instead; this
      happens only when someone asks for the tile, and the fan worker only try-locks. */
   PS5TM_INFO("tile_result", "%s (%s)", msg, ps5tm_tile_state_name(st));
+  /* "ok" stands for "the tile was there": written when it is, not when the call was accepted. Since 30.11.2026 "ok" with no tile means
+     "deleted in the PS5's menu, put it in again"; an accepted call whose tile never shows would then be tried at every start, each time
+     under the ShellCore identity for half a minute. It keeps "fail <version>" instead (review 01.12.2026). */
+  const int auto_pending = g_auto_pending;
   if(g_auto_pending) {
     g_auto_pending = 0;
-    if(st == PS5TM_TILE_INSTALLING || st == PS5TM_TILE_INSTALLED)
+    if(st == PS5TM_TILE_INSTALLED)
       note_write(PS5TM_TILE_AUTO_MARK, "ok\n");
-    else if(g_guard_refused) {
+    else if(st != PS5TM_TILE_INSTALLING && g_guard_refused) {
       /* nothing was touched: the next start tries again, once the title that waits is gone */
       unlink(PS5TM_TILE_AUTO_MARK);
       ps5tm_notify("Die Medien-Kachel wurde nicht angelegt:\nein anderer Titel wartet unter /user/app (siehe Protokoll).");
@@ -988,6 +1014,7 @@ ps5tm_tile_service(void) {
         PS5TM_INFO("tile_installed",
                    "Kachel installiert — im Startmenü unter Medien.");
         ps5tm_notify("Startmenü-Kachel installiert.\nZu finden unter Medien.");
+        if(auto_pending) note_write(PS5TM_TILE_AUTO_MARK, "ok\n");
         appeared = 1;
         break;
       }

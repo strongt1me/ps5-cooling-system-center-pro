@@ -155,7 +155,9 @@ class ProfilePage final : public Page
         keys_.set_bounds({kDialog.x + 60.0f, kDialog.y + 250.0f, kDialog.w - 120.0f, 400.0f});
         keys_.on_text = [this](std::string_view utf8)
         {
-            if (static_cast<int>(name_chars() + 1) <= std::max(profile_.name_max, 1))
+            // the app's limit is in bytes (16), as the keyboard counts: by characters, 15 letters
+            // and an "ä" passed here and were refused by the app (audit 01.12.2026)
+            if (static_cast<int>(name_.size() + utf8.size()) <= std::max(profile_.name_max, 1))
                 name_.append(utf8);
         };
         keys_.on_backspace = [this]
@@ -229,7 +231,8 @@ class ProfilePage final : public Page
                 if (tag >= 0 && static_cast<std::size_t>(tag) < pick_names_.size())
                 {
                     feedback.play(audio::Cue::select);
-                    source().account_action("activate", pick_names_[static_cast<std::size_t>(tag)]);
+                    source().account_action("activate", pick_names_[static_cast<std::size_t>(tag)],
+                                            pick_slots_[static_cast<std::size_t>(tag)]);
                 }
             }
             return;
@@ -504,14 +507,20 @@ class ProfilePage final : public Page
     void open_account_pick(ui::Feedback &feedback)
     {
         pick_names_.clear();
+        pick_slots_.clear();
         std::vector<ui::MenuItem> items;
         for (const AccountSlot &s : account_info_.slots)
         {
+            // a name that stands twice gets its place beside it: the two were not to be told apart
+            int same = 0;
+            for (const AccountSlot &o : account_info_.slots)
+                same += o.name == s.name ? 1 : 0;
             ui::MenuItem m;
-            m.label = s.name;
+            m.label = same > 1 ? s.name + " (" + std::to_string(s.slot) + ")" : s.name;
             m.shortcut = s.active ? "aktiv" : "";
             m.tag = static_cast<int>(pick_names_.size());
             pick_names_.push_back(s.name);
+            pick_slots_.push_back(s.slot);
             items.push_back(m);
         }
         if (items.empty())
@@ -522,7 +531,7 @@ class ProfilePage final : public Page
         if (items.size() == 1)
         {
             feedback.play(audio::Cue::select);
-            source().account_action("activate", pick_names_[0]);
+            source().account_action("activate", pick_names_[0], pick_slots_[0]);
             return;
         }
         pick_.set_items(items);
@@ -545,11 +554,11 @@ class ProfilePage final : public Page
             break;
         case kRowFakeSignin:
             feedback.play(audio::Cue::select);
-            source().account_action("fakesignin", {});
+            source().account_action("fakesignin", {}, 0);
             break;
         default:
             feedback.play(audio::Cue::select);
-            source().account_action("restore", {});
+            source().account_action("restore", {}, 0);
             break;
         }
     }
@@ -582,14 +591,6 @@ class ProfilePage final : public Page
     static ui::GridWrap GridWrapFlow()
     {
         return ui::GridWrap::flow;
-    }
-
-    std::size_t name_chars() const
-    {
-        std::size_t n = 0;
-        for (const char c : name_)
-            n += (static_cast<unsigned char>(c) & 0xC0u) != 0x80u;
-        return n;
     }
 
     void draw_credit(ui::Canvas &canvas, const Rect &row, int index) const
@@ -643,6 +644,7 @@ class ProfilePage final : public Page
     std::string account_key_ = "\x01";
     ui::Menu pick_;                       // which user becomes the offline account
     std::vector<std::string> pick_names_; // by the menu items' tags
+    std::vector<int> pick_slots_;         // the users' places, by the same tags
     int revision_ = 0;
     bool busy_ = false;
     std::string avatars_key_ = "\x01";

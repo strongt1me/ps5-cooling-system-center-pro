@@ -131,9 +131,17 @@ ps5tm_hist_add(const char *kind, const char *title, const char *detail, const ch
   int fd = open(HIST_FILE, O_WRONLY | O_CREAT | O_APPEND, 0644);
   int ok = 0;
   if(fd >= 0) {
+    struct stat before;
+    int have = fstat(fd, &before) == 0;
     ssize_t w;
     do { w = write(fd, line, n); } while(w < 0 && errno == EINTR);
     ok = w == (ssize_t)n;
+    /* Half a line (drive full) would swallow the next entry too: both read as one broken line. Taken back (core audit 01.12.2026). */
+    if(!ok && w > 0 && have) {
+      int e = errno;
+      if(ftruncate(fd, before.st_size) != 0) { /* nothing more to do: the reader skips a broken line */ }
+      errno = e;
+    }
     close(fd);
   }
   if(ok) {

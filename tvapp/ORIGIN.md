@@ -24,6 +24,7 @@ Die Vollbild-App für die Konsole (die Kachel von „PS5 Cooling & System Center
 - `src/main.cpp`: keine Cover der Beispieltitel; die HTTP-Datenquelle wird vor der Shell gestartet.
 - `tools/bake-fonts.sh`: Inter, Montserrat und DejaVu Sans Mono mit dem Zeichensatz `european` (Umlaute, ß, „ “, –, °) in einem 2048er-Atlas; die Schriften liegen neu gebacken in `assets/fonts`.
 - `Makefile`: Ziel `payload` (bindet die App-ELF ein, `PAYLOAD_ELF`, Standard `../PS5_Cooling_Center.elf`), Suchpfad `build/gen`.
+- `src/ui/components/form.cpp`, `form.hpp`: Die Beschreibung der fokussierten Zeile nimmt eine zweite Zeile, wenn eine nicht reicht (`FormRow::description_lines`, beim Zeichnen vermessen; 01.12.2026).
 - `tests/unit/concepts_test.cpp`: verlangt mindestens ein Design statt zwei; `tests/unit/sources.txt`: `src/ps5cc/*.cpp` statt der Galerie.
 
 ## Neu (eigener Code, GPL-3.0-or-later)

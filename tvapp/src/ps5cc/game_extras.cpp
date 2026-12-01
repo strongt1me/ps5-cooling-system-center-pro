@@ -237,11 +237,35 @@ void GameExtras::absorb(const Snapshot &data)
                   "In ShadowMountPlus " + key + "=0 setzen, sonst wird die Datei ersetzt.");
         }
     }
+    // An answer is for what it was asked for: the other library's version list or another game's
+    // plan stays in the snapshot until this one's comes, and reads as "not there yet" until then
+    // (shown, X posted game A's choice for game B or an AMPR file as "playgo"; audit 01.12.2026).
     versions_ = data.extras_versions;
+    if (versions_.lib != lib_)
+        versions_.json.clear();
     plan_ = data.extras_lz4_plan;
+    if (plan_.id != game_.id)
+        plan_.json.clear();
     library_ = data.library_tools;
     if (changed)
         build();
+}
+
+// The LZ4 answer without what moves by itself (the free space on the game's drive): keyed on the
+// raw answer, the form was rebuilt whenever that number changed, and the choices made in it
+// (level, mode, "getestet") went back to their defaults (audit 01.12.2026).
+static std::string lz4_shape(const std::string &json)
+{
+    cJSON *root = json.empty() ? nullptr : cJSON_Parse(json.c_str());
+    if (root == nullptr)
+        return json;
+    cJSON_DeleteItemFromObject(root, "free_bytes");
+    char *text = cJSON_PrintUnformatted(root);
+    std::string out = text != nullptr ? text : json;
+    if (text != nullptr)
+        cJSON_free(text);
+    cJSON_Delete(root);
+    return out;
 }
 
 // Rebuilt only when what it shows changed (a refill restarts the form's entrance and loses the
@@ -258,7 +282,7 @@ void GameExtras::build()
     else if (view_ == kVersions)
         key += versions_.json + (lib_ == "playgo" ? extras_.emu_playgo : extras_.emu_ampr);
     else if (view_ == kLz4)
-        key += extras_.lz4;
+        key += lz4_shape(extras_.lz4);
     else
         key += library_.duplicates;
     if (key == key_)

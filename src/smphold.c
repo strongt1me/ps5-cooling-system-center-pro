@@ -319,11 +319,15 @@ id_ok(const char *id) {
   return !ps5tm_is_own_tile(id);
 }
 
+/* The boot the file on the drive names (0: none written or read yet, or not known). */
+static uint64_t g_saved_boot;
+
 static void
 save_locked(void) {
   char buf[HOLD_MAX * 16 + 40];
   size_t k = 0;
   uint64_t boot = g_env.boot_id ? g_env.boot_id() : 0;
+  g_saved_boot = boot;
   if(boot) k += (size_t)snprintf(buf + k, sizeof(buf) - k, "boot=%llu\n", (unsigned long long)boot);   /* what the ids were written under */
   for(int i = 0; i < g_n; i++) k += (size_t)snprintf(buf + k, sizeof(buf) - k, "%s\n", g_hold[i].id);
   if(g_n == 0) {
@@ -406,6 +410,7 @@ load(void) {
         g_n = 0;
         break;
       }
+      g_saved_boot = saved;
       continue;
     }
     if(!id_ok(line) || index_of_locked(line) >= 0) continue;
@@ -419,6 +424,19 @@ load(void) {
   if(g_n == 0) unlink(HOLD_PATH);                      /* nothing worth keeping (another boot, or only wrong lines) */
   pthread_mutex_unlock(&g_lock);
   fclose(f);
+}
+
+/* The boot is named by the boot time of the system, and that moves when the clock is set (kraken.c says so of the same number). While
+   the app runs the console cannot have restarted: a boot time that changed is the clock, and the file is written anew under it. Left as
+   it was, the next start of the app took the file for one of another boot, forgot the games, and they stayed mounted - later starts
+   met "Device busy" (core audit 01.12.2026). Called by the hold thread every few seconds while something is held. */
+void
+ps5tm_smphold_clock_check(void) {
+  if(!g_env.now_ms) env_default();
+  uint64_t boot = g_env.boot_id ? g_env.boot_id() : 0;
+  pthread_mutex_lock(&g_lock);
+  if(boot && g_saved_boot && boot != g_saved_boot && g_n > 0) save_locked();
+  pthread_mutex_unlock(&g_lock);
 }
 
 int
@@ -660,6 +678,7 @@ void
 ps5tm_smphold_test_reset(void) {
   pthread_mutex_lock(&g_lock);
   g_n = 0;
+  g_saved_boot = 0;
   pthread_mutex_unlock(&g_lock);
   g_smp_gone_since = 0;
 }
@@ -875,7 +894,10 @@ hold_thread(void *arg) {
     }
     ps5tm_smphold_check_launch();
     tile_step(0);
-    if(second && ++tick % 3 == 0) ps5tm_smphold_step();
+    if(second && ++tick % 3 == 0) {
+      ps5tm_smphold_clock_check();
+      ps5tm_smphold_step();
+    }
   }
   return NULL;
 }
