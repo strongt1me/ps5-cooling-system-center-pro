@@ -287,7 +287,7 @@ class PlaytimePage final : public Page
         if (s.auto_s < 300 || s.over_s < 0 || s.jumps < 0)
             return {};
         const std::string out = s.over_s >= 60
-                                    ? std::to_string((s.over_s + 30) / 60) + " Min. über Ziel"
+                                    ? std::to_string((s.over_s + 30) / 60) + " min über Ziel"
                                 : s.over_s > 0 ? std::string("kurz über Ziel")
                                                : std::string("nie über Ziel");
         return out + " · " +

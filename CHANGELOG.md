@@ -2,6 +2,15 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Reste nach v2.3.2 (Wunsch des Users, 01.12.2026)
+- **An der Slim erprobt:** „Entfernen“ für CUSA45555, das auf der M.2 installiert ist: PS4Mount antwortet 409 („ist fest auf der Konsole installiert; PS4Mount entfernt es nicht“), das Spiel bleibt installiert und startbar. Die Protokollzeile eines gescheiterten Index-Auftrags (`ampr_index_failed`): Ordner des Testspiels kurz vor dem Aufruf beiseitegelegt, der Auftrag scheiterte mit „Ordner nicht lesbar“, die Zeile steht im Protokoll. Nicht erprobt bleibt ein USB-Erweiterungsspeicher (`/mnt/ext0`): keiner zur Hand.
+- **Vollbild, Extras-Fenster:** Bei einem gepackten Spiel zeigt es jetzt „Letzte Prüfung“ (Datum, Dateien, Byte für Byte) und je Startproblem eine Zeile „Hinweis zum Start“ (eboot.bin ohne Ausführungsrecht, fakelib in ShadowMountPlus aus); bei einem nicht gepackten den Grund `pack_why`. Läuft ein Packen, Prüfen oder Entpacken, steht oben im Packen-Abschnitt „Laufenden Auftrag abbrechen“ (wie der Knopf „Abbrechen“ im Browser). Nur mit Host-Tests und Bildern der Tour geprüft, nicht an der Konsole.
+- **Vollbild, Spielzeit:** „38 min über Ziel“ steht jetzt klein geschrieben wie „2 h 13 min“.
+- **Kein Fehler:** Der Ordner für die Dumps lässt sich auch im Browser nicht leeren; die App lehnt einen leeren Namen ab (`dumpdir.h`). Die Vollbild-App verhält sich also wie die Browser-App.
+- **Registry-Eintrag `125830144`:** Aus dem Quelltext von np-fake-signin 1.1: Er entspricht dem Feld bei Offset 0x48 der `config.dat` des Kontos (ein Zahlenwert, `FLAG_1`), den das Werkzeug beim Schreiben der Fake-Anmeldung aus der Datei übernimmt. Was die Konsole damit macht, steht dort nicht; sie lehnt jedes Schreiben ab.
+
 ## v2.3.2 – 01.12.2026
 
 ### Nachstellen der zwei unerprobten Punkte von v2.3.1 an der Slim (Wunsch des Users, 01.12.2026)

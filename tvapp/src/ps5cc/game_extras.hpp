@@ -64,6 +64,7 @@ class GameExtras
     void refresh_sign();       // the row and the switch follow the plan and the choices
     std::string side_text() const;
     std::string job_line(float *fraction) const;
+    bool image_job_active() const;
 
     ui::Theme theme_;
     ui::Form form_;

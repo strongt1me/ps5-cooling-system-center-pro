@@ -36,6 +36,7 @@ enum Row
     kTraceCollect,
     kTraceGenerate,
     kTraceStop,
+    kCancelJob,
     kInstall = 40,
     kRestore,
     kRemove,
@@ -53,6 +54,8 @@ enum Row
     kStatus = 90,   // + section: the state, always in sight
     kVersion = 100, // + index
     kDup = 300,     // + index
+    kHint =
+        250, // + index (below kDup): a note of the packs (start problems, why they cannot be read)
 };
 
 // The parsed answer, deleted with the holder.
@@ -278,7 +281,7 @@ void GameExtras::build()
     std::string key = std::to_string(view_);
     if (view_ == kMain)
         key += extras_.ampr + extras_.emu_ampr + extras_.emu_playgo + extras_.lz4 + extras_.trace +
-               extras_.plugins;
+               extras_.plugins + (image_job_active() ? "J" : "");
     else if (view_ == kVersions)
         key += versions_.json + (lib_ == "playgo" ? extras_.emu_playgo : extras_.emu_ampr);
     else if (view_ == kLz4)
@@ -449,6 +452,13 @@ void GameExtras::build_main()
     // LZ4 packs
     {
         Json j(extras_.lz4);
+        if (image_job_active())
+        {
+            // as the browser's "Abbrechen" beside a running packing, check or unpacking
+            ui::FormRow &c = form_.add_action(kCancelJob, "Laufenden Auftrag abbrechen");
+            c.description = "Hält das Packen, Prüfen oder Entpacken an. Was schon geschrieben "
+                            "ist, räumt die App selbst auf.";
+        }
         // the packs are zstd ones (AMPR EMU NG)
         const bool zst = str(get(j.root, "pack"), "kind") == "zstd";
         form_.add_header(zst ? "ZSTD-ASSET-PACKS" : "LZ4-ASSET-PACKS");
@@ -462,6 +472,25 @@ void GameExtras::build_main()
                           format_bytes(static_cast<std::uint64_t>(stored)).c_str(),
                           logical > 0 ? static_cast<int>(stored * 100.0 / logical + 0.5) : 0);
             form_.add_value(kStatus + kLz4Pack, "Zustand", text);
+            // the last check of the packs, as the browser's "Letzte Prüfung"
+            const cJSON *lc = get(j.root, "last_check");
+            if (cJSON_IsObject(lc))
+            {
+                form_.add_value(kStatus + kLz4Pack + 1, "Letzte Prüfung",
+                                play_date(static_cast<std::int64_t>(num(lc, "when")), 0) + ", " +
+                                    std::to_string(static_cast<int>(num(lc, "files"))) +
+                                    " Dateien" + (yes(lc, "bytewise") ? ", Byte für Byte" : ""));
+            }
+            // what would keep the packed game from starting (eboot.bin, fakelib)
+            int hint = 0;
+            const cJSON *sp = nullptr;
+            cJSON_ArrayForEach(sp, get(j.root, "start_problems"))
+            {
+                if (!cJSON_IsString(sp))
+                    continue;
+                ui::FormRow &h = form_.add_action(kHint + hint++, "Hinweis zum Start");
+                h.description = sp->valuestring;
+            }
             form_.add_action(kLz4Verify, "Pakete prüfen").description =
                 "Liest jedes Paket und vergleicht es mit den Originaldateien.";
             ui::FormRow &u = form_.add_action(kLz4Unpack, zst ? "zstd entpacken" : "LZ4 entpacken");
@@ -473,6 +502,9 @@ void GameExtras::build_main()
         else
         {
             form_.add_value(kStatus + kLz4Pack, "Zustand", "nicht gepackt");
+            if (!str(j.root, "pack_why").empty())
+                form_.add_action(kHint, "Hinweis zu den Paketen").description =
+                    str(j.root, "pack_why");
             ui::FormRow &r = form_.add_action(kLz4Pack, "Mit LZ4 packen …");
             r.description =
                 "Öffnet die Einstellungen: Stufe, Profil und ob im Ordner selbst oder als Kopie.";
@@ -926,6 +958,9 @@ void GameExtras::activate(int id, ui::Feedback &feedback)
         build();
         ask_plan();
         break;
+    case kCancelJob:
+        source().cancel_job(JobKind::image);
+        break;
     case kLz4Verify:
         source().extras_post("library/lz4", "{\"id\":" + gid + ",\"kind\":\"verify\"}");
         break;
@@ -1101,6 +1136,13 @@ void GameExtras::update(float dt)
     ask_version_.update(dt);
     shown_.target = view_ != kClosed ? 1.0f : 0.0f;
     shown_.update(dt, 14.0f);
+}
+
+// Does an image job (packing, check, unpacking) run?
+bool GameExtras::image_job_active() const
+{
+    Json i(extras_.image_job);
+    return yes(i.root, "active");
 }
 
 // The job of the window's game: the AMPR job (index, APR-EMU) or the image job (LZ4), whichever
