@@ -1165,7 +1165,9 @@ ShadowMountPlus). „Ausführen“ startet sie Schritt für Schritt, „Anhalten
   `auth.dat`, `config.dat` und Registrierungseinträge für den aktiven Benutzer (`/system_data/priv/home/<uid>/`).
   Zurücksetzen löscht die beiden Dateien und leert die Einträge wieder – die der Basis und die des Platzes, auf dem der
   Benutzer steht (np-fake-signin schreibt beide; 01.12.2026). Name, Konto-ID und Typ des Offline-Kontos bleiben; seine Kennzeichen,
-  die np-fake-signin mit überschreibt (an der Slim 4098 → 6), stehen danach wieder auf dem Wert der Aktivierung (4098).
+  die np-fake-signin mit überschreibt (an der Slim 4098 → 6), stehen danach wieder auf dem Wert der Aktivierung (4098) –
+  für den eigenen Platz und für Platz 1, dessen Einträge np-fake-signin immer mitschreibt. Bei mehreren Benutzern heißt
+  das: Nach dem Schreiben oder Zurücksetzen als anderer Benutzer die Fake-Anmeldung des Benutzers auf Platz 1 neu schreiben.
 - **Profile sichern und übertragen:** **Web-Profil** (Einstellungen dieses Browsers wie Expertenmodus und eigene Alarme, Format
   `ps5tm-web-profile-v1`) und **Spielprofile** (Zieltemperaturen je Spiel) als Datei exportieren und auf einem anderen Gerät
   oder einer anderen Konsole importieren.

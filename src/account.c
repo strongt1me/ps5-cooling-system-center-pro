@@ -396,13 +396,18 @@ ps5tm_account_restore(const char **why)
 
   /* np-fake-signin also writes the flags of the account (its config.dat, offset 0x50: the same entry as the flags of the offline
      account) - at the Slim they went from 4098, what the activation sets, to 6 and stayed there after the reset (console test of
-     01.12.2026). An account that is activated gets the value of the activation back; one that is not is left alone. */
+     01.12.2026). It writes them where it writes everything: at the base, which is place 1, and at the user's own place - signed in
+     as the user of place 2, the account of place 1 lost its flags too. Every one of the two that is activated gets the value of
+     the activation back; an account that is not activated is left alone. */
   int flags_back = 0;
   if(sceRegMgrSetInt) {
-    ps5tm_account_entry_t e;
-    if(read_slot(slot, &e) == 0 && e.active && e.flags != ACCOUNT_FLAGS_ACTIVE &&
-       sceRegMgrSetInt(KEY_ACCOUNT_FLAGS(slot), ACCOUNT_FLAGS_ACTIVE) == 0)
-      flags_back = 1;
+    const int places[2] = { 1, slot };
+    for(int i = 0; i < (slot > 1 ? 2 : 1); i++) {
+      ps5tm_account_entry_t e;
+      if(read_slot(places[i], &e) == 0 && e.active && e.flags != ACCOUNT_FLAGS_ACTIVE &&
+         sceRegMgrSetInt(KEY_ACCOUNT_FLAGS(places[i]), ACCOUNT_FLAGS_ACTIVE) == 0)
+        flags_back++;
+    }
   }
 
   /* the sign-in flag is the entry that decides: when the console refused that one, nothing is "zurückgesetzt" */
