@@ -417,6 +417,11 @@ phase(const char *p) {
   pthread_mutex_unlock(&g_lock);
 }
 
+/* An image whose game lies in packs: "LZ4 entpacken"/"zstd entpacken" exist for a folder only, so the text names the way through the folder
+   (console test 01.12.2026: the text of the folder sent the person to a button an image does not have). */
+#define AI_WHY_IMG_ZSTD "Gesperrt, solange das Spiel in zstd-Paketen liegt: Die Pakete gehören zu genau diesem Index. Das Abbild zuerst „In einen Ordner entpacken“, dort dann „zstd entpacken“."
+#define AI_WHY_IMG_LZ4  "Gesperrt, solange das Spiel in LZ4-Paketen liegt: Die Pakete gehören zu genau diesem Index. Das Abbild zuerst „In einen Ordner entpacken“, dort dann „LZ4 entpacken“."
+
 static void
 finish(int state, const char *error) {
   pthread_mutex_lock(&g_lock);
@@ -435,7 +440,13 @@ finish(int state, const char *error) {
   } else snprintf(detail, sizeof(detail), "%u Dateien", g_job.files);
   uint64_t dur = g_job.finished_ms - g_job.started_ms;
   const char *hist_kind = emu ? (strcmp(g_job.lib, "playgo") ? "ampr_emu" : "playgo") : "ampr_index";   /* read under the lock: a new start may overwrite g_job */
+  char id[16];
+  snprintf(id, sizeof(id), "%s", g_job.id);
   pthread_mutex_unlock(&g_lock);
+  if(state != AI_DONE) {
+    if(emu) PS5TM_WARN("ampr_emu_failed", "Datei von %s nicht geändert: %s", id, error ? error : "");
+    else PS5TM_WARN("ampr_index_failed", "AMPR-Index von %s nicht gebaut: %s", id, error ? error : "");
+  }
   ps5tm_hist_add(hist_kind, name, state == AI_DONE ? detail : NULL, state == AI_DONE ? "done" : "failed", error, 0, dur);
 }
 
@@ -527,8 +538,7 @@ ai_thread(void *arg) {
     const int packed = !a->emu && where[0] ? ps5tm_lz4_packed_dir(where) : 0;
     if(!where[0]) snprintf(ctx.why, sizeof(ctx.why), "Das eingehängte Abbild war nicht zu finden.");
     else if(packed) {
-      snprintf(ctx.why, sizeof(ctx.why), "%s", packed == 2 ? "Gesperrt, solange das Spiel in zstd-Paketen liegt: Die Pakete gehören zu genau diesem Index. Zuerst „zstd entpacken“."
-                                                           : "Gesperrt, solange das Spiel in LZ4-Paketen liegt: Die Pakete gehören zu genau diesem Index. Zuerst „LZ4 entpacken“.");
+      snprintf(ctx.why, sizeof(ctx.why), "%s", packed == 2 ? AI_WHY_IMG_ZSTD : AI_WHY_IMG_LZ4);
     } else {
       rc = root_job(where, &ctx);
       if(rc == EROFS || rc == EACCES || rc == EPERM) {
@@ -591,7 +601,7 @@ out:
 
 /* The index header inside an image. The reading goes through imgread.c (it needs more stack than a connection thread
  * has), so it runs in a short thread of its own with a bigger stack, like the probe in library.c does. */
-typedef struct { char path[256]; uint8_t h[48]; long got; } ai_img_t;
+typedef struct { char path[256]; uint8_t h[48]; long got; int packs; } ai_img_t;
 
 static void *
 ai_img_thread(void *arg) {
@@ -600,18 +610,23 @@ ai_img_thread(void *arg) {
   imgr_t *r = imgr_open(x->path, NULL, 0);
   if(r) {
     x->got = imgr_pread(r, "/" AI_NAME, 0, x->h, sizeof(x->h));
+    uint8_t probe[1];
+    /* the packs of the game, numbered as ps5tm_lz4_packed_dir does for a folder: 2 = zstd, 1 = LZ4 */
+    if(imgr_pread(r, "/ampr_zstd.index", 0, probe, 1) >= 0) x->packs = 2;
+    else if(imgr_pread(r, "/ampr_assets.index", 0, probe, 1) >= 0) x->packs = 1;
     imgr_close(r);
   }
   return NULL;
 }
 
-/* 0 and *count when the image holds a valid index. */
+/* 0 and *count when the image holds a valid index. *packs (in every case): 2 when the game in it lies in zstd packs, 1 in LZ4 packs, else 0. */
 static int
-ai_img_header(const char *path, uint64_t *count) {
+ai_img_header(const char *path, uint64_t *count, int *packs) {
   ai_img_t *x = calloc(1, sizeof(*x));
   if(!x) return -1;
   snprintf(x->path, sizeof(x->path), "%s", path);
   x->got = -1;
+  *packs = 0;
   pthread_t th;
   pthread_attr_t at;
   pthread_attr_init(&at);
@@ -620,6 +635,7 @@ ai_img_header(const char *path, uint64_t *count) {
   if(pthread_create(&th, &at, ai_img_thread, x) == 0) {
     pthread_join(th, NULL);
     rc = x->got == (long)sizeof(x->h) && header_count(x->h, sizeof(x->h), count) == 0 ? 0 : -1;
+    *packs = x->packs;
   }
   pthread_attr_destroy(&at);
   free(x);
@@ -733,8 +749,11 @@ ps5tm_ampr_info(const char *id, int *http) {
                         : "Gesperrt, solange das Spiel in LZ4-Paketen liegt: Die Pakete gehören zu genau diesem Index. Zuerst „LZ4 entpacken“.";
     }
   } else if(is_image_format(li.format) || !strcmp(li.format, "ffpfsc")) {
-    if(ai_img_header(li.path, &count) == 0) have = 1;
+    int packs = 0;
+    if(ai_img_header(li.path, &count, &packs) == 0) have = 1;
     if(!strcmp(li.format, "ffpfsc")) why = "Ein komprimiertes Abbild (ffpfsc) lässt sich nicht beschreiben. Der Index entsteht beim Konvertieren aus dem Ordner.";
+    /* packs in the image (console test 01.12.2026: the plan said "can be built", and the job refused after mounting the image for writing) */
+    else if(packs) why = packs == 2 ? AI_WHY_IMG_ZSTD : AI_WHY_IMG_LZ4;
     else if(!li.smp) why = "Nur für Abbilder, die ShadowMountPlus verwaltet.";
     else if(!ps5tm_smp_available(NULL, 0)) why = "ShadowMountPlus antwortet gerade nicht.";
     else can = 1;

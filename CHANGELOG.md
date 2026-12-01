@@ -2,6 +2,13 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Nachstellen der zwei unerprobten Punkte von v2.3.1 an der Slim (Wunsch des Users, 01.12.2026)
+- **AMPR-Index in einem Abbild mit Paketen, erprobt:** Eine Testkopie von „Asterix & Obelix: Heroes“ mit eigener Titel-ID (PPSA99998) als exFAT-Abbild mit LZ4-Paketen (Stufe 3) und mit zstd-Paketen (Stufe 5) geschrieben, von ShadowMountPlus angemeldet und dann den Index neu verlangt: Die App hängt das Abbild zum Schreiben ein, erkennt die Pakete, lehnt ab („Gesperrt, solange das Spiel in LZ4-Paketen liegt …“ bzw. „… zstd-Paketen …“) und gibt das Abbild wieder frei; der Index im Abbild (133 Dateien) bleibt unverändert. Das Spiel des Users wurde nur gelesen, die Testkopien sind wieder gelöscht.
+- **Dabei gefunden, AMPR-Plan:** Der Plan (`GET /api/v1/library/ampr`) sagte für ein solches Abbild `can_build: true` – abgelehnt wurde erst der Auftrag, nachdem ShadowMountPlus das Abbild schon zum Schreiben eingehängt hatte. Der Plan liest die Pakete jetzt aus dem Abbild selbst und sagt gleich „geht nicht“ mit dem Grund; Browser und Vollbild zeigen den Knopf abgeblendet. Der Text verwies auf „LZ4 entpacken“ bzw. „zstd entpacken“, das es nur für einen Ordner gibt; für ein Abbild nennt er jetzt den Weg: das Abbild zuerst „In einen Ordner entpacken“, dort dann entpacken. Ein gescheiterter Index- oder APR-EMU-Auftrag hinterlässt eine Zeile im Protokoll (`ampr_index_failed`, `ampr_emu_failed`); bisher stand dort nur der Beginn.
+- **PS4-Spiel auf dem Erweiterungsspeicher, erprobt:** Der User hat „METAL SLUG ATTACK RELOADED“ (CUSA45555, 1,9 GB) im Menü der PS5 auf die M.2 verschoben; sein Paket liegt weiter auf usb0. Die Konsole legt das Spiel als `/mnt/ext1/user/app/CUSA45555/app.pkg` ab, der interne Ordner `/user/app/CUSA45555` ist danach leer – genau der Fall, in dem PS4Mount das Spiel früher nicht als installiert erkannte. PS4Mount (für das Verschieben ausgeschaltet, danach wieder ein, dazu eine Suche von Hand): Das Paket auf usb0 bleibt liegen (Grund „auf der Konsole installiert“), „1 PS4-Spiele gefunden, 0 neu“, nichts wird über das installierte Spiel angemeldet; die Suche auf der M.2 meldet „no ps4 folder or pkg“, läuft also nicht in `/mnt/ext1/user/app` hinein. Das Spiel steht in der Bibliothek weiter als installiert und startbar. Nicht aufgerufen: „Entfernen“ für dieses Spiel (dieselbe Prüfung als erste Zeile; ein Fehlschlag hätte das Spiel deinstalliert). Ein USB-Erweiterungsspeicher (`/mnt/ext0`) war nicht zur Hand.
+
 ## v2.3.1 – 01.12.2026
 
 ### Nachstellen an den Konsolen (Wunsch des Users, 01.12.2026)
