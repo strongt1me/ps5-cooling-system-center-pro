@@ -1844,6 +1844,7 @@ out:
      always mean that the port is free and the next installation can start. The numbers of the server are taken before
      it goes. */
   ps5tm_pkgstream_stats(&fin);
+  if(direct) memset(&fin, 0, sizeof(fin));     /* no server ran: the numbers were those of the installation before (seen at the Slim, 01.12.2026: "124 Anfragen" after an install without a network) */
   if(h.fd >= 0 || h.pid > 0 || h.loader_fd >= 0) { drain_loader(&h); helper_close(&h); }
   if(stream_up) { if(live_id) ps5tm_pkglive_kick(); ps5tm_pkgstream_stop(); }
   if(live_id) ps5tm_pkglive_end(live_id);                  /* the browser's upload has nothing left to wait for */
