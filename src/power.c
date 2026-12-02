@@ -22,6 +22,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "ps5tm.h"
 
@@ -84,6 +85,51 @@ ps5tm_power_off(void) {
     ps5tm_log_file_resume();
     PS5TM_ERROR("power_off_failed",
                 "Ausschalten abgelehnt (0x%08X).", (unsigned)rc);
+  }
+  return rc;
+}
+
+
+/* Resolves the power calls ahead of time. The over-temperature shutdown (fanguard.c) must not have to look anything up on the way: the
+   lookup takes the runtime linker's lock, and the one moment this app must not depend on a lock is a console that is too hot. */
+void
+ps5tm_power_prepare(void) {
+  resolve();
+}
+
+
+/* The shutdown of the over-temperature protection (fanguard.c): the one power call that must go out even when the shell is busy.
+ *
+ * The other power calls wait for the Sony lock without a limit. Here that would mean: a service call that hangs (the notes in probe.c
+ * and tile.c record several) keeps a console that is too hot from being switched off. So: the lock is asked for up to three seconds, and
+ * if it stays taken the call goes out without it. A call that is flaky under cross-thread overlap is a lesser risk than none.
+ *
+ * Order of the attempts: the direct power-off of the system state manager (the same one "Ausschalten" uses), the power-button flow,
+ * and if the firmware offers neither, rest mode, which at least takes the load off. Returns 0 when a call was accepted. */
+int
+ps5tm_power_off_emergency(void) {
+  int locked = 0;
+  for(int i = 0; i < 30 && !locked; i++) {
+    locked = ps5tm_sony_api_trylock();
+    if(!locked) usleep(100 * 1000);
+  }
+  resolve();                                    /* a no-op after ps5tm_power_prepare() */
+
+  PS5TM_WARN("overheat_power_off", "Übertemperaturschutz: Ausschalten der Konsole wird angefordert%s.",
+             locked ? "" : " (ohne die Sperre der Systemdienste, sie war belegt)");
+  ps5tm_log_file_end("Konsole wird wegen Übertemperatur ausgeschaltet");   /* before the call: the process may not see it return */
+
+  int rc = -1;
+  if(p_turn_off) rc = p_turn_off(0);
+  if(rc != 0 && p_power_off) rc = p_power_off();
+  if(rc != 0 && p_standby) {
+    PS5TM_WARN("overheat_standby", "Übertemperaturschutz: Ausschalten abgelehnt (0x%08X), die Konsole geht in den Ruhemodus.", (unsigned)rc);
+    rc = p_standby();
+  }
+  if(locked) ps5tm_sony_api_unlock();
+  if(rc != 0) {
+    ps5tm_log_file_resume();
+    PS5TM_ERROR("overheat_power_off_failed", "Übertemperaturschutz: Die Konsole ließ sich nicht ausschalten (0x%08X).", (unsigned)rc);
   }
   return rc;
 }
@@ -217,6 +263,8 @@ ps5tm_show_dialog(const char *text) {
 #else  /* host test */
 
 int  ps5tm_power_off(void)     { printf("[POWER] Ausschalten\n");  return 0; }
+void ps5tm_power_prepare(void) {}
+int  ps5tm_power_off_emergency(void) { printf("[POWER] Ausschalten (Notfall)\n"); return 0; }
 int  ps5tm_power_reboot(void)  { printf("[POWER] Neustart\n");     return 0; }
 int  ps5tm_power_standby(void) { printf("[POWER] Ruhemodus\n");    return 0; }
 int  ps5tm_power_safemode(void){ printf("[POWER] Abgesichert\n");  return 0; }

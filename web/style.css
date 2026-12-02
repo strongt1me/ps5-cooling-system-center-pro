@@ -1669,6 +1669,21 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 #night-card .note { margin: 10px 0 12px; }
 @media (max-width: 560px) { .night-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .night-grid label:last-child { grid-column: 1 / -1; } }
 
+/* Übertemperaturschutz (index.html #oh-card und #oh-banner, 02.12.2026) */
+.oh-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; margin: 14px 0 4px; }
+.oh-grid label { display: grid; gap: 4px; font-size: 13px; align-content: start; }
+.oh-grid label > span { color: var(--ink-2); }
+.oh-grid input { padding: 8px 10px; border-radius: 9px; border: 1px solid var(--hairline); background: var(--inset); color: var(--ink);
+  font: inherit; min-width: 0; }
+#oh-card .note { margin: 10px 0 12px; }
+@media (max-width: 760px) { .oh-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.oh-banner { display: grid; gap: 2px; margin-bottom: 16px; padding: 14px 20px; border-radius: var(--r-lg);
+  border: 1px solid rgba(250,178,25,.5); background: rgba(250,178,25,.10); }
+.oh-banner b { font-size: 15px; }
+.oh-banner span { color: var(--ink-2); font-size: 13.5px; }
+.oh-banner.hot { border-color: rgba(208,59,59,.6); background: rgba(208,59,59,.14); }
+.oh-banner.hot b { color: var(--critical-ink); }
+
 /* Lüfter-Selbsttest (index.html #fan-test) */
 .fan-test { margin: 16px 0 6px; padding: 12px 14px; border-radius: 12px; background: var(--inset); }
 .fan-test-head { display: flex; gap: 14px; justify-content: space-between; align-items: center; flex-wrap: wrap; }

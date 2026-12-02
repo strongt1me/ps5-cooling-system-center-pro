@@ -493,6 +493,18 @@ class SystemPage final : public Page
                       part >= 0 ? kPartAbout[part]
                                 : "Werte für die Fehlersuche, so wie die Konsole sie meldet.",
                       x, card.y + 130.0f, w, kInk, 6);
+            // a drive's own note is cut to one line in the list: the whole sentence goes here
+            if (part == kDrives)
+            {
+                const int fi = list_.focus();
+                if (fi >= 0 && fi < static_cast<int>(list_.items().size()))
+                {
+                    const ui::ListItem &it = list_.items()[static_cast<std::size_t>(fi)];
+                    if (it.tag >= kPart + kDrives * 100 && it.tag < kPart + (kDrives + 1) * 100 &&
+                        !it.subtitle.empty())
+                        paragraph(canvas, it.subtitle, x, card.y + 290.0f, w, kMuted, 6);
+                }
+            }
             break;
         }
         default:

@@ -173,6 +173,7 @@ Homebrew-пейлоад (ELF), который читает датчики тем
 - Режимы тихий, сбалансированный и холодный, быстрый выбор и правила для отдельных игр.
 - Начиная с температуры безопасности (по умолчанию 78 °C) вентилятор резко разгоняется; отдельный сторож вентилятора возвращает его консоли, если регулировка зависла, и держит полное охлаждение при перегреве. Без приложения консоль регулирует сама.
 - Ночной режим: между двумя моментами времени действует более тихая цель; время берётся с устройства, на котором открыта страница.
+- Защита от перегрева (по умолчанию выключена, включаете вы): выключает консоль, если самый горячий датчик держится 15 секунд на 95 °C или 5 минут на 85 °C при уже полностью работающем вентиляторе; оба порога настраиваются, за десять секунд приходит предупреждение.
 - Самотест вентилятора одной кнопкой и выученная минимальная скорость консоли (20 % в покое, 34 % в игре), которая видна в диагностике.
 
 **Игры**
@@ -324,7 +325,7 @@ make
 - **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later): [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), развитие ampr_emu, которое читает и пакеты zstd (встроены 0.5.1 и 0.5.0, более новые — по запросу); [Kraken Mount](https://github.com/quer3q/kraken-mount), программа за вкладкой «KrakenMount» (встроена, изменена в нескольких байтах, чтобы работать рядом с ShadowMountPlus); [Dump Forge](https://github.com/quer3q/ps5-dump-forge), движок FPKG и упаковки при конвертации (встроен без изменений). Пакеты zstd и поддельная подпись приложения следуют их форматам.
 - **BlackBearReloaded, ps5-homebrew-ui, ps5-opengl и ps5-native-app-boilerplate** (GPL-3.0): полноэкранное приложение построено на ps5-homebrew-ui (из сохранённой копии [JMUtechnologies](https://github.com/JMUtechnologies/ps5-homebrew-ui)), плитка браузера — по образцу boilerplate.
 - **[itsPLK](https://github.com/itsPLK), [ps5-pkg-manager](https://github.com/itsPLK/ps5-pkg-manager)** (GPL-3.0): структура пакетов и процесс установки (собственный код по этому образцу).
-- **[phantomptr](https://github.com/phantomptr), [ps5upload](https://github.com/phantomptr/ps5upload)** (GPL-3.0): функция профиля и формат изображения профиля.
+- **[phantomptr](https://github.com/phantomptr), [ps5upload](https://github.com/phantomptr/ps5upload)** (GPL-3.0): функция профиля и формат изображения профиля; способ чтения температуры USB-накопителя (SCSI LOG SENSE, страница 0x0D).
 - **[EchoStretch](https://github.com/EchoStretch) и slopmaster33, [ps5-app-dumper](https://github.com/EchoStretch/ps5-app-dumper)** 2.10 (GPL-3.0-or-later): основа дампа на вкладке Disc, перенесена и переписана для приложения (с self pager от [idlesauce](https://github.com/idlesauce), структуры SELF по PS5-SELF-Decrypter от Cryptogenic).
 - **slopmaster33, webhb** (GPL-3.0): QR-кодировщик.
 - **[danthespal](https://github.com/danthespal), [MkPFS.CSharp](https://github.com/danthespal/MkPFS.CSharp)** (GPL-3.0): четыре проверенных профиля LZ4 (ASTRO BOT, EA Sports UFC 6, движок Insomniac, движок Unity), встроены без изменений.

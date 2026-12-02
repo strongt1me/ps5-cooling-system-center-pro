@@ -280,6 +280,11 @@ class MockSource final : public Source
         data_.config.warning_follows_target = true;
         data_.config.fan_cap_pct = 100;
         data_.config.warning_countdown_s = 120;
+        data_.config.overheat_shutdown = false;
+        data_.config.overheat_fast_c = 95;
+        data_.config.overheat_fast_s = 15;
+        data_.config.overheat_slow_c = 85;
+        data_.config.overheat_slow_min = 5;
         data_.config.lightbar_enabled = true;
         data_.config.bg_pause = true;
         data_.config.lightbar_warn_c = 70;
@@ -288,6 +293,11 @@ class MockSource final : public Source
                             {"PPSA02433", "Crash Bandicoot 4: It's About Time", 66, "cool"}};
         data_.active_rule = "PPSA02433";
         data_.rules_loaded = true;
+        // For a picture of the drive temperatures: PS5CC_DEMO_DRIVES=1 switches the drive probe on
+        // (probe mask 29) and lists the drives of a console with a USB SSD, a stick and an M.2.
+        // Read before the fill_* calls: fill_system() builds the drive list once.
+        if (const char *demo = std::getenv("PS5CC_DEMO_DRIVES"))
+            demo_drives_ = std::atoi(demo) != 0;
         fill_suggestions();
         fill_backdrops();
         fill_packages();
@@ -305,6 +315,10 @@ class MockSource final : public Source
         data_.app_version = "2.3.2";
         data_.tile_version = "2.3.2";
         load_language();
+        // For a picture of the countdown banner: PS5CC_DEMO_OVERHEAT=1 counting, 2 the last
+        // seconds, 3 shutting down.
+        if (const char *demo = std::getenv("PS5CC_DEMO_OVERHEAT"))
+            demo_overheat_ = std::clamp(std::atoi(demo), 0, 3);
     }
 
     // For pictures of another language: PS5CC_LANG=en and
@@ -526,6 +540,24 @@ class MockSource final : public Source
             if (cJSON_IsString(lang) && lang->valuestring != nullptr)
             {
                 data_.config.tv_language = lang->valuestring;
+                changed();
+            }
+            {
+                // the protection's own settings, kept as the app keeps them (switched off from the
+                // factory)
+                const auto take = [&](const char *key, int *to)
+                {
+                    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, key);
+                    if (cJSON_IsNumber(item))
+                        *to = static_cast<int>(item->valuedouble);
+                };
+                int on = data_.config.overheat_shutdown ? 1 : 0;
+                take("overheat_shutdown", &on);
+                data_.config.overheat_shutdown = on != 0;
+                take("overheat_fast_c", &data_.config.overheat_fast_c);
+                take("overheat_fast_s", &data_.config.overheat_fast_s);
+                take("overheat_slow_c", &data_.config.overheat_slow_c);
+                take("overheat_slow_min", &data_.config.overheat_slow_min);
                 changed();
             }
             const cJSON *serial = cJSON_GetObjectItemCaseSensitive(root, "serial_full");
@@ -1790,12 +1822,32 @@ class MockSource final : public Source
         changed();
     }
 
+    // What GET /api/v1/drives answers with the probe on: the internal SSD and the M.2 without a
+    // reading (the console gives none), a USB SSD with its temperature, a stick that reports none
+    static std::string demo_drives_json()
+    {
+        return R"({"ok":true,"enabled":true,"kind":"drive_telemetry","m2_present":true,"drives":[)"
+               R"({"device":"ssd0.user","da_index":-1,"kind":"internal_ssd","label":"Interne SSD","mount":"/user",)"
+               R"("total_bytes":842000000000,"used_bytes":82000000000,"free_bytes":760000000000,"temp_valid":false,)"
+               R"("temp_sensor":"not_exposed","temp_note":"Interne SSD: kein direkter Temperatursensor in diesem Kontext exponiert."},)"
+               R"({"device":"/dev/ssd1.user","da_index":-1,"kind":"m2_expansion","label":"M.2-Erweiterung 2","mount":"/mnt/ext1",)"
+               R"("total_bytes":512089718784,"used_bytes":1917976576,"free_bytes":510171742208,"temp_valid":false,)"
+               R"("temp_sensor":"not_readable","temp_note":"M.2-Erweiterung: Die Temperatur der SSD ist nicht lesbar. SoC-Kanal 2, früher dafür angezeigt, misst den Hauptchip."},)"
+               R"({"device":"/dev/da1s1","da_index":1,"kind":"block_da","label":"usb0","mount":"/mnt/usb0",)"
+               R"("total_bytes":512075235328,"used_bytes":408195497984,"free_bytes":103879737344,"temp_valid":true,"temp_c":45,)"
+               R"("temp_sensor":"ata_smart","temp_note":"Vom Laufwerk selbst gemeldet."},)"
+               R"({"device":"/dev/da2s1","da_index":2,"kind":"block_da","label":"usb1","mount":"/mnt/usb1",)"
+               R"("total_bytes":62908268544,"used_bytes":9898819584,"free_bytes":53009448960,"temp_valid":false,)"
+               R"("temp_sensor":"not_reported","temp_note":"Dieses Laufwerk meldet keine Temperatur (viele USB-Gehäuse tun das nicht)."}],)"
+               R"("count":4,"raw_da_count":2,"temp_capable_count":1})";
+    }
+
     // The raw config the System page reads (probe mask, ShadowMountPlus version and its automatic
     // fakelib update)
     std::string system_config_json() const
     {
-        return std::string(
-                   R"({"probe_mask":13,"probe_revert_in_s":0,"probe_revert_mask":0,"smp_version":")") +
+        return std::string(std::string(R"({"probe_mask":)") + (demo_drives_ ? "29" : "13") +
+                           R"(,"probe_revert_in_s":0,"probe_revert_mask":0,"smp_version":")") +
                data_.config.smp_version + R"(","smp_update_emulators":)" +
                (smp_update_off_ ? "false" : "true") + "}";
     }
@@ -3144,6 +3196,14 @@ class MockSource final : public Source
         s.fan_pct = static_cast<float>(
             std::round(((playing ? 46.3 : 20.4) + 2.2 * std::sin(t * 0.09)) * 10.0) / 10.0);
         s.automatic = true;
+        s.oh_enabled = demo_overheat_ > 0 || data_.config.overheat_shutdown;
+        s.oh_state = demo_overheat_;
+        s.oh_rule = demo_overheat_ == 1 ? 2 : demo_overheat_ > 1 ? 1 : 0;
+        s.oh_left_s = demo_overheat_ == 1   ? 215
+                      : demo_overheat_ == 2 ? 8
+                      : demo_overheat_ == 3 ? 0
+                                            : -1;
+        s.oh_hot_c = demo_overheat_ == 1 ? 86 : demo_overheat_ > 1 ? 96 : -1;
     }
 
     // Two drives with a handful of packages: a PS5 game with its update and add-on, a PS4 game, a
@@ -3794,7 +3854,7 @@ class MockSource final : public Source
             R"({"ok":true,"host_test":false,"scepad":{"init":true,"open":true,"read_state":true,"get_handle":true,"set_lightbar":true,)"
             R"("reset_lightbar":true,"set_process_privilege":true},"hid":{"resolved":true,"dev_hid_present":true,)"
             R"("dev_bluetooth_hid_present":true,"hidcontrol_get_battery_state":true,"hidcontrol_init":true,"bluetoothhid_init":false}})";
-        d.drives = "";
+        d.drives = demo_drives_ ? demo_drives_json() : std::string();
         // a pattern of the QR code's shape: three finder squares and invented modules
         const int n = 29;
         std::string path;
@@ -4168,8 +4228,10 @@ class MockSource final : public Source
     std::string orig_check_id_, orig_check_dest_;
     float orig_check_at_ = 0.0f;
     std::vector<MockOrig> orig_items_; // newest first
-    bool serial_full_ = false;         // the System page shows the serial number whole
-    bool smp_update_off_ = false;      // "Ja" to the ShadowMountPlus question was given
+    int demo_overheat_ = 0;            // PS5CC_DEMO_OVERHEAT: 0 none
+    bool demo_drives_ = false;    // PS5CC_DEMO_DRIVES: the drive probe is on, with invented drives
+    bool serial_full_ = false;    // the System page shows the serial number whole
+    bool smp_update_off_ = false; // "Ja" to the ShadowMountPlus question was given
 };
 
 Source *g_source = nullptr;

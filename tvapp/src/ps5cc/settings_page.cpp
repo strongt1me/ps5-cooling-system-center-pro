@@ -41,6 +41,11 @@ enum Row
     kFanCap,
     kWarnFollows,
     kBgPause,
+    kOverheat,
+    kOhFastC,
+    kOhFastS,
+    kOhSlowC,
+    kOhSlowMin,
     kRuleSave,
     kRuleNone,
     kRuleBase = 100,    // + index of the kept game profile
@@ -181,6 +186,8 @@ class SettingsPage final : public Page
     {
         if (data.config.valid)
             config_ = data.config;
+        oh_last_rule_ = data.status.oh_last_rule;
+        oh_last_hot_c_ = data.status.oh_last_hot_c;
         // The game profiles change the form's rows: rebuilt only when they or the running game
         // change, and never over an edit not yet saved.
         if (data.config.valid && pending_.empty())
@@ -347,6 +354,11 @@ class SettingsPage final : public Page
             draw_game(canvas, card, *g);
             return;
         }
+        if (form_.focus_id() >= kOverheat && form_.focus_id() <= kOhSlowMin)
+        {
+            draw_overheat(canvas, card);
+            return;
+        }
         ui::text(list, fonts.semibold, "Lüfter-Selbsttest", card.x + 30.0f, card.y + 50.0f, 26.0f,
                  kInk);
         ui::text(list, fonts.semibold, verdict_text(test_), card.x + 30.0f, card.y + 100.0f, 30.0f,
@@ -506,6 +518,48 @@ class SettingsPage final : public Page
         game_info_.set_items(items);
     }
 
+    // The right card beside the protection's rows: whether it is on, what it does with the limits
+    // now set, and the last time it switched the console off. The sentences are the browser's.
+    void draw_overheat(ui::Canvas &canvas, const Rect &card) const
+    {
+        gfx::DrawList &list = canvas.list;
+        const ui::Fonts &fonts = canvas.fonts;
+        ui::text(list, fonts.semibold, "Übertemperaturschutz", card.x + 30.0f, card.y + 50.0f,
+                 26.0f, kInk);
+        const bool on = config_.overheat_shutdown;
+        ui::text(list, fonts.semibold, on ? "Eingeschaltet" : "Ausgeschaltet", card.x + 30.0f,
+                 card.y + 100.0f, 30.0f, on ? kWarning : kMuted);
+        const std::string note =
+            on ? "Ein. Schnell: ab " + std::to_string(config_.overheat_fast_c) + " °C für " +
+                     std::to_string(config_.overheat_fast_s) + " s. Langsam: ab " +
+                     std::to_string(config_.overheat_slow_c) + " °C für " +
+                     std::to_string(config_.overheat_slow_min) +
+                     " Min., wenn der Lüfter schon voll läuft."
+               : "Aus. Die App schaltet die Konsole nie von selbst aus.";
+        // the last shutdown is a sentence of its own, so that each one finds its translation
+        const std::string last =
+            oh_last_rule_ == 0
+                ? std::string()
+                : "Zuletzt hat der Schutz die Konsole ausgeschaltet: " +
+                      std::to_string(oh_last_hot_c_) + " °C (" +
+                      (oh_last_rule_ == 2 ? "langsame Regel" : "schnelle Regel") + ").";
+        float y = card.y + 150.0f;
+        int lines = 0;
+        for (const std::string *text : {&note, &last})
+        {
+            if (text->empty())
+                continue;
+            for (const std::string &line : fonts.regular.font->wrap(*text, 21.0f, card.w - 60.0f))
+            {
+                if (++lines > 10)
+                    break;
+                ui::text(list, fonts.regular, line, card.x + 30.0f, y, 21.0f, kMuted);
+                y += 30.0f;
+            }
+            y += 14.0f;
+        }
+    }
+
     void draw_game(ui::Canvas &canvas, const Rect &card, const CoolSuggestion &g) const
     {
         gfx::DrawList &list = canvas.list;
@@ -536,13 +590,16 @@ class SettingsPage final : public Page
     static std::string config_key(const Config &c)
     {
         char text[240];
-        std::snprintf(
-            text, sizeof(text), "%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
-            c.mode.c_str(), c.profile.c_str(), c.safety_temp_c, c.safety_min_c, c.safety_max_c,
-            c.night_enabled ? 1 : 0, c.night_start_min, c.night_end_min, c.night_target_c,
-            c.target_min_c, c.target_max_c, c.warning_cpu_c, c.warning_countdown_s,
-            c.lightbar_enabled ? 1 : 0, c.lightbar_warn_c, c.lightbar_hot_c, c.target_temp_c,
-            c.fan_cap_pct, c.warning_follows_target ? 1 : 0, c.bg_pause ? 1 : 0);
+        std::snprintf(text, sizeof(text),
+                      "%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
+                      c.mode.c_str(), c.profile.c_str(), c.safety_temp_c, c.safety_min_c,
+                      c.safety_max_c, c.night_enabled ? 1 : 0, c.night_start_min, c.night_end_min,
+                      c.night_target_c, c.target_min_c, c.target_max_c, c.warning_cpu_c,
+                      c.warning_countdown_s, c.lightbar_enabled ? 1 : 0, c.lightbar_warn_c,
+                      c.lightbar_hot_c, c.target_temp_c, c.fan_cap_pct,
+                      c.warning_follows_target ? 1 : 0, c.bg_pause ? 1 : 0,
+                      c.overheat_shutdown ? 1 : 0, c.overheat_fast_c, c.overheat_fast_s,
+                      c.overheat_slow_c, c.overheat_slow_min);
         return text;
     }
 
@@ -656,6 +713,25 @@ class SettingsPage final : public Page
             kNightTarget, "Nachtziel", static_cast<float>(c.night_target_c),
             static_cast<float>(c.target_min_c), static_cast<float>(c.target_max_c), 1.0f);
         night.unit = " °C";
+        form_.add_header("ÜBERTEMPERATURSCHUTZ");
+        form_.add_toggle(kOverheat, "Konsole bei Übertemperatur ausschalten", c.overheat_shutdown)
+            .description = "Aus ab Werk. An: Bleibt die Konsole zu heiß, schaltet die App sie aus, "
+                           "auch wenn der Lüfter nicht mehr hilft.";
+        ui::FormRow &fast_c = form_.add_slider(
+            kOhFastC, "Schnell: ab", static_cast<float>(c.overheat_fast_c), 90.0f, 100.0f, 1.0f);
+        fast_c.unit = " °C";
+        ui::FormRow &fast_s = form_.add_slider(
+            kOhFastS, "… für", static_cast<float>(c.overheat_fast_s), 10.0f, 60.0f, 5.0f);
+        fast_s.unit = " s";
+        fast_s.description = "So lange muss der heißeste Sensor mindestens so heiß sein.";
+        ui::FormRow &slow_c = form_.add_slider(
+            kOhSlowC, "Langsam: ab", static_cast<float>(c.overheat_slow_c), 80.0f, 90.0f, 1.0f);
+        slow_c.unit = " °C";
+        ui::FormRow &slow_min = form_.add_slider(
+            kOhSlowMin, "… für", static_cast<float>(c.overheat_slow_min), 1.0f, 30.0f, 1.0f);
+        slow_min.unit = " min";
+        slow_min.description = "Zählt nur, solange der Lüfter schon voll läuft.";
+        overheat_rows(c.overheat_shutdown);
         form_.add_header("LÜFTER-SELBSTTEST");
         form_.add_action(kSelfTest, "Selbsttest starten").description =
             "Senkt die Schwelle für höchstens 30 s und misst, ob der Lüfter schneller wird.";
@@ -676,6 +752,12 @@ class SettingsPage final : public Page
         form_.set_toggle(kWarnFollows, c.warning_follows_target);
         form_.set_toggle(kBgPause, c.bg_pause);
         form_.set_toggle(kNight, c.night_enabled);
+        form_.set_toggle(kOverheat, c.overheat_shutdown);
+        form_.set_slider(kOhFastC, static_cast<float>(c.overheat_fast_c));
+        form_.set_slider(kOhFastS, static_cast<float>(c.overheat_fast_s));
+        form_.set_slider(kOhSlowC, static_cast<float>(c.overheat_slow_c));
+        form_.set_slider(kOhSlowMin, static_cast<float>(c.overheat_slow_min));
+        overheat_rows(c.overheat_shutdown);
         form_.set_slider(kNightStart, static_cast<float>(c.night_start_min));
         form_.set_slider(kNightEnd, static_cast<float>(c.night_end_min));
         if (ui::FormRow *row = form_.row(kNightTarget))
@@ -693,6 +775,15 @@ class SettingsPage final : public Page
             row->text = std::to_string(c.target_temp_c) + " °C · " + profile_word(c.profile);
         night_rows(c.night_enabled);
         light_rows(c.lightbar_enabled);
+    }
+
+    // The four limits are only for a person who switched the protection on.
+    void overheat_rows(bool on)
+    {
+        form_.set_disabled(kOhFastC, !on);
+        form_.set_disabled(kOhFastS, !on);
+        form_.set_disabled(kOhSlowC, !on);
+        form_.set_disabled(kOhSlowMin, !on);
     }
 
     void light_rows(bool on)
@@ -748,6 +839,22 @@ class SettingsPage final : public Page
             break;
         case kBgPause:
             pending_["bg_pause"] = form_.toggle_value(kBgPause) ? "1" : "0";
+            break;
+        case kOverheat:
+            pending_["overheat_shutdown"] = form_.toggle_value(kOverheat) ? "1" : "0";
+            overheat_rows(form_.toggle_value(kOverheat));
+            break;
+        case kOhFastC:
+            pending_["overheat_fast_c"] = number(kOhFastC);
+            break;
+        case kOhFastS:
+            pending_["overheat_fast_s"] = number(kOhFastS);
+            break;
+        case kOhSlowC:
+            pending_["overheat_slow_c"] = number(kOhSlowC);
+            break;
+        case kOhSlowMin:
+            pending_["overheat_slow_min"] = number(kOhSlowMin);
             break;
         case kWarnCountdown:
             pending_["warning_countdown_s"] = number(kWarnCountdown);
@@ -844,6 +951,8 @@ class SettingsPage final : public Page
     ui::DetailList game_info_; // the right card while a suggestion or a kept profile is focused
     std::string game_key_;
     std::string game_note_; // the sentence under it
+    int oh_last_rule_ = 0;  // the protection's last shutdown (0 = never), for its card
+    int oh_last_hot_c_ = -1;
     std::string active_rule_;
     bool rules_loaded_ = false;
     std::string test_key_;

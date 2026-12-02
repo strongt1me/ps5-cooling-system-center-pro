@@ -592,6 +592,13 @@ class Ps5cc final : public app::Concept
         link_dialog_.style.dismissable = false;
         link_dialog_.style.frosted = false;
         link_dialog_.style.scrim = 0.85f;
+        // The over-temperature protection's countdown: stays on top of every page while it counts
+        // (it is not answered: the console either cools down or is switched off).
+        oh_banner_.style.theme = ps5cc::solid_theme(theme_);
+        oh_banner_.style.dismissable = false;
+        oh_banner_.style.look = ui::BannerLook::filled;
+        oh_banner_.style.body_lines = 2;
+        oh_banner_.set_bounds({kMargin, 70.0f, 1824.0f - kMargin, 0.0f});
         toasts_.style.theme = ps5cc::solid_theme(theme_);
         toasts_.style.width = 560.0f;
         toasts_.style.anchor = ui::ToastAnchor::bottom_right;
@@ -772,6 +779,8 @@ class Ps5cc final : public app::Concept
         menu_.update(dt);
         language_menu_.update(dt);
         link_dialog_.update(dt);
+        update_overheat(feedback);
+        oh_banner_.update(dt);
         toasts_.update(dt, feedback);
         loader_.update(dt);
         for (ui::Chip &chip : chips_)
@@ -823,6 +832,8 @@ class Ps5cc final : public app::Concept
         tools_.draw_overlay(top);
         extras_.draw_overlay(top);
         history_ask_.draw(top);
+        if (oh_banner_.visible())
+            oh_banner_.draw(top);
         menu_.draw(top);
         language_menu_.draw(top);
         toasts_.draw(top);
@@ -868,6 +879,18 @@ class Ps5cc final : public app::Concept
             {0.8f, 0, Direction::none, "einstellungen-wirkung"},
             {0.2f, 0, Direction::down},
             {0.8f, 0, Direction::none, "einstellungen-wirkung-gemessen"},
+            // the over-temperature protection (02.12.2026): off from the factory, then switched on
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.8f, 0, Direction::none, "einstellungen-uebertemperatur"},
+            {0.3f, action_bit(Action::confirm)},
+            {0.9f, 0, Direction::none, "einstellungen-uebertemperatur-an"},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
@@ -1800,6 +1823,30 @@ class Ps5cc final : public app::Concept
             {0.15f, 0, Direction::down},
             {0.15f, 0, Direction::down},
             {0.8f, 0, Direction::none, "system-experte-grafik"},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.8f, 0, Direction::none, "system-experte-laufwerke"},
             {0.5f, action_bit(Action::page_next)},
             {0.5f, action_bit(Action::page_next)},
             {1.0f, 0, Direction::none, "protokoll"},
@@ -2359,6 +2406,42 @@ class Ps5cc final : public app::Concept
         chips_[2].style.dot = s.guard != 0 ? ui::Status::danger : ui::Status::success;
         chips_[3].label = s.night ? "Nachtmodus aktiv" : "Nachtmodus aus";
         chips_[3].style.dot = s.night ? ui::Status::accent : ui::Status::neutral;
+    }
+
+    // The countdown banner of the over-temperature protection (control.overheat): from the first
+    // second it counts, red for the last ten. The texts are the browser's, so both read the same
+    // dictionary.
+    void update_overheat(app::Feedback &feedback)
+    {
+        const ps5cc::Status &s = data_.status;
+        const int state = s.valid && s.oh_enabled ? std::clamp(s.oh_state, 0, 3) : 0;
+        if (state >= 1)
+        {
+            const int left = std::max(0, s.oh_left_s);
+            const std::string hot = std::to_string(s.oh_hot_c);
+            oh_banner_.style.kind = state >= 2 ? ui::StatusKind::danger : ui::StatusKind::warning;
+            // the red one has no icon: the circle with a cross of "danger" reads as a close button
+            oh_banner_.style.icon_size = state >= 2 ? 0.0f : 40.0f;
+            oh_banner_.title = "Übertemperaturschutz";
+            if (state >= 3)
+                oh_banner_.body = "Die Konsole wird jetzt ausgeschaltet.";
+            else if (state == 2)
+                oh_banner_.body = "Die Konsole wird in " + std::to_string(left) +
+                                  " s ausgeschaltet (heißester Sensor " + hot + " °C).";
+            else if (left < 60)
+                oh_banner_.body = "Zu heiß: " + hot + " °C. Ohne Abkühlung wird die Konsole in " +
+                                  std::to_string(left) + " s ausgeschaltet.";
+            else
+                oh_banner_.body = "Zu heiß: " + hot + " °C. Ohne Abkühlung wird die Konsole in " +
+                                  std::to_string((left + 59) / 60) + " Min. ausgeschaltet.";
+        }
+        if ((state >= 1) != oh_banner_.is_shown())
+        {
+            if (state >= 1)
+                oh_banner_.show(feedback);
+            else
+                oh_banner_.hide(feedback);
+        }
     }
 
     std::string fan_text() const
@@ -3366,6 +3449,7 @@ class Ps5cc final : public app::Concept
     float leave_in_ = 0.0f; // seconds until the app ends itself for a booked launch
     ui::Dialog link_dialog_;
     ui::ToastStack toasts_;
+    ui::Banner oh_banner_; // the over-temperature countdown
     ui::LoadingScreen loader_;
     ps5cc::GameTools tools_;
     ps5cc::GameExtras extras_;

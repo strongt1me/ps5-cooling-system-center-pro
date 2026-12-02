@@ -236,6 +236,31 @@ typedef enum {
 #define PS5TM_SAFETY_MIN_C   72
 #define PS5TM_SAFETY_MAX_C   95    /* target 91 + 4 */
 
+/* The over-temperature shutdown (overheat_shutdown, fanguard.c, 02.12.2026). Off from the factory: the person switches it on.
+ * Two rules, each with its own temperature and time:
+ *   fast - the hottest sensor stays at or above overheat_fast_c for overheat_fast_s seconds (a fan that is dead or blocked);
+ *   slow - the hottest sensor stays at or above overheat_slow_c for overheat_slow_min minutes although the fan already runs
+ *          at full speed (a cooling that cannot keep up: dust, dead paste, a closed cabinet).
+ * The ranges are the person's own choices (fast up to 100 °C, slow up to 90 °C, as asked); the lower bounds can be moved
+ * for a test build, which has to reach them on a console that idles at 40 °C. */
+#ifndef PS5TM_OVERHEAT_FAST_MIN_C
+#define PS5TM_OVERHEAT_FAST_MIN_C   90
+#endif
+#define PS5TM_OVERHEAT_FAST_MAX_C  100
+#define PS5TM_OVERHEAT_FAST_DEF_C   95
+#define PS5TM_OVERHEAT_FAST_MIN_S   10   /* not below the warning time: the person always has the last seconds */
+#define PS5TM_OVERHEAT_FAST_MAX_S   60
+#define PS5TM_OVERHEAT_FAST_DEF_S   15
+#ifndef PS5TM_OVERHEAT_SLOW_MIN_C
+#define PS5TM_OVERHEAT_SLOW_MIN_C   80
+#endif
+#define PS5TM_OVERHEAT_SLOW_MAX_C   90
+#define PS5TM_OVERHEAT_SLOW_DEF_C   85
+#define PS5TM_OVERHEAT_SLOW_MIN_MIN  1
+#define PS5TM_OVERHEAT_SLOW_MAX_MIN 30
+#define PS5TM_OVERHEAT_SLOW_DEF_MIN  5
+#define PS5TM_OVERHEAT_WARN_S       10   /* the person is told this long before the console goes off */
+
 typedef struct {
   unsigned temperature_c;
   unsigned duty_pct;
@@ -302,6 +327,14 @@ typedef struct {
      limit (the default). It lowers comfort_ceiling() in fan.c and nothing else: from the safety limit on, and for the
      watchdog (fanguard.c), the limit does not apply. */
   unsigned        fan_cap_pct;
+
+  /* The over-temperature shutdown (02.12.2026): 0 = off (the default), 1 = on. Limits and meaning: see PS5TM_OVERHEAT_* above.
+     The fan loop hands these to the guard (ps5tm_fanguard_publish_overheat) once per pass; the guard never reads the config. */
+  unsigned        overheat_shutdown;
+  unsigned        overheat_fast_c;
+  unsigned        overheat_fast_s;
+  unsigned        overheat_slow_c;
+  unsigned        overheat_slow_min;
 
   /* 1 = the CPU warning limit follows the target: it is never lower than the target in force + 2 (the default:
      this is what the app always did in automatic mode; 0 = warning_cpu_c exactly as typed). The one
@@ -1861,6 +1894,17 @@ void          ps5tm_drive_leave(int token);
 int           ps5tm_drive_wait_idle(const char *mount, int ms);
 void          ps5tm_drive_counts(int *per_slot, int *any);              /* per_slot: 9 entries */
 
+/* The temperature of a USB drive through SCSI LOG SENSE page 0x0D (drivetemp.c, 02.12.2026), the method PS5Upload uses. On request only, through the drive gate,
+   remembered for a while, one command at a time. `mount` is /mnt/usbN or /mnt/ext0, `da` the number of its /dev/daN. The M.2 expansion is not asked. */
+enum { PS5TM_DT_OK = 0, PS5TM_DT_EJECT, PS5TM_DT_UNSUPPORTED, PS5TM_DT_FAILED, PS5TM_DT_PENDING };
+int           ps5tm_drivetemp_read(const char *mount, int da, int *temp_c, char *why, size_t why_n);
+/* The parsers, for the host test: LOG SENSE page 0x0D and SMART READ DATA (the temperature, -1 not that page, -2 the drive has none, -3 not plausible) and the sense
+   data (the key; (asc << 8) | ascq; -1 none). */
+int           ps5tm_drivetemp_parse_page(const uint8_t *buf, size_t n);
+int           ps5tm_drivetemp_parse_smart(const uint8_t *buf, size_t n);
+int           ps5tm_drivetemp_sense_key(const uint8_t *sense, size_t n);
+int           ps5tm_drivetemp_sense_asc(const uint8_t *sense, size_t n);
+
 /* Who has a file, folder or working directory open on a drive (driveholders.c, 21.11.2026; sysctl kern.proc.filedesc, read-only). Returns how many processes,
    -1 when the process table cannot be read (not known). */
 typedef struct {
@@ -2377,6 +2421,35 @@ int  ps5tm_fanguard_state(void);
 int  ps5tm_fanguard_holding(void);           /* 1: the guard owns the fan, the loop writes nothing */
 int  ps5tm_fanguard_held_c(void);            /* the threshold the guard holds (45: full cooling, 91: the console's own), 0 when it holds nothing */
 void ps5tm_fanguard_quiet(void);             /* the app ends: the guard writes nothing any more */
+
+/* The over-temperature shutdown (fanguard.c): the guard's own judgement, independent of the fan loop. The loop only hands over the
+   settings (the guard never takes the config lock); `shutdown` 0 resets everything. */
+void ps5tm_fanguard_publish_overheat(unsigned shutdown, unsigned fast_c, unsigned fast_s, unsigned slow_c, unsigned slow_min);
+#define PS5TM_OVERHEAT_IDLE      0   /* nothing counts */
+#define PS5TM_OVERHEAT_COUNTING  1   /* a rule's condition holds, the time is running */
+#define PS5TM_OVERHEAT_WARNING   2   /* the last PS5TM_OVERHEAT_WARN_S seconds: the person has been told */
+#define PS5TM_OVERHEAT_OFF       3   /* the console is being shut down */
+#define PS5TM_OVERHEAT_RULE_NONE 0
+#define PS5TM_OVERHEAT_RULE_FAST 1
+#define PS5TM_OVERHEAT_RULE_SLOW 2
+typedef struct {
+  int      enabled;       /* the setting as the guard has it */
+  int      state;         /* PS5TM_OVERHEAT_* */
+  int      rule;          /* PS5TM_OVERHEAT_RULE_* of the running count, else _NONE */
+  int      left_s;        /* seconds until the shutdown at the current count, -1 when nothing counts */
+  int      hot_c;         /* the hottest sensor at the last look, -1 unknown */
+  int      last_valid;    /* a shutdown by this protection happened before this start (overheat_last.json) */
+  int      last_rule;
+  int      last_hot_c;
+  int      last_fan_pct;
+  uint64_t last_at_ms;    /* wall clock of that shutdown, 0 when unknown */
+} ps5tm_overheat_t;
+void ps5tm_fanguard_overheat_get(ps5tm_overheat_t *out);
+
+/* The shutdown for an emergency (power.c): tries the shell lock for a short while and goes on without it, then asks for the power-off,
+   the other power-off call and, if neither is there, rest mode. Called from the guard's own thread only. Returns 0 on success. */
+int  ps5tm_power_off_emergency(void);
+void ps5tm_power_prepare(void);              /* resolves the power calls now, so that the emergency path does not have to */
 
 
 /* ------------------------------------------------------------------ tile */

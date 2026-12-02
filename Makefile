@@ -105,6 +105,7 @@ SRCS += src/klogfiles.c
 SRCS += src/backdrops.c
 SRCS += src/usbeject.c
 SRCS += src/drivegate.c
+SRCS += src/drivetemp.c
 SRCS += src/driveholders.c
 SRCS += src/ejectmark.c
 SRCS += src/instlock.c

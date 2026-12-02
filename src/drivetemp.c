@@ -1,0 +1,409 @@
+/* PS5 Cooling & System Center - Pro: the temperature of a USB drive (02.12.2026).
+ *
+ * The first method is the one PS5Upload uses for its drive panel (ps5upload payload/src/drive_sensors.c, which in turn follows elf-arsenal's drive_sensors.c; both
+ * are GPL-3.0-or-later, credited in THIRD_PARTY_NOTICES.md; this file is written anew, only the method and the command are theirs): the SCSI command LOG SENSE, page 0x0D (Temperature), goes to the drive through the
+ * CAM pass-through (ioctl CAMIOCOMMAND). A drive or USB bridge that knows the page answers with one byte, the temperature in degrees. Many bridges do not know
+ * it and answer ILLEGAL REQUEST; the two USB drives of the Slim (FW 12.00) did (02.12.2026). For those the second method is the one smartctl calls "-d sat": the
+ * ATA command SMART READ DATA wrapped in an ATA PASS-THROUGH (16) command, which most USB-to-SATA bridges pass on; the temperature is attribute 194 (or 190, 231).
+ * Both are reads that change nothing on the drive. A drive that answers neither "does not report one", which is a result and no error.
+ *
+ * Where PS5Upload sends the command to /dev/daN itself, this firmware answers ENOTTY there. The way that runs (and that disc.c takes for the optical drive):
+ * /dev/xpt0 names the pass-through device of da<N> (pass<M>), and the command goes to that.
+ *
+ * What differs from PS5Upload is how carefully the drive is touched. A forced unmount of a USB drive (the eject) has brought a console down while a reader was
+ * still on the drive (drivegate.c), so this reader
+ *   - goes through the drive gate: it is counted while the commands are under way, an eject waits for it (the commands' own limits are shorter than the eject's
+ *     wait), and a drive that is being ejected, or settles, is not asked at all;
+ *   - asks on request only (the route /api/v1/drives, which the pages poll only while they are open and only while the drive telemetry is switched on),
+ *     never from a thread of its own;
+ *   - remembers the answer for a while (a reading for 20 s, "does not report one" for half an hour, a failure for one minute), so that two pages and a fast
+ *     poll are one set of commands on the drive;
+ *   - sends one command at a time (a second asker gets the remembered value or "under way").
+ * The M.2 expansion is not asked: the temperature PS5Upload shows for it is SoC channel 2, and a load test on a console (82.6 GB written, 27.09. and
+ * 02.12.2026) showed that channel follows the chip, not the drive (platform.c). Its device is /dev/ssd1.user, the console's own storage driver, not CAM. */
+#include "ps5tm.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#ifndef PS5TM_HOST_TEST
+#include <sys/ioctl.h>
+#include <cam/cam.h>
+#include <cam/cam_ccb.h>
+#include <cam/scsi/scsi_all.h>
+#include <cam/scsi/scsi_message.h>
+#include <cam/scsi/scsi_pass.h>
+#endif
+
+#define LOG_PAGE_TEMP      0x0D
+#define LOG_BUF_LEN        64
+#define SMART_BUF_LEN      512
+#define CAM_TIMEOUT_MS     2500       /* each command; shorter than the eject's wait for readers (usbeject.c: 4000 ms) */
+#define TTL_OK_MS          20000u
+#define TTL_UNSUPPORTED_MS 1800000u
+#define TTL_FAILED_MS      60000u
+#define SLOTS              9          /* usb0..usb7, ext0 (drivegate.c) */
+#define WHY_LEN            112
+#define DT_AUTO            0          /* the methods: not known yet (LOG SENSE first, then SAT), */
+#define DT_LOGSENSE        1          /* LOG SENSE page 0x0D answered last time, */
+#define DT_SAT             2          /* ATA SMART through ATA PASS-THROUGH (16) answered last time */
+
+/* The page LOG SENSE 0x0D returns: [0] page code, [2..3] length of what follows, then the parameter 0x0000: [4..5] code, [6] control, [7] length (2),
+   [8] reserved, [9] the temperature in degrees Celsius, 0xFF when the drive has none. */
+int
+ps5tm_drivetemp_parse_page(const uint8_t *buf, size_t n) {
+  if(!buf || n < 10) return -1;
+  if((buf[0] & 0x3F) != LOG_PAGE_TEMP) return -1;
+  unsigned plen = ((unsigned)buf[2] << 8) | buf[3];
+  if(plen < 6 || plen + 4 > n) return -1;               /* the page must hold the whole first parameter, within what was returned */
+  if(buf[4] != 0 || buf[5] != 0 || buf[7] < 2) return -1;
+  if(buf[9] == 0xFF) return -2;                         /* the drive says it has no reading */
+  if(buf[9] == 0 || buf[9] > 120) return -3;            /* a bridge that answers with filler: not a temperature */
+  return buf[9];
+}
+
+/* SMART READ DATA (512 bytes): [0..1] revision, then 30 attributes of 12 bytes from byte 2 (id, flags (2), value, worst, raw (6), reserved), the last byte a
+   checksum that makes the sum of all 512 bytes 0. The temperature is attribute 194, else 190, else 231: the low byte of the raw value, in degrees Celsius.
+   Returns it; -1 not a SMART page (short, or the checksum does not hold); -2 no temperature attribute; -3 not plausible. */
+int
+ps5tm_drivetemp_parse_smart(const uint8_t *buf, size_t n) {
+  if(!buf || n < SMART_BUF_LEN) return -1;
+  unsigned sum = 0;
+  for(size_t i = 0; i < SMART_BUF_LEN; i++) sum += buf[i];
+  if((sum & 0xFF) != 0) return -1;
+  static const uint8_t ids[3] = {194, 190, 231};
+  int implausible = 0;
+  for(unsigned k = 0; k < 3; k++) {
+    for(unsigned a = 0; a < 30; a++) {
+      const uint8_t *e = buf + 2 + a * 12;
+      if(e[0] != ids[k]) continue;
+      if(e[5] == 0 || e[5] > 120) { implausible = 1; continue; }
+      return e[5];
+    }
+  }
+  return implausible ? -3 : -2;
+}
+
+/* The sense key of the sense data a failed command returned, -1 when there is none. Fixed format (0x70, 0x71): the key is in byte 2; descriptor format
+   (0x72, 0x73): in byte 1. */
+int
+ps5tm_drivetemp_sense_key(const uint8_t *sense, size_t n) {
+  if(!sense || n < 3) return -1;
+  uint8_t code = sense[0] & 0x7F;
+  if(code == 0x70 || code == 0x71) return sense[2] & 0x0F;
+  if(code == 0x72 || code == 0x73) return sense[1] & 0x0F;
+  return -1;
+}
+
+/* The additional sense code and qualifier, as (asc << 8) | ascq; -1 when the sense data holds none. Fixed format: bytes 12 and 13, present when the additional
+   length (byte 7) says so; descriptor format: bytes 2 and 3. */
+int
+ps5tm_drivetemp_sense_asc(const uint8_t *sense, size_t n) {
+  if(!sense || n < 4) return -1;
+  uint8_t code = sense[0] & 0x7F;
+  if(code == 0x72 || code == 0x73) return (sense[2] << 8) | sense[3];
+  if(code == 0x70 || code == 0x71) {
+    if(n < 14 || sense[7] < 5) return -1;
+    return (sense[12] << 8) | (sense[7] >= 6 ? sense[13] : 0);
+  }
+  return -1;
+}
+
+#ifdef PS5TM_HOST_TEST
+/* The host has no CAM: the test stands in for the commands (a hook) and covers the pages, the sense data, the memory and the refusals, not the ioctl. */
+int (*ps5tm_drivetemp_test_hook)(int da, int *temp);
+static int
+cam_read(int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
+  (void)why; (void)why_n; (void)prefer;
+  *used = DT_LOGSENSE;
+  return ps5tm_drivetemp_test_hook ? ps5tm_drivetemp_test_hook(da, temp) : PS5TM_DT_FAILED;
+}
+#else
+/* The PS5's headers say CAM_VERSION 0x19 and a CCB of 0x4E0 bytes (the same checks as in disc.c). */
+_Static_assert(sizeof(union ccb) == 0x4E0, "ccb size");
+_Static_assert(CAMIOCOMMAND == 0xC4E01902u, "CAMIOCOMMAND");
+_Static_assert(CAMGETPASSTHRU == 0xC4E01903u, "CAMGETPASSTHRU");
+
+/* One CCB for all of them, under g_rd (one command at a time): the union is large, and a thread of the web server has a small stack. */
+static union ccb g_ccb;
+
+/* Asks /dev/xpt0 (name, unit) or a pass device (name NULL) for the pass-through device and the bus, target and lun of a device, as disc.c does for cd0.
+   0 on success; -1 with errno or the list status set. */
+static int
+get_passthru(int fd, const char *name, uint32_t unit, char *out_name, size_t out_n, uint32_t *unit_out, uint32_t *path, uint32_t *target, uint32_t *lun,
+             int *errno_out, int *status_out) {
+  memset(&g_ccb, 0, sizeof(g_ccb));
+  g_ccb.cgdl.ccb_h.func_code = XPT_GDEVLIST;
+  if(name) {
+    unsigned i;
+    for(i = 0; name[i] && i < sizeof(g_ccb.cgdl.periph_name) - 1; i++) g_ccb.cgdl.periph_name[i] = name[i];
+    g_ccb.cgdl.periph_name[i] = 0;
+    g_ccb.cgdl.unit_number = unit;
+  }
+  int rc = ioctl(fd, CAMGETPASSTHRU, &g_ccb);
+  *errno_out = errno;
+  *status_out = (int)g_ccb.cgdl.status;
+  if(rc < 0 || g_ccb.cgdl.status == CAM_GDEVLIST_ERROR) return -1;
+  if(out_name && out_n) snprintf(out_name, out_n, "%s", g_ccb.cgdl.periph_name);
+  if(unit_out) *unit_out = g_ccb.cgdl.unit_number;
+  if(path) *path = g_ccb.cgdl.ccb_h.path_id;
+  if(target) *target = g_ccb.cgdl.ccb_h.target_id;
+  if(lun) *lun = g_ccb.cgdl.ccb_h.target_lun;
+  return 0;
+}
+
+/* One command to the drive that the pass device `fd` stands for. Returns 0 when it completed; 1 when the drive answered with an error (*sense is then
+   (key << 16) | (asc << 8) | ascq, key -1 when there was no sense data); -1 when the ioctl itself failed (*sense is errno). */
+static int
+scsi_cmd(int fd, uint32_t path, uint32_t target, uint32_t lun, const uint8_t *cdb, uint8_t cdb_len, uint8_t *buf, uint32_t buf_len, int *sense) {
+  memset(&g_ccb, 0, sizeof(g_ccb));
+  g_ccb.csio.ccb_h.retry_count = 1;
+  g_ccb.csio.ccb_h.func_code   = XPT_SCSI_IO;
+  g_ccb.csio.ccb_h.path_id     = path;
+  g_ccb.csio.ccb_h.target_id   = target;
+  g_ccb.csio.ccb_h.target_lun  = lun;
+  g_ccb.csio.ccb_h.flags       = CAM_DIR_IN;
+  g_ccb.csio.ccb_h.timeout     = CAM_TIMEOUT_MS;
+  g_ccb.csio.data_ptr          = buf;
+  g_ccb.csio.dxfer_len         = buf_len;
+  g_ccb.csio.sense_len         = SSD_FULL_SIZE;
+  g_ccb.csio.cdb_len           = cdb_len;
+  g_ccb.csio.tag_action        = MSG_SIMPLE_Q_TAG;
+  memcpy(g_ccb.csio.cdb_io.cdb_bytes, cdb, cdb_len);
+  int rc = ioctl(fd, CAMIOCOMMAND, &g_ccb);
+  if(rc < 0) { *sense = errno; return -1; }
+  if((g_ccb.ccb_h.status & CAM_STATUS_MASK) == CAM_REQ_CMP) return 0;
+  int key = -1, asc = 0;
+  if((g_ccb.ccb_h.status & CAM_STATUS_MASK) == CAM_SCSI_STATUS_ERROR && (g_ccb.ccb_h.status & CAM_AUTOSNS_VALID)) {
+    const uint8_t *sd = (const uint8_t *)&g_ccb.csio.sense_data;
+    key = ps5tm_drivetemp_sense_key(sd, sizeof(g_ccb.csio.sense_data));
+    asc = ps5tm_drivetemp_sense_asc(sd, sizeof(g_ccb.csio.sense_data));
+    if(asc < 0) asc = 0;
+  }
+  *sense = key < 0 ? -1 : ((key << 16) | asc);
+  return 1;
+}
+
+/* "key/asc/ascq" of a sense value from scsi_cmd, "-" when there was none. */
+static const char *
+sense_text(int sense, char *out, size_t n) {
+  if(sense < 0) snprintf(out, n, "-");
+  else snprintf(out, n, "%X/%02X/%02X", (sense >> 16) & 0x0F, (sense >> 8) & 0xFF, sense & 0xFF);
+  return out;
+}
+
+/* LOG SENSE page 0x0D, as PS5Upload does. 1: the temperature is in *temp; 0: the drive answered, but not with one (info says how); -1: the ioctl failed
+   (*err is errno). */
+static int
+try_log_sense(int fd, uint32_t path, uint32_t target, uint32_t lun, int *temp, char *info, size_t info_n, int *err) {
+  uint8_t buf[LOG_BUF_LEN];
+  uint8_t cdb[10];
+  int sense = 0;
+  memset(buf, 0, sizeof(buf));
+  memset(cdb, 0, sizeof(cdb));
+  cdb[0] = LOG_SENSE;                                   /* 0x4D */
+  cdb[2] = SLS_PAGE_CTRL_CUMULATIVE | LOG_PAGE_TEMP;    /* page 0x0D, cumulative values */
+  cdb[8] = LOG_BUF_LEN;                                 /* allocation length (low byte); the high byte, the parameter pointer and the control byte stay 0 */
+  int rc = scsi_cmd(fd, path, target, lun, cdb, sizeof(cdb), buf, LOG_BUF_LEN, &sense);
+  if(rc < 0) { *err = sense; return -1; }
+  if(rc == 0) {
+    int t = ps5tm_drivetemp_parse_page(buf, LOG_BUF_LEN);
+    if(t > 0) { *temp = t; return 1; }
+    snprintf(info, info_n, "page %d", t);
+  } else {
+    sense_text(sense, info, info_n);
+  }
+  return 0;
+}
+
+/* ATA SMART READ DATA through ATA PASS-THROUGH (16), what smartctl -d sat does: protocol PIO data-in, one sector from the device. Results as above. */
+static int
+try_sat(int fd, uint32_t path, uint32_t target, uint32_t lun, int *temp, char *info, size_t info_n, int *err) {
+  uint8_t buf[SMART_BUF_LEN];
+  uint8_t cdb[16];
+  int sense = 0;
+  memset(buf, 0, sizeof(buf));
+  memset(cdb, 0, sizeof(cdb));
+  cdb[0]  = 0x85;                                       /* ATA PASS-THROUGH (16) */
+  cdb[1]  = 4 << 1;                                     /* protocol: PIO data-in */
+  cdb[2]  = 0x0E;                                       /* t_dir = from device, byte_block = blocks, t_length = in the sector count */
+  cdb[4]  = 0xD0;                                       /* features: SMART READ DATA */
+  cdb[6]  = 1;                                          /* sector count */
+  cdb[10] = 0x4F;                                       /* LBA mid and high: the SMART signature */
+  cdb[12] = 0xC2;
+  cdb[14] = 0xB0;                                       /* command: SMART */
+  int rc = scsi_cmd(fd, path, target, lun, cdb, sizeof(cdb), buf, SMART_BUF_LEN, &sense);
+  if(rc < 0) { *err = sense; return -1; }
+  if(rc == 0) {
+    int t = ps5tm_drivetemp_parse_smart(buf, SMART_BUF_LEN);
+    if(t > 0) { *temp = t; return 1; }
+    snprintf(info, info_n, "smart %d", t);
+  } else {
+    sense_text(sense, info, info_n);
+  }
+  return 0;
+}
+
+/* The methods on the pass device that belongs to da<N>, the one that answered last time first (`prefer`: DT_*), so that a drive that does not know LOG SENSE is
+   not sent it again and again (the console writes five lines of kernel log for every refused command). *used is the method that gave the temperature. `why`:
+   the method's name for PS5TM_DT_OK, else where it stopped. */
+static int
+cam_read(int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
+  int xpt = open("/dev/xpt0", O_RDWR);
+  if(xpt < 0) {
+    snprintf(why, why_n, "open /dev/xpt0: errno %d", errno);
+    return PS5TM_DT_FAILED;
+  }
+  char pass_name[16];
+  uint32_t unit = 0, path = 0, target = 0, lun = 0;
+  int e = 0, gs = 0;
+  int rc = get_passthru(xpt, "da", (uint32_t)da, pass_name, sizeof(pass_name), &unit, NULL, NULL, NULL, &e, &gs);
+  close(xpt);
+  if(rc != 0) {
+    snprintf(why, why_n, "no pass device for da%d: errno %d, list status %d", da, e, gs);
+    return PS5TM_DT_FAILED;
+  }
+  char dev[40];
+  snprintf(dev, sizeof(dev), "/dev/%s%u", pass_name, unit);
+  int fd = open(dev, O_RDWR);
+  if(fd < 0) {
+    snprintf(why, why_n, "open %s: errno %d", dev, errno);
+    return PS5TM_DT_FAILED;
+  }
+  if(get_passthru(fd, NULL, 0, NULL, 0, NULL, &path, &target, &lun, &e, &gs) != 0) {
+    close(fd);
+    snprintf(why, why_n, "address of %s: errno %d, list status %d", dev, e, gs);
+    return PS5TM_DT_FAILED;
+  }
+
+  static const char *const names[3] = {"", "LOG SENSE", "SAT"};
+  int order[2] = {prefer == DT_SAT ? DT_SAT : DT_LOGSENSE, prefer == DT_SAT ? DT_LOGSENSE : DT_SAT};
+  char note[2][16] = {"", ""};
+  for(int i = 0; i < 2; i++) {
+    int m = order[i], t = 0, err = 0;
+    int r = m == DT_SAT ? try_sat(fd, path, target, lun, &t, note[i], sizeof(note[i]), &err)
+                        : try_log_sense(fd, path, target, lun, &t, note[i], sizeof(note[i]), &err);
+    if(r < 0) {
+      close(fd);
+      snprintf(why, why_n, "ioctl CAMIOCOMMAND on %s: errno %d", dev, err);
+      return PS5TM_DT_FAILED;
+    }
+    if(r > 0) {
+      close(fd);
+      *temp = t;
+      *used = m;
+      snprintf(why, why_n, "%s", m == DT_SAT ? "ata_smart" : "scsi_log_sense");
+      return PS5TM_DT_OK;
+    }
+  }
+
+  /* Neither: ask who the drive is (INQUIRY, 36 bytes), so that a report names the bridge. */
+  uint8_t buf[36], cdb[6];
+  int sense = 0;
+  memset(buf, 0, sizeof(buf));
+  memset(cdb, 0, sizeof(cdb));
+  cdb[0] = 0x12;
+  cdb[4] = sizeof(buf);
+  char id[28] = "";
+  if(scsi_cmd(fd, path, target, lun, cdb, sizeof(cdb), buf, sizeof(buf), &sense) == 0) {
+    char v[9], p[17];
+    memcpy(v, buf + 8, 8);  v[8] = 0;
+    memcpy(p, buf + 16, 16); p[16] = 0;
+    for(char *c = v; *c; c++) if((unsigned char)*c < 0x20 || (unsigned char)*c > 0x7E) *c = '?';
+    for(char *c = p; *c; c++) if((unsigned char)*c < 0x20 || (unsigned char)*c > 0x7E) *c = '?';
+    for(int i = 7; i >= 0 && v[i] == ' '; i--) v[i] = 0;
+    for(int i = 15; i >= 0 && p[i] == ' '; i--) p[i] = 0;
+    snprintf(id, sizeof(id), "%s %s", v, p);
+  }
+  close(fd);
+  snprintf(why, why_n, "%s: %s %s, %s %s", id[0] ? id : "?", names[order[0]], note[0], names[order[1]], note[1]);
+  return PS5TM_DT_UNSUPPORTED;
+}
+#endif
+
+static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;   /* the memory below */
+static pthread_mutex_t g_rd = PTHREAD_MUTEX_INITIALIZER;   /* one command at a time */
+static struct {
+  int      da;          /* the device the answer is for; -1 nothing yet */
+  int      state;       /* PS5TM_DT_OK, _UNSUPPORTED or _FAILED */
+  int      temp_c;
+  uint64_t at_ms;       /* ps5tm_mono_ms() of the answer */
+  int      method;      /* DT_*: the method that gave a temperature for this device last, kept when the answer expires */
+  char     why[WHY_LEN];/* the method that gave the temperature, or for a failure or "does not report" the step and the codes (shown next to the note, so a report says where it stopped) */
+} g_mem[SLOTS] = {
+  {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""},
+  {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""},
+};
+
+static unsigned
+ttl_of(int state) {
+  return state == PS5TM_DT_OK ? TTL_OK_MS : state == PS5TM_DT_UNSUPPORTED ? TTL_UNSUPPORTED_MS : TTL_FAILED_MS;
+}
+
+/* What the memory holds for this drive and device, when it is still good: 1 and the answer in state and temp, else 0. */
+static int
+recall(int slot, int da, int *state, int *temp, char *why, size_t why_n) {
+  int hit = 0;
+  pthread_mutex_lock(&g_mu);
+  if(g_mem[slot].da == da && g_mem[slot].at_ms && ps5tm_mono_ms() - g_mem[slot].at_ms < ttl_of(g_mem[slot].state)) {
+    *state = g_mem[slot].state;
+    *temp  = g_mem[slot].temp_c;
+    if(why && why_n) snprintf(why, why_n, "%s", g_mem[slot].why);
+    hit = 1;
+  }
+  pthread_mutex_unlock(&g_mu);
+  return hit;
+}
+
+/* The temperature of the drive mounted at `mount` (/mnt/usbN, /mnt/ext0) whose device is /dev/da<da>. Returns PS5TM_DT_OK (*temp_c set), _EJECT (an eject is
+   under way or has just been, or the last one did not come back: the drive was not touched), _UNSUPPORTED (it does not report one), _FAILED, or _PENDING (a
+   command for another drive is under way and nothing is remembered yet). `why` (may be NULL) gets the method for _OK ("scsi_log_sense" or "ata_smart"), else the
+   step and the codes of a failure or of "does not report". */
+int
+ps5tm_drivetemp_read(const char *mount, int da, int *temp_c, char *why, size_t why_n) {
+  if(why && why_n) why[0] = 0;
+  int slot = ps5tm_drive_slot(mount);
+  if(slot < 0 || da < 0 || da > 15) return PS5TM_DT_FAILED;
+  int st = 0, t = 0;
+  if(ps5tm_usbeject_settling(mount) || ps5tm_usbeject_blocked()) {
+    pthread_mutex_lock(&g_mu);
+    g_mem[slot].da = -1;                                 /* what was remembered belongs to a drive that is going: the next one is asked afresh */
+    g_mem[slot].method = DT_AUTO;
+    pthread_mutex_unlock(&g_mu);
+    return PS5TM_DT_EJECT;
+  }
+  if(recall(slot, da, &st, &t, why, why_n)) { if(temp_c) *temp_c = t; return st; }
+
+  if(pthread_mutex_trylock(&g_rd) != 0) return PS5TM_DT_PENDING;
+  int gate = ps5tm_drive_enter(mount);                   /* counted first, asked second: an eject sees this reader, or this reader sees the eject */
+  if(gate == 0) {
+    pthread_mutex_unlock(&g_rd);
+    return PS5TM_DT_EJECT;
+  }
+  pthread_mutex_lock(&g_mu);
+  int prefer = g_mem[slot].da == da ? g_mem[slot].method : DT_AUTO;     /* the method of this device, not of a drive that sat here before */
+  pthread_mutex_unlock(&g_mu);
+  char w[WHY_LEN] = "";
+  int used = DT_AUTO;
+  int rc = cam_read(da, prefer, &t, &used, w, sizeof(w));
+  ps5tm_drive_leave(gate);
+
+  pthread_mutex_lock(&g_mu);
+  if(g_mem[slot].da != da) g_mem[slot].method = DT_AUTO;
+  if(rc == PS5TM_DT_OK) g_mem[slot].method = used;
+  g_mem[slot].da     = da;
+  g_mem[slot].state  = rc;
+  g_mem[slot].temp_c = rc == PS5TM_DT_OK ? t : 0;
+  g_mem[slot].at_ms  = ps5tm_mono_ms();
+  snprintf(g_mem[slot].why, sizeof(g_mem[slot].why), "%s", w);
+  pthread_mutex_unlock(&g_mu);
+  pthread_mutex_unlock(&g_rd);
+  if(rc == PS5TM_DT_OK && temp_c) *temp_c = t;
+  if(why && why_n) snprintf(why, why_n, "%s", w);
+  return rc;
+}

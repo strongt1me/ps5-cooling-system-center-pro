@@ -115,6 +115,11 @@
       </header>
 
       <main>
+        <!-- Übertemperaturschutz (02.12.2026): sichtbar, solange er zählt oder die Konsole ausschaltet; Daten aus control.overheat -->
+        <div class="oh-banner is-hidden" id="oh-banner" role="alert" aria-live="assertive">
+          <b id="oh-banner-title">Übertemperaturschutz</b>
+          <span id="oh-banner-text"></span>
+        </div>
         <!-- Nur sichtbar, solange die Konsole nicht antwortet (body.offline) -->
         <div class="offline-note" role="status">
           <img src="/img/empty-offline.png" alt="">
@@ -1065,6 +1070,29 @@
             </div>
             <p class="note" id="night-note">wird gelesen …</p>
             <button class="btn" id="night-save" type="button">Nachtmodus speichern</button>
+          </article>
+
+          <!-- Übertemperaturschutz (02.12.2026): schaltet die Konsole aus, wenn sie zu heiß bleibt; fanguard.c, ab Werk aus -->
+          <article class="card" id="oh-card">
+            <div class="card-head"><div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-shield"/></svg></span><div class="ck-text"><h2>Übertemperaturschutz</h2>
+              <p class="sub">schaltet die Konsole aus, wenn sie zu heiß bleibt</p></div></div></div>
+            <label class="switch-row">
+              <span><b>Konsole bei Übertemperatur ausschalten</b><small>Ab Werk aus. Bleibt die Konsole trotz voller Kühlung zu heiß – etwa weil ein
+              Lüfter ausgefallen ist –, schaltet die App sie aus, bevor etwas Schaden nimmt. Zehn Sekunden vorher erscheint eine Meldung.</small></span>
+              <span class="switch"><input type="checkbox" id="oh-on"><i></i></span>
+            </label>
+            <div class="oh-grid">
+              <label><span>Schnell: ab (°C)</span><input type="number" id="oh-fast-c" min="90" max="100" step="1" value="95"></label>
+              <label><span>… für (Sekunden)</span><input type="number" id="oh-fast-s" min="10" max="60" step="1" value="15"></label>
+              <label><span>Langsam: ab (°C)</span><input type="number" id="oh-slow-c" min="80" max="90" step="1" value="85"></label>
+              <label><span>… für (Minuten)</span><input type="number" id="oh-slow-min" min="1" max="30" step="1" value="5"></label>
+            </div>
+            <p class="note" id="oh-note">wird gelesen …</p>
+            <p class="note" id="oh-last" hidden></p>
+            <p class="note">Schnell: Der heißeste Sensor bleibt so lange auf oder über dieser Temperatur – das passiert bei einem ausgefallenen oder
+              blockierten Lüfter. Langsam: Er bleibt so lange darüber, obwohl der Lüfter schon voll läuft – die Kühlung reicht nicht (Staub, eingebaut
+              ohne Luft). Sinkt die Temperatur vorher, beginnt die Zählung neu.</p>
+            <button class="btn" id="oh-save" type="button">Übertemperaturschutz speichern</button>
           </article>
 
           <!-- Lüfterkurve (16.11.2026): die Kurve der Automatik als Bild, mit der Temperatur von jetzt; dazu die Regelaufzeichnung -->

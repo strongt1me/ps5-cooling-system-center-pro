@@ -173,6 +173,7 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
 - Tyst, balanserat och kyligt läge, snabbval och egna regler per spel.
 - Från säkerhetstemperaturen (standard 78 °C) körs fläkten upp kraftigt; en separat fläktvakt ger tillbaka den till konsolen om regleringen hänger sig och håller full kylning vid överhettning. Utan appen reglerar konsolen sig själv.
 - Nattläge: ett tystare mål mellan två klockslag; tiden är den på den enhet där sidan är öppen.
+- Överhettningsskydd (av från fabrik, du slår på det): stänger av konsolen om den varmaste sensorn ligger kvar 15 sekunder på 95 °C eller 5 minuter på 85 °C medan fläkten redan går på full fart; båda gränserna är justerbara, en varning kommer tio sekunder innan.
 - Fläkttest med ett knapptryck och konsolens inlärda lägsta fläkthastighet (20 % i vila, 34 % i spel), som visas i diagnosen.
 
 **Spel**
@@ -324,7 +325,7 @@ Det här projektet står på axlarna av PS5-homebrew-gemenskapen. **Tack!** Ett 
 - **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later): [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), en vidareutveckling av ampr_emu som också läser zstd-paket (0.5.1 och 0.5.0 inbyggda, nyare på begäran); [Kraken Mount](https://github.com/quer3q/kraken-mount), programmet bakom fliken ”KrakenMount” (inbyggt, ändrat i några få byte för att köras bredvid ShadowMountPlus); [Dump Forge](https://github.com/quer3q/ps5-dump-forge), motorn för FPKG och för packning vid konvertering (inbyggt oförändrat). Appens zstd-paket och fejksignering följer deras format.
 - **BlackBearReloaded, ps5-homebrew-ui, ps5-opengl och ps5-native-app-boilerplate** (GPL-3.0): helskärmsappen bygger på ps5-homebrew-ui (från den bevarade kopian hos [JMUtechnologies](https://github.com/JMUtechnologies/ps5-homebrew-ui)), webbläsarrutan efter boilerplaten.
 - **[itsPLK](https://github.com/itsPLK), [ps5-pkg-manager](https://github.com/itsPLK/ps5-pkg-manager)** (GPL-3.0): paketens uppbyggnad och installationsförloppet (egen kod efter denna förebild).
-- **[phantomptr](https://github.com/phantomptr), [ps5upload](https://github.com/phantomptr/ps5upload)** (GPL-3.0): profilfunktionen och profilbildens format.
+- **[phantomptr](https://github.com/phantomptr), [ps5upload](https://github.com/phantomptr/ps5upload)** (GPL-3.0): profilfunktionen och profilbildens format; sättet att läsa temperaturen på en USB-enhet (SCSI LOG SENSE, sida 0x0D).
 - **[EchoStretch](https://github.com/EchoStretch) och slopmaster33, [ps5-app-dumper](https://github.com/EchoStretch/ps5-app-dumper)** 2.10 (GPL-3.0-or-later): grunden för dumpningen på fliken Skiva, övertagen och nyskriven för appen (med self pager av [idlesauce](https://github.com/idlesauce), SELF-strukturer efter Cryptogenics PS5-SELF-Decrypter).
 - **slopmaster33, webhb** (GPL-3.0): QR-kodare.
 - **[danthespal](https://github.com/danthespal), [MkPFS.CSharp](https://github.com/danthespal/MkPFS.CSharp)** (GPL-3.0): de fyra testade LZ4-profilerna (ASTRO BOT, EA Sports UFC 6, Insomniac-motorn, Unity-motorn), inbyggda oförändrade.

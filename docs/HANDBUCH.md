@@ -144,6 +144,30 @@ Protokoll `night_mode_on`/`night_mode_off`; im Status `control.night_active` und
   „Regelaufzeichnung herunterladen“ liefert sie als CSV, `POST /api/v1/fan/trace/save` legt sie als
   `regelaufzeichnung-<Datum>-<Zeit>.csv` im Datenordner ab. Wechsel von Profil oder Ziel stehen im Protokoll.
 
+### Übertemperaturschutz (Konsole ausschalten)
+
+Ab Werk **aus**. Eingeschaltet („Konsole bei Übertemperatur ausschalten“; Browser: Karte „Übertemperaturschutz“, Vollbild-App:
+Kühlung → Einstellungen) schaltet die App die Konsole aus, wenn die Kühlung versagt (ausgefallener oder blockierter Lüfter, zugestellte
+Lüftungsschlitze). Gezählt wird jede Sekunde mit dem heißesten Sensor (Prozessor oder Hauptchip; Werte über 130 °C gelten als ungültig):
+
+- **Schnell** (`overheat_fast_c` 90–100 °C, ab Werk 95, und `overheat_fast_s` 10–60 s, ab Werk 15): so lange auf oder über der Grenze.
+- **Langsam** (`overheat_slow_c` 80–90 °C, ab Werk 85, und `overheat_slow_min` 1–30 min, ab Werk 5): so lange auf oder über der Grenze,
+  **während der Lüfter schon mit mindestens 90 % läuft**. Läuft er nicht voll (hohes Ziel, leiser Lüfter), zählt die Regel nicht;
+  fällt der Lüfter 20 s unter 90 %, beginnt ihre Zählung neu.
+- **Spielraum:** Innerhalb von 2 °C unter der Grenze hält die Zählung an, darunter beginnt sie neu. Nach einer Pause der Konsole
+  (Ruhemodus) fängt sie ebenfalls neu an.
+- **Warnung:** Zehn Sekunden vor dem Ausschalten erscheinen eine Meldung auf dem Fernseher und ein roter Balken in der Oberfläche
+  (gelb, sobald die Zählung läuft); Protokoll `overheat_warning`. Kühlt die Konsole vorher ab, folgt `overheat_cleared` und eine Entwarnung.
+- **Ausschalten:** `ps5tm_power_off_emergency()` (`src/power.c`) wartet höchstens drei Sekunden auf die Sperre der Konsole und fährt
+  sie dann herunter (erst `sceSystemStateMgrTurnOff`, dann `sceSystemServiceRequestPowerOff`, zuletzt Ruhemodus); wird es abgelehnt,
+  versucht der Schutz es nach fünf Sekunden noch einmal. Vorher schreibt er `/data/PS5-Cooling-Center/overheat_last.json`
+  (`at_ms`, `rule`, `hot_c`, `fan_pct`); beim nächsten Start zeigt eine Meldung einmal, dass der Schutz die Konsole ausgeschaltet hat.
+- **Wo:** Die Zählung läuft im Lüfterwächter (`src/fanguard.c`), einem eigenen Faden, der nie auf die Sperre der Konsole wartet und
+  von der Lüfterschleife unabhängig ist (nur die Einstellungen kommen von dort). Sie ersetzt nicht den eigenen Schutz der Konsole.
+- **Status:** `control.overheat` (`enabled`, `state`, `rule`, `left_s`, `hot_c`, `last`); Einstellungen in `GET/PUT /api/v1/config`.
+- **Prüfung:** elf Läufe der Lüftersimulation (`test/sim`, Szenarien `OH_*`) und der Host-Test `test/configoverheat`. Das wirkliche
+  Ausschalten ist an einer Konsole noch nicht erprobt.
+
 ### Lüfter-Selbsttest und Lüfterdiagnose
 
 In der Expertenansicht zeigt die Karte **Lüfterdiagnose (Soll / Ist / Clamp)** effektives Ziel, aktive Spielregel,
@@ -1184,7 +1208,7 @@ ShadowMountPlus). „Ausführen“ startet sie Schritt für Schritt, „Anhalten
 - **Speicherplatz** mit **Auswerfen** für USB-Laufwerke (unten), **Kühlleistung über die Zeit**.
 - **Zusatzabfragen**, einzeln zuschaltbar: Spielerkennung (nötig für Spielzeit und Profile pro Spiel), Netzwerk und
   Bildschirm, Controller-Akku, Risikotelemetrie (Last aller 16 CPUs, Takt, Stromschienen über riskantere Pfade),
-  Laufwerksdetails und Bilder pro Sekunde; dazu die Voreinstellungen Sicher, Monitoring und Voll.
+  Laufwerkstelemetrie (Temperatur der USB-Laufwerke, siehe unten) und Bilder pro Sekunde; dazu die Voreinstellungen Sicher, Monitoring und Voll.
 - **Hintergründe der Vollbild-App** – nur, wenn die Seite aus der Vollbild-App heraus geöffnet wurde (Options → „Weboberfläche
   im Browser öffnen“); dort lädt man eigene Hintergrundbilder hoch.
 
@@ -1222,6 +1246,23 @@ manche Laufwerke meldet die Konsole nach einigen Sekunden von selbst wieder an.
   sie 30 s nach dem Ende. Findet sie die Datei beim Start, bleibt Auswerfen gesperrt, bis man es mit „Auswerfen wieder
   erlauben“ (System → Speicherplatz oder Seite Dateien) freigibt. Wer ganz sicher gehen will, schaltet die Konsole aus und zieht
   das Laufwerk erst dann ab.
+
+### Temperatur der Laufwerke
+
+Die Zusatzabfrage **Laufwerkstelemetrie** (System → Zusatzabfragen, ab Werk aus) fragt USB-Laufwerke nach ihrer eigenen
+Temperatur. Das Ergebnis steht auf der Karte „Laufwerkstelemetrie“ (Vollbild-App: System → Experte; Schnittstelle
+`GET /api/v1/drives`). Die Methode (SCSI LOG SENSE, Seite 0x0D) stammt von PS5Upload; die App versucht zusätzlich die
+SMART-Temperatur (ATA PASS-THROUGH), weil mehrere USB-Gehäuse LOG SENSE ablehnen. Beides läuft über die CAM-Schnittstelle der
+Konsole (`/dev/xpt0` → `/dev/passN`; auf `/dev/daN` selbst liefert die Firmware 12.00 einen Fehler).
+
+- **Mit Temperatur:** zum Beispiel „45 °C“, dazu steht, welcher Weg sie lieferte (`scsi_log_sense` oder `ata_smart`). An der Slim
+  (Firmware 12.00) erprobt: eine USB-SSD meldet sich über SMART, ein 62-GB-Stick meldet keine Temperatur.
+- **„Meldet keine Temperatur“:** viele USB-Gehäuse und Sticks tun das nicht. Die App fragt dann 30 Minuten lang nicht erneut
+  (jede abgewiesene Abfrage schreibt mehrere Zeilen ins Kernel-Log).
+- **M.2-Erweiterung (`/mnt/ext1`):** die Konsole gibt die Temperatur der SSD nicht frei („nicht lesbar“). SoC-Kanal 2, der bis
+  1.45.1 dafür angezeigt wurde, misst den Hauptchip.
+- **Sicherheit:** gefragt wird nur auf Anfrage (solange die Seite offen ist), immer nur ein Befehl auf einmal, nie während eines
+  Auswerfens (das Laufwerkstor lässt die Abfrage dann nicht durch), mit höchstens 2,5 s je Befehl; ein Messwert gilt 20 s.
 
 ### Firmware
 

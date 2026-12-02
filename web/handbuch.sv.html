@@ -203,6 +203,13 @@ Text skriver du med skärmtangentbordet (en egen sida har ä, ö, ü och ß). Va
 <li><b>Profiler per spel</b> ställer om mål och driftläge så snart ett visst spel körs: starta spelet, ställ in mål och driftläge, <b>Spara aktuell inställning</b>; <b>Ta bort</b> tar bort profilen. Upp till 16 spel; det krävs <b>Spelidentifiering</b> (System → Extra avsökningar, på från fabrik). En spelprofil går före nattläget. Helskärmsappen: Kylning → Inställningar → Spelprofiler.</li>
 <li><b>Förslag utifrån dina sessioner:</b> För varje session (bara i automatiskt läge) mäter appen hur länge konsolen låg 1 °C eller mer över målet och hur ofta fläkten hoppade minst 10 procentenheter. Från tre sessioner av ett spel på minst 10 minuter föreslår den en profil: <b>Sval</b> om spelet ligger 20 % av tiden eller mer över målet eller temperaturvarningen kom; <b>Tyst</b> om fläkten hoppar 20 gånger per timme eller oftare. <b>Verkställ</b> sparar förslaget som spelprofil, <b>Dölj</b> döljer det. För en sparad profil visas <b>effekten</b> (före → efter) efter två sessioner med den. Appen ändrar aldrig något själv. Helskärmsappen: Kylning → Inställningar → Spelprofiler (X-knappen verkställer, fyrkanten döljer).</li>
 </ul>
+<h3>Överhettningsskydd</h3>
+<p>Av från fabrik. Om du slår på det (”Stäng av konsolen vid överhettning”; webbläsare: kortet ”Överhettningsskydd”, helskärmsappen: Kylning → Inställningar) stänger appen av konsolen när kylningen sviker – till exempel för att en fläkt har gått sönder eller ventilationsöppningarna är blockerade. Två regler, båda justerbara:</p>
+<ul>
+<li><b>Snabb:</b> den varmaste sensorn (processorn eller huvudchippet) ligger kvar 15 sekunder på eller över 95 °C (justerbart 90–100 °C, 10–60 s).</li>
+<li><b>Långsam:</b> den ligger kvar 5 minuter på eller över 85 °C fast fläkten redan går på 90 % eller mer – kylningen räcker inte (justerbart 80–90 °C, 1–30 min). Så länge fläkten inte går på full fart räknas den långsamma regeln inte: den som väljer ett högt mål med en tyst fläkt drabbas inte.</li>
+</ul>
+<p>Sjunker temperaturen före dess under gränsen (med 2 °C marginal) börjar räkningen om. Från tio sekunder före avstängningen visas ett meddelande på tv:n och ett rött fält i appen; svalnar konsolen ändå kommer ett besked om att faran är över. Räkningen sker i fläktövervakaren, oberoende av fläktregleringen. Vid nästa start visar appen att skyddet stängde av konsolen (tid, temperatur, regel). Skyddet ersätter inte konsolens eget skydd: det slår till tidigare, och bara om det är påslaget.</p>
 <h3>Övre gräns, varning och nödgräns</h3>
 <ul>
 <li><b>Övre gräns för fläkthastigheten</b> (30 till 100 %, från fabrik 100 % = ingen gräns): vid normal drift går fläkten inte snabbare. Varje driftläge har redan sin egen gräns (Tyst 65 %, Balanserad 85 %, Sval 100 %); den övre gränsen kan bara sänka den. Över nödgränsen och i fläktövervakaren gäller den inte. En låg övre gräns betyder en varmare konsol.</li>
@@ -608,6 +615,13 @@ På NTFS skriver appens drivrutin, inte konsolen. Säkerhetskopiera viktiga data
 <p>Annars säger den vad som fortfarande pågår. Först väntar den tills inget av den längre läser från enheten, och skriver allt till enheten. Koppla ur först när ”… har matats ut och kan kopplas från” visas (efter två till sju sekunder). Vissa enheter anmäler konsolen därefter på nytt av sig själv.</p>
 <div class='warn'>
 Utmatningsknappen på ShadowMountPlus sida känner inte till den här appens jobb: under ett jobb ska du bara mata ut via den här appen. Har konsolen eller appen kraschat vid den senaste utmatningen förblir utmatning spärrad tills du tillåter den med ”Tillåt utmatning igen” (Lagringsutrymme eller filhanteraren). Säkrare är då: stäng av konsolen och koppla sedan ur.</div>
+<h3>Enheternas temperatur</h3>
+<p>Den extra avsökningen <b>Enhetstelemetri</b> (System → Extra avsökningar, avstängd från start) frågar USB-enheter efter deras egen temperatur; resultatet finns på kortet ”Enhetstelemetri” (helskärmsappen: System → Expert). Metoden (SCSI LOG SENSE) kommer från PS5Upload; appen försöker även med SMART, eftersom många hållare avvisar LOG SENSE. Den frågar bara medan sidan är öppen, aldrig under en utmatning, och ett värde gäller i 20 sekunder.</p>
+<ul>
+<li><b>Med temperatur:</b> till exempel ”45 °C” (provat på Slim med en USB-SSD).</li>
+<li><b>”Rapporterar ingen temperatur”:</b> många USB-hållare och minnen gör inte det; appen frågar då inte igen på 30 minuter.</li>
+<li><b>M.2-utbyggnad:</b> konsolen ger ingen åtkomst till SSD-enhetens temperatur. SoC-kanal 2, som tidigare visades för den, mäter huvudchippet; därför står det ”kan inte läsas”.</li>
+</ul>
 <h3>Logg</h3>
 <p><b>Logg</b> listar varje mätning, reglering och varje meddelande från appen (kan exporteras). <b>Kärnlogg direkt</b> visar konsolens logg medan den skapas – med filter, paus, spara, ladda ner och inspelning. Apploggen finns också i <code>/data/PS5-Cooling-Center/app.log</code> (från 1 MB blir den gamla filen <code>app.old.log</code>) och överlever därför en krasch: varje start börjar med <code>===== … gestartet =====</code>, ett normalt avslut skriver <code>===== … beendet: &lt;Grund&gt; =====</code>.</p>
 </section><section class='ch' id='credits'><div class='ch-head'><div class='ch-num'>19</div><h2>Medverkande</h2></div><p>Sidan tackar utvecklarna vars arbete finns i appen, och fler från communityn – med profilbild, namn och länkar (klickbara om webbläsaren har internet).</p>

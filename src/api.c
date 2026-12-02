@@ -381,6 +381,24 @@ handle_status(int fd) {
     cJSON_AddNumberToObject(c, "trend_c100",    snap.trend_c100);
     cJSON_AddBoolToObject  (c, "safety_active", snap.safety_active);
     cJSON_AddNumberToObject(c, "guard_state",   ps5tm_fanguard_state());   /* 0 idle, 1 over-temperature, 2 regulation silent */
+    {
+      /* The over-temperature shutdown (fanguard.c): its state for the banner, and the last shutdown it made. */
+      ps5tm_overheat_t oh;
+      ps5tm_fanguard_overheat_get(&oh);
+      cJSON *o = cJSON_AddObjectToObject(c, "overheat");
+      cJSON_AddBoolToObject  (o, "enabled",  oh.enabled != 0);
+      cJSON_AddNumberToObject(o, "state",    oh.state);     /* 0 idle, 1 counting, 2 warning (last seconds), 3 shutting down */
+      cJSON_AddNumberToObject(o, "rule",     oh.rule);      /* 0 none, 1 fast, 2 slow */
+      cJSON_AddNumberToObject(o, "left_s",   oh.left_s);    /* seconds until the shutdown, -1 when nothing counts */
+      cJSON_AddNumberToObject(o, "hot_c",    oh.hot_c);
+      if(oh.last_valid) {
+        cJSON *l = cJSON_AddObjectToObject(o, "last");
+        cJSON_AddNumberToObject(l, "rule",    oh.last_rule);
+        cJSON_AddNumberToObject(l, "hot_c",   oh.last_hot_c);
+        cJSON_AddNumberToObject(l, "fan_pct", oh.last_fan_pct);
+        cJSON_AddNumberToObject(l, "at_ms",   (double)oh.last_at_ms);
+      }
+    }
     cJSON_AddNumberToObject(c, "samples",       snap.samples);
     /* What the controller is really aiming at — a per-game rule may have
        replaced the configured target. */
@@ -1197,11 +1215,36 @@ handle_drives(int fd) {
     const char *sensor = "none";
     const char *note = "Für dieses Volume liegt keine direkte Laufwerkstemperatur vor.";
     int da = -1;
+    int temp_ok = 0, temp_c = 0;
+    char temp_why[112] = "";
     if(dev[0] && sscanf(dev, "/dev/da%d", &da) == 1) {
       raw_da++;
       kind = "block_da";
-      sensor = "fw_unavailable";
-      note = "Direkte SMART-Temperatur aus diesem Kontext auf dieser Firmware nicht verfügbar.";
+      /* The drive's own reading through SCSI LOG SENSE (drivetemp.c): on request, through the drive gate, remembered for a while. */
+      switch(ps5tm_drivetemp_read(mnt, da, &temp_c, temp_why, sizeof(temp_why))) {
+        case PS5TM_DT_OK:
+          temp_ok = 1;
+          sensor = !strcmp(temp_why, "ata_smart") ? "ata_smart" : "scsi_log_sense";      /* the method that gave it (drivetemp.c) */
+          note = "Vom Laufwerk selbst gemeldet.";
+          with_temp++;
+          break;
+        case PS5TM_DT_EJECT:
+          sensor = "eject";
+          note = "Das Laufwerk wird gerade ausgeworfen. Es wird nicht abgefragt.";
+          break;
+        case PS5TM_DT_UNSUPPORTED:
+          sensor = "not_reported";
+          note = "Dieses Laufwerk meldet keine Temperatur (viele USB-Gehäuse tun das nicht).";
+          break;
+        case PS5TM_DT_PENDING:
+          sensor = "pending";
+          note = "Die Temperatur wird gerade abgefragt.";
+          break;
+        default:
+          sensor = "failed";
+          note = "Die Abfrage der Temperatur ist fehlgeschlagen. Die App versucht es später noch einmal.";
+          break;
+      }
     } else if(!strcmp(mnt, "/user")) {
       kind = "internal_ssd";
       sensor = "not_exposed";
@@ -1209,10 +1252,11 @@ handle_drives(int fd) {
     } else if(!strcmp(mnt, "/mnt/ext1")) {
       kind = "m2_expansion";
       /* Until 1.45.1 SoC channel 2 stood in for this drive's temperature.
-         It sits on the chip (platform.c), so the drive has none. */
+         It sits on the chip (platform.c), so the drive has none. The console gives
+         no way to read the SSD itself (the SCSI route below is for USB drives). */
       if(info.m2_present) {
-        sensor = "not_exposed";
-        note = "M.2-Erweiterung: kein Temperatursensor bekannt. SoC-Kanal 2, "
+        sensor = "not_readable";
+        note = "M.2-Erweiterung: Die Temperatur der SSD ist nicht lesbar. SoC-Kanal 2, "
                "früher dafür angezeigt, misst den Hauptchip.";
       } else {
         sensor = "not_present";
@@ -1233,8 +1277,10 @@ handle_drives(int fd) {
     cJSON_AddNumberToObject(d, "total_bytes", (double)info.volumes[i].total_bytes);
     cJSON_AddNumberToObject(d, "used_bytes",  (double)info.volumes[i].used_bytes);
     cJSON_AddNumberToObject(d, "free_bytes",  (double)info.volumes[i].free_bytes);
-    cJSON_AddBoolToObject  (d, "temp_valid", 0);
+    cJSON_AddBoolToObject  (d, "temp_valid", temp_ok);
+    if(temp_ok) cJSON_AddNumberToObject(d, "temp_c", temp_c);
     cJSON_AddStringToObject(d, "temp_sensor", sensor);
+    if(temp_why[0] && !temp_ok) cJSON_AddStringToObject(d, "temp_detail", temp_why);   /* the step and the codes where a reading stopped: for a report */
     cJSON_AddStringToObject(d, "temp_note", note);
     cJSON_AddItemToArray(arr, d);
   }
@@ -3173,6 +3219,11 @@ handle_config_get(int fd) {
       "\"night_enabled\":%u,\"night_start_min\":%u,\"night_end_min\":%u,"
       "\"night_target_c\":%u,\"night_tz_offset_min\":%d,"
       "\"fan_cap_pct\":%u,\"fan_cap_min_pct\":%u,"
+      "\"overheat_shutdown\":%u,"
+      "\"overheat_fast_c\":%u,\"overheat_fast_min_c\":%u,\"overheat_fast_max_c\":%u,"
+      "\"overheat_fast_s\":%u,\"overheat_fast_min_s\":%u,\"overheat_fast_max_s\":%u,"
+      "\"overheat_slow_c\":%u,\"overheat_slow_min_c\":%u,\"overheat_slow_max_c\":%u,"
+      "\"overheat_slow_min\":%u,\"overheat_slow_min_min\":%u,\"overheat_slow_max_min\":%u,"
       "\"warning_follows_target\":%u,"
       "\"tv_language\":\"%s\","
       "\"smp_version\":\"%s\","
@@ -3204,6 +3255,11 @@ handle_config_get(int fd) {
       g_config.night_enabled, g_config.night_start_min, g_config.night_end_min,
       g_config.night_target_c, g_config.night_tz_offset_min,
       g_config.fan_cap_pct, PS5TM_FAN_CAP_MIN_PCT,
+      g_config.overheat_shutdown,
+      g_config.overheat_fast_c, PS5TM_OVERHEAT_FAST_MIN_C, PS5TM_OVERHEAT_FAST_MAX_C,
+      g_config.overheat_fast_s, PS5TM_OVERHEAT_FAST_MIN_S, PS5TM_OVERHEAT_FAST_MAX_S,
+      g_config.overheat_slow_c, PS5TM_OVERHEAT_SLOW_MIN_C, PS5TM_OVERHEAT_SLOW_MAX_C,
+      g_config.overheat_slow_min, PS5TM_OVERHEAT_SLOW_MIN_MIN, PS5TM_OVERHEAT_SLOW_MAX_MIN,
       g_config.warning_follows_target,
       g_config.tv_language,
       g_config.smp_version,
@@ -3350,6 +3406,16 @@ handle_config_put(int fd, const ps5tm_request_t *req) {
     next.night_tz_offset_min = ps5tm_num_i32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "fan_cap_pct")))
     next.fan_cap_pct = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "overheat_shutdown")))
+    next.overheat_shutdown = ps5tm_num_u32(it->valuedouble) ? 1u : 0u;
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "overheat_fast_c")))
+    next.overheat_fast_c = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "overheat_fast_s")))
+    next.overheat_fast_s = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "overheat_slow_c")))
+    next.overheat_slow_c = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "overheat_slow_min")))
+    next.overheat_slow_min = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "warning_follows_target")))
     next.warning_follows_target = ps5tm_num_u32(it->valuedouble);
   /* an unknown language falls back to "" (follow the console) in ps5tm_config_clamp */
@@ -3473,6 +3539,11 @@ handle_config_export(int fd) {
   cJSON_AddNumberToObject(cfg, "night_target_c", g_config.night_target_c);
   cJSON_AddNumberToObject(cfg, "night_tz_offset_min", g_config.night_tz_offset_min);
   cJSON_AddNumberToObject(cfg, "fan_cap_pct", g_config.fan_cap_pct);
+  cJSON_AddNumberToObject(cfg, "overheat_shutdown", g_config.overheat_shutdown);
+  cJSON_AddNumberToObject(cfg, "overheat_fast_c", g_config.overheat_fast_c);
+  cJSON_AddNumberToObject(cfg, "overheat_fast_s", g_config.overheat_fast_s);
+  cJSON_AddNumberToObject(cfg, "overheat_slow_c", g_config.overheat_slow_c);
+  cJSON_AddNumberToObject(cfg, "overheat_slow_min", g_config.overheat_slow_min);
   cJSON_AddNumberToObject(cfg, "warning_follows_target", g_config.warning_follows_target);
   cJSON_AddStringToObject(cfg, "tv_language", g_config.tv_language);
   cJSON_AddStringToObject(cfg, "smp_version", g_config.smp_version);
@@ -3599,6 +3670,16 @@ handle_config_import(int fd, const ps5tm_request_t *req) {
     next.night_tz_offset_min = ps5tm_num_i32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "fan_cap_pct")))
     next.fan_cap_pct = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "overheat_shutdown")))
+    next.overheat_shutdown = ps5tm_num_u32(it->valuedouble) ? 1u : 0u;
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "overheat_fast_c")))
+    next.overheat_fast_c = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "overheat_fast_s")))
+    next.overheat_fast_s = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "overheat_slow_c")))
+    next.overheat_slow_c = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "overheat_slow_min")))
+    next.overheat_slow_min = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "warning_follows_target")))
     next.warning_follows_target = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsString(it = cJSON_GetObjectItem(cfg, "tv_language")) && ps5tm_tv_language_ok(it->valuestring))

@@ -45,6 +45,17 @@ typedef struct {
   int    fan_full;           /* the firmware runs the fan at >= 95 % whatever */
   int    floor_idle, floor_game;   /* the console's own minimum speed (percent); 0 = the Pro's 20 / 34 */
   int    observe;            /* mode "Beobachten" without a fixed threshold: the app writes nothing, only the guard may */
+  /* over-temperature shutdown (02.12.2026) */
+  int    overheat;           /* the person switched the shutdown on */
+  int    oh_fast_c, oh_fast_s, oh_slow_c, oh_slow_min;   /* 0 = the defaults (95 C / 15 s, 85 C / 5 min) */
+  double g_scale;            /* from scale_at on the air path of the heatsink is this much of what it was: 0.1 = a blocked or dead fan (the duty reads high all the same); 0 = no change */
+  int    scale_at;
+  int    spike_at, spike_len, spike_c, spike_jit;   /* the processor sensor reads spike_c higher from spike_at for spike_len s (every other second spike_jit less) */
+  int    expect_off;         /* 1: the shutdown must be asked for, -1: it must not be, 0: no check */
+  int    off_lo, off_hi;     /* with expect_off 1: the second in which it is asked for lies in this range (0 = open) */
+  int    expect_rule;        /* with expect_off 1: PS5TM_OVERHEAT_RULE_* the shutdown is for (0 = no check) */
+  int    expect_warn;        /* 1: a warning must have gone out, -1: none, 0: no check */
+  int    expect_clear;       /* 1: a "cleared" must have gone out, -1: none, 0: no check */
 } scen_t;
 
 static scen_t S;
@@ -103,6 +114,29 @@ static const scen_t SCEN[] = {
   /* observe mode without a fixed threshold, a game that gets too hot at the console's own setting: the guard holds full cooling until it is cool enough,
      and the console must have its own threshold (91) back after that - until 26.11.2026 nobody wrote it back and the fan stayed at full cooling */
   { BASE("G_observe_hot", 66, 5), .dur = 900, .guard = 1, .observe = 1 },
+  /* over-temperature shutdown. The sensor noise is nearly off where the exact second matters. */
+  /* a dead fan in a game: the duty reads high, the air does not move; the die passes 95 C and stays there 15 s */
+  { BASE("OH_dead_fan", 66, 5), .dur = 1500, .scale_at = 120, .guard = 1, .overheat = 1, .g_scale = 0.1, .noise = 0.01, .expect_off = 1, .expect_rule = PS5TM_OVERHEAT_RULE_FAST, .expect_warn = 1 },
+  /* the same with the shutdown off (the factory setting): nothing happens */
+  { BASE("OH_dead_fan_off", 66, 5), .dur = 1500, .scale_at = 120, .guard = 1, .overheat = 0, .g_scale = 0.1, .noise = 0.01, .expect_off = -1, .expect_warn = -1 },
+  /* a cooling that is only too weak (dust): the die settles near 89 C with the fan at full; the slow rule fires after 5 minutes, not the fast one */
+  { BASE("OH_dusty", 66, 5), .dur = 2400, .scale_at = 120, .guard = 1, .overheat = 1, .g_scale = 0.45, .noise = 0.01, .expect_off = 1, .expect_rule = PS5TM_OVERHEAT_RULE_SLOW, .off_lo = 300, .expect_warn = 1 },
+  /* a person who chose a target of 91: the console runs at 88-91 with a quiet fan - that is not "cooling cannot keep up" */
+  { BASE("OH_target91", 91, 1), .dur = 2400, .guard = 1, .overheat = 1, .noise = 0.01, .expect_off = -1, .expect_warn = -1 },
+  /* an ordinary game at the default target */
+  { BASE("OH_normal", 66, 4), .t1 = 60, .dur = 1800, .guard = 1, .overheat = 1, .expect_off = -1, .expect_warn = -1 },
+  /* a short hot spell (8 s above the fast limit): the count runs, the warning goes out, the console cools, nothing is switched off */
+  { BASE("OH_spike_short", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .spike_at = 100, .spike_len = 8, .spike_c = 46, .expect_off = -1, .expect_warn = 1, .expect_clear = 1 },
+  /* a long one: off in the 15th second above the limit */
+  { BASE("OH_spike_long", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .spike_at = 100, .spike_len = 60, .spike_c = 46, .expect_off = 1, .expect_rule = PS5TM_OVERHEAT_RULE_FAST, .off_lo = 113, .off_hi = 117, .expect_warn = 1 },
+  /* garbage readings (above 130) are not temperatures */
+  { BASE("OH_spike_garbage", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .spike_at = 100, .spike_len = 60, .spike_c = 160, .expect_off = -1, .expect_warn = -1 },
+  /* a reading that jumps between 96 and 94 (limit 95, holds down to 93): the count only advances in the hot seconds, 15 of them take 30 s */
+  { BASE("OH_band_jitter", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .spike_at = 100, .spike_len = 120, .spike_c = 46, .spike_jit = 2, .expect_off = 1, .expect_rule = PS5TM_OVERHEAT_RULE_FAST, .off_lo = 128, .off_hi = 133 },
+  /* a reading that dips below the band (96 / 90) restarts the count each time: never off */
+  { BASE("OH_band_dips", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .spike_at = 100, .spike_len = 120, .spike_c = 46, .spike_jit = 6, .expect_off = -1 },
+  /* the limits set by hand: 90 C for 20 s */
+  { BASE("OH_hand_limits", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .oh_fast_c = 90, .oh_fast_s = 20, .spike_at = 100, .spike_len = 60, .spike_c = 41, .expect_off = 1, .expect_rule = PS5TM_OVERHEAT_RULE_FAST, .off_lo = 118, .off_hi = 122 },
 };
 
 /* --------------------------------------------------------------------- plant */
@@ -117,7 +151,8 @@ static double g_duty = 20;    /* actual fan duty, percent */
 static atomic_int g_thr = 91; /* threshold the firmware holds */
 static int g_in_game_prev = -1;
 
-static double G_of(double duty) { return 0.81 + 3.74 * duty / 100.0; }
+static double g_gscale = 1.0;
+static double G_of(double duty) { return (0.81 + 3.74 * duty / 100.0) * g_gscale; }
 
 static double
 power_at(int t) {
@@ -147,6 +182,7 @@ fw_duty(double t_cpu, int thr, int game) {
 
 static void
 plant_init(void) {
+  g_gscale = 1.0;
   double P = power_at(0);
   double d = in_game_at(0) ? (S.floor_game ? S.floor_game : 34) : (S.floor_idle ? S.floor_idle : 20);
   g_duty = d;
@@ -157,6 +193,7 @@ plant_init(void) {
 static void
 plant_step(int t) {
   int game = in_game_at(t);
+  g_gscale = (S.g_scale > 0 && t >= S.scale_at) ? S.g_scale : 1.0;
   if(g_in_game_prev >= 0 && game != g_in_game_prev) atomic_store(&g_thr, 91);   /* firmware reset */
   g_in_game_prev = game;
   double P = power_at(t);
@@ -174,6 +211,17 @@ plant_step(int t) {
 static int noisy(double v) {
   double n = ((double)rand() / RAND_MAX * 2 - 1) * S.noise;
   return (int)lround(v + n);
+}
+
+/* the processor sensor with the scenario's spike on it */
+static int
+spiked_cpu(double die, uint64_t ms) {
+  int c = noisy(die), t = (int)(ms / 1000);
+  if(S.spike_len && t >= S.spike_at && t < S.spike_at + S.spike_len) {
+    c += S.spike_c;
+    if(S.spike_jit && (t - S.spike_at) % 2) c -= S.spike_jit;
+  }
+  return c;
 }
 
 /* ------------------------------------------------------------------ lockstep */
@@ -232,6 +280,7 @@ static int  m_n = 0;
 static int  fan_writes_in_hold = 0, fan_writes = 0, guard_writes = 0;
 static int  ev_deadman = -1, ev_deadman_left = -1, ev_hot = -1, ev_hot_left = -1, ev_safety = -1;
 static int  hot_events = 0;
+static int  ev_off = -1, ev_off_rule = -1, ev_oh_warn = -1, ev_oh_clear = -1;
 static int  guard_thr_seen[256];
 
 static void
@@ -323,6 +372,7 @@ report(void) {
            ev_deadman, ev_deadman_left, ev_hot, hot_events, ev_hot_left, fan_writes_in_hold,
            guard_thr_seen[45] ? " 45" : "", guard_thr_seen[91] ? " 91" : "");
   if(ev_safety >= 0) printf(" safety_mode@%d", ev_safety);
+  if(S.overheat || S.expect_off) printf(" | overheat: warn@%d cleared@%d off@%d(rule %d)", ev_oh_warn, ev_oh_clear, ev_off, ev_off_rule);
   int observe_bad = 0;
   if(S.observe) {
     /* five seconds after the guard let go the console has its own threshold again */
@@ -331,6 +381,24 @@ report(void) {
     observe_bad = at < 0 || m_thr[at] != PS5TM_NEUTRAL_THRESHOLD_C;
   }
   printf("\n");
+  {
+    const char *bad = NULL;
+    if(S.expect_off == 1 && ev_off < 0) bad = "the shutdown was not asked for";
+    else if(S.expect_off == -1 && ev_off >= 0) bad = "the shutdown was asked for";
+    else if(S.expect_off == 1 && S.off_lo && ev_off < S.off_lo) bad = "the shutdown came too early";
+    else if(S.expect_off == 1 && S.off_hi && ev_off > S.off_hi) bad = "the shutdown came too late";
+    else if(S.expect_off == 1 && S.expect_rule && ev_off_rule != S.expect_rule) bad = "the shutdown is for the wrong rule";
+    else if(S.expect_warn == 1 && ev_oh_warn < 0) bad = "no warning went out";
+    else if(S.expect_warn == -1 && ev_oh_warn >= 0) bad = "a warning went out";
+    else if(S.expect_off == 1 && S.expect_warn == 1 && ev_oh_warn > ev_off) bad = "the warning came after the shutdown";
+    else if(S.expect_clear == 1 && ev_oh_clear < 0) bad = "no 'cleared' went out";
+    else if(S.expect_clear == -1 && ev_oh_clear >= 0) bad = "a 'cleared' went out";
+    if(bad) {
+      fprintf(stderr, "%s: %s\n", S.name, bad);
+      fflush(stdout);
+      _exit(1);
+    }
+  }
   if(observe_bad) {
     fprintf(stderr, "%s: the console did not get its threshold back after the guard let go\n", S.name);
     fflush(stdout);
@@ -356,6 +424,8 @@ ps5tm_log(const char *level, const char *code, const char *fmt, ...) {
   if(!strcmp(code, "fanguard_hot")) { if(ev_hot < 0) ev_hot = t; hot_events++; }
   if(!strcmp(code, "fanguard_hot_left") && ev_hot_left < 0) ev_hot_left = t;
   if(!strcmp(code, "safety_mode") && ev_safety < 0) ev_safety = t;
+  if(!strcmp(code, "overheat_warning") && ev_oh_warn < 0) ev_oh_warn = t;
+  if(!strcmp(code, "overheat_cleared") && ev_oh_clear < 0) ev_oh_clear = t;
   if(getenv("SIMV")) {
     va_list ap; va_start(ap, fmt);
     fprintf(stderr, "[%5d] %s %s: ", t, level, code);
@@ -365,6 +435,16 @@ ps5tm_log(const char *level, const char *code, const char *fmt, ...) {
   }
 }
 void ps5tm_notify(const char *fmt, ...) { (void)fmt; }
+void ps5tm_power_prepare(void) {}
+/* The shutdown of the over-temperature protection: noted, and the run ends three seconds later (a real console is gone by then). */
+int
+ps5tm_power_off_emergency(void) {
+  ps5tm_overheat_t oh;
+  ps5tm_fanguard_overheat_get(&oh);
+  if(ev_off < 0) { ev_off = (int)(g_vms / 1000); ev_off_rule = oh.rule; }
+  S.dur = (int)(g_vms / 1000) + 3;
+  return 0;
+}
 void ps5tm_log_file_end(const char *why) { (void)why; }
 void ps5tm_log_file_crash_signal_safe(int sig) { (void)sig; }
 void ps5tm_show_dialog(const char *text) { (void)text; }
@@ -397,7 +477,7 @@ ps5tm_gamestate_get(ps5tm_gamestate_t *out) {
 int
 ps5tm_platform_read_sensors(ps5tm_sensors_t *out) {
   memset(out, 0, sizeof(*out));
-  out->cpu_c = noisy(g_td);           out->cpu_valid = 1;
+  out->cpu_c = spiked_cpu(g_td, g_vms); out->cpu_valid = 1;
   out->soc_c = noisy(g_td - 8);       out->soc_valid = 1;
   out->gpu_c = -1;
   int p10 = (int)lround(g_duty * 10);
@@ -467,6 +547,7 @@ main(int argc, char **argv) {
   srand(seed);
   mkdir(PS5TM_DATA_DIR, 0755);
   unlink(FANMODEL_FILE);
+  unlink(PS5TM_DATA_DIR "/overheat_last.json");
 
   ps5tm_config_defaults(&g_config);
   g_config.mode = PS5TM_MODE_AUTOMATIC;
@@ -475,6 +556,11 @@ main(int argc, char **argv) {
   if(S.load_kind == 1 && S.t2) g_config.safety_temp_c = (unsigned)S.t2;   /* step scenarios: t2 = a safety limit set by hand */
   if(safety_by_hand) g_config.safety_temp_c = (unsigned)safety_by_hand;
   if(S.observe) { g_config.mode = PS5TM_MODE_OBSERVE; g_config.fan_threshold_pinned = 0; }
+  g_config.overheat_shutdown = (unsigned)S.overheat;
+  if(S.oh_fast_c)   g_config.overheat_fast_c   = (unsigned)S.oh_fast_c;
+  if(S.oh_fast_s)   g_config.overheat_fast_s   = (unsigned)S.oh_fast_s;
+  if(S.oh_slow_c)   g_config.overheat_slow_c   = (unsigned)S.oh_slow_c;
+  if(S.oh_slow_min) g_config.overheat_slow_min = (unsigned)S.oh_slow_min;
   ps5tm_config_clamp(&g_config);
 
   plant_init();

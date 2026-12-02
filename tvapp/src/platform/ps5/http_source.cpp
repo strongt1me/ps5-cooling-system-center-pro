@@ -3098,6 +3098,11 @@ void HttpSource::poll_config()
     c.warning_follows_target = num(root, "warning_follows_target", 1) != 0.0;
     c.fan_cap_pct = static_cast<int>(num(root, "fan_cap_pct", 100));
     c.warning_countdown_s = static_cast<int>(num(root, "warning_countdown_s", 120));
+    c.overheat_shutdown = num(root, "overheat_shutdown", 0) != 0.0;
+    c.overheat_fast_c = static_cast<int>(num(root, "overheat_fast_c", 95));
+    c.overheat_fast_s = static_cast<int>(num(root, "overheat_fast_s", 15));
+    c.overheat_slow_c = static_cast<int>(num(root, "overheat_slow_c", 85));
+    c.overheat_slow_min = static_cast<int>(num(root, "overheat_slow_min", 5));
     c.lightbar_enabled = num(root, "lightbar_enabled", 0) != 0.0;
     c.bg_pause = num(root, "bg_pause", 1) != 0.0;
     c.lightbar_warn_c = static_cast<int>(num(root, "lightbar_warn_c", 70));
@@ -3635,6 +3640,17 @@ bool HttpSource::poll_status()
     s.automatic = flag(fan, "automatic");
     s.safety = flag(control, "safety_active");
     s.guard = static_cast<int>(num(control, "guard_state", 0));
+    {
+        const cJSON *oh = cJSON_GetObjectItemCaseSensitive(control, "overheat");
+        s.oh_enabled = flag(oh, "enabled");
+        s.oh_state = static_cast<int>(num(oh, "state", 0));
+        s.oh_rule = static_cast<int>(num(oh, "rule", 0));
+        s.oh_left_s = static_cast<int>(num(oh, "left_s", -1));
+        s.oh_hot_c = static_cast<int>(num(oh, "hot_c", -1));
+        const cJSON *last = cJSON_GetObjectItemCaseSensitive(oh, "last");
+        s.oh_last_rule = static_cast<int>(num(last, "rule", 0));
+        s.oh_last_hot_c = static_cast<int>(num(last, "hot_c", -1));
+    }
     s.night = flag(control, "night_active");
     s.target_c =
         static_cast<int>(num(control, "effective_target_c", num(control, "target_temp_c", 0)));

@@ -173,6 +173,7 @@ One app, two ways to use it. The fullscreen app can do almost everything the bro
 - Quiet, balanced and cool modes, quick picks and per-game rules.
 - From the safety temperature (default 78 °C) on, the fan is pushed up hard; a separate fan guard hands it back to the console if the control stalls and holds full cooling on overheating. Without the app, the console regulates on its own.
 - Night mode: a quieter target between two clock times; the time is that of the device the page is open on.
+- Over-temperature protection (off from the factory, you switch it on): switches the console off if the hottest sensor stays at 95 °C for 15 seconds, or at 85 °C for 5 minutes while the fan is already at full speed; both limits are adjustable, a warning comes ten seconds before.
 - Fan self-test at the press of a button and the console's learned minimum fan speed (20 % idle, 34 % in a game), shown in the diagnosis.
 
 **Games**
@@ -324,7 +325,7 @@ This project stands on the shoulders of the PS5 homebrew community. **Thank you!
 - **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later): [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), a further development of ampr_emu that also reads zstd packs (0.5.1 and 0.5.0 embedded, newer ones on request); [Kraken Mount](https://github.com/quer3q/kraken-mount), the program behind the “KrakenMount” tab (embedded, a few bytes patched to run next to ShadowMountPlus); [Dump Forge](https://github.com/quer3q/ps5-dump-forge), the engine of FPKG and of packing while converting (embedded unchanged). The app's zstd packs and fake signing follow their formats.
 - **BlackBearReloaded, ps5-homebrew-ui, ps5-opengl and ps5-native-app-boilerplate** (GPL-3.0): the fullscreen app is built on ps5-homebrew-ui (from the preserved copy by [JMUtechnologies](https://github.com/JMUtechnologies/ps5-homebrew-ui)), the browser tile after the boilerplate.
 - **[itsPLK](https://github.com/itsPLK), [ps5-pkg-manager](https://github.com/itsPLK/ps5-pkg-manager)** (GPL-3.0): package layout and the install flow (own code after this model).
-- **[phantomptr](https://github.com/phantomptr), [ps5upload](https://github.com/phantomptr/ps5upload)** (GPL-3.0): profile function and profile picture format.
+- **[phantomptr](https://github.com/phantomptr), [ps5upload](https://github.com/phantomptr/ps5upload)** (GPL-3.0): profile function and profile picture format; the way a USB drive's temperature is read (SCSI LOG SENSE page 0x0D).
 - **[EchoStretch](https://github.com/EchoStretch) and slopmaster33, [ps5-app-dumper](https://github.com/EchoStretch/ps5-app-dumper)** 2.10 (GPL-3.0-or-later): the basis of dumping in the Disc tab, taken over and rewritten for the app (with the self pager by [idlesauce](https://github.com/idlesauce), SELF structures after Cryptogenic's PS5-SELF-Decrypter).
 - **slopmaster33, webhb** (GPL-3.0): QR encoder.
 - **[danthespal](https://github.com/danthespal), [MkPFS.CSharp](https://github.com/danthespal/MkPFS.CSharp)** (GPL-3.0): the four tested LZ4 profiles (ASTRO BOT, EA Sports UFC 6, Insomniac engine, Unity engine), embedded unchanged.

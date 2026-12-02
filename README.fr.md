@@ -173,6 +173,7 @@ Une seule application, deux façons de l'utiliser. L'application plein écran fa
 - Modes silencieux, équilibré et frais, choix rapides et règles par jeu.
 - À partir de la température de sécurité (78 °C par défaut), le ventilateur monte franchement ; un gardien du ventilateur distinct le rend à la console si la régulation se bloque et maintient le refroidissement maximal en cas de surchauffe. Sans l'appli, la console régule seule.
 - Mode nuit : entre deux heures, une cible plus silencieuse s'applique ; l'heure est celle de l'appareil sur lequel la page est ouverte.
+- Protection contre la surchauffe (désactivée d'usine, à activer par vous) : éteint la console si le capteur le plus chaud reste 15 secondes à 95 °C, ou 5 minutes à 85 °C alors que le ventilateur tourne déjà à plein régime ; les deux limites sont réglables, un avertissement précède de dix secondes.
 - Auto-test du ventilateur d'un bouton et vitesse minimale apprise de la console (20 % au repos, 34 % en jeu), affichée dans le diagnostic.
 
 **Jeux**
@@ -324,7 +325,7 @@ Ce projet repose sur les épaules de la communauté homebrew PS5. **Merci !** Un
 - **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later) : [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), une évolution d'ampr_emu qui lit aussi les paquets zstd (0.5.1 et 0.5.0 intégrées, les plus récentes sur demande) ; [Kraken Mount](https://github.com/quer3q/kraken-mount), le programme derrière l'onglet « KrakenMount » (intégré, modifié de quelques octets pour fonctionner à côté de ShadowMountPlus) ; [Dump Forge](https://github.com/quer3q/ps5-dump-forge), le moteur du FPKG et de la compression lors de la conversion (intégré tel quel). Les paquets zstd et la fausse signature de l'appli suivent leurs formats.
 - **BlackBearReloaded, ps5-homebrew-ui, ps5-opengl et ps5-native-app-boilerplate** (GPL-3.0) : l'appli plein écran est construite sur ps5-homebrew-ui (à partir de la copie conservée par [JMUtechnologies](https://github.com/JMUtechnologies/ps5-homebrew-ui)), la vignette du navigateur d'après le boilerplate.
 - **[itsPLK](https://github.com/itsPLK), [ps5-pkg-manager](https://github.com/itsPLK/ps5-pkg-manager)** (GPL-3.0) : structure des paquets et déroulement de l'installation (code propre sur ce modèle).
-- **[phantomptr](https://github.com/phantomptr), [ps5upload](https://github.com/phantomptr/ps5upload)** (GPL-3.0) : fonction profil et format de l'image de profil.
+- **[phantomptr](https://github.com/phantomptr), [ps5upload](https://github.com/phantomptr/ps5upload)** (GPL-3.0) : fonction profil et format de l'image de profil ; la méthode pour lire la température d'un lecteur USB (SCSI LOG SENSE, page 0x0D).
 - **[EchoStretch](https://github.com/EchoStretch) et slopmaster33, [ps5-app-dumper](https://github.com/EchoStretch/ps5-app-dumper)** 2.10 (GPL-3.0-or-later) : la base du dump dans l'onglet Disc, reprise et réécrite pour l'appli (avec le self pager d'[idlesauce](https://github.com/idlesauce), structures SELF d'après PS5-SELF-Decrypter de Cryptogenic).
 - **slopmaster33, webhb** (GPL-3.0) : encodeur QR.
 - **[danthespal](https://github.com/danthespal), [MkPFS.CSharp](https://github.com/danthespal/MkPFS.CSharp)** (GPL-3.0) : les quatre profils LZ4 testés (ASTRO BOT, EA Sports UFC 6, moteur d'Insomniac, moteur Unity), intégrés sans modification.

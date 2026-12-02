@@ -195,6 +195,11 @@ ps5tm_config_defaults(ps5tm_config_t *cfg) {
   cfg->night_target_c = 75;
   cfg->night_tz_offset_min = 0;
   cfg->fan_cap_pct = 100;                  /* no limit */
+  cfg->overheat_shutdown = 0;              /* off from the factory (02.12.2026): the person switches it on */
+  cfg->overheat_fast_c   = PS5TM_OVERHEAT_FAST_DEF_C;
+  cfg->overheat_fast_s   = PS5TM_OVERHEAT_FAST_DEF_S;
+  cfg->overheat_slow_c   = PS5TM_OVERHEAT_SLOW_DEF_C;
+  cfg->overheat_slow_min = PS5TM_OVERHEAT_SLOW_DEF_MIN;
   cfg->warning_follows_target = 1;         /* as the app always behaved in automatic mode */
   cfg->tv_language[0] = '\0';
   snprintf(cfg->smp_version, sizeof(cfg->smp_version), "auto");   /* default (09.11.2026): the config.ini tells which version runs */
@@ -364,6 +369,11 @@ ps5tm_config_clamp(ps5tm_config_t *cfg) {
   cfg->night_target_c = clampu(cfg->night_target_c, PS5TM_TARGET_MIN_C, PS5TM_TARGET_MAX_C);
   if(cfg->fan_cap_pct == 0) cfg->fan_cap_pct = 100;                  /* 0 is "no limit", as fan.c reads it: not the strictest cap */
   cfg->fan_cap_pct = clampu(cfg->fan_cap_pct, PS5TM_FAN_CAP_MIN_PCT, 100);
+  cfg->overheat_shutdown = cfg->overheat_shutdown ? 1u : 0u;
+  cfg->overheat_fast_c   = clampu(cfg->overheat_fast_c, PS5TM_OVERHEAT_FAST_MIN_C, PS5TM_OVERHEAT_FAST_MAX_C);
+  cfg->overheat_fast_s   = clampu(cfg->overheat_fast_s, PS5TM_OVERHEAT_FAST_MIN_S, PS5TM_OVERHEAT_FAST_MAX_S);
+  cfg->overheat_slow_c   = clampu(cfg->overheat_slow_c, PS5TM_OVERHEAT_SLOW_MIN_C, PS5TM_OVERHEAT_SLOW_MAX_C);
+  cfg->overheat_slow_min = clampu(cfg->overheat_slow_min, PS5TM_OVERHEAT_SLOW_MIN_MIN, PS5TM_OVERHEAT_SLOW_MAX_MIN);
   cfg->warning_follows_target = cfg->warning_follows_target ? 1u : 0u;
   if(cfg->night_tz_offset_min < -720) cfg->night_tz_offset_min = -720;
   if(cfg->night_tz_offset_min > 840)  cfg->night_tz_offset_min = 840;
@@ -561,6 +571,16 @@ ps5tm_config_load(void) {
     g_config.night_tz_offset_min = ps5tm_num_i32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "fan_cap_pct")))
     g_config.fan_cap_pct = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "overheat_shutdown")))
+    g_config.overheat_shutdown = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "overheat_fast_c")))
+    g_config.overheat_fast_c = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "overheat_fast_s")))
+    g_config.overheat_fast_s = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "overheat_slow_c")))
+    g_config.overheat_slow_c = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "overheat_slow_min")))
+    g_config.overheat_slow_min = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "warning_follows_target")))
     g_config.warning_follows_target = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsString(it = cJSON_GetObjectItem(root, "tv_language")) && ps5tm_tv_language_ok(it->valuestring))
@@ -775,6 +795,11 @@ ps5tm_config_save(void) {
           "  \"night_target_c\": %u,\n"
           "  \"night_tz_offset_min\": %d,\n"
           "  \"fan_cap_pct\": %u,\n"
+          "  \"overheat_shutdown\": %u,\n"
+          "  \"overheat_fast_c\": %u,\n"
+          "  \"overheat_fast_s\": %u,\n"
+          "  \"overheat_slow_c\": %u,\n"
+          "  \"overheat_slow_min\": %u,\n"
           "  \"warning_follows_target\": %u,\n"
           "  \"tv_language\": \"%s\",\n"
           "  \"smp_version\": \"%s\",\n"
@@ -794,7 +819,9 @@ ps5tm_config_save(void) {
           c.serial_full,
           c.library_cache,
           c.night_enabled, c.night_start_min, c.night_end_min, c.night_target_c, c.night_tz_offset_min,
-          c.fan_cap_pct, c.warning_follows_target,
+          c.fan_cap_pct,
+          c.overheat_shutdown, c.overheat_fast_c, c.overheat_fast_s, c.overheat_slow_c, c.overheat_slow_min,
+          c.warning_follows_target,
           c.tv_language,
           c.smp_version,
           c.profile == PS5TM_PROFILE_COOL       ? "cool"

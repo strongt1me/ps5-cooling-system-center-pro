@@ -37,6 +37,14 @@ struct Status
     bool automatic = true;
     bool safety = false;
     int guard = 0; // 0 idle, 1 over-temperature, 2 regulation silent
+    // The over-temperature shutdown (control.overheat): off unless the person switched it on.
+    bool oh_enabled = false;
+    int oh_state = 0; // 0 idle, 1 counting, 2 warning (the last seconds), 3 shutting down
+    int oh_rule = 0;  // 0 none, 1 fast, 2 slow
+    int oh_left_s = -1;
+    int oh_hot_c = -1;
+    int oh_last_rule = 0; // the last time the protection switched the console off; 0 = never
+    int oh_last_hot_c = -1;
     bool night = false;
     int target_c = 0; // the target in force (a game's rule or the night target included)
     std::string game_state;
@@ -234,6 +242,13 @@ struct Config
     bool warning_follows_target = true;
     int fan_cap_pct = 100;         // 30..100: the fan's ceiling in normal operation, 100 = none
     int warning_countdown_s = 120; // 30..900
+    // The over-temperature shutdown (off from the factory). The limits come from the app, which
+    // keeps them (config.c); these are its defaults.
+    bool overheat_shutdown = false;
+    int overheat_fast_c = 95;  // 90..100
+    int overheat_fast_s = 15;  // 10..60
+    int overheat_slow_c = 85;  // 80..90
+    int overheat_slow_min = 5; // 1..30
     bool lightbar_enabled = false;
     // a game waiting in the background is paused at the home screen (bgpause.c)
     bool bg_pause = true;

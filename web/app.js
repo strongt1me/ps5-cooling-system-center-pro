@@ -736,6 +736,11 @@
           warning_cpu_c: c.warning_cpu_c,
           warning_follows_target: c.warning_follows_target,
           fan_cap_pct: c.fan_cap_pct,
+          overheat_shutdown: c.overheat_shutdown,
+          overheat_fast_c: c.overheat_fast_c,
+          overheat_fast_s: c.overheat_fast_s,
+          overheat_slow_c: c.overheat_slow_c,
+          overheat_slow_min: c.overheat_slow_min,
           safety_temp_c: c.safety_temp_c,
           /* The mask the console returns to, not a temporary diagnosis one. */
           probe_mask: finiteOrNull(c.probe_revert_mask) ?? c.probe_mask,
@@ -1889,6 +1894,7 @@
     txt("#f-clamp", clampText);
     txt("#f-floor", floorText(F));
     if (typeof nightRender === "function") nightRender(s);
+    if (typeof ohRender === "function") ohRender(s);
     txt("#f-profile", `${C.profile || "--"} / ${C.samples || 0}`);
 
     const fanTarget = $("#fan-balance-target");
@@ -2216,6 +2222,7 @@
        session too, e.g. after a reload or on a second device. */
     syncProbeDiagSession(c);
     if (typeof nightFill === "function") nightFill();
+    if (typeof ohFill === "function") ohFill();
   };
 
   /* The first load is the one every form depends on. A single failed attempt
@@ -15012,6 +15019,12 @@
           patch.warning_follows_target = backend.warning_follows_target ? 1 : 0;
         if (backend.fan_cap_pct !== undefined)
           patch.fan_cap_pct = clampInt(backend.fan_cap_pct, 30, 100, 100);
+        /* Übertemperaturschutz (02.12.2026): ein Profil aus einer älteren App hat die Felder nicht, dann bleibt die Einstellung wie sie ist. */
+        if (backend.overheat_shutdown !== undefined) patch.overheat_shutdown = backend.overheat_shutdown ? 1 : 0;
+        if (backend.overheat_fast_c !== undefined) patch.overheat_fast_c = clampInt(backend.overheat_fast_c, 90, 100, 95);
+        if (backend.overheat_fast_s !== undefined) patch.overheat_fast_s = clampInt(backend.overheat_fast_s, 10, 60, 15);
+        if (backend.overheat_slow_c !== undefined) patch.overheat_slow_c = clampInt(backend.overheat_slow_c, 80, 90, 85);
+        if (backend.overheat_slow_min !== undefined) patch.overheat_slow_min = clampInt(backend.overheat_slow_min, 1, 30, 5);
         if (backend.safety_temp_c !== undefined)
           patch.safety_temp_c = clampInt(backend.safety_temp_c, 72, 95, 78);
         if (backend.probe_mask !== undefined)
@@ -15525,6 +15538,102 @@
     if (el) el.addEventListener("input", () => { nightDirty = true; });
   });
   if ($("#night-save")) $("#night-save").addEventListener("click", nightSave);
+
+  /* Übertemperaturschutz (02.12.2026): die Einstellungen stehen in der Karte #oh-card, der Zustand kommt aus control.overheat (fanguard.c).
+     Der Banner oben erscheint, sobald der Schutz zählt, und wird rot für die letzten zehn Sekunden. */
+  let ohDirty = false;
+
+  const ohFill = () => {
+    const c = state.cfg;
+    const card = $("#oh-card");
+    if (!c || !card) return;
+    card.hidden = c.overheat_shutdown === undefined;     /* eine ältere App kennt ihn nicht */
+    if (card.hidden) return;
+    const lim = (id, lo, hi) => { const e = $(id); if (e) { e.min = lo; e.max = hi; } };
+    lim("#oh-fast-c", c.overheat_fast_min_c ?? 90, c.overheat_fast_max_c ?? 100);
+    lim("#oh-fast-s", c.overheat_fast_min_s ?? 10, c.overheat_fast_max_s ?? 60);
+    lim("#oh-slow-c", c.overheat_slow_min_c ?? 80, c.overheat_slow_max_c ?? 90);
+    lim("#oh-slow-min", c.overheat_slow_min_min ?? 1, c.overheat_slow_max_min ?? 30);
+    if (!ohDirty) {
+      $("#oh-on").checked = !!c.overheat_shutdown;
+      $("#oh-fast-c").value = c.overheat_fast_c ?? 95;
+      $("#oh-fast-s").value = c.overheat_fast_s ?? 15;
+      $("#oh-slow-c").value = c.overheat_slow_c ?? 85;
+      $("#oh-slow-min").value = c.overheat_slow_min ?? 5;
+    }
+    ohRender(state.status);
+  };
+
+  const ohRender = (s) => {
+    const c = state.cfg;
+    const oh = s && s.control ? s.control.overheat : null;
+    const banner = $("#oh-banner");
+    if (banner) {
+      const st = oh && oh.enabled ? oh.state : 0;
+      banner.classList.toggle("is-hidden", st < 1);
+      if (st >= 1) {
+        banner.classList.toggle("hot", st >= 2);
+        const left = Math.max(0, oh.left_s);
+        const t = st >= 3 ? "Die Konsole wird jetzt ausgeschaltet."
+          : st === 2 ? `Die Konsole wird in ${left} s ausgeschaltet (heißester Sensor ${oh.hot_c} °C).`
+          : left < 60 ? `Zu heiß: ${oh.hot_c} °C. Ohne Abkühlung wird die Konsole in ${left} s ausgeschaltet.`
+          : `Zu heiß: ${oh.hot_c} °C. Ohne Abkühlung wird die Konsole in ${Math.ceil(left / 60)} Min. ausgeschaltet.`;
+        if ($("#oh-banner-text").textContent !== t) $("#oh-banner-text").textContent = t;
+      }
+    }
+    const note = $("#oh-note");
+    if (!note || !c || c.overheat_shutdown === undefined) return;
+    const t = c.overheat_shutdown
+      ? `Ein. Schnell: ab ${c.overheat_fast_c} °C für ${c.overheat_fast_s} s. Langsam: ab ${c.overheat_slow_c} °C für ${c.overheat_slow_min} Min., wenn der Lüfter schon voll läuft.`
+      : "Aus. Die App schaltet die Konsole nie von selbst aus.";
+    if (note.textContent !== t) note.textContent = t;
+    /* the last shutdown is a sentence of its own, so that it finds its translation (the dictionary reads one text at a time) */
+    const lastEl = $("#oh-last");
+    if (lastEl) {
+      const last = oh && oh.last;
+      let l = "";
+      if (last) {
+        const when = last.at_ms > 1.6e12 ? new Date(last.at_ms).toLocaleString() : "";
+        const slow = last.rule === 2;
+        l = when
+          ? (slow ? `Zuletzt hat der Schutz die Konsole am ${when} ausgeschaltet: ${last.hot_c} °C (langsame Regel).`
+                  : `Zuletzt hat der Schutz die Konsole am ${when} ausgeschaltet: ${last.hot_c} °C (schnelle Regel).`)
+          : (slow ? `Zuletzt hat der Schutz die Konsole ausgeschaltet: ${last.hot_c} °C (langsame Regel).`
+                  : `Zuletzt hat der Schutz die Konsole ausgeschaltet: ${last.hot_c} °C (schnelle Regel).`);
+      }
+      lastEl.hidden = !l;
+      if (lastEl.textContent !== l) lastEl.textContent = l;
+    }
+  };
+
+  const ohSave = async () => {
+    if (!needCfg()) return;
+    const c = state.cfg;
+    const num = (id) => Math.round(Number($(id).value));
+    const v = { fc: num("#oh-fast-c"), fs: num("#oh-fast-s"), sc: num("#oh-slow-c"), sm: num("#oh-slow-min") };
+    const bad = (x, lo, hi) => !Number.isFinite(x) || x < lo || x > hi;
+    let lo = c.overheat_fast_min_c ?? 90, hi = c.overheat_fast_max_c ?? 100;
+    if (bad(v.fc, lo, hi)) { toast(`Die schnelle Temperatur muss zwischen ${lo} und ${hi} °C liegen.`, "error"); return; }
+    lo = c.overheat_fast_min_s ?? 10; hi = c.overheat_fast_max_s ?? 60;
+    if (bad(v.fs, lo, hi)) { toast(`Die schnelle Zeit muss zwischen ${lo} und ${hi} Sekunden liegen.`, "error"); return; }
+    lo = c.overheat_slow_min_c ?? 80; hi = c.overheat_slow_max_c ?? 90;
+    if (bad(v.sc, lo, hi)) { toast(`Die langsame Temperatur muss zwischen ${lo} und ${hi} °C liegen.`, "error"); return; }
+    lo = c.overheat_slow_min_min ?? 1; hi = c.overheat_slow_max_min ?? 30;
+    if (bad(v.sm, lo, hi)) { toast(`Die langsame Zeit muss zwischen ${lo} und ${hi} Minuten liegen.`, "error"); return; }
+    const on = $("#oh-on").checked;
+    try {
+      await saveConfig({ overheat_shutdown: on ? 1 : 0, overheat_fast_c: v.fc, overheat_fast_s: v.fs, overheat_slow_c: v.sc, overheat_slow_min: v.sm },
+                       on ? "Übertemperaturschutz gespeichert – er ist eingeschaltet." : "Übertemperaturschutz gespeichert – er ist ausgeschaltet.");
+      ohDirty = false;
+      ohFill();
+    } catch (e) { toast(e.message, "error"); }
+  };
+
+  ["#oh-on", "#oh-fast-c", "#oh-fast-s", "#oh-slow-c", "#oh-slow-min"].forEach((sel) => {
+    const el = $(sel);
+    if (el) el.addEventListener("input", () => { ohDirty = true; });
+  });
+  if ($("#oh-save")) $("#oh-save").addEventListener("click", ohSave);
 
   /* Lüfterkurve (16.11.2026): GET /api/v1/fan/curve gibt die Punkte der Kurve und die Temperatur von jetzt; die Karte zeichnet sie. */
   const fcSvgNs = "http://www.w3.org/2000/svg";

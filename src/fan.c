@@ -2043,6 +2043,7 @@ fan_worker(void *arg) {
     g_snapshot.lead_max_c100       = lead_peak_c100;
     pthread_mutex_unlock(&g_snapshot_lock);
     ps5tm_fanguard_publish((int)cfg.safety_temp_c);
+    ps5tm_fanguard_publish_overheat(cfg.overheat_shutdown, cfg.overheat_fast_c, cfg.overheat_fast_s, cfg.overheat_slow_c, cfg.overheat_slow_min);
 
     sleep(1);
   }

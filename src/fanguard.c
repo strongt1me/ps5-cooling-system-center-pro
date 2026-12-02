@@ -18,17 +18,26 @@
  * A crash (SIGSEGV and friends) hands the fan back to the console on the way
  * out, with nothing but open/ioctl/close. SIGKILL cannot be caught.
  *
- * This thread never takes the Sony lock, never shows anything on screen and
- * never waits for the fan loop: it only logs. */
+ *   3. Over-temperature shutdown (02.12.2026, off until the person switches it on): when the console stays too hot although the guard
+ *      holds full cooling, it is switched off. Two rules, see PS5TM_OVERHEAT_* in ps5tm.h. The last PS5TM_OVERHEAT_WARN_S seconds
+ *      are announced on the screen; the count restarts if the console cools down. Only the guard's own thread decides and acts, so
+ *      a fan loop that hangs cannot keep a hot console on.
+ *
+ * This thread never takes the Sony lock (the shutdown call at the very end asks for it for three seconds and goes on without it, see
+ * ps5tm_power_off_emergency), never shows anything on screen itself (a helper thread does, see note_worker) and never waits for the fan
+ * loop: it only logs. */
 
+#include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "ps5tm.h"
+#include "third_party/cJSON.h"
 #undef pthread_create   /* this file defines the wrapper and calls the real one (also when the simulation includes it after fan.c) */
 
 /* An alternate signal stack per thread (sigaltstack is per thread on FreeBSD), so that on_crash below also runs after a
@@ -142,9 +151,261 @@ write_threshold(int c) {
   }
 }
 
+/* ------------------------------------------------------------ over-temperature shutdown
+ *
+ * Counted once a second from the guard's own look at the sensors:
+ *   fast: seconds with the hottest sensor at or above the fast limit;
+ *   slow: seconds with the hottest sensor at or above the slow limit AND the fan at full speed (the fan reading is the duty the console
+ *         reports; a dead fan still reads high, which is exactly the case this is for).
+ * A sensor's noise must not restart a count that is nearly through: a count holds while the reading is within OH_BAND_C below its
+ * limit and restarts only below that. The slow count also restarts when the fan has been below full for OH_FAN_LOW_S seconds (the
+ * cooling is coping, then). A pass without a valid reading changes nothing. */
+#define OH_BAND_C       2      /* a count holds this far below its limit and restarts below it */
+#define OH_FAN_LOW_S   20      /* the slow count restarts after the fan has been below full for this long */
+#define OH_BAD_C      130      /* above this a reading is not a temperature */
+#define OH_SHOW_S       3      /* a count is announced once it has run this long: a single hot second is no news */
+#define OH_RETRY_S      5      /* a refused shutdown is asked again after this long */
+#define OH_AGAIN_S     30      /* an accepted one is not asked again before this (rest mode keeps the app alive) */
+#define OH_FILE        PS5TM_DATA_DIR "/overheat_last.json"
+
+static atomic_int g_oh_on;                              /* the settings, handed over by the fan loop */
+static atomic_int g_oh_fast_c = PS5TM_OVERHEAT_FAST_DEF_C;
+static atomic_int g_oh_fast_s = PS5TM_OVERHEAT_FAST_DEF_S;
+static atomic_int g_oh_slow_c = PS5TM_OVERHEAT_SLOW_DEF_C;
+static atomic_int g_oh_slow_s = PS5TM_OVERHEAT_SLOW_DEF_MIN * 60;
+static atomic_int g_oh_state  = PS5TM_OVERHEAT_IDLE;    /* what the status shows */
+static atomic_int g_oh_rule   = PS5TM_OVERHEAT_RULE_NONE;
+static atomic_int g_oh_left   = -1;
+static atomic_int g_oh_hot    = -1;
+static ps5tm_overheat_t g_oh_last;                      /* the shutdown before this start: set once, before the guard thread runs */
+
+static int
+clampi(int v, int lo, int hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+void
+ps5tm_fanguard_publish_overheat(unsigned on, unsigned fast_c, unsigned fast_s, unsigned slow_c, unsigned slow_min) {
+  /* The same ranges as the config's: a value that got here some other way must not turn a one-second count into a shutdown. */
+  atomic_store(&g_oh_fast_c, clampi(fast_c > 1000u ? 1000 : (int)fast_c, PS5TM_OVERHEAT_FAST_MIN_C, PS5TM_OVERHEAT_FAST_MAX_C));
+  atomic_store(&g_oh_fast_s, clampi(fast_s > 100000u ? 100000 : (int)fast_s, PS5TM_OVERHEAT_FAST_MIN_S, PS5TM_OVERHEAT_FAST_MAX_S));
+  atomic_store(&g_oh_slow_c, clampi(slow_c > 1000u ? 1000 : (int)slow_c, PS5TM_OVERHEAT_SLOW_MIN_C, PS5TM_OVERHEAT_SLOW_MAX_C));
+  atomic_store(&g_oh_slow_s, 60 * clampi(slow_min > 100000u ? 100000 : (int)slow_min, PS5TM_OVERHEAT_SLOW_MIN_MIN, PS5TM_OVERHEAT_SLOW_MAX_MIN));
+  atomic_store(&g_oh_on, on ? 1 : 0);                   /* last: the limits are in place when it takes effect */
+}
+
+void
+ps5tm_fanguard_overheat_get(ps5tm_overheat_t *out) {
+  memset(out, 0, sizeof(*out));
+  out->enabled = atomic_load(&g_oh_on);
+  out->state   = atomic_load(&g_oh_state);
+  out->rule    = atomic_load(&g_oh_rule);
+  out->left_s  = atomic_load(&g_oh_left);
+  out->hot_c   = atomic_load(&g_oh_hot);
+  out->last_valid   = g_oh_last.last_valid;
+  out->last_rule    = g_oh_last.last_rule;
+  out->last_hot_c   = g_oh_last.last_hot_c;
+  out->last_fan_pct = g_oh_last.last_fan_pct;
+  out->last_at_ms   = g_oh_last.last_at_ms;
+}
+
+/* The words for the person reach the screen through a helper thread of their own: ps5tm_notify() is a call into the notification
+   service, and this thread has a console to cool. One slot, the newest text wins. */
+static pthread_mutex_t g_note_lock = PTHREAD_MUTEX_INITIALIZER;
+static char            g_note_text[256];
+static int             g_note_pending;
+static uint64_t        g_note_due_ms;     /* not before: the service needs a while after the start */
+
+static void
+note_post(uint64_t due_ms, const char *text) {
+  pthread_mutex_lock(&g_note_lock);
+  snprintf(g_note_text, sizeof(g_note_text), "%s", text);
+  g_note_due_ms  = due_ms;
+  g_note_pending = 1;
+  pthread_mutex_unlock(&g_note_lock);
+}
+
+static void *
+note_worker(void *arg) {
+  (void)arg;
+  for(;;) {
+    char text[sizeof(g_note_text)];
+    int take = 0;
+    pthread_mutex_lock(&g_note_lock);
+    if(g_note_pending && ps5tm_mono_ms() >= g_note_due_ms) {
+      memcpy(text, g_note_text, sizeof(text));
+      g_note_pending = 0;
+      take = 1;
+    }
+    pthread_mutex_unlock(&g_note_lock);
+    if(take) ps5tm_notify("%s", text);
+    usleep(250 * 1000);
+  }
+  return NULL;
+}
+
+/* The record of the last shutdown, written before the power call (fsync'ed: the console is gone a moment later). The next start tells
+   the person once why the console went off, and the status keeps showing it. */
+static void
+marker_write(uint64_t at_ms, int rule, int hot_c, int fan_pct, int seen) {
+  char buf[200];
+  int n = snprintf(buf, sizeof(buf), "{\"at_ms\":%llu,\"rule\":%d,\"hot_c\":%d,\"fan_pct\":%d,\"seen\":%d}\n",
+                   (unsigned long long)at_ms, rule, hot_c, fan_pct, seen);
+  if(n <= 0 || n >= (int)sizeof(buf)) return;
+  const char *tmp = OH_FILE ".tmp";
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if(fd < 0) return;
+  ssize_t w = write(fd, buf, (size_t)n);
+  if(w == n) fsync(fd);
+  close(fd);
+  if(w == n) rename(tmp, OH_FILE);
+  else unlink(tmp);
+}
+
+static const char *
+rule_word(int rule) {
+  return rule == PS5TM_OVERHEAT_RULE_SLOW ? "langsame Regel" : "schnelle Regel";
+}
+
+static void
+marker_load(void) {
+  FILE *f = fopen(OH_FILE, "rb");
+  if(!f) return;
+  char buf[512];
+  size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+  fclose(f);
+  buf[n] = '\0';
+  cJSON *r = cJSON_Parse(buf);
+  if(!r) return;
+  const cJSON *it;
+  uint64_t at = 0;
+  int rule = PS5TM_OVERHEAT_RULE_FAST, hot = -1, fan = -1, seen = 1;
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(r, "at_ms")) && it->valuedouble > 0) at = (uint64_t)it->valuedouble;
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(r, "rule")))    rule = it->valueint == PS5TM_OVERHEAT_RULE_SLOW ? PS5TM_OVERHEAT_RULE_SLOW : PS5TM_OVERHEAT_RULE_FAST;
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(r, "hot_c")))   hot = clampi(it->valueint, -1, OH_BAD_C);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(r, "fan_pct"))) fan = clampi(it->valueint, -1, 100);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(r, "seen")))    seen = it->valueint != 0;
+  cJSON_Delete(r);
+
+  g_oh_last.last_valid   = 1;
+  g_oh_last.last_rule    = rule;
+  g_oh_last.last_hot_c   = hot;
+  g_oh_last.last_fan_pct = fan;
+  g_oh_last.last_at_ms   = at;
+  if(seen) return;
+
+  PS5TM_WARN("overheat_last", "Übertemperaturschutz: Die Konsole wurde zuletzt von ihm ausgeschaltet (%d °C, %s, Lüfter %d %%).", hot, rule_word(rule), fan);
+  char text[256];
+  snprintf(text, sizeof(text),
+           "Übertemperatur-Schutz\nDie Konsole wurde zuletzt vom Schutz ausgeschaltet (%d °C, %s). Lüfter und Belüftung prüfen.", hot, rule_word(rule));
+  note_post(ps5tm_mono_ms() + 20000, text);
+  marker_write(at, rule, hot, fan, 1);
+}
+
+typedef struct {
+  int      fast_n, slow_n;   /* seconds counted */
+  int      fan_lo_s;         /* seconds in a row the fan was below full */
+  int      warned;           /* the person was told for the running count */
+  int      off;              /* the shutdown was asked for */
+  uint64_t retry_at;
+} oh_t;
+
+static void
+oh_reset(oh_t *o) {
+  o->fast_n = o->slow_n = o->fan_lo_s = 0;
+}
+
+static void
+oh_publish(int state, int rule, int left) {
+  atomic_store(&g_oh_rule, rule);
+  atomic_store(&g_oh_left, left);
+  atomic_store(&g_oh_state, state);
+}
+
+static void
+oh_step(oh_t *o, uint64_t now, int hottest, int fan_valid, int fan_pct) {
+  if(atomic_load(&g_quiet)) return;
+  const int on     = atomic_load(&g_oh_on);
+  const int fast_c = atomic_load(&g_oh_fast_c), fast_s = atomic_load(&g_oh_fast_s);
+  const int slow_c = atomic_load(&g_oh_slow_c), slow_s = atomic_load(&g_oh_slow_s);
+  if(hottest > OH_BAD_C) hottest = -1;
+  atomic_store(&g_oh_hot, hottest);
+
+  if(!on) {
+    if(o->warned || o->off)
+      PS5TM_INFO("overheat_disabled", "Übertemperaturschutz: Ausgeschaltet, die Konsole bleibt an.");
+    oh_reset(o);
+    o->warned = o->off = 0;
+    oh_publish(PS5TM_OVERHEAT_IDLE, PS5TM_OVERHEAT_RULE_NONE, -1);
+    return;
+  }
+
+  if(hottest >= 0) {
+    const int full = fan_valid && fan_pct >= HOT_FAN_FULL_PCT;
+    o->fan_lo_s = full ? 0 : o->fan_lo_s + 1;
+    if(hottest >= fast_c)                    o->fast_n++;
+    else if(hottest < fast_c - OH_BAND_C)    o->fast_n = 0;
+    if(hottest >= slow_c) {
+      if(full)                               o->slow_n++;
+      else if(o->fan_lo_s >= OH_FAN_LOW_S)   o->slow_n = 0;
+    } else if(hottest < slow_c - OH_BAND_C || o->fan_lo_s >= OH_FAN_LOW_S) {
+      o->slow_n = 0;
+    }
+  }
+
+  int left = 1 << 30, rule = PS5TM_OVERHEAT_RULE_NONE, count = 0;
+  if(o->fast_n > 0 && fast_s - o->fast_n < left) { left = fast_s - o->fast_n; rule = PS5TM_OVERHEAT_RULE_FAST; count = o->fast_n; }
+  if(o->slow_n > 0 && slow_s - o->slow_n < left) { left = slow_s - o->slow_n; rule = PS5TM_OVERHEAT_RULE_SLOW; count = o->slow_n; }
+
+  if(rule == PS5TM_OVERHEAT_RULE_NONE) {                /* nothing counts: cooled down, or never was hot */
+    if(o->warned || o->off) {
+      PS5TM_INFO("overheat_cleared", "Übertemperaturschutz: Die Konsole hat sich auf %d °C abgekühlt, sie bleibt an.", hottest);
+      char text[160];
+      snprintf(text, sizeof(text), "Übertemperatur-Schutz\nEntwarnung: Die Konsole ist auf %d °C abgekühlt und bleibt an.", hottest);
+      note_post(0, text);
+    }
+    o->warned = o->off = 0;
+    oh_publish(PS5TM_OVERHEAT_IDLE, PS5TM_OVERHEAT_RULE_NONE, -1);
+    return;
+  }
+  if(left < 0) left = 0;
+
+  if(count < OH_SHOW_S && !o->warned && !o->off) {      /* a single hot second: counted, not shown */
+    oh_publish(PS5TM_OVERHEAT_IDLE, PS5TM_OVERHEAT_RULE_NONE, -1);
+    return;
+  }
+
+  if(left <= PS5TM_OVERHEAT_WARN_S) {
+    if(!o->warned) {
+      o->warned = 1;
+      PS5TM_WARN("overheat_warning", "Übertemperaturschutz: %d °C seit %d s (%s, Lüfter %d %%). Die Konsole wird in %d s ausgeschaltet, wenn sie nicht abkühlt.",
+                 hottest, count, rule_word(rule), fan_valid ? fan_pct : -1, left);
+      char text[256];
+      snprintf(text, sizeof(text), "Übertemperatur-Schutz\nDie Konsole wird in %d s ausgeschaltet (heißester Sensor %d °C). Lüfter und Belüftung prüfen.",
+               left, hottest);
+      note_post(0, text);
+    }
+    oh_publish(left <= 0 || o->off ? PS5TM_OVERHEAT_OFF : PS5TM_OVERHEAT_WARNING, rule, left);
+  } else {
+    oh_publish(PS5TM_OVERHEAT_COUNTING, rule, left);
+  }
+
+  if(left <= 0 && now >= o->retry_at) {
+    o->off = 1;
+    oh_publish(PS5TM_OVERHEAT_OFF, rule, 0);
+    PS5TM_WARN("overheat_shutdown", "Übertemperaturschutz: %d °C seit %d s (%s, Lüfter %d %%). Die Konsole wird ausgeschaltet.",
+               hottest, count, rule_word(rule), fan_valid ? fan_pct : -1);
+    marker_write(ps5tm_now_ms(), rule, hottest, fan_valid ? fan_pct : -1, 0);
+    int rc = ps5tm_power_off_emergency();
+    o->retry_at = now + (uint64_t)(rc == 0 ? OH_AGAIN_S : OH_RETRY_S) * 1000;
+  }
+}
+
 static void *
 guard_worker(void *arg) {
   (void)arg;
+  oh_t     oh;
+  memset(&oh, 0, sizeof(oh));
   uint64_t prev        = ps5tm_mono_ms();
   uint64_t last_change = prev;     /* when the beat last moved */
   uint64_t beat_since  = 0;        /* first beat after a dead spell */
@@ -163,6 +424,7 @@ guard_worker(void *arg) {
       last_change = now;
       hot_s = 0;
       last_write = 0;
+      oh_reset(&oh);                   /* the readings from before the sleep say nothing about now */
     }
     prev = now;
 
@@ -187,6 +449,8 @@ guard_worker(void *arg) {
 
     if(hottest >= lim)     hot_s++;
     else if(hottest >= 0)  hot_s = 0;       /* a pass without a valid reading says nothing: a sensor that answers every other second must not re-arm the 10 s */
+
+    oh_step(&oh, now, hottest, s.fan_duty_valid, s.fan_duty_pct);   /* 3. over-temperature shutdown (off unless the person switched it on) */
 
     int state = atomic_load(&g_state);
 
@@ -281,11 +545,28 @@ ps5tm_fanguard_start(void) {
   for(unsigned i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) sigaction(sigs[i], &sa, NULL);
   (void)install_alt_stack();               /* the thread that starts the guard (main) never ends: kept */
 
+  /* The over-temperature shutdown: the settings as they are now (the fan loop keeps them current from its first pass on, but it may not
+     start at all), the power calls resolved ahead, and what happened last time. All of it before the thread, which then only reads. */
+  {
+    ps5tm_config_lock();
+    const unsigned on = g_config.overheat_shutdown, fc = g_config.overheat_fast_c, fs = g_config.overheat_fast_s,
+                   sc = g_config.overheat_slow_c, sm = g_config.overheat_slow_min;
+    ps5tm_config_unlock();
+    ps5tm_fanguard_publish_overheat(on, fc, fs, sc, sm);
+    ps5tm_power_prepare();
+    marker_load();
+  }
+
   pthread_t t;
   pthread_attr_t attr;
   pthread_attr_init(&attr);
   pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
   int rc = ps5tm_thread_create(&t, &attr, guard_worker, NULL);
+  if(rc == 0) {
+    pthread_t tn;                          /* the helper that puts the over-temperature words on the screen */
+    if(ps5tm_thread_create(&tn, &attr, note_worker, NULL) != 0)
+      PS5TM_WARN("overheat_notes_failed", "Der Übertemperaturschutz kann seine Meldungen nicht anzeigen (kein Faden); er schaltet trotzdem ab.");
+  }
   pthread_attr_destroy(&attr);
   if(rc != 0) {
     atomic_store(&g_started, 0);
