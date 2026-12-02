@@ -1251,13 +1251,30 @@ handle_drives(int fd) {
       note = "Interne SSD: kein direkter Temperatursensor in diesem Kontext exponiert.";
     } else if(!strcmp(mnt, "/mnt/ext1")) {
       kind = "m2_expansion";
-      /* Until 1.45.1 SoC channel 2 stood in for this drive's temperature.
-         It sits on the chip (platform.c), so the drive has none. The console gives
-         no way to read the SSD itself (the SCSI route below is for USB drives). */
+      /* Until 1.45.1 SoC channel 2 stood in for this drive's temperature; it sits on the chip (platform.c), so the drive has none. The drive's own reading comes
+         from the control node of the console's storage driver (drivetemp.c). */
       if(info.m2_present) {
-        sensor = "not_readable";
-        note = "M.2-Erweiterung: Die Temperatur der SSD ist nicht lesbar. SoC-Kanal 2, "
-               "früher dafür angezeigt, misst den Hauptchip.";
+        switch(ps5tm_drivetemp_read_m2(&temp_c, temp_why, sizeof(temp_why))) {
+          case PS5TM_DT_OK:
+            temp_ok = 1;
+            sensor = "m2_ctl";
+            note = "Vom M.2-Laufwerk selbst gemeldet (über den Systemtreiber).";
+            with_temp++;
+            break;
+          case PS5TM_DT_PENDING:
+            sensor = "pending";
+            note = "Die Temperatur wird gerade abgefragt.";
+            break;
+          case PS5TM_DT_UNSUPPORTED:
+            sensor = "not_readable";
+            note = "M.2-Erweiterung: Die Temperatur der SSD ist auf dieser Firmware nicht lesbar. SoC-Kanal 2, "
+                   "früher dafür angezeigt, misst den Hauptchip.";
+            break;
+          default:
+            sensor = "failed";
+            note = "Die Abfrage der Temperatur ist fehlgeschlagen. Die App versucht es später noch einmal.";
+            break;
+        }
       } else {
         sensor = "not_present";
         note = "Kein M.2-Laufwerk erkannt.";

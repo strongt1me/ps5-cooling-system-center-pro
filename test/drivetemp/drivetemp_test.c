@@ -9,12 +9,15 @@
 
 #include "ps5tm.h"
 
+#define WHY_N 128
+
 /* ps5tm.h routes pthread_create through the app's wrapper (a stack size for every thread); here the plain call */
 #undef pthread_create
 int ps5tm_thread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *arg) { return pthread_create(thread, attr, start, arg); }
 #define pthread_create(t, a, f, x) ps5tm_thread_create((t), (a), (f), (x))
 
 extern int (*ps5tm_drivetemp_test_hook)(int da, int *temp);
+extern int (*ps5tm_drivetemp_m2_test_hook)(uint8_t *buf, int *err);
 
 /* ---- what drivetemp.c asks of the rest of the app */
 static atomic_int g_settling;           /* the eject of /mnt/usb0 is under way */
@@ -51,6 +54,36 @@ ask_usb0(void *arg) {
   int t = 0;
   out[0] = ps5tm_drivetemp_read("/mnt/usb0", 0, &t, NULL, 0);
   out[1] = t;
+  return NULL;
+}
+
+/* ---- the M.2 control node: what the test says it returns */
+static atomic_int g_m2_cmds;
+static atomic_int g_m2_err;             /* != 0: the read fails with this errno */
+static atomic_int g_m2_kelvin = 329;
+static atomic_int g_m2_hold;
+static atomic_int g_m2_in;
+static int
+m2_hook(uint8_t *buf, int *err) {
+  atomic_fetch_add(&g_m2_cmds, 1);
+  atomic_store(&g_m2_in, 1);
+  while(atomic_load(&g_m2_hold)) usleep(500);
+  atomic_store(&g_m2_in, 0);
+  if(atomic_load(&g_m2_err)) { *err = atomic_load(&g_m2_err); return -1; }
+  int k = atomic_load(&g_m2_kelvin);
+  buf[0] = (uint8_t)(k & 0xFF);
+  buf[1] = (uint8_t)(k >> 8);
+  static const uint8_t rest[14] = {0x75, 0x01, 0x7F, 0x01, 0x75, 0x01, 0x7F, 0x01, 0x71, 0x01, 0x01, 0, 0, 0};   /* what the Slim returned (02.12.2026) */
+  memcpy(buf + 2, rest, sizeof(rest));
+  return 0;
+}
+
+static void *
+ask_m2(void *arg) {
+  int *r = arg;
+  int t = 0;
+  r[0] = ps5tm_drivetemp_read_m2(&t, NULL, 0);
+  r[1] = t;
   return NULL;
 }
 
@@ -145,7 +178,7 @@ main(void) {
   atomic_store(&g_now, 100000);
   int t = 0;
   CHECK(ps5tm_drivetemp_read("/user", 0, &t, NULL, 0) == PS5TM_DT_FAILED);        /* not a removable drive: not asked */
-  CHECK(ps5tm_drivetemp_read("/mnt/ext1", 0, &t, NULL, 0) == PS5TM_DT_FAILED);    /* the M.2 expansion is not asked either */
+  CHECK(ps5tm_drivetemp_read("/mnt/ext1", 0, &t, NULL, 0) == PS5TM_DT_FAILED);    /* the M.2 expansion is no CAM drive: it has its own reader */
   CHECK(ps5tm_drivetemp_read("/mnt/usb0", -1, &t, NULL, 0) == PS5TM_DT_FAILED);
   CHECK(ps5tm_drivetemp_read("/mnt/usb0", 99, &t, NULL, 0) == PS5TM_DT_FAILED);
   CHECK(atomic_load(&g_cmds) == 0);
@@ -221,6 +254,87 @@ main(void) {
   ps5tm_drive_counts(per, &any);
   CHECK(per[0] == 0);                                                    /* and let go when it ended */
   CHECK(ps5tm_drive_wait_idle("/mnt/usb0", 30) == 0);
+
+  /* ---- the M.2 expansion: the 16 bytes of /dev/m2.ctl, the first 16-bit word is Kelvin */
+  static const uint8_t slim[16] = {0x49, 0x01, 0x75, 0x01, 0x7F, 0x01, 0x75, 0x01, 0x7F, 0x01, 0x71, 0x01, 0x01, 0, 0, 0};   /* as the Slim returned it */
+  CHECK(ps5tm_drivetemp_parse_m2(slim, 16) == 56);                       /* 329 K */
+  uint8_t m2b[16];
+  memcpy(m2b, slim, sizeof(m2b));
+  m2b[0] = 0x12; m2b[1] = 0x01;                                           /* 274 K: the lowest accepted, 1 degree */
+  CHECK(ps5tm_drivetemp_parse_m2(m2b, 16) == 1);
+  m2b[0] = 0x11; m2b[1] = 0x01;                                           /* 273 K = 0 degrees: not a reading */
+  CHECK(ps5tm_drivetemp_parse_m2(m2b, 16) == -3);
+  m2b[0] = 0x89; m2b[1] = 0x01;                                           /* 393 K = 120 degrees: the highest accepted */
+  CHECK(ps5tm_drivetemp_parse_m2(m2b, 16) == 120);
+  m2b[0] = 0x8A; m2b[1] = 0x01;
+  CHECK(ps5tm_drivetemp_parse_m2(m2b, 16) == -3);
+  m2b[0] = 0; m2b[1] = 0;
+  CHECK(ps5tm_drivetemp_parse_m2(m2b, 16) == -2);                         /* 0 K: no reading */
+  m2b[0] = 0xFF; m2b[1] = 0xFF;
+  CHECK(ps5tm_drivetemp_parse_m2(m2b, 16) == -3);
+  CHECK(ps5tm_drivetemp_parse_m2(slim, 15) == -1);                        /* short */
+  CHECK(ps5tm_drivetemp_parse_m2(NULL, 16) == -1);
+
+  char why[WHY_N];
+  ps5tm_drivetemp_m2_test_hook = m2_hook;
+  atomic_store(&g_now, 20000000);
+  t = 0;
+  CHECK(ps5tm_drivetemp_read_m2(&t, why, sizeof(why)) == PS5TM_DT_OK && t == 56 && !strcmp(why, "m2_ctl"));
+  CHECK(atomic_load(&g_m2_cmds) == 1);
+  atomic_store(&g_m2_kelvin, 335);
+  atomic_store(&g_now, 20000000 + 9000);
+  t = 0;
+  CHECK(ps5tm_drivetemp_read_m2(&t, NULL, 0) == PS5TM_DT_OK && t == 56);  /* within 10 s: remembered, no read */
+  CHECK(atomic_load(&g_m2_cmds) == 1);
+  atomic_store(&g_now, 20000000 + 11000);
+  CHECK(ps5tm_drivetemp_read_m2(&t, NULL, 0) == PS5TM_DT_OK && t == 62);  /* after 10 s: read again */
+  CHECK(atomic_load(&g_m2_cmds) == 2);
+  CHECK(ps5tm_drivetemp_read_m2(NULL, NULL, 0) == PS5TM_DT_OK);           /* no place for the value: still fine */
+
+  /* a node that is not there or refuses (another firmware): half an hour */
+  atomic_store(&g_m2_err, 1);                                             /* EPERM */
+  atomic_store(&g_now, 20000000 + 25000);
+  CHECK(ps5tm_drivetemp_read_m2(&t, why, sizeof(why)) == PS5TM_DT_UNSUPPORTED && strstr(why, "errno 1") != NULL);
+  int c = atomic_load(&g_m2_cmds);
+  atomic_store(&g_now, 20000000 + 25000 + 1700000);
+  CHECK(ps5tm_drivetemp_read_m2(&t, NULL, 0) == PS5TM_DT_UNSUPPORTED);
+  CHECK(atomic_load(&g_m2_cmds) == c);
+  atomic_store(&g_m2_err, 0);
+  atomic_store(&g_now, 20000000 + 25000 + 1801000);
+  CHECK(ps5tm_drivetemp_read_m2(&t, NULL, 0) == PS5TM_DT_OK && t == 62);  /* asked again after the half hour */
+
+  /* any other failure: one minute */
+  atomic_store(&g_m2_err, 5);                                             /* EIO */
+  atomic_store(&g_now, 30000000);
+  CHECK(ps5tm_drivetemp_read_m2(&t, why, sizeof(why)) == PS5TM_DT_FAILED && strstr(why, "errno 5") != NULL);
+  c = atomic_load(&g_m2_cmds);
+  atomic_store(&g_now, 30000000 + 59000);
+  CHECK(ps5tm_drivetemp_read_m2(&t, NULL, 0) == PS5TM_DT_FAILED);
+  CHECK(atomic_load(&g_m2_cmds) == c);
+  atomic_store(&g_m2_err, 0);
+  atomic_store(&g_now, 30000000 + 61000);
+  CHECK(ps5tm_drivetemp_read_m2(&t, NULL, 0) == PS5TM_DT_OK);
+
+  /* an answer that is no temperature (0 K): a failure that names the bytes */
+  atomic_store(&g_m2_kelvin, 0);
+  atomic_store(&g_now, 40000000);
+  CHECK(ps5tm_drivetemp_read_m2(&t, why, sizeof(why)) == PS5TM_DT_FAILED && strstr(why, "not a temperature") != NULL);
+  atomic_store(&g_m2_kelvin, 329);
+
+  /* a read under way: a second asker gets "under way" and no second read */
+  atomic_store(&g_now, 50000000);
+  atomic_store(&g_m2_hold, 1);
+  int m2res[2] = {-1, 0};
+  pthread_t m2th;
+  c = atomic_load(&g_m2_cmds);
+  CHECK(pthread_create(&m2th, NULL, ask_m2, m2res) == 0);
+  for(int i = 0; i < 2000 && !atomic_load(&g_m2_in); i++) usleep(1000);
+  CHECK(atomic_load(&g_m2_in) == 1);
+  CHECK(ps5tm_drivetemp_read_m2(&t, NULL, 0) == PS5TM_DT_PENDING);
+  CHECK(atomic_load(&g_m2_cmds) == c + 1);
+  atomic_store(&g_m2_hold, 0);
+  pthread_join(m2th, NULL);
+  CHECK(m2res[0] == PS5TM_DT_OK && m2res[1] == 56);
 
   printf("drivetemp: %d checks, %d failed\n", g_n, g_fail);
   return g_fail ? 1 : 0;

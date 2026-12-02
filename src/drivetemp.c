@@ -19,8 +19,10 @@
  *   - remembers the answer for a while (a reading for 20 s, "does not report one" for half an hour, a failure for one minute), so that two pages and a fast
  *     poll are one set of commands on the drive;
  *   - sends one command at a time (a second asker gets the remembered value or "under way").
- * The M.2 expansion is not asked: the temperature PS5Upload shows for it is SoC channel 2, and a load test on a console (82.6 GB written, 27.09. and
- * 02.12.2026) showed that channel follows the chip, not the drive (platform.c). Its device is /dev/ssd1.user, the console's own storage driver, not CAM. */
+ * The M.2 expansion is not a CAM device (its device is /dev/ssd1.user, the console's own storage driver), and the temperature PS5Upload shows for it is SoC
+ * channel 2, which a load test (82.6 GB written, 27.09. and 02.12.2026) showed to follow the chip, not the drive (platform.c). The drive's own reading comes from
+ * the control node of that driver instead: ioctl 0x40103207 on /dev/m2.ctl returns 16 bytes whose first 16-bit word is the temperature in Kelvin (found
+ * 02.12.2026 on the Slim, FW 12.00; the sysctl kern.m2nvmesmart answers EPERM even under another identity). */
 #include "ps5tm.h"
 
 #include <errno.h>
@@ -42,11 +44,14 @@
 
 #define LOG_PAGE_TEMP      0x0D
 #define LOG_BUF_LEN        64
+#define M2_BUF_LEN         16
+#define M2_CTL_THERMAL     0x40103207u
 #define SMART_BUF_LEN      512
 #define CAM_TIMEOUT_MS     2500       /* each command; shorter than the eject's wait for readers (usbeject.c: 4000 ms) */
 #define TTL_OK_MS          20000u
 #define TTL_UNSUPPORTED_MS 1800000u
 #define TTL_FAILED_MS      60000u
+#define TTL_M2_OK_MS       10000u
 #define SLOTS              9          /* usb0..usb7, ext0 (drivegate.c) */
 #define WHY_LEN            112
 #define DT_AUTO            0          /* the methods: not known yet (LOG SENSE first, then SAT), */
@@ -114,6 +119,17 @@ ps5tm_drivetemp_sense_asc(const uint8_t *sense, size_t n) {
   return -1;
 }
 
+/* The 16 bytes the M.2 control node returns: the first 16-bit word (little endian) is the drive's temperature in Kelvin. Returns degrees Celsius (1..120);
+   -1 too short; -2 the drive says 0 K (no reading); -3 not plausible. */
+int
+ps5tm_drivetemp_parse_m2(const uint8_t *buf, size_t n) {
+  if(!buf || n < M2_BUF_LEN) return -1;
+  unsigned k = (unsigned)buf[0] | ((unsigned)buf[1] << 8);
+  if(k == 0) return -2;
+  if(k < 274 || k > 393) return -3;
+  return (int)k - 273;
+}
+
 #ifdef PS5TM_HOST_TEST
 /* The host has no CAM: the test stands in for the commands (a hook) and covers the pages, the sense data, the memory and the refusals, not the ioctl. */
 int (*ps5tm_drivetemp_test_hook)(int da, int *temp);
@@ -123,7 +139,24 @@ cam_read(int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
   *used = DT_LOGSENSE;
   return ps5tm_drivetemp_test_hook ? ps5tm_drivetemp_test_hook(da, temp) : PS5TM_DT_FAILED;
 }
+/* The M.2 control node: the test stands in with a hook that fills the 16 bytes (0), or fails with an errno (-1). */
+int (*ps5tm_drivetemp_m2_test_hook)(uint8_t *buf, int *err);
+static int
+m2_ctl_read(uint8_t *buf, int *err) {
+  if(!ps5tm_drivetemp_m2_test_hook) { *err = ENOENT; return -1; }
+  return ps5tm_drivetemp_m2_test_hook(buf, err);
+}
 #else
+/* One read of the M.2 control node: 0 with the 16 bytes in buf; -1 with errno in *err. */
+static int
+m2_ctl_read(uint8_t *buf, int *err) {
+  int fd = open("/dev/m2.ctl", O_RDONLY);
+  if(fd < 0) { *err = errno; return -1; }
+  int rc = ioctl(fd, M2_CTL_THERMAL, buf);
+  *err = errno;
+  close(fd);
+  return rc < 0 ? -1 : 0;
+}
 /* The PS5's headers say CAM_VERSION 0x19 and a CCB of 0x4E0 bytes (the same checks as in disc.c). */
 _Static_assert(sizeof(union ccb) == 0x4E0, "ccb size");
 _Static_assert(CAMIOCOMMAND == 0xC4E01902u, "CAMIOCOMMAND");
@@ -406,4 +439,65 @@ ps5tm_drivetemp_read(const char *mount, int da, int *temp_c, char *why, size_t w
   if(rc == PS5TM_DT_OK && temp_c) *temp_c = t;
   if(why && why_n) snprintf(why, why_n, "%s", w);
   return rc;
+}
+
+static pthread_mutex_t g_m2_mu = PTHREAD_MUTEX_INITIALIZER;   /* the M.2 memory below */
+static pthread_mutex_t g_m2_rd = PTHREAD_MUTEX_INITIALIZER;   /* one read of the control node at a time */
+static struct {
+  int      state;       /* PS5TM_DT_*; only meaningful when at_ms != 0 */
+  int      temp_c;
+  uint64_t at_ms;
+  char     why[WHY_LEN];
+} g_m2;
+
+/* The temperature of the M.2 expansion, from the control node of the console's storage driver (see the head of this file). On request only, remembered
+   (10 s for a reading, 30 min when the node is not there or refuses us, one minute for any other failure), one read at a time. Returns PS5TM_DT_OK (*temp_c
+   set, `why` "m2_ctl"), _UNSUPPORTED (no node, or it refuses: another firmware), _FAILED, or _PENDING (a read is under way and nothing is remembered). `why`
+   (may be NULL) gets the step and the code of a failure. */
+int
+ps5tm_drivetemp_read_m2(int *temp_c, char *why, size_t why_n) {
+  if(why && why_n) why[0] = 0;
+  int hit = 0, st = 0, t = 0;
+  char w[WHY_LEN] = "";
+  pthread_mutex_lock(&g_m2_mu);
+  if(g_m2.at_ms) {
+    unsigned ttl = g_m2.state == PS5TM_DT_OK ? TTL_M2_OK_MS : ttl_of(g_m2.state);
+    if(ps5tm_mono_ms() - g_m2.at_ms < ttl) {
+      hit = 1;
+      st = g_m2.state;
+      t = g_m2.temp_c;
+      snprintf(w, sizeof(w), "%s", g_m2.why);
+    }
+  }
+  pthread_mutex_unlock(&g_m2_mu);
+  if(!hit) {
+    if(pthread_mutex_trylock(&g_m2_rd) != 0) return PS5TM_DT_PENDING;
+    uint8_t buf[M2_BUF_LEN];
+    int err = 0;
+    memset(buf, 0, sizeof(buf));
+    if(m2_ctl_read(buf, &err) != 0) {
+      st = (err == ENOENT || err == ENOTTY || err == EPERM || err == EACCES || err == ENODEV) ? PS5TM_DT_UNSUPPORTED : PS5TM_DT_FAILED;
+      snprintf(w, sizeof(w), "/dev/m2.ctl 0x%X: errno %d", (unsigned)M2_CTL_THERMAL, err);
+    } else {
+      int r = ps5tm_drivetemp_parse_m2(buf, sizeof(buf));
+      if(r > 0) {
+        st = PS5TM_DT_OK;
+        t = r;
+        snprintf(w, sizeof(w), "m2_ctl");
+      } else {
+        st = PS5TM_DT_FAILED;
+        snprintf(w, sizeof(w), "/dev/m2.ctl: not a temperature (%d): %02X %02X %02X %02X", r, buf[0], buf[1], buf[2], buf[3]);
+      }
+    }
+    pthread_mutex_lock(&g_m2_mu);
+    g_m2.state  = st;
+    g_m2.temp_c = st == PS5TM_DT_OK ? t : 0;
+    g_m2.at_ms  = ps5tm_mono_ms();
+    snprintf(g_m2.why, sizeof(g_m2.why), "%s", w);
+    pthread_mutex_unlock(&g_m2_mu);
+    pthread_mutex_unlock(&g_m2_rd);
+  }
+  if(st == PS5TM_DT_OK && temp_c) *temp_c = t;
+  if(why && why_n) snprintf(why, why_n, "%s", w);
+  return st;
 }

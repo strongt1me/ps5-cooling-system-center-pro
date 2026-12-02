@@ -1831,15 +1831,15 @@ class MockSource final : public Source
                R"("total_bytes":842000000000,"used_bytes":82000000000,"free_bytes":760000000000,"temp_valid":false,)"
                R"("temp_sensor":"not_exposed","temp_note":"Interne SSD: kein direkter Temperatursensor in diesem Kontext exponiert."},)"
                R"({"device":"/dev/ssd1.user","da_index":-1,"kind":"m2_expansion","label":"M.2-Erweiterung 2","mount":"/mnt/ext1",)"
-               R"("total_bytes":512089718784,"used_bytes":1917976576,"free_bytes":510171742208,"temp_valid":false,)"
-               R"("temp_sensor":"not_readable","temp_note":"M.2-Erweiterung: Die Temperatur der SSD ist nicht lesbar. SoC-Kanal 2, früher dafür angezeigt, misst den Hauptchip."},)"
+               R"("total_bytes":512089718784,"used_bytes":1917976576,"free_bytes":510171742208,"temp_valid":true,"temp_c":56,)"
+               R"("temp_sensor":"m2_ctl","temp_note":"Vom M.2-Laufwerk selbst gemeldet (über den Systemtreiber)."},)"
                R"({"device":"/dev/da1s1","da_index":1,"kind":"block_da","label":"usb0","mount":"/mnt/usb0",)"
                R"("total_bytes":512075235328,"used_bytes":408195497984,"free_bytes":103879737344,"temp_valid":true,"temp_c":45,)"
                R"("temp_sensor":"ata_smart","temp_note":"Vom Laufwerk selbst gemeldet."},)"
                R"({"device":"/dev/da2s1","da_index":2,"kind":"block_da","label":"usb1","mount":"/mnt/usb1",)"
                R"("total_bytes":62908268544,"used_bytes":9898819584,"free_bytes":53009448960,"temp_valid":false,)"
                R"("temp_sensor":"not_reported","temp_note":"Dieses Laufwerk meldet keine Temperatur (viele USB-Gehäuse tun das nicht)."}],)"
-               R"("count":4,"raw_da_count":2,"temp_capable_count":1})";
+               R"("count":4,"raw_da_count":2,"temp_capable_count":2})";
     }
 
     // The raw config the System page reads (probe mask, ShadowMountPlus version and its automatic

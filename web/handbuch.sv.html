@@ -616,11 +616,11 @@ På NTFS skriver appens drivrutin, inte konsolen. Säkerhetskopiera viktiga data
 <div class='warn'>
 Utmatningsknappen på ShadowMountPlus sida känner inte till den här appens jobb: under ett jobb ska du bara mata ut via den här appen. Har konsolen eller appen kraschat vid den senaste utmatningen förblir utmatning spärrad tills du tillåter den med ”Tillåt utmatning igen” (Lagringsutrymme eller filhanteraren). Säkrare är då: stäng av konsolen och koppla sedan ur.</div>
 <h3>Enheternas temperatur</h3>
-<p>Den extra avsökningen <b>Enhetstelemetri</b> (System → Extra avsökningar, avstängd från start) frågar USB-enheter efter deras egen temperatur; resultatet finns på kortet ”Enhetstelemetri” (helskärmsappen: System → Expert). Metoden (SCSI LOG SENSE) kommer från PS5Upload; appen försöker även med SMART, eftersom många hållare avvisar LOG SENSE. Den frågar bara medan sidan är öppen, aldrig under en utmatning, och ett värde gäller i 20 sekunder.</p>
+<p>Den extra avsökningen <b>Enhetstelemetri</b> (System → Extra avsökningar, avstängd från start) frågar USB-enheter och M.2-utbyggnaden efter deras egen temperatur; resultatet finns på kortet ”Enhetstelemetri” (helskärmsappen: System → Expert). Metoden (SCSI LOG SENSE) kommer från PS5Upload; appen försöker även med SMART, eftersom många hållare avvisar LOG SENSE. Den frågar bara medan sidan är öppen, aldrig under en utmatning, och ett värde gäller i 20 sekunder.</p>
 <ul>
 <li><b>Med temperatur:</b> till exempel ”45 °C” (provat på Slim med en USB-SSD).</li>
 <li><b>”Rapporterar ingen temperatur”:</b> många USB-hållare och minnen gör inte det; appen frågar då inte igen på 30 minuter.</li>
-<li><b>M.2-utbyggnad:</b> konsolen ger ingen åtkomst till SSD-enhetens temperatur. SoC-kanal 2, som tidigare visades för den, mäter huvudchippet; därför står det ”kan inte läsas”.</li>
+<li><b>M.2-utbyggnad:</b> appen läser SSD-enhetens egen temperatur via styrnoden i konsolens lagringsdrivrutin (<code>/dev/m2.ctl</code>, sensor <code>m2_ctl</code>; provat på Slim, till exempel ”56 °C”); ett värde gäller i 10 sekunder. Det är inte SoC-kanal 2, som mäter huvudchippet. Saknas styrnoden eller avvisar firmwaren den, står det ”kan inte läsas”.</li>
 </ul>
 <h3>Logg</h3>
 <p><b>Logg</b> listar varje mätning, reglering och varje meddelande från appen (kan exporteras). <b>Kärnlogg direkt</b> visar konsolens logg medan den skapas – med filter, paus, spara, ladda ner och inspelning. Apploggen finns också i <code>/data/PS5-Cooling-Center/app.log</code> (från 1 MB blir den gamla filen <code>app.old.log</code>) och överlever därför en krasch: varje start börjar med <code>===== … gestartet =====</code>, ett normalt avslut skriver <code>===== … beendet: &lt;Grund&gt; =====</code>.</p>

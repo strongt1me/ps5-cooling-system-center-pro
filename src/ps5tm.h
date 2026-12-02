@@ -1895,7 +1895,7 @@ int           ps5tm_drive_wait_idle(const char *mount, int ms);
 void          ps5tm_drive_counts(int *per_slot, int *any);              /* per_slot: 9 entries */
 
 /* The temperature of a USB drive through SCSI LOG SENSE page 0x0D (drivetemp.c, 02.12.2026), the method PS5Upload uses. On request only, through the drive gate,
-   remembered for a while, one command at a time. `mount` is /mnt/usbN or /mnt/ext0, `da` the number of its /dev/daN. The M.2 expansion is not asked. */
+   remembered for a while, one command at a time. `mount` is /mnt/usbN or /mnt/ext0, `da` the number of its /dev/daN. */
 enum { PS5TM_DT_OK = 0, PS5TM_DT_EJECT, PS5TM_DT_UNSUPPORTED, PS5TM_DT_FAILED, PS5TM_DT_PENDING };
 int           ps5tm_drivetemp_read(const char *mount, int da, int *temp_c, char *why, size_t why_n);
 /* The parsers, for the host test: LOG SENSE page 0x0D and SMART READ DATA (the temperature, -1 not that page, -2 the drive has none, -3 not plausible) and the sense
@@ -1904,6 +1904,10 @@ int           ps5tm_drivetemp_parse_page(const uint8_t *buf, size_t n);
 int           ps5tm_drivetemp_parse_smart(const uint8_t *buf, size_t n);
 int           ps5tm_drivetemp_sense_key(const uint8_t *sense, size_t n);
 int           ps5tm_drivetemp_sense_asc(const uint8_t *sense, size_t n);
+/* The M.2 expansion's own temperature, from the control node /dev/m2.ctl (drivetemp.c, 02.12.2026): _OK (*temp_c set), _UNSUPPORTED (no node / refused),
+   _FAILED or _PENDING. The parser: the first 16-bit word of the 16 bytes is Kelvin (degrees Celsius; -1 short, -2 zero, -3 not plausible). */
+int           ps5tm_drivetemp_read_m2(int *temp_c, char *why, size_t why_n);
+int           ps5tm_drivetemp_parse_m2(const uint8_t *buf, size_t n);
 
 /* Who has a file, folder or working directory open on a drive (driveholders.c, 21.11.2026; sysctl kern.proc.filedesc, read-only). Returns how many processes,
    -1 when the process table cannot be read (not known). */

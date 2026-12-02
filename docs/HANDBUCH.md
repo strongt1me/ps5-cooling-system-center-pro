@@ -1249,8 +1249,8 @@ manche Laufwerke meldet die Konsole nach einigen Sekunden von selbst wieder an.
 
 ### Temperatur der Laufwerke
 
-Die Zusatzabfrage **Laufwerkstelemetrie** (System → Zusatzabfragen, ab Werk aus) fragt USB-Laufwerke nach ihrer eigenen
-Temperatur. Das Ergebnis steht auf der Karte „Laufwerkstelemetrie“ (Vollbild-App: System → Experte; Schnittstelle
+Die Zusatzabfrage **Laufwerkstelemetrie** (System → Zusatzabfragen, ab Werk aus) fragt USB-Laufwerke und die M.2-Erweiterung
+nach ihrer eigenen Temperatur. Das Ergebnis steht auf der Karte „Laufwerkstelemetrie“ (Vollbild-App: System → Experte; Schnittstelle
 `GET /api/v1/drives`). Die Methode (SCSI LOG SENSE, Seite 0x0D) stammt von PS5Upload; die App versucht zusätzlich die
 SMART-Temperatur (ATA PASS-THROUGH), weil mehrere USB-Gehäuse LOG SENSE ablehnen. Beides läuft über die CAM-Schnittstelle der
 Konsole (`/dev/xpt0` → `/dev/passN`; auf `/dev/daN` selbst liefert die Firmware 12.00 einen Fehler).
@@ -1259,8 +1259,10 @@ Konsole (`/dev/xpt0` → `/dev/passN`; auf `/dev/daN` selbst liefert die Firmwar
   (Firmware 12.00) erprobt: eine USB-SSD meldet sich über SMART, ein 62-GB-Stick meldet keine Temperatur.
 - **„Meldet keine Temperatur“:** viele USB-Gehäuse und Sticks tun das nicht. Die App fragt dann 30 Minuten lang nicht erneut
   (jede abgewiesene Abfrage schreibt mehrere Zeilen ins Kernel-Log).
-- **M.2-Erweiterung (`/mnt/ext1`):** die Konsole gibt die Temperatur der SSD nicht frei („nicht lesbar“). SoC-Kanal 2, der bis
-  1.45.1 dafür angezeigt wurde, misst den Hauptchip.
+- **M.2-Erweiterung (`/mnt/ext1`):** die App liest die Temperatur der SSD selbst über den Steuerknoten des Speichertreibers der
+  Konsole (`/dev/m2.ctl`; Sensorname `m2_ctl`). An der Slim (Firmware 12.00) erprobt: 56 °C im Leerlauf, unter Dauerschreiben
+  bis 63 °C. Der Wert gilt 10 s. Es ist nicht SoC-Kanal 2: der misst den Hauptchip und bleibt unter Last bei etwa 41 °C. „Nicht
+  lesbar“ steht nur noch, wenn der Knoten auf einer Firmware fehlt oder abweist.
 - **Sicherheit:** gefragt wird nur auf Anfrage (solange die Seite offen ist), immer nur ein Befehl auf einmal, nie während eines
   Auswerfens (das Laufwerkstor lässt die Abfrage dann nicht durch), mit höchstens 2,5 s je Befehl; ein Messwert gilt 20 s.
 
