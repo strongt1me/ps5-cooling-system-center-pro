@@ -1173,7 +1173,12 @@ std::string GameExtras::job_line(float *fraction) const
     const std::string err =
         !str(a.root, "error").empty() ? str(a.root, "error") : str(i.root, "error");
     if (!err.empty())
-        return "Fehler: " + err;
+    {
+        // a cancelled job says in the same field what the app cleaned up ("Abgebrochen. · …"):
+        // that is no error, as the browser's line shows it too
+        const bool cancelled = str(a.root, "error").empty() && str(i.root, "state") == "cancelled";
+        return cancelled ? err : "Fehler: " + err;
+    }
     if (str(a.root, "state") == "done" && !str(a.root, "warn").empty())
         return str(a.root, "warn");
     return {};
