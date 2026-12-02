@@ -452,16 +452,17 @@ void GameExtras::build_main()
     // LZ4 packs
     {
         Json j(extras_.lz4);
+        // the packs are zstd ones (AMPR EMU NG)
+        const bool zst = str(get(j.root, "pack"), "kind") == "zstd";
+        form_.add_header(zst ? "ZSTD-ASSET-PACKS" : "LZ4-ASSET-PACKS");
         if (image_job_active())
         {
-            // as the browser's "Abbrechen" beside a running packing, check or unpacking
+            // as the browser's "Abbrechen" beside a running packing, check or unpacking; under the
+            // heading, so it reads as part of the packs and not of the plugins above
             ui::FormRow &c = form_.add_action(kCancelJob, "Laufenden Auftrag abbrechen");
             c.description = "Hält das Packen, Prüfen oder Entpacken an. Was schon geschrieben "
                             "ist, räumt die App selbst auf.";
         }
-        // the packs are zstd ones (AMPR EMU NG)
-        const bool zst = str(get(j.root, "pack"), "kind") == "zstd";
-        form_.add_header(zst ? "ZSTD-ASSET-PACKS" : "LZ4-ASSET-PACKS");
         if (yes(j.root, "packed"))
         {
             const cJSON *p = get(j.root, "pack");
@@ -882,6 +883,9 @@ void GameExtras::ask_plan()
 void GameExtras::activate(int id, ui::Feedback &feedback)
 {
     const std::string gid = json_text(game_.id);
+    // a note of the packs only informs (its text is the row's description): no click, no job
+    if (id >= kHint && id < kDup)
+        return;
     feedback.play(audio::Cue::select);
     if (id >= kDup)
     {
