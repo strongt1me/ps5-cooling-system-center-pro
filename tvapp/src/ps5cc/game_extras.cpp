@@ -1262,9 +1262,35 @@ void GameExtras::draw_overlay(ui::Canvas &canvas) const
     if (!job.empty())
     {
         const float jy = panel.y + 640.0f;
+        const float job_width = panel.w - 1100.0f;
         ui::text(list, fonts.semibold, "Auftrag", panel.x + 1060.0f, jy, 22.0f, kInk);
-        ui::text(list, fonts.regular, ui::fit_label(paint, job, 19.0f, panel.w - 1100.0f),
-                 panel.x + 1060.0f, jy + 32.0f, 19.0f, fraction < 0.0f ? kWarning : kMuted);
+        if (fraction < 0.0f)
+        {
+            // what a job ended with (an error, a cancellation and what was cleaned up, a warning)
+            // is a sentence: wrapped, four lines at most, the rest cut with "…" (one line cut at
+            // "Abgebrochen. · Die schon entpackten Dateien wer…" lost what the app had cleaned up)
+            const std::vector<std::string> rows = fonts.regular.font->wrap(job, 19.0f, job_width);
+            constexpr std::size_t kJobLines = 4;
+            for (std::size_t i = 0; i < rows.size() && i < kJobLines; ++i)
+            {
+                std::string row = rows[i];
+                if (i + 1 == kJobLines && rows.size() > kJobLines)
+                {
+                    // more text than lines: the last line takes the rest, fit_label cuts it with
+                    // "…"
+                    for (std::size_t k = i + 1; k < rows.size(); ++k)
+                        row += " " + rows[k];
+                    row = ui::fit_label(paint, row, 19.0f, job_width);
+                }
+                ui::text(list, fonts.regular, row, panel.x + 1060.0f,
+                         jy + 32.0f + 25.0f * static_cast<float>(i), 19.0f, kWarning);
+            }
+        }
+        else
+        {
+            ui::text(list, fonts.regular, ui::fit_label(paint, job, 19.0f, job_width),
+                     panel.x + 1060.0f, jy + 32.0f, 19.0f, kMuted);
+        }
         if (fraction >= 0.0f)
         {
             const Rect bar{panel.x + 1060.0f, jy + 50.0f, panel.w - 1100.0f, 12.0f};
