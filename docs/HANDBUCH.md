@@ -1184,8 +1184,8 @@ erreichbar, bleibt ihre gespeicherte Kopie. Bei gleicher Kennung oder Datei gilt
 Ein **Profil** ist eine benannte Abfolge aus Payloads des internen Ordners und Pausen (zum Beispiel kstuff, 3 s Pause, dann
 ShadowMountPlus). „Ausführen“ startet sie Schritt für Schritt, „Anhalten“ nach dem laufenden Schritt.
 
-- **Startprofil:** Mit „Als Startprofil“ führt die App das Profil nach jedem eigenen Start aus (etwa 25 s danach). Höchstens
-  eines. Wurde der letzte Ablauf nicht beendet (ein Payload hat App oder Konsole neu gestartet), läuft das Startprofil diesmal
+- **Startprofil:** Mit „Als Startprofil“ führt die App das Profil nach jedem eigenen Start aus (etwa 5 s danach; wer länger
+  warten will, setzt mit „Pause einfügen“ eine Pause an den Anfang des Profils). Höchstens eines. Wurde der letzte Ablauf nicht beendet (ein Payload hat App oder Konsole neu gestartet), läuft das Startprofil diesmal
   **nicht**, und das Protokoll sagt es.
 - **Bearbeiten:** Name, Einträge, Pausen (1 ms bis 10 Minuten), Reihenfolge; höchstens 24 Profile mit je 64 Einträgen.
   „Vom PC importieren“ lädt `.elf`-Dateien in den Ordner (nie überschreibend); „Profile sichern“/„Profile laden“ als Datei.

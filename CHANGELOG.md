@@ -2,6 +2,11 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Payloads
+- **Startprofil nach 5 s statt 25 s** (03.12.2026, Frage eines Users, der einen Spiel-Patch per Startprofil startet und danach das Spiel: „Lässt sich das beschleunigen?“; Entscheidung des Users: 5 s). Die 25 s waren eine nie gemessene Vorsicht; Kraken Mount startet seit 17.11.2026 ebenfalls 5 s nach der App, ohne Probleme. Wer länger warten will, setzt mit „Pause einfügen“ eine Pause an den Anfang des Profils. `docs/HANDBUCH.md` angepasst.
+
 ## v2.5.0 – 03.12.2026
 
 ### Auswerfen: Absturz mit 2.4.0 (03.12.2026, Meldung eines Testers mit Firmware 4.03; Wunsch des Users: „löse es selber, damit das Auswerfen wieder funktioniert wie vorher“)

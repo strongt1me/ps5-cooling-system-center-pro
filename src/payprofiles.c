@@ -41,7 +41,11 @@
 #define PP_NAME_MAX    80
 #define PP_ITEM_MAX    200
 #define PP_DELAY_MAX   600000
-#define PP_STARTUP_MS  25000u              /* after the app is up: the console is done with its own start */
+/* After the app is up. It was 25 s (a guess, never measured); a user waiting to start a game after a patch in the startup
+   profile found that too long (03.12.2026), and Kraken Mount has started 5 s after the app since 17.11.2026 without trouble.
+   Both may reach the loader at the same moment: it takes one file at a time and the connect retries refusals. A profile that
+   needs longer puts a pause first ("!20000"). */
+#define PP_STARTUP_MS  5000u
 
 typedef struct {
   char id[PP_ID_MAX];
