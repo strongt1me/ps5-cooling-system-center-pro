@@ -18,13 +18,16 @@
   Vertrauensankers („Sony Computer Entertainment Inc.“, DER-Wurzelzertifikat zur Prüfung des offiziellen Update-Servers) bleibt: er ist kein Text, eine Änderung bräche die Prüfung. Das Programm trägt außerdem eine **gepackte Kopie
   von sich** (zstd-Rahmen, Stufe 22, 14 MB entpackt; es schreibt sie als `/data/dumpforge/ps5-dump-forge.elf` für seine Kachel): Sie hat dieselben Texte, wird entpackt, genauso geändert, mit Stufe 22 neu gepackt und mit einem
   überspringbaren zstd-Rahmen auf die alte Länge aufgefüllt. Der Rahmen hat jetzt 8 585 841 Bytes (vorher 8 581 645); die SHA-256 der entpackten
-  Datei (jetzt `5896e4c0…`) steht in der `.sha256` neben dem Rahmen, die der Veröffentlichung bleibt in `tools/fetch-dumpforge.sh` festgelegt. `tools/pack-dumpforge.sh` ruft den Patch auf und prüft das Ergebnis
+  Datei (jetzt `5442c752…`) steht in der `.sha256` neben dem Rahmen, die der Veröffentlichung bleibt in `tools/fetch-dumpforge.sh` festgelegt. `tools/pack-dumpforge.sh` ruft den Patch auf und prüft das Ergebnis
   (`tools/patch_dumpforge.py --check`: kein Vorkommen außer dem Zertifikat); derselbe Aufruf läuft in `.github/workflows/tests.yml` gegen den eingebetteten Rahmen (auch in der Selbstkopie). Folge: eine Datei `ps5-dump-forge-0.6.1-ps5.elf` aus der
   Veröffentlichung in einem Ordner der App oder einer Kachel hat eine andere Summe und wird mit einer Protokollzeile (`dumpforge_file`) nicht benutzt; eine **neuere** Fassung, die man auf Knopfdruck von GitHub lädt, bleibt
   unverändert. ORIGIN, Hinweise, `tools/upstream.json` und der Skill `upstream-update` nennen es.
 - **Gefunden beim Test an der Slim (03.12.2026):** Die erste Fassung des Patches hielt die rohen Blöcke der Wörterbücher in der Selbstkopie für eine „beschädigte zweite Kopie“ und ersetzte sie an Ort und Stelle. Der
   FPKG-Auftrag lief (Asterix & Obelix: Heroes, 1,67 GB → 786 MB in 51 s, Prüfung gründlich bestanden, das geänderte Hauptpaket der Weboberfläche über Port 8095 ausgeliefert und entpackt, ohne den Namen), aber im Protokoll von Dump Forge stand
   `self copy …: failed: decompressing: Destination buffer is too small`: Der Rahmen war zerstört. Jetzt wird die Selbstkopie als Ganzes entpackt, geändert und neu gepackt (`--check` schaut auch in sie hinein).
+  Beim zweiten Test mit dem reparierten Rahmen kam `self copy …: failed: SHA-256 mismatch`: Vor dem Rahmen steht eine kleine Kopfzeile (Kennung `PDFGSELF`, entpackte und gepackte Größe, dann die SHA-256 der entpackten Kopie),
+  und Dump Forge vergleicht die entpackte Kopie damit. Der Patch trägt jetzt die Summe der geänderten Kopie ein (Größen unverändert) und `--check` prüft sie. Dritter Test an der Slim: Auftrag
+  wieder bestanden (786 MB, Prüfung gründlich), im Protokoll `self copy …: saved`, die Kopie auf der Konsole hat die Summe der geänderten Datei.
 
 ### Prüfrunde 03.12.2026 (Wunsch des Users: „prüfe die komplette App, bis es keine Fehler mehr gibt“)
 - **Kraken Mount und Dump Forge: Kachel wieder da, wenn man sie allein startet (Meldung von Usern):** Die App hielt `/user/app/KRKN00001` bzw. `PDFG00001` mit einer leeren Datei dauerhaft besetzt; wer Kraken Mount selbst startete, bekam deshalb keine Kachel. Jetzt gilt die Sperre nur, solange die App das Programm startet: 150 s (Dump Forge 60 s) nach dem Senden und beim nächsten Start der App wird die leere Datei entfernt (`src/tilekeep.c`). Eine vorhandene Kachel wird nie angefasst oder deinstalliert.

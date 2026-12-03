@@ -16,7 +16,10 @@ dictionaries of its web page and in its command line help and messages. Only the
 3. The program carries a compressed copy of itself (a zstd frame of 14 MB, level 22, which it writes to /data/dumpforge/ps5-dump-forge.elf for
    the home-screen tile). That copy holds the same dictionaries and strings, so it is unpacked, changed like the program (1 and 2), packed again
    with zstd at the same level (that gives the old length for the old content; a shorter result is padded with a skippable zstd frame, which
-   every decoder skips) and put back. Needs the python module zstandard (pip install zstandard).
+   every decoder skips) and put back. In front of the frame is a small header ("PDFGSELF", the unpacked and the packed size, then the SHA-256 of
+   the unpacked copy, 32 bytes): Dump Forge compares the unpacked copy with that value and refuses a copy that does not match ("self copy ...:
+   failed: SHA-256 mismatch", found at the second start on 03.12.2026), so the value is renewed for the changed copy (the sizes stay the same).
+   Needs the python module zstandard (pip install zstandard).
    Why not leave it: its dictionaries are stored as raw blocks of that frame (zstd copies data it cannot shrink), with a 3 byte block header
    every 128 KB in between. The gzip streams in there look like a second, "damaged" copy of the dictionaries (CRC wrong, nothing points at it);
    patching them in place breaks the frame (the first version of this tool did: "self copy ... failed: decompressing: Destination buffer is too
@@ -29,6 +32,7 @@ word is left (in the program and in its compressed copy) and exits with 1 when o
 Dump Forge is GPL-3.0-or-later (quer3q); the result is a modified copy: see third_party/dump_forge/ORIGIN.md. A newer Dump Forge needs its texts
 looked at again: a dictionary with a phrase not in RULES stops the run with the text in question.
 """
+import hashlib
 import re
 import struct
 import sys
@@ -271,14 +275,23 @@ def patch_image(data, skip=()):
     return bytes(d), n_gz, n_plain
 
 
+def digest_problems(buf):
+    """The compressed copies whose SHA-256 in front of the frame (32 bytes, behind the 'PDFGSELF' header) is not the one of the unpacked copy:
+    [offset, ...]. Dump Forge checks it after unpacking and refuses a copy that does not match (log: 'self copy ...: failed: SHA-256 mismatch')."""
+    return [off for off, _, inner in self_copies(buf) if buf[off - 32:off] != hashlib.sha256(inner).digest()]
+
+
 def patch(data):
     d = bytearray(data)
     skip = []
     for off, used, inner in self_copies(data):
+        if data[off - 32:off] != hashlib.sha256(inner).digest():
+            sys.exit("patch_dumpforge: the 32 bytes in front of the compressed copy at %d are not its SHA-256: unknown layout" % off)
         new_inner, g, p = patch_image(inner)
         d[off:off + used] = pack_frame(new_inner, used)
-        skip.append((off, off + used))
-        print("patch_dumpforge: compressed copy at %d: %d dictionaries and %d strings changed" % (off, g, p))
+        d[off - 32:off] = hashlib.sha256(new_inner).digest()                        # Dump Forge compares the unpacked copy with this value
+        skip.append((off - 32, off + used))
+        print("patch_dumpforge: compressed copy at %d: %d dictionaries and %d strings changed, SHA-256 renewed" % (off, g, p))
     out, n_gz, n_plain = patch_image(bytes(d), skip)
     left = leftovers(out)
     if left:
@@ -290,9 +303,11 @@ def patch(data):
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--check":
-        left = leftovers(open(sys.argv[2], "rb").read())
+        buf = open(sys.argv[2], "rb").read()
+        left, bad = leftovers(buf), digest_problems(buf)
         print("patch_dumpforge: %s: %s" % (sys.argv[2], "no place of the word outside the certificate" if not left else "left: %s" % left))
-        sys.exit(1 if left else 0)
+        print("patch_dumpforge: %s: %s" % (sys.argv[2], "SHA-256 of every compressed copy matches" if not bad else "SHA-256 in front of the compressed copy at %s does not match" % bad))
+        sys.exit(1 if left or bad else 0)
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     open(sys.argv[2], "wb").write(patch(open(sys.argv[1], "rb").read()))
