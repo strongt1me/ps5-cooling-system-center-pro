@@ -29,8 +29,11 @@ Nach dem Start: Browser auf **`http://<PS5-IP>:8086`**. Der Port ist fest, weil 
 
 **Power-Optionen.** In der Kopfzeile jeder Seite stehen vier Knöpfe: **Ruhemodus**, **Neu starten**, **Ausschalten** und
 **Abgesicherter Modus**. Sie wirken beim ersten Klick, ohne Rückfrage; solange ein Befehl läuft, ist der Knopf gesperrt.
-Nicht gespeicherte Spielstände gehen beim Ausschalten und Neustart verloren. Der abgesicherte Modus ist ein Menü beim
-Hochfahren; „PS5 neu starten“ führt von dort zurück.
+Ruhemodus, Neustart und Ausschalten gehen denselben Weg wie das Ein/Aus-Menü der PS5: Die Konsole zeigt ihre Meldung
+(z. B. „Die PS5 wird in den Ruhemodus versetzt“) und meldet die Benutzer ab. „Ausschalten“ schaltet ganz aus, auch wenn
+der Ruhemodus eingeschaltet ist. Nimmt die Systemoberfläche Ruhemodus oder Ausschalten nicht an, löst die App sie direkt aus
+(ohne Meldung). Nicht gespeicherte Spielstände gehen beim Ausschalten und Neustart verloren. Der abgesicherte Modus ist ein Menü
+beim Hochfahren; „PS5 neu starten“ führt von dort zurück.
 
 **Design.** Neben der Sprachwahl stehen vier Designs: **Standard** (dunkelblau, leuchtende Ränder), **Hell**, **Dunkel**
 und **Optimal** (für Fernseher und PS5: kräftiger Kontrast, größere Schrift, ohne Transparenz, am schnellsten gezeichnet).

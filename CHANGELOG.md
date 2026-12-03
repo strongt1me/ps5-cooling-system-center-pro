@@ -2,6 +2,15 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Power-Optionen mit der Meldung der Konsole (03.12.2026, Wunsch des Users: „die selben Meldungen auch bei den App-Knöpfen sehen“)
+- **Ruhemodus, Neustart und Ausschalten** der App (Browser und Vollbild, `POST /api/v1/power`) gehen jetzt denselben Weg wie das Ein/Aus-Menü der Konsole: `sceShellCoreUtilRequestShutdown` übergibt den Wunsch an die Systemoberfläche, die ihre Meldung zeigt („Die PS5 wird in den Ruhemodus versetzt“ usw.), die Benutzer abmeldet, ihre Erweiterungen schließt und erst dann den Zustand wechselt. Vorher rief die App diesen letzten Schritt (`sceSystemStateMgrEnterStandby`/`TurnOff`) direkt auf: ohne Meldung und ohne Abmelden.
+- **Ausschalten** nutzt den Typ „Einschalttaste lang gedrückt“ und schaltet damit ganz aus, auch wenn der Ruhemodus eingeschaltet ist (der Typ von `sceSystemServiceRequestPowerOff` folgt dieser Einstellung, deshalb wurde „Ausschalten“ am 20.10.2026 auf den direkten Aufruf umgestellt). **Ruhemodus** geht nur über die Systemoberfläche, wenn die App weiß, dass der Ruhemodus eingeschaltet ist. Lehnt die Systemoberfläche Ruhemodus oder Ausschalten ab, löst die App den Befehl wie bisher direkt aus. Beim Neustart war schon der alte Aufruf (`sceSystemServiceRequestReboot`) derselbe Weg, nur ohne Antwort; eine Ablehnung steht jetzt im Protokoll und in der Antwort der App.
+- Die Systemoberfläche führt einen angenommenen Befehl erst Sekunden später aus und wartet z. B. während einer Systemaktualisierung. Läuft die Konsole zwei Minuten nach einem angenommenen Ausschalten oder Neustart noch, steht das im Protokoll (`power_not_done`).
+- Unverändert: Die Abschaltung des Übertemperaturschutzes geht weiter direkt (sie darf auf nichts warten), der abgesicherte Modus ebenso.
+- **An der Pro erprobt (FW 12.00, Ruhemodus eingeschaltet):** Ruhemodus, Neustart und Ausschalten über die App-Knöpfe; das Kernel-Log zeigt jedes Mal den Ablauf des Menüs (`PowerManager.RequestStateChange state:Suspend/Shutdown/Reboot`, `ShutdownScene`), die Meldung kam am Fernseher, Aufwachen und Einschalten mit der PS-Taste gingen danach normal. Der Typ „Einschalttaste kurz gedrückt“ führte in den Ruhemodus und ist darum nicht benutzt. Handbuch (7 Sprachen) und `docs/HANDBUCH.md` beschreiben es.
+
 ## v2.4.0 – 03.12.2026
 
 ### Fremdbausteine: Kraken Mount 0.4.4, Payload Manager 0.6.5, libdeflate 1.27 (03.12.2026, Wunsch des Users)

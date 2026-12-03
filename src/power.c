@@ -19,6 +19,7 @@
  * nothing, which is a far better failure than a dead dashboard. */
 
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +30,31 @@
 #ifndef PS5TM_HOST_TEST
 
 
+/* The way the console's own power menu goes (FW 12.00, read from libSceSystemService and the system UI on 03.12.2026).
+ *
+ * sceShellCoreUtilRequestShutdown(type) hands the wish to the shell core, which passes it on to the system UI
+ * (RequestShutdownAppMsgListener). The system UI then runs the sequence of its power menu: the screen "the PS5 is
+ * entering rest mode / restarting / turning off", logging out the users, closing its plugins, and only at the end the
+ * call to the system state manager. sceSystemServiceRequestPowerOff is nothing but this call with type 26,
+ * sceSystemServiceRequestReboot the one with type 27; both throw the result away.
+ *
+ * sceSystemStateMgrEnterStandby and ...TurnOff are that last step. Called directly they skip the screen and the
+ * clean-up: the kernel log of the Pro shows "Enter Standby Mode Request from ShellUI" and no ShutdownScene, while the
+ * menu loads the ShutdownScene first (user report 03.12.2026: the message only appeared from the menu). */
+/* Which type the system UI turns into which state, tried on the Pro (FW 12.00, 03.12.2026, rest mode switched on;
+   its kernel log names state and type in "PowerManager.RequestStateChange state:... reason:..."):
+     26 SYSTEM_SERVICE_POWER_OFF     Suspend (rest mode; follows the setting, report 20.10.2026)
+      4 POWER_BUTTON_SHORT_PRESS     Suspend
+      5 POWER_BUTTON_LONG_PRESS      Shutdown, also with rest mode switched on
+     27 SYSTEM_SERVICE_REBOOT        Reboot
+   Every one of them loaded the ShutdownScene, the message of the power menu, and the user saw it on the TV for 26,
+   5 and 27. */
+#define SHUTDOWN_TYPE_POWER_BUTTON_LONG_PRESS  5
+#define SHUTDOWN_TYPE_SYSTEM_SERVICE_POWER_OFF 26
+#define SHUTDOWN_TYPE_SYSTEM_SERVICE_REBOOT    27
+
+static void watch_not_done(const char *what);
+
 typedef int (*fn_void_t)(void);
 typedef int (*fn_int_t)(int);
 typedef int (*fn_dialog_t)(int, const char *);
@@ -38,6 +64,7 @@ static fn_int_t    p_turn_off   = NULL;
 static fn_void_t   p_reboot     = NULL;
 static fn_void_t   p_standby    = NULL;
 static fn_void_t   p_standby_ok = NULL;
+static fn_int_t    p_shutdown_req = NULL;
 static fn_int_t    p_safemode   = NULL;
 static fn_dialog_t p_dialog     = NULL;
 static int         g_resolved   = 0;
@@ -48,6 +75,8 @@ resolve(void) {
   g_resolved = 1;
 
 
+  /* In libSceSystemService like the two calls below it, which the app has always used: no module to load. */
+  p_shutdown_req = (fn_int_t)dlsym(RTLD_DEFAULT, "sceShellCoreUtilRequestShutdown");
   p_power_off = (fn_void_t)dlsym(RTLD_DEFAULT,
                                  "sceSystemServiceRequestPowerOff");
   /* The direct power-off of the system state manager. RequestPowerOff goes through the power-button flow and follows
@@ -69,7 +98,7 @@ int
 ps5tm_power_off(void) {
   ps5tm_sony_api_lock();
   resolve();
-  if(!p_turn_off && !p_power_off) {
+  if(!p_shutdown_req && !p_turn_off && !p_power_off) {
     ps5tm_sony_api_unlock();
     PS5TM_WARN("power_off_unavailable",
                "Ausschalten wird von dieser Firmware nicht angeboten.");
@@ -78,13 +107,23 @@ ps5tm_power_off(void) {
 
   PS5TM_WARN("power_off_requested", "Ausschalten der Konsole angefordert.");
   ps5tm_log_file_end("Konsole wird ausgeschaltet");   /* before the call: the process may not see it return */
+  /* Through the system UI like a long press of the power button: the message of the power menu, and off even with rest
+     mode switched on. Type 26 would follow the rest-mode setting (report 20.10.2026). */
+  int rc = -1, shell = 0;
+  if(p_shutdown_req) {
+    rc = p_shutdown_req(SHUTDOWN_TYPE_POWER_BUTTON_LONG_PRESS);
+    shell = (rc == 0);
+  }
   /* Called with an int argument 0: if the symbol takes none the register is ignored, otherwise 0 is a normal shutdown. */
-  int rc = p_turn_off ? p_turn_off(0) : p_power_off();
+  if(rc != 0 && p_turn_off) rc = p_turn_off(0);
+  if(rc != 0 && !p_turn_off && p_power_off) rc = p_power_off();
   ps5tm_sony_api_unlock();
   if(rc != 0) {
     ps5tm_log_file_resume();
     PS5TM_ERROR("power_off_failed",
                 "Ausschalten abgelehnt (0x%08X).", (unsigned)rc);
+  } else if(shell) {
+    watch_not_done("Ausschalten");
   }
   return rc;
 }
@@ -144,11 +183,37 @@ ps5tm_power_off_emergency(int *rest) {
 }
 
 
+/* The system UI carries a request out a few seconds after the call returned, or not at all: it waits while a system
+   update or a data transfer is being prepared (kernel log 03.12.2026) and does not go on while an app on its suspend
+   block list runs. When the process still runs two minutes after an accepted switch-off or restart, the console stayed
+   on: the log file, ended before the call, takes lines again and says so. Not for rest mode: there the process sleeps
+   with the console and wakes with it, and the wait would end after the waking as if nothing had happened. */
+static void *
+not_done_thread(void *arg) {
+  sleep(120);
+  ps5tm_log_file_resume();
+  PS5TM_WARN("power_not_done", "%s: Die Systemoberfläche hat den Befehl angenommen, die Konsole lief aber zwei Minuten später noch.",
+             (const char *)arg);
+  return NULL;
+}
+
+static void
+watch_not_done(const char *what) {
+  pthread_t t;
+  pthread_attr_t at;
+  pthread_attr_init(&at);
+  pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+  if(pthread_create(&t, &at, not_done_thread, (void *)what) != 0)
+    PS5TM_WARN("power_watch_failed", "%s: Kein Faden für die Nachkontrolle frei.", what);
+  pthread_attr_destroy(&at);
+}
+
+
 int
 ps5tm_power_reboot(void) {
   ps5tm_sony_api_lock();
   resolve();
-  if(!p_reboot) {
+  if(!p_shutdown_req && !p_reboot) {
     ps5tm_sony_api_unlock();
     PS5TM_WARN("reboot_unavailable",
                "Neustart wird von dieser Firmware nicht angeboten.");
@@ -157,12 +222,15 @@ ps5tm_power_reboot(void) {
 
   PS5TM_WARN("reboot_requested", "Neustart der Konsole angefordert.");
   ps5tm_log_file_end("Konsole startet neu");
-  int rc = p_reboot();
+  /* The same request as sceSystemServiceRequestReboot, but with its answer: that one always returns 0. */
+  int rc = p_shutdown_req ? p_shutdown_req(SHUTDOWN_TYPE_SYSTEM_SERVICE_REBOOT) : p_reboot();
   ps5tm_sony_api_unlock();
   if(rc != 0) {
     ps5tm_log_file_resume();
     PS5TM_ERROR("reboot_failed",
                 "Neustart abgelehnt (0x%08X).", (unsigned)rc);
+  } else {
+    watch_not_done("Neustart");
   }
   return rc;
 }
@@ -191,7 +259,16 @@ ps5tm_power_standby(void) {
 
   PS5TM_WARN("standby_requested", "Ruhemodus angefordert.");
   ps5tm_log_file_flush();                             /* the run goes on after waking, so no end line */
-  int rc = p_standby();
+  int rc = -1;
+  /* Through the system UI only when rest mode is known to be on: type 26 follows the setting and would switch the
+     console off where rest mode is off. Without the answer to that question the direct call stays. */
+  if(p_shutdown_req && p_standby_ok) {
+    rc = p_shutdown_req(SHUTDOWN_TYPE_SYSTEM_SERVICE_POWER_OFF);
+    if(rc != 0)
+      PS5TM_WARN("standby_shell_refused",
+                 "Die Systemoberfläche nahm den Ruhemodus nicht an (0x%08X), er wird direkt eingeleitet.", (unsigned)rc);
+  }
+  if(rc != 0) rc = p_standby();
   ps5tm_sony_api_unlock();
   if(rc != 0)
     PS5TM_ERROR("standby_failed",
