@@ -861,6 +861,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
    Für den PS5-Browser bewusst ohne inset, aspect-ratio und filter: das
    Quadrat hält padding-top, die Lage top/left/right/bottom. */
 .gm-tools { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.gm-tools[hidden] { display: none; }   /* display:flex above would override the hidden attribute (audit 03.12.2026) */
 .gm-tools input[type=search] { flex: 1 1 200px; max-width: 520px; min-width: 0; padding: 9px 12px;
   border-radius: 9px; border: 1px solid var(--hairline); background: var(--inset);
   color: var(--ink); font: inherit; font-size: 13.5px; }
@@ -1679,6 +1680,7 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 @media (max-width: 760px) { .oh-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .oh-banner { display: grid; gap: 2px; margin-bottom: 16px; padding: 14px 20px; border-radius: var(--r-lg);
   border: 1px solid rgba(250,178,25,.5); background: rgba(250,178,25,.10); }
+.oh-banner.is-hidden { display: none; }   /* after .oh-banner { display: grid }: same specificity, so .is-hidden alone never hid it (audit 03.12.2026) */
 .oh-banner b { font-size: 15px; }
 .oh-banner span { color: var(--ink-2); font-size: 13.5px; }
 .oh-banner.hot { border-color: rgba(208,59,59,.6); background: rgba(208,59,59,.14); }

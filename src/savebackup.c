@@ -1097,8 +1097,9 @@ bk_write(bk_t *b, const char *tag, const char *phase, char *err, size_t err_len)
     if(dfd < 0 || fstat(dfd, &ds) != 0) { rc = errno ? errno : EIO; snprintf(err, err_len, "Die Kopie der Spielstand-Datenbank ließ sich nicht lesen."); if(dfd >= 0) close(dfd); unlink(dst); break; }
     ps5tm_drop_cache(dfd);
     const int dr = ps5tm_digest_fd(dfd, (uint64_t)ds.st_size, &dcrc, dsha, cancel_flag(), NULL, NULL, derr, sizeof(derr));
+    const int derrno = errno;   /* close() below must not change what the check left */
     close(dfd);
-    if(dr != 0) { rc = errno == ECANCELED ? ECANCELED : EIO; snprintf(err, err_len, "%s", derr); unlink(dst); break; }
+    if(dr != 0) { rc = derrno == ECANCELED ? ECANCELED : EIO; snprintf(err, err_len, "%s", derr); unlink(dst); break; }
     const int fr = flist_add(&b->files, rel, (uint64_t)ds.st_size);
     if(fr) { rc = fr; snprintf(err, err_len, "Zu viele Dateien."); break; }
     memcpy(b->files.v[b->files.n - 1].sha, dsha, sizeof(dsha));

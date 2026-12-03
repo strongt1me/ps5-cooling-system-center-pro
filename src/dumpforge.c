@@ -334,8 +334,7 @@ ps5tm_dumpforge_start_c(char *msg, size_t n, int (*cancelled)(void)) {
   if(!again) {
     char path[300], ver[40];
     int from = find_elf(path, sizeof path, ver, sizeof ver);
-    static const char *const tile_owner[] = { "/data/dumpforge/tile-" DF_TILE_ID ".owner", "/data/ps5-dump-forge/tile-" DF_TILE_ID ".owner" };
-    ps5tm_tile_keep_away(DF_TILE_ID, "Dump Forge", tile_owner, 2);
+    ps5tm_tile_keep_away(DF_TILE_ID, "Dump Forge");
     size_t len = 0;
     unsigned char *elf = NULL;
     char why_in[200] = "";
@@ -369,6 +368,7 @@ ps5tm_dumpforge_start_c(char *msg, size_t n, int (*cancelled)(void)) {
       ps5tm_procmgr_name_next(before, nbefore, label);
     }
     PS5TM_INFO("dumpforge_start", "Dump Forge %s (%s) an den Payload-Lader gesendet.", ver[0] ? ver : "?", from == DF_BUILT_IN ? "in der App eingebaut" : "Datei aus dem Ordner");
+    ps5tm_tile_release_later(DF_TILE_ID, 60);      /* then it has made (or left) its tile; started on its own later it makes the tile (03.12.2026) */
   }
   for(int i = 0; i < 80; i++) {                    /* it takes a few seconds to bind its port */
     if(ps5tm_dumpforge_running()) { snprintf(msg, n, "Dump Forge läuft."); return 0; }

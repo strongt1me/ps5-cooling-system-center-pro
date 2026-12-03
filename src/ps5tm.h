@@ -1111,9 +1111,14 @@ int           ps5tm_dumpforge_lacks_zstd_unpack(int probe_running, char *ver, si
 int           ps5tm_dumpforge_lacks_image_pack(int probe_running, char *ver, size_t vn);  /* 1: older than 0.5.6, which writes an image with the game packed straight in (19.11.2026) */
 int           ps5tm_dumpforge_older_than(const char *min, int probe_running, char *ver, size_t vn);
 void          ps5tm_dumpforge_prepare(void);                              /* makes the app's folder for Dump Forge (at the start of the app) */
-/* Keeps the home-screen tile /user/app/<tile_id> of a helper program (Kraken Mount, Dump Forge) away: a tile it made earlier (one of the
-   markers exists) is uninstalled, then an empty file takes the place of the folder, which the program leaves alone (tilekeep.c). */
-void          ps5tm_tile_keep_away(const char *tile_id, const char *name, const char *const *markers, int n_markers);
+/* Keeps the home-screen tile /user/app/<tile_id> of a helper program (Kraken Mount, Dump Forge) away while the app starts it: an empty file
+   takes the place of the folder, which the program leaves alone; an existing tile stays (tilekeep.c). The file is not for good: it is taken
+   away again after delay_s seconds (_release_later) and at the start of the app (_release_stale), so that the program, started by the person
+   on its own, makes its tile. */
+void          ps5tm_tile_keep_away(const char *tile_id, const char *name);
+void          ps5tm_tile_release(const char *tile_id);
+void          ps5tm_tile_release_later(const char *tile_id, unsigned delay_s);
+void          ps5tm_tile_release_stale(void);
 int           ps5tm_dumpforge_running(void);
 int           ps5tm_dumpforge_start(char *msg, size_t n);              /* 0 = running, -1 with a sentence */
 int           ps5tm_dumpforge_start_c(char *msg, size_t n, int (*cancelled)(void)); /* as the start; the wait ends when cancelled() says 1 */
@@ -1895,9 +1900,11 @@ int           ps5tm_drive_wait_idle(const char *mount, int ms);
 void          ps5tm_drive_counts(int *per_slot, int *any);              /* per_slot: 9 entries */
 
 /* The temperature of a USB drive through SCSI LOG SENSE page 0x0D (drivetemp.c, 02.12.2026), the method PS5Upload uses. On request only, through the drive gate,
-   remembered for a while, one command at a time. `mount` is /mnt/usbN or /mnt/ext0, `da` the number of its /dev/daN. */
-enum { PS5TM_DT_OK = 0, PS5TM_DT_EJECT, PS5TM_DT_UNSUPPORTED, PS5TM_DT_FAILED, PS5TM_DT_PENDING };
-int           ps5tm_drivetemp_read(const char *mount, int da, int *temp_c, char *why, size_t why_n);
+   remembered for a while, one command at a time. `mount` is /mnt/usbN or /mnt/ext0, `da` the number of its /dev/daN, `size` the size of its file system (with
+   the slot and `da` the key of what is remembered: another drive that gets the same mount and the same da gets no answer of the one before, audit 03.12.2026).
+   _BLOCKED: the eject is blocked because the last one did not come back (no drive is asked meanwhile). */
+enum { PS5TM_DT_OK = 0, PS5TM_DT_EJECT, PS5TM_DT_UNSUPPORTED, PS5TM_DT_FAILED, PS5TM_DT_PENDING, PS5TM_DT_BLOCKED };
+int           ps5tm_drivetemp_read(const char *mount, int da, uint64_t size, int *temp_c, char *why, size_t why_n);
 /* The parsers, for the host test: LOG SENSE page 0x0D and SMART READ DATA (the temperature, -1 not that page, -2 the drive has none, -3 not plausible) and the sense
    data (the key; (asc << 8) | ascq; -1 none). */
 int           ps5tm_drivetemp_parse_page(const uint8_t *buf, size_t n);
@@ -2451,8 +2458,9 @@ typedef struct {
 void ps5tm_fanguard_overheat_get(ps5tm_overheat_t *out);
 
 /* The shutdown for an emergency (power.c): tries the shell lock for a short while and goes on without it, then asks for the power-off,
-   the other power-off call and, if neither is there, rest mode. Called from the guard's own thread only. Returns 0 on success. */
-int  ps5tm_power_off_emergency(void);
+   the other power-off call and, if neither is there, rest mode. Called from the guard's own thread only. Returns 0 on success;
+   *rest (may be NULL) is then 1 when the accepted call was the rest mode (the process lives on). */
+int  ps5tm_power_off_emergency(int *rest);
 void ps5tm_power_prepare(void);              /* resolves the power calls now, so that the emergency path does not have to */
 
 
@@ -2561,6 +2569,9 @@ int  ps5tm_http_bind(unsigned port);
    before a settings change moves the page there: a port that is taken would
    close the page's own listener and leave it with nowhere to go. */
 int  ps5tm_http_port_free(unsigned port);
+/* Waits up to timeout_ms until the accept loop listens on the bind address `addr` (a change of the setting is taken over there):
+   1 it does, 0 it could not and keeps the old one, -1 no answer in time. */
+int  ps5tm_http_wait_bind(const char *addr, unsigned timeout_ms);
 /* Serves on `srv` until the configured port changes; then returns 0 and
    closes the socket. */
 int  ps5tm_http_run(int srv, unsigned port);

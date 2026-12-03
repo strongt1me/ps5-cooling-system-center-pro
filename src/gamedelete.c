@@ -351,6 +351,17 @@ size_of(const char *path) {
   return w.err ? -1 : (int64_t)w.bytes;
 }
 
+/* size_of for the delete plan, through the drive gate like ps5tm_gamecopy_measure and list_backups: an eject waits for the walk, or the walk is not
+   made while the drive is being ejected or settles (review of 03.12.2026, D-1). *refused is set to 1 then (and -1 returned). */
+static int64_t
+size_of_gated(const char *path, int *refused) {
+  int gate = ps5tm_drive_enter(path);
+  if(gate == 0) { *refused = 1; return -1; }
+  int64_t s = size_of(path);
+  ps5tm_drive_leave(gate);
+  return s;
+}
+
 /* The backups list measured every folder backup in full on every request (and on every delete plan): sizes of folders
    are kept here by path and change time of the folder (review 19.10.2026). A backup is a finished copy; one that is
    still being written shows the size from when it was last measured until its folder changes. */
@@ -603,7 +614,9 @@ kraken_owns(const char *id, int *kr, char *ksrc, size_t ksrc_len, plan_t *p) {
     snprintf(p->why, sizeof(p->why), "Die Spieldaten liegen an einem Ort, an dem die App nichts löscht: %.200s", p->path);
     return 1;
   }
-  int64_t sz = size_of(p->path);
+  int refused = 0;
+  int64_t sz = size_of_gated(p->path, &refused);
+  if(refused) snprintf(p->why, sizeof(p->why), "Das Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal.");
   if(sz >= 0) p->size = sz;
   return 1;
 }
@@ -656,7 +669,12 @@ make_plan(const char *kind, const char *id, plan_t *p) {
         snprintf(p->why, sizeof(p->why), "Die Spieldaten liegen an einem Ort, an dem die App nichts löscht: %.200s", s.path);
         return 0;
       }
-      int64_t sz = size_of(s.path);
+      int refused = 0;
+      int64_t sz = size_of_gated(s.path, &refused);
+      if(refused) {
+        snprintf(p->why, sizeof(p->why), "Das Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal.");
+        return 0;
+      }
       if(sz >= 0) p->size = sz;
     } else if(kraken_owns(id, &kr, ksrc, sizeof(ksrc), p)) {
       /* A game of Kraken Mount (28.11.2026): it deletes it itself (kraken_owns filled the plan, or why it cannot be done now). */

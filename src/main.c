@@ -504,7 +504,9 @@ main(int argc, char **argv) {
   /* The probe thread deliberately does NOT start here — see below. */
 
   /* ps5tm_http_run() returns 0 when the configured port changed, so the
-     settings page can move the UI without a restart.
+     settings page can move the UI without a restart. A changed bind address
+     comes back here too where the system cannot hold the old and the new
+     listener on one port at once (http.c, audit 03.12.2026 H-1).
      If the preferred port is taken — another payload, or a previous instance
      of this one — walk up to the next free port rather than looping on the
      error. The winning port is written back to the config so it stays put
@@ -623,6 +625,7 @@ main(int argc, char **argv) {
     ps5tm_library_probe_start();
     ps5tm_smphold_start();             /* a game the app mounted and nobody started is unmounted again (smphold.c) */
     ps5tm_fpkgdup_start();             /* a game that lies at Kraken Mount and ShadowMountPlus: unmounted at the latter after it ended (fpkgdup.c) */
+    ps5tm_tile_release_stale();        /* the empty file an earlier run left at the tile of Kraken Mount and Dump Forge: started on their own they make it */
     ps5tm_kraken_boot();               /* Kraken Mount is started with the app unless it was switched off in its page (kraken.c, 17.11.2026) */
     ps5tm_payprof_start();
     ps4m_boot();                       /* PS4Mount, when it was switched on in the page */

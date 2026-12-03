@@ -1050,10 +1050,10 @@
 
   const relAge = (ms) => {
     const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-    if (s < 60) return `vor ${s}s`;
+    if (s < 60) return `vor ${s} Sek.`;
     const m = Math.floor(s / 60);
-    if (m < 60) return `vor ${m}m`;
-    return `vor ${Math.floor(m / 60)}h`;
+    if (m < 60) return `vor ${m} Min.`;
+    return `vor ${Math.floor(m / 60)} Std.`;
   };
 
   const renderDiagEvents = (animate) => {
@@ -1283,8 +1283,10 @@
   });
 
   const saveConfig = async (patch, note) => {
-    await api("/api/v1/config", { method: "PUT", body: JSON.stringify(patch) });
-    if (note) toast(note);
+    const r = await api("/api/v1/config", { method: "PUT", body: JSON.stringify(patch) });
+    /* the new bind address could not be taken over at once (03.12.2026): the setting is saved, it takes effect at the next start */
+    if (r && r.restart_required && r.message) toast(r.message);
+    else if (note) toast(note);
     await loadConfig();
   };
 
@@ -14952,8 +14954,8 @@
       if (!f) { toast("Bitte zuerst eine JSON-Datei wählen.", "error"); return; }
       try {
         const txtRaw = await f.text();
-        await api("/api/v1/config/import", { method: "POST", body: txtRaw });
-        toast("Konfiguration importiert.");
+        const imp = await api("/api/v1/config/import", { method: "POST", body: txtRaw });
+        toast(imp && imp.restart_required && imp.message ? imp.message : "Konfiguration importiert.");
         await loadConfig();
         await refresh();
         await loadRules();
@@ -15593,7 +15595,7 @@
       const last = oh && oh.last;
       let l = "";
       if (last) {
-        const when = last.at_ms > 1.6e12 ? new Date(last.at_ms).toLocaleString() : "";
+        const when = last.at_ms > 1.6e12 ? new Date(last.at_ms).toLocaleString(LOCALE) : "";
         const slow = last.rule === 2;
         l = when
           ? (slow ? `Zuletzt hat der Schutz die Konsole am ${when} ausgeschaltet: ${last.hot_c} °C (langsame Regel).`

@@ -494,7 +494,7 @@ src/krakenboot.h    wann Kraken Mount mit der App startet (Host-Test test/kraken
 src/krakenmig.h     Umzug FPKG-Games → Kraken-Games und die Ordnerlisten (Host-Test test/krakenmig)
 src/dumpforge.c     Dump Forge (quer3q) als Motor von „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren: eingebettet (zstd), beauftragt über 127.0.0.1:8095
 src/lhttp.c         kleiner HTTP-Client für die Programme auf 127.0.0.1 (Kraken Mount 8097, Dump Forge 8095)
-src/tilekeep.c      hält die eigene Kachel von Kraken Mount und Dump Forge fern (leere Datei an /user/app/<Titel-ID>)
+src/tilekeep.c      hält die eigene Kachel von Kraken Mount und Dump Forge nur beim Start durch die App fern (leere Datei an /user/app/<Titel-ID>, danach wieder weg)
 src/gamecopy.c      Spiele kopieren (Ziele homebrew, Kraken-Games, PS5-Sicherung/Spiele; jede Datei zurücklesen, Prüfsummen-Datei)
 src/gameconvert.c   Spiele konvertieren (exFAT, ffpfsc, ffpkg, FPKG über Dump Forge), Ergebnis zurücklesen und prüfen
 src/convqueue.c     Warteschlange der Konvertierungen (eigener Thread, höchstens 24 Einträge, nur im Speicher)

@@ -501,7 +501,8 @@ stage_tile(char *why, size_t why_len) {
  * to register it — 1029 times "retry limit reached" in its log — and the
  * message stopped exactly with our call. So the batch call is made only when
  * nothing else is waiting: every other folder there that holds the file a
- * registration needs (sce_sys/param.json) must be a title the app database
+ * registration needs (sce_sys/param.json, for a PS4 title sce_sys/param.sfo
+ * or app.pkg) must be a title the app database
  * already lists. Empty leftovers of removed titles cannot be registered and do
  * not count; the test console had five of them. When the database cannot be
  * read, nothing is known and the call is not made either. 1 when the call
@@ -535,10 +536,19 @@ batch_reach_ok(char *why, size_t why_len) {
       const char *name = e->d_name;
       if(strlen(name) != 9 || !strcmp(name, PS5TM_TITLE_ID)) continue;
 
-      char param[512];
-      struct stat st;
-      snprintf(param, sizeof(param), "%s/%s/sce_sys/param.json", roots[r], name);
-      if(stat(param, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+      /* A PS5 title has sce_sys/param.json; a PS4 title (CUSA...) has sce_sys/param.sfo and/or app.pkg instead, and the batch call takes
+         those as well - PS4Mount registers its games exactly that way (ps4m_core.c). Review of 03.12.2026, D-2: only param.json was
+         looked at, so a PS4 title waiting there (PS4Mount between its mount and its own registration, or one whose registration failed)
+         would have been registered along with the tile. */
+      static const char *const marks[] = { "sce_sys/param.json", "sce_sys/param.sfo", "app.pkg" };
+      int has = 0;
+      for(unsigned m = 0; m < sizeof(marks) / sizeof(marks[0]) && !has; m++) {
+        char param[512];
+        struct stat st;
+        snprintf(param, sizeof(param), "%s/%s/%s", roots[r], name, marks[m]);
+        has = stat(param, &st) == 0 && S_ISREG(st.st_mode);
+      }
+      if(!has) continue;
 
       int listed = 0;
       for(int i = 0; i < n && !listed; i++) listed = !strcmp(ids[i], name);

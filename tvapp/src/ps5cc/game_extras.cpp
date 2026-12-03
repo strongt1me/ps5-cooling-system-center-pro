@@ -219,6 +219,7 @@ void GameExtras::absorb(const Snapshot &data)
 {
     if (view_ == kClosed)
         return;
+    tz_ = data.config.tz_offset_min; // dates in the console's zone, as the browser's
     const bool changed =
         data.extras.seq != extras_.seq || data.extras_versions.seq != versions_.seq ||
         data.extras_lz4_plan.seq != plan_.seq || data.library_tools.seq != library_.seq;
@@ -333,7 +334,7 @@ void GameExtras::build_main()
         const std::string state =
             has ? "vorhanden, " + std::to_string(static_cast<int>(num(j.root, "files"))) +
                       " Dateien, Stand " +
-                      play_date(static_cast<std::int64_t>(num(j.root, "mtime")), 0)
+                      play_date(static_cast<std::int64_t>(num(j.root, "mtime")), tz_)
                 : "fehlt";
         form_.add_value(kStatus, "Zustand", state);
         ui::FormRow &r = form_.add_action(kAmpr, has ? "Neu bauen" : "Index bauen");
@@ -478,7 +479,7 @@ void GameExtras::build_main()
             if (cJSON_IsObject(lc))
             {
                 form_.add_value(kStatus + kLz4Pack + 1, "Letzte Prüfung",
-                                play_date(static_cast<std::int64_t>(num(lc, "when")), 0) + ", " +
+                                play_date(static_cast<std::int64_t>(num(lc, "when")), tz_) + ", " +
                                     std::to_string(static_cast<int>(num(lc, "files"))) +
                                     " Dateien" + (yes(lc, "bytewise") ? ", Byte für Byte" : ""));
             }
@@ -1142,11 +1143,14 @@ void GameExtras::update(float dt)
     shown_.update(dt, 14.0f);
 }
 
-// Does an image job (packing, check, unpacking) run?
+// Does an image job (packing, check, unpacking) of THIS game run? The app has one image job for
+// all games: the cancel row must never stop another game's job (as the browser, which asks for the
+// game's id and an "lz4…" kind).
 bool GameExtras::image_job_active() const
 {
     Json i(extras_.image_job);
-    return yes(i.root, "active");
+    return yes(i.root, "active") && str(i.root, "id") == game_.id &&
+           str(i.root, "kind").compare(0, 3, "lz4") == 0;
 }
 
 // The job of the window's game: the AMPR job (index, APR-EMU) or the image job (LZ4), whichever
@@ -1156,7 +1160,7 @@ std::string GameExtras::job_line(float *fraction) const
     *fraction = -1.0f;
     Json a(extras_.ampr_job);
     Json i(extras_.image_job);
-    if (yes(i.root, "active"))
+    if (image_job_active())
     {
         const double total = num(i.root, "work_total"), done = num(i.root, "work_done");
         *fraction = total > 0 ? static_cast<float>(done / total) : 0.0f;

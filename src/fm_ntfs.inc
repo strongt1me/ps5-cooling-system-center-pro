@@ -1174,7 +1174,12 @@ fmn_run_copy(fm_args_t *a, int move) {
     if(rc) {
       if(rc == ECANCELED) {
         char note[400];
-        snprintf(note, sizeof(note), "Abgebrochen. %u von %u Einträgen sind fertig; der angefangene wurde im Ziel wieder entfernt.", i, a->n);
+        /* a folder merged into one that was there ("Ersetzen" onto the console) is not taken out again (ours = g_made_top above): said as in
+           run_copy (review of 03.12.2026, D-5) */
+        int merged = ss.type == 'd' && replacing && !g_made_top;
+        snprintf(note, sizeof(note), merged
+                 ? "Abgebrochen. %u von %u Einträgen sind fertig; der angefangene Ordner wurde mit dem vorhandenen zusammengeführt und ist im Ziel unvollständig."
+                 : "Abgebrochen. %u von %u Einträgen sind fertig; der angefangene wurde im Ziel wieder entfernt.", i, a->n);
         if(t.ntfs) (void)ntfs_sync(nh(&t));
         fmn_unmake(&t);
         free(vs);

@@ -157,7 +157,7 @@ Lüftungsschlitze). Gezählt wird jede Sekunde mit dem heißesten Sensor (Prozes
 - **Spielraum:** Innerhalb von 2 °C unter der Grenze hält die Zählung an, darunter beginnt sie neu. Nach einer Pause der Konsole
   (Ruhemodus) fängt sie ebenfalls neu an.
 - **Warnung:** Zehn Sekunden vor dem Ausschalten erscheinen eine Meldung auf dem Fernseher und ein roter Balken in der Oberfläche
-  (gelb, sobald die Zählung läuft); Protokoll `overheat_warning`. Kühlt die Konsole vorher ab, folgt `overheat_cleared` und eine Entwarnung.
+  (gelb, sobald die Zählung läuft); Protokoll `overheat_warning`. Die Warnung steht immer die vollen zehn Sekunden (bei `overheat_fast_s` 10–12 s schaltet die Konsole entsprechend etwas später aus). Kühlt die Konsole vorher ab, folgt `overheat_cleared` und eine Entwarnung.
 - **Ausschalten:** `ps5tm_power_off_emergency()` (`src/power.c`) wartet höchstens drei Sekunden auf die Sperre der Konsole und fährt
   sie dann herunter (erst `sceSystemStateMgrTurnOff`, dann `sceSystemServiceRequestPowerOff`, zuletzt Ruhemodus); wird es abgelehnt,
   versucht der Schutz es nach fünf Sekunden noch einmal. Vorher schreibt er `/data/PS5-Cooling-Center/overheat_last.json`
@@ -451,7 +451,7 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
 - **Neuere Fassung:** „Neue Fassung von GitHub laden“ (nur auf Knopfdruck, HTTPS, Prüfsumme aus `SHA256SUMS`) oder
   `ps5-dump-forge-<Version>-ps5.elf` von Hand nach `/data/PS5-Cooling-Center/dumpforge/` legen (1–40 MiB, vollständige ELF).
   Die höchste Version gewinnt; eine Datei ohne Version im Namen gilt als älter als die eingebaute.
-- Dump Forge legt keine eigene Kachel an (die App hält `/user/app/PDFG00001` mit einer leeren Datei besetzt).
+- Startet die App Dump Forge, legt es keine eigene Kachel an (die App hält `/user/app/PDFG00001` kurz mit einer leeren Datei besetzt und nimmt sie nach einer Minute wieder weg). Startet jemand Dump Forge allein, legt es seine Kachel an.
 - **DLC als eigene Pakete** (seit Dump Forge 0.6.1): Nennt die `dlc_emu.ini` des Spiels DLC (`[PSAC]` mit Datenordner,
   `[PSAL]` nur die Lizenz), listet das Fenster sie unter der Stufe, ab Werk ist keins gewählt (Vollbild-App: je DLC ein Schalter).
   Für jedes gewählte baut Dump Forge nach dem Paket des Spiels in einem zweiten Auftrag `<Content-ID>.pkg` in denselben Ordner;
@@ -1264,7 +1264,7 @@ Konsole (`/dev/xpt0` → `/dev/passN`; auf `/dev/daN` selbst liefert die Firmwar
   bis 63 °C. Der Wert gilt 10 s. Es ist nicht SoC-Kanal 2: der misst den Hauptchip und bleibt unter Last bei etwa 41 °C. „Nicht
   lesbar“ steht nur noch, wenn der Knoten auf einer Firmware fehlt oder abweist.
 - **Sicherheit:** gefragt wird nur auf Anfrage (solange die Seite offen ist), immer nur ein Befehl auf einmal, nie während eines
-  Auswerfens (das Laufwerkstor lässt die Abfrage dann nicht durch), mit höchstens 2,5 s je Befehl; ein Messwert gilt 20 s.
+  Auswerfens (das Laufwerkstor lässt die Abfrage dann nicht durch), mit höchstens 1,8 s je Befehl und etwa 3 s für alle Befehle einer Abfrage; ein Messwert gilt 20 s. Ist das Auswerfen gesperrt (das letzte kam nicht zurück), wird kein Laufwerk abgefragt.
 
 ### Firmware
 
@@ -1382,7 +1382,7 @@ hooken); die Systembenachrichtigung erscheint zuverlässig über Spielen und Men
 
 Die Weboberfläche ist im Heimnetz offen erreichbar – jedes Gerät im selben Netz kann lesen **und** ändern. Das ist bewusst so:
 Die Konsole steht im eigenen LAN, und eine Kennwortabfrage brachte dort nur eine Hürde. Wer das anders braucht, setzt die
-**Bind-Adresse** (`bind_address`, Kühlung → Expertenansicht → Erweiterte Einstellungen) auf `127.0.0.1`; dann antwortet der Server nur der Konsole selbst.
+**Bind-Adresse** (`bind_address`, Kühlung → Expertenansicht → Erweiterte Einstellungen) auf `127.0.0.1`; dann antwortet der Server nur der Konsole selbst. Die neue Adresse gilt sofort; gelingt das nicht, sagt die Oberfläche es und die Einstellung gilt nach dem nächsten Start der App.
 
 ShadowMountPlus nimmt ab 1.7beta8 ebenfalls Anfragen aus dem ganzen Heimnetz an (Port 10101, ohne Anmeldung); wer das nicht
 möchte, setzt in dessen `config.ini` `api_bind_address=127.0.0.1` (die App spricht es ohnehin über `127.0.0.1` an).

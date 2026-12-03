@@ -574,17 +574,17 @@ ps5tm_kraken_icon(const char *id, unsigned char **png, size_t *len) {
 /* ------------------------------------------------------------------ no tile of its own */
 
 /* Kraken Mount puts a home-screen tile of its own (KRKN00001, for its web page) at every start. Here the page KrakenMount is the
-   way in, as the page "PS4 PKG von USB" is for PS4Mount, so there is to be no tile (user, 13.11.2026). The program leaves the title's
-   folder alone when /user/app/KRKN00001 exists and its own marker (/data/krakenmount/tile.ok) does not (register.rs ensure_tile),
-   so before every start: a tile it made earlier goes (the console's own uninstall, then the marker), and a plain empty file takes the
-   place of the folder. */
+   way in, as the page "PS4 PKG von USB" is for PS4Mount, so when THIS app starts it there is to be no tile (user, 13.11.2026). The
+   program leaves the title's folder alone when /user/app/KRKN00001 exists and its own marker (/data/krakenmount/tile.ok) does not
+   (register.rs ensure_tile), so before the start a plain empty file takes the place of the folder. Only for the start (user, 03.12.2026:
+   people who start Kraken Mount on its own want their tile): the file goes again KR_TILE_RELEASE_S seconds after the start and at the next
+   start of the app (tilekeep.c), and a tile that exists is left as it is. */
 #define KR_TILE_ID      "KRKN00001"
-#define KR_TILE_MARKER  "/data/krakenmount/tile.ok"
+#define KR_TILE_RELEASE_S 150   /* it waits for kstuff first, then registers: well beyond that the empty file is taken away */
 
 static void
 keep_tile_away(void) {
-  static const char *const markers[] = { KR_TILE_MARKER };
-  ps5tm_tile_keep_away(KR_TILE_ID, "Kraken Mount", markers, 1);
+  ps5tm_tile_keep_away(KR_TILE_ID, "Kraken Mount");
 }
 
 /* ------------------------------------------------------------------ search folders */
@@ -1089,6 +1089,7 @@ start_kraken(char *msg, size_t n, int by_person) {
     return 502;
   }
   PS5TM_INFO("kraken_start", "Kraken Mount %s an den Payload-Lader gesendet.", which);
+  ps5tm_tile_release_later(KR_TILE_ID, KR_TILE_RELEASE_S);   /* it has made (or left) its tile by then; started on its own later it makes the tile (03.12.2026) */
   if(which == fv) {
     char *ver = strdup(fv);
     pthread_t th;

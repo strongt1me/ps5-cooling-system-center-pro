@@ -23,7 +23,15 @@ extern int (*ps5tm_drivetemp_m2_test_hook)(uint8_t *buf, int *err);
 static atomic_int g_settling;           /* the eject of /mnt/usb0 is under way */
 static atomic_int g_blocked;            /* the last eject did not come back */
 static atomic_ullong g_now;             /* the monotonic clock, set by the test */
-int  ps5tm_usbeject_settling(const char *path) { return atomic_load(&g_settling) && path && !strncmp(path, "/mnt/usb0", 9); }
+static atomic_int g_settle_from;        /* > 0: the eject of /mnt/usb0 begins with this ask of "settling?" (counted from when the test sets it) */
+static atomic_int g_settle_asks;
+int
+ps5tm_usbeject_settling(const char *path) {
+  if(!path || strncmp(path, "/mnt/usb0", 9)) return 0;
+  if(atomic_load(&g_settle_from) && atomic_fetch_add(&g_settle_asks, 1) + 1 >= atomic_load(&g_settle_from)) return 1;
+  return atomic_load(&g_settling);
+}
+#define SZ 64000000000ull                /* the size of the drive's file system */
 int  ps5tm_usbeject_active(void) { return atomic_load(&g_settling); }
 int  ps5tm_usbeject_blocked(void) { return atomic_load(&g_blocked); }
 uint64_t ps5tm_mono_ms(void) { return atomic_load(&g_now); }
@@ -52,7 +60,7 @@ static void *
 ask_usb0(void *arg) {
   int *out = arg;
   int t = 0;
-  out[0] = ps5tm_drivetemp_read("/mnt/usb0", 0, &t, NULL, 0);
+  out[0] = ps5tm_drivetemp_read("/mnt/usb0", 0, SZ, &t, NULL, 0);
   out[1] = t;
   return NULL;
 }
@@ -177,61 +185,83 @@ main(void) {
   ps5tm_drivetemp_test_hook = hook;
   atomic_store(&g_now, 100000);
   int t = 0;
-  CHECK(ps5tm_drivetemp_read("/user", 0, &t, NULL, 0) == PS5TM_DT_FAILED);        /* not a removable drive: not asked */
-  CHECK(ps5tm_drivetemp_read("/mnt/ext1", 0, &t, NULL, 0) == PS5TM_DT_FAILED);    /* the M.2 expansion is no CAM drive: it has its own reader */
-  CHECK(ps5tm_drivetemp_read("/mnt/usb0", -1, &t, NULL, 0) == PS5TM_DT_FAILED);
-  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 99, &t, NULL, 0) == PS5TM_DT_FAILED);
+  CHECK(ps5tm_drivetemp_read("/user", 0, SZ, &t, NULL, 0) == PS5TM_DT_FAILED);        /* not a removable drive: not asked */
+  CHECK(ps5tm_drivetemp_read("/mnt/ext1", 0, SZ, &t, NULL, 0) == PS5TM_DT_FAILED);    /* the M.2 expansion is no CAM drive: it has its own reader */
+  CHECK(ps5tm_drivetemp_read("/mnt/usb0", -1, SZ, &t, NULL, 0) == PS5TM_DT_FAILED);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 99, SZ, &t, NULL, 0) == PS5TM_DT_FAILED);
   CHECK(atomic_load(&g_cmds) == 0);
 
-  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 0, &t, NULL, 0) == PS5TM_DT_OK && t == 37);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 0, SZ, &t, NULL, 0) == PS5TM_DT_OK && t == 37);
   CHECK(atomic_load(&g_cmds) == 1);
   atomic_store(&g_temp, 44);
   atomic_store(&g_now, 100000 + 19000);
   t = 0;
-  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 0, &t, NULL, 0) == PS5TM_DT_OK && t == 37);   /* within 20 s: remembered, no command */
+  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 0, SZ, &t, NULL, 0) == PS5TM_DT_OK && t == 37);   /* within 20 s: remembered, no command */
   CHECK(atomic_load(&g_cmds) == 1);
   atomic_store(&g_now, 100000 + 21000);
-  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 0, &t, NULL, 0) == PS5TM_DT_OK && t == 44);   /* after 20 s: asked again */
+  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 0, SZ, &t, NULL, 0) == PS5TM_DT_OK && t == 44);   /* after 20 s: asked again */
   CHECK(atomic_load(&g_cmds) == 2);
-  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 1, &t, NULL, 0) == PS5TM_DT_OK && t == 44);   /* another device on the same mount: asked afresh */
+  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 1, SZ, &t, NULL, 0) == PS5TM_DT_OK && t == 44);   /* another device on the same mount: asked afresh */
   CHECK(atomic_load(&g_cmds) == 3);
 
   /* a drive that does not report: remembered for half an hour */
   atomic_store(&g_answer, PS5TM_DT_UNSUPPORTED);
-  CHECK(ps5tm_drivetemp_read("/mnt/usb1", 2, &t, NULL, 0) == PS5TM_DT_UNSUPPORTED);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb1", 2, SZ, &t, NULL, 0) == PS5TM_DT_UNSUPPORTED);
   CHECK(atomic_load(&g_cmds) == 4);
   atomic_store(&g_now, 100000 + 21000 + 1700000);
-  CHECK(ps5tm_drivetemp_read("/mnt/usb1", 2, &t, NULL, 0) == PS5TM_DT_UNSUPPORTED);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb1", 2, SZ, &t, NULL, 0) == PS5TM_DT_UNSUPPORTED);
   CHECK(atomic_load(&g_cmds) == 4);
   atomic_store(&g_now, 100000 + 21000 + 1801000);
-  CHECK(ps5tm_drivetemp_read("/mnt/usb1", 2, &t, NULL, 0) == PS5TM_DT_UNSUPPORTED);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb1", 2, SZ, &t, NULL, 0) == PS5TM_DT_UNSUPPORTED);
   CHECK(atomic_load(&g_cmds) == 5);
 
   /* a failure: asked again after a minute, not at once */
   atomic_store(&g_answer, PS5TM_DT_FAILED);
   atomic_store(&g_now, 2000000);
-  CHECK(ps5tm_drivetemp_read("/mnt/ext0", 3, &t, NULL, 0) == PS5TM_DT_FAILED);
+  CHECK(ps5tm_drivetemp_read("/mnt/ext0", 3, SZ, &t, NULL, 0) == PS5TM_DT_FAILED);
   CHECK(atomic_load(&g_cmds) == 6);
   atomic_store(&g_now, 2000000 + 59000);
-  CHECK(ps5tm_drivetemp_read("/mnt/ext0", 3, &t, NULL, 0) == PS5TM_DT_FAILED);
+  CHECK(ps5tm_drivetemp_read("/mnt/ext0", 3, SZ, &t, NULL, 0) == PS5TM_DT_FAILED);
   CHECK(atomic_load(&g_cmds) == 6);
   atomic_store(&g_now, 2000000 + 61000);
   atomic_store(&g_answer, PS5TM_DT_OK);
-  CHECK(ps5tm_drivetemp_read("/mnt/ext0", 3, &t, NULL, 0) == PS5TM_DT_OK);
+  CHECK(ps5tm_drivetemp_read("/mnt/ext0", 3, SZ, &t, NULL, 0) == PS5TM_DT_OK);
   CHECK(atomic_load(&g_cmds) == 7);
 
   /* ---- an eject: the drive is not touched, and what was remembered is dropped */
   int before = atomic_load(&g_cmds);
   atomic_store(&g_settling, 1);
-  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 1, &t, NULL, 0) == PS5TM_DT_EJECT);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 1, SZ, &t, NULL, 0) == PS5TM_DT_EJECT);
   CHECK(atomic_load(&g_cmds) == before);
   atomic_store(&g_settling, 0);
-  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 1, &t, NULL, 0) == PS5TM_DT_OK);        /* the memory was dropped: a command */
+  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 1, SZ, &t, NULL, 0) == PS5TM_DT_OK);        /* the memory was dropped: a command */
   CHECK(atomic_load(&g_cmds) == before + 1);
-  atomic_store(&g_blocked, 1);                                           /* the last eject did not come back: nothing is asked */
-  CHECK(ps5tm_drivetemp_read("/mnt/usb1", 2, &t, NULL, 0) == PS5TM_DT_EJECT);
+  atomic_store(&g_blocked, 1);                                           /* the last eject did not come back: nothing is asked, and it says so */
+  CHECK(ps5tm_drivetemp_read("/mnt/usb1", 2, SZ, &t, NULL, 0) == PS5TM_DT_BLOCKED);
   CHECK(atomic_load(&g_cmds) == before + 1);
   atomic_store(&g_blocked, 0);
+
+  /* ---- another drive on the same mount and the same da (pulled and another put in while no page asked): not the answer of the one before (03.12.2026) */
+  atomic_store(&g_now, 3000000);
+  atomic_store(&g_temp, 30);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb2", 4, SZ, &t, NULL, 0) == PS5TM_DT_OK && t == 30);
+  before = atomic_load(&g_cmds);
+  atomic_store(&g_temp, 51);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb2", 4, SZ, &t, NULL, 0) == PS5TM_DT_OK && t == 30);          /* the same drive: remembered */
+  CHECK(atomic_load(&g_cmds) == before);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb2", 4, SZ / 2, &t, NULL, 0) == PS5TM_DT_OK && t == 51);      /* another size: asked afresh */
+  CHECK(atomic_load(&g_cmds) == before + 1);
+
+  /* ---- an eject that begins after the reader got through the gate: no command, and nothing remembered (03.12.2026) */
+  atomic_store(&g_now, 4000000);
+  before = atomic_load(&g_cmds);
+  atomic_store(&g_settle_asks, 0);
+  atomic_store(&g_settle_from, 3);                                       /* asked 1. by the read, 2. by the gate, 3. before the command */
+  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 6, SZ, &t, NULL, 0) == PS5TM_DT_EJECT);
+  CHECK(atomic_load(&g_cmds) == before);
+  atomic_store(&g_settle_from, 0);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb0", 6, SZ, &t, NULL, 0) == PS5TM_DT_OK);                     /* asked afresh once it is over */
+  CHECK(atomic_load(&g_cmds) == before + 1);
 
   /* ---- a command under way: a second asker for another drive gets "under way" and no command; an eject waits for the gate */
   atomic_store(&g_now, 9000000);
@@ -242,7 +272,7 @@ main(void) {
   CHECK(pthread_create(&th, NULL, ask_usb0, res) == 0);
   for(int i = 0; i < 2000 && !atomic_load(&g_in_cmd); i++) usleep(1000);
   CHECK(atomic_load(&g_in_cmd) == 1);
-  CHECK(ps5tm_drivetemp_read("/mnt/usb1", 5, &t, NULL, 0) == PS5TM_DT_PENDING);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb1", 5, SZ, &t, NULL, 0) == PS5TM_DT_PENDING);
   CHECK(atomic_load(&g_cmds) == base + 1);
   int per[9], any = 0;
   ps5tm_drive_counts(per, &any);

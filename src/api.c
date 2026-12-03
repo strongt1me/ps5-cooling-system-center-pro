@@ -1221,7 +1221,7 @@ handle_drives(int fd) {
       raw_da++;
       kind = "block_da";
       /* The drive's own reading through SCSI LOG SENSE (drivetemp.c): on request, through the drive gate, remembered for a while. */
-      switch(ps5tm_drivetemp_read(mnt, da, &temp_c, temp_why, sizeof(temp_why))) {
+      switch(ps5tm_drivetemp_read(mnt, da, info.volumes[i].total_bytes, &temp_c, temp_why, sizeof(temp_why))) {
         case PS5TM_DT_OK:
           temp_ok = 1;
           sensor = !strcmp(temp_why, "ata_smart") ? "ata_smart" : "scsi_log_sense";      /* the method that gave it (drivetemp.c) */
@@ -1231,6 +1231,10 @@ handle_drives(int fd) {
         case PS5TM_DT_EJECT:
           sensor = "eject";
           note = "Das Laufwerk wird gerade ausgeworfen. Es wird nicht abgefragt.";
+          break;
+        case PS5TM_DT_BLOCKED:                           /* the last eject did not come back: no drive is asked until it is allowed again (audit 03.12.2026) */
+          sensor = "eject_blocked";
+          note = "Auswerfen gesperrt, weil das letzte Auswerfen nicht zurückkam. Bis es wieder erlaubt ist, wird das Laufwerk nicht abgefragt.";
           break;
         case PS5TM_DT_UNSUPPORTED:
           sensor = "not_reported";
@@ -3299,6 +3303,26 @@ handle_config_get(int fd) {
 }
 
 
+/* The answer to a saved change of the settings (PUT, import). A changed bind address is taken over by the accept loop
+   within a second (http.c); the answer waits for that, so that it can say whether the page is now reachable only where the
+   setting says. "127.0.0.1" used to be answered with a plain "ok" while the home network stayed in until the next start
+   (audit 03.12.2026, H-1). The connection of this request runs on when the listener changes. */
+static void
+send_config_saved(int fd, const char *before_bind, const char *after_bind) {
+  if(!strcmp(before_bind, after_bind)) {
+    ps5tm_http_send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+  if(ps5tm_http_wait_bind(after_bind, 3000) == 1) {
+    ps5tm_http_send_json(fd, 200, "{\"ok\":true,\"bind_applied\":true}");
+    return;
+  }
+  ps5tm_http_send_json(fd, 200,
+      "{\"ok\":true,\"bind_applied\":false,\"restart_required\":true,\"code\":\"bind_restart_required\","
+      "\"message\":\"Die Bind-Adresse ist gespeichert, ließ sich aber nicht sofort übernehmen: Bis zum nächsten Start "
+      "der App lauscht die Weboberfläche weiter auf der bisherigen Adresse.\"}");
+}
+
 static void
 handle_config_put(int fd, const ps5tm_request_t *req) {
   if(!req->body || !req->body_len) {
@@ -3481,8 +3505,11 @@ handle_config_put(int fd, const ps5tm_request_t *req) {
   unsigned before_cache = g_config.library_cache;
   ps5tm_profile_t before_profile = g_config.profile;     /* said in the log when it changes (16.11.2026: the changes of profile and target were not in it) */
   unsigned before_target = g_config.target_temp_c;
+  char before_bind[sizeof(g_config.bind_address)], after_bind[sizeof(g_config.bind_address)];
+  snprintf(before_bind, sizeof(before_bind), "%s", g_config.bind_address);
   g_config = next;
   ps5tm_config_clamp(&g_config);
+  snprintf(after_bind, sizeof(after_bind), "%s", g_config.bind_address);
   if(has_probe) {
     if(revert_secs) ps5tm_config_probe_revert_arm(before_probe, revert_secs);
     else            ps5tm_config_probe_revert_cancel();   /* a plain change wins */
@@ -3514,7 +3541,7 @@ handle_config_put(int fd, const ps5tm_request_t *req) {
                           "Die Konfiguration konnte nicht gespeichert werden.");
     return;
   }
-  ps5tm_http_send_json(fd, 200, "{\"ok\":true}");
+  send_config_saved(fd, before_bind, after_bind);
 }
 
 
@@ -3649,7 +3676,9 @@ handle_config_import(int fd, const ps5tm_request_t *req) {
        (want == next.http_port || ps5tm_http_port_free(want)))
       next.http_port = want;
   }
-  if(cJSON_IsString(it = cJSON_GetObjectItem(cfg, "bind_address")))
+  /* checked as PUT does (audit 03.12.2026, H-6): an address that is no IPv4 is left out. The clamp below would have made
+     "0.0.0.0" of it - a broken file must not open the page to the home network when "127.0.0.1" was set. */
+  if(cJSON_IsString(it = cJSON_GetObjectItem(cfg, "bind_address")) && ps5tm_config_bind_valid(it->valuestring))
     snprintf(next.bind_address, sizeof(next.bind_address), "%s", it->valuestring);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "probe_mask")))
     next.probe_mask = ps5tm_num_u32(it->valuedouble);
@@ -3761,8 +3790,11 @@ handle_config_import(int fd, const ps5tm_request_t *req) {
   }
 
   unsigned before_cache = g_config.library_cache;
+  char before_bind[sizeof(g_config.bind_address)], after_bind[sizeof(g_config.bind_address)];
+  snprintf(before_bind, sizeof(before_bind), "%s", g_config.bind_address);
   g_config = next;
   ps5tm_config_clamp(&g_config);
+  snprintf(after_bind, sizeof(after_bind), "%s", g_config.bind_address);
   ps5tm_config_probe_revert_cancel();     /* an import is an explicit setting */
   unsigned after_cache = g_config.library_cache;
   ps5tm_config_unlock();
@@ -3778,7 +3810,7 @@ handle_config_import(int fd, const ps5tm_request_t *req) {
     return;
   }
 
-  ps5tm_http_send_json(fd, 200, "{\"ok\":true}");
+  send_config_saved(fd, before_bind, after_bind);
 }
 
 
@@ -3856,6 +3888,17 @@ handle_fan_threshold(int fd, const ps5tm_request_t *req) {
     return;
   }
   ps5tm_fan_pin_lock();                     /* the write and the settings as one step: a PUT of the settings in between would take the pin away */
+  /* The mode once more under the pin lock: a PUT of the settings that switched to automatic since the look above has written the settings
+     and waits for this lock (ps5tm_fan_pin_from_config), so a fixed threshold must not go out now (audit 03.12.2026). */
+  ps5tm_config_lock();
+  int still_observe = (g_config.mode != PS5TM_MODE_AUTOMATIC);
+  ps5tm_config_unlock();
+  if(!still_observe) {
+    ps5tm_fan_pin_unlock();
+    ps5tm_http_send_error(fd, 409, "mode_changed",
+                          "Die Betriebsart wurde gerade auf Automatik umgestellt. Die Schwelle wurde nicht übernommen.");
+    return;
+  }
   if(ps5tm_fan_apply_manual(clamped, &eno) != 0) {
     ps5tm_fan_pin_unlock();
     ps5tm_http_send_error(fd, 500, "icc_fan_ioctl_failed",
@@ -3864,10 +3907,18 @@ handle_fan_threshold(int fd, const ps5tm_request_t *req) {
   }
 
   ps5tm_config_lock();
-  g_config.fan_threshold_c = (unsigned)clamped;
-  g_config.fan_threshold_pinned = 1;        /* the person's own: observe mode keeps it, also after a restart (fan.c) */
+  still_observe = (g_config.mode != PS5TM_MODE_AUTOMATIC);   /* a PUT between the look and the write: it waits for the pin lock and takes the pin back */
+  if(still_observe) {
+    g_config.fan_threshold_c = (unsigned)clamped;
+    g_config.fan_threshold_pinned = 1;      /* the person's own: observe mode keeps it, also after a restart (fan.c) */
+  }
   ps5tm_config_unlock();
   ps5tm_fan_pin_unlock();
+  if(!still_observe) {
+    ps5tm_http_send_error(fd, 409, "mode_changed",
+                          "Die Betriebsart wurde gerade auf Automatik umgestellt. Die Schwelle wurde nicht übernommen.");
+    return;
+  }
   int saved = (ps5tm_config_save() == 0);
 
   if(!saved) {
@@ -3941,8 +3992,14 @@ handle_logs(int fd) {
 
 static void
 handle_logs_export(int fd) {
+  /* Room for the whole ring at the longest lines (stamp, level, code and message at their field sizes plus the gaps):
+     96 KiB held about 210 of them, and the loop stopped before the newest - the ones the export is made for (audit
+     03.12.2026, H-5). */
+  enum { EXPORT_LINE_MAX = 32 + sizeof(((ps5tm_log_entry_t *)0)->level) + 28 + sizeof(((ps5tm_log_entry_t *)0)->code)
+                  + sizeof(((ps5tm_log_entry_t *)0)->message) + 8 };
+  const size_t cap = (size_t)PS5TM_LOG_CAPACITY * EXPORT_LINE_MAX + 1;
   ps5tm_log_entry_t *entries = malloc(sizeof(*entries) * PS5TM_LOG_CAPACITY);
-  char              *body    = malloc(96 * 1024);
+  char              *body    = malloc(cap);
   if(!entries || !body) {
     free(entries); free(body);
     ps5tm_http_send_error(fd, 500, "alloc_failed", "Kein Speicher.");
@@ -3951,13 +4008,13 @@ handle_logs_export(int fd) {
 
   unsigned n = ps5tm_log_snapshot(entries, PS5TM_LOG_CAPACITY);
   size_t   o = 0;
-  for(unsigned i = 0; i < n && o < 96 * 1024 - 512; i++) {
+  for(unsigned i = 0; i < n && o + EXPORT_LINE_MAX < cap; i++) {
     time_t    secs = (time_t)(entries[i].timestamp_ms / 1000);
     struct tm tmv;
     char      stamp[32] = "0000-00-00T00:00:00";
     if(gmtime_r(&secs, &tmv)) strftime(stamp, sizeof(stamp),
                                        "%Y-%m-%dT%H:%M:%S", &tmv);
-    o += (size_t)snprintf(body + o, 96 * 1024 - o, "%s  %-5s  %-28s  %s\n",
+    o += (size_t)snprintf(body + o, cap - o, "%s  %-5s  %-28s  %s\n",
                           stamp, entries[i].level, entries[i].code,
                           entries[i].message);
   }
@@ -6353,6 +6410,15 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     ps5tm_config_unlock();
     ps5tm_snapshot_t sn;
     ps5tm_fan_snapshot(&sn);
+    /* The curve the controller runs: the target and profile in force (a game's own rule or the night target, fan.c), not the global ones
+       (audit 03.12.2026). The snapshot has them from the last pass; before the first one the global ones stand. */
+    if(sn.effective_target_c >= PS5TM_TARGET_MIN_C && sn.effective_target_c <= PS5TM_TARGET_MAX_C)
+      c.target_temp_c = (unsigned)sn.effective_target_c;
+    if((sn.effective_profile == PS5TM_PROFILE_COMFORT || sn.effective_profile == PS5TM_PROFILE_BALANCED || sn.effective_profile == PS5TM_PROFILE_COOL) &&
+       sn.effective_profile != (int)c.profile) {
+      c.profile = (ps5tm_profile_t)sn.effective_profile;
+      ps5tm_config_apply_profile(&c);                 /* the rule's whole profile, as fan.c takes it */
+    }
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "profile", profile_name(c.profile));
     cJSON_AddNumberToObject(o, "target_c", c.target_temp_c);

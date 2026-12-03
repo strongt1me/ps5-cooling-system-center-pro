@@ -489,6 +489,10 @@ append_locked(const char *line) {
   int     ok  = (w == (ssize_t)n);
   int     eno = errno;
   if(!ok && ftruncate(fd, before) != 0) { /* nothing more can be done */ }
+  /* On the drive before the caller deletes the record of the open session, the one other copy of this line (history.c, 30.11.2026;
+     review of 03.12.2026, D-3). A failed fsync leaves the line in the file all the same: counted as written, so a restart does not add
+     the session a second time. Once per finished session, so seldom. */
+  if(ok && fsync(fd) != 0) { /* nothing more can be done */ }
   if(close(fd) != 0 && ok) { ok = 0; eno = errno; }
 
   if(!ok) { write_failed("Schreiben", eno); return -1; }
@@ -513,7 +517,8 @@ write_open_locked(const char *line) {
     eno = errno;
   } else {
     ok  = fputs(line, f) >= 0;
-    if(fflush(f) != 0 || ferror(f)) ok = 0;
+    /* the data on the drive before the rename, else a crash can leave an empty record in place of the old one (review of 03.12.2026, D-3) */
+    if(fflush(f) != 0 || ferror(f) || fsync(fileno(f)) != 0) ok = 0;
     eno = errno;
     if(fclose(f) != 0 && ok) { ok = 0; eno = errno; }
     if(ok && rename(tmp, PT_OPEN_PATH) != 0) { ok = 0; eno = errno; }

@@ -325,6 +325,23 @@ main(void) {
   CHECK(transfer("/api/v1/files/copy", "/data/src/f.txt", "/data/src", "keep") == 200, "same folder keep");
   CHECK(is("/data/src/f (2).txt", "NEW"), "a copy beside it");
 
+  /* 9a. into its own subfolder through a link to a folder (review of 03.12.2026, D-4): /data/L -> /data/src, source /data/L/d, target
+     /data/src/d/sub. The names differ, the folders are the same: refused, nothing is made in the target. */
+  fresh();
+  put("/data/src/d/sub/s.txt", "S");
+  {
+    char lk[600], to[600];
+    snprintf(lk, sizeof(lk), "%s/data/L", ROOT);
+    snprintf(to, sizeof(to), "%s/data/src", ROOT);
+    if(symlink(to, lk) != 0) exit(2);
+  }
+  CHECK(transfer("/api/v1/files/copy", "/data/L/d", "/data/src/d/sub", NULL) == 400, "copy into own subfolder through a link: %d %s", g_status, g_body);
+  CHECK(strstr(g_body, "in sich selbst") != NULL, "says why: %s", g_body);
+  CHECK(!has("/data/src/d/sub/d"), "nothing made in the target");
+  CHECK(transfer("/api/v1/files/copy", "/data/L/d", "/data/src/d", NULL) == 400, "copy into itself through a link: %d %s", g_status, g_body);
+  CHECK(transfer("/api/v1/files/copy", "/data/L/d/x.txt", "/data/src/d/sub", NULL) == 200, "a file through a link still copies: %d %s", g_status, g_body);
+  CHECK(is("/data/src/d/sub/x.txt", "NEWX"), "file copied through the link");
+
   /* 10. a folder under keep: "d (2)"; a name without extension; a dot file */
   fresh();
   CHECK(transfer("/api/v1/files/copy", "/data/src/d", "/data/dst", "keep") == 200, "keep folder");

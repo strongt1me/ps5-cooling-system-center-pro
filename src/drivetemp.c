@@ -47,7 +47,9 @@
 #define M2_BUF_LEN         16
 #define M2_CTL_THERMAL     0x40103207u
 #define SMART_BUF_LEN      512
-#define CAM_TIMEOUT_MS     2500       /* each command; shorter than the eject's wait for readers (usbeject.c: 4000 ms) */
+#define CAM_TIMEOUT_MS     1800       /* each command; shorter than both of the eject's waits for readers (usbeject.c: 4000 and 2000 ms) */
+#define CAM_BUDGET_MS      3000       /* all the commands of one read together: after it, or after a command ran into its limit, none is sent any more, and none
+                                         once the drive is being ejected (audit 03.12.2026: three commands at 2.5 s each held the gate up to 7.5 s) */
 #define TTL_OK_MS          20000u
 #define TTL_UNSUPPORTED_MS 1800000u
 #define TTL_FAILED_MS      60000u
@@ -130,13 +132,27 @@ ps5tm_drivetemp_parse_m2(const uint8_t *buf, size_t n) {
   return (int)k - 273;
 }
 
+/* Whether another command may go to the drive within the read that began at `start`: not once the drive is being ejected, not after a command ran into its
+   limit, not after the budget. 0 and the reason in why when not; else the time (ms) the next command may take. */
+static int
+may_send(const char *mount, uint64_t start, int timed_out, char *why, size_t why_n, const char *what) {
+  if(ps5tm_usbeject_settling(mount)) { snprintf(why, why_n, "stopped before %s: the drive is being ejected", what); return 0; }
+  if(timed_out) { snprintf(why, why_n, "stopped before %s: a command ran into its time limit", what); return 0; }
+  uint64_t spent = ps5tm_mono_ms() - start;
+  if(spent + 200 >= CAM_BUDGET_MS) { snprintf(why, why_n, "stopped before %s: %u ms spent", what, (unsigned)spent); return 0; }
+  uint64_t left = CAM_BUDGET_MS - spent;
+  return (int)(left < CAM_TIMEOUT_MS ? left : CAM_TIMEOUT_MS);
+}
+
 #ifdef PS5TM_HOST_TEST
-/* The host has no CAM: the test stands in for the commands (a hook) and covers the pages, the sense data, the memory and the refusals, not the ioctl. */
+/* The host has no CAM: the test stands in for the commands (a hook) and covers the pages, the sense data, the memory and the refusals, not the ioctl. The ask
+   before the first command is the real one (an eject that began after the gate let the reader in). */
 int (*ps5tm_drivetemp_test_hook)(int da, int *temp);
 static int
-cam_read(int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
-  (void)why; (void)why_n; (void)prefer;
+cam_read(const char *mount, int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
+  (void)prefer;
   *used = DT_LOGSENSE;
+  if(!may_send(mount, ps5tm_mono_ms(), 0, why, why_n, "LOG SENSE")) return ps5tm_usbeject_settling(mount) ? PS5TM_DT_EJECT : PS5TM_DT_FAILED;
   return ps5tm_drivetemp_test_hook ? ps5tm_drivetemp_test_hook(da, temp) : PS5TM_DT_FAILED;
 }
 /* The M.2 control node: the test stands in with a hook that fills the 16 bytes (0), or fails with an errno (-1). */
@@ -190,6 +206,10 @@ get_passthru(int fd, const char *name, uint32_t unit, char *out_name, size_t out
   return 0;
 }
 
+/* The time limit of the next command (set by cam_read from may_send) and whether the last one ran into its limit; under g_rd like g_ccb. */
+static int g_cmd_ms = CAM_TIMEOUT_MS;
+static int g_cmd_timed_out;
+
 /* One command to the drive that the pass device `fd` stands for. Returns 0 when it completed; 1 when the drive answered with an error (*sense is then
    (key << 16) | (asc << 8) | ascq, key -1 when there was no sense data); -1 when the ioctl itself failed (*sense is errno). */
 static int
@@ -201,7 +221,7 @@ scsi_cmd(int fd, uint32_t path, uint32_t target, uint32_t lun, const uint8_t *cd
   g_ccb.csio.ccb_h.target_id   = target;
   g_ccb.csio.ccb_h.target_lun  = lun;
   g_ccb.csio.ccb_h.flags       = CAM_DIR_IN;
-  g_ccb.csio.ccb_h.timeout     = CAM_TIMEOUT_MS;
+  g_ccb.csio.ccb_h.timeout     = (uint32_t)g_cmd_ms;
   g_ccb.csio.data_ptr          = buf;
   g_ccb.csio.dxfer_len         = buf_len;
   g_ccb.csio.sense_len         = SSD_FULL_SIZE;
@@ -211,6 +231,7 @@ scsi_cmd(int fd, uint32_t path, uint32_t target, uint32_t lun, const uint8_t *cd
   int rc = ioctl(fd, CAMIOCOMMAND, &g_ccb);
   if(rc < 0) { *sense = errno; return -1; }
   if((g_ccb.ccb_h.status & CAM_STATUS_MASK) == CAM_REQ_CMP) return 0;
+  if((g_ccb.ccb_h.status & CAM_STATUS_MASK) == CAM_CMD_TIMEOUT) g_cmd_timed_out = 1;
   int key = -1, asc = 0;
   if((g_ccb.ccb_h.status & CAM_STATUS_MASK) == CAM_SCSI_STATUS_ERROR && (g_ccb.ccb_h.status & CAM_AUTOSNS_VALID)) {
     const uint8_t *sd = (const uint8_t *)&g_ccb.csio.sense_data;
@@ -286,7 +307,9 @@ try_sat(int fd, uint32_t path, uint32_t target, uint32_t lun, int *temp, char *i
    not sent it again and again (the console writes five lines of kernel log for every refused command). *used is the method that gave the temperature. `why`:
    the method's name for PS5TM_DT_OK, else where it stopped. */
 static int
-cam_read(int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
+cam_read(const char *mount, int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
+  const uint64_t start = ps5tm_mono_ms();
+  g_cmd_timed_out = 0;
   int xpt = open("/dev/xpt0", O_RDWR);
   if(xpt < 0) {
     snprintf(why, why_n, "open /dev/xpt0: errno %d", errno);
@@ -319,6 +342,11 @@ cam_read(int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
   char note[2][16] = {"", ""};
   for(int i = 0; i < 2; i++) {
     int m = order[i], t = 0, err = 0;
+    if(!(g_cmd_ms = may_send(mount, start, g_cmd_timed_out, why, why_n, names[m]))) {
+      close(fd);
+      if(g_cmd_timed_out && i > 0) *used = m;           /* the method not sent goes first next time, or a drive whose first one hangs never gets to it */
+      return ps5tm_usbeject_settling(mount) ? PS5TM_DT_EJECT : PS5TM_DT_FAILED;
+    }
     int r = m == DT_SAT ? try_sat(fd, path, target, lun, &t, note[i], sizeof(note[i]), &err)
                         : try_log_sense(fd, path, target, lun, &t, note[i], sizeof(note[i]), &err);
     if(r < 0) {
@@ -343,7 +371,9 @@ cam_read(int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
   cdb[0] = 0x12;
   cdb[4] = sizeof(buf);
   char id[28] = "";
-  if(scsi_cmd(fd, path, target, lun, cdb, sizeof(cdb), buf, sizeof(buf), &sense) == 0) {
+  char skip[WHY_LEN];
+  if((g_cmd_ms = may_send(mount, start, g_cmd_timed_out, skip, sizeof(skip), "INQUIRY")) &&   /* only for the name in a report: left out when the time is up */
+     scsi_cmd(fd, path, target, lun, cdb, sizeof(cdb), buf, sizeof(buf), &sense) == 0) {
     char v[9], p[17];
     memcpy(v, buf + 8, 8);  v[8] = 0;
     memcpy(p, buf + 16, 16); p[16] = 0;
@@ -368,9 +398,10 @@ static struct {
   uint64_t at_ms;       /* ps5tm_mono_ms() of the answer */
   int      method;      /* DT_*: the method that gave a temperature for this device last, kept when the answer expires */
   char     why[WHY_LEN];/* the method that gave the temperature, or for a failure or "does not report" the step and the codes (shown next to the note, so a report says where it stopped) */
+  uint64_t size;        /* the size of the drive's file system: with da the key, as another drive can get the same mount and da (audit 03.12.2026) */
 } g_mem[SLOTS] = {
-  {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""},
-  {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""}, {-1, 0, 0, 0, 0, ""},
+  {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0},
+  {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0},
 };
 
 static unsigned
@@ -380,10 +411,10 @@ ttl_of(int state) {
 
 /* What the memory holds for this drive and device, when it is still good: 1 and the answer in state and temp, else 0. */
 static int
-recall(int slot, int da, int *state, int *temp, char *why, size_t why_n) {
+recall(int slot, int da, uint64_t size, int *state, int *temp, char *why, size_t why_n) {
   int hit = 0;
   pthread_mutex_lock(&g_mu);
-  if(g_mem[slot].da == da && g_mem[slot].at_ms && ps5tm_mono_ms() - g_mem[slot].at_ms < ttl_of(g_mem[slot].state)) {
+  if(g_mem[slot].da == da && g_mem[slot].size == size && g_mem[slot].at_ms && ps5tm_mono_ms() - g_mem[slot].at_ms < ttl_of(g_mem[slot].state)) {
     *state = g_mem[slot].state;
     *temp  = g_mem[slot].temp_c;
     if(why && why_n) snprintf(why, why_n, "%s", g_mem[slot].why);
@@ -393,24 +424,26 @@ recall(int slot, int da, int *state, int *temp, char *why, size_t why_n) {
   return hit;
 }
 
-/* The temperature of the drive mounted at `mount` (/mnt/usbN, /mnt/ext0) whose device is /dev/da<da>. Returns PS5TM_DT_OK (*temp_c set), _EJECT (an eject is
-   under way or has just been, or the last one did not come back: the drive was not touched), _UNSUPPORTED (it does not report one), _FAILED, or _PENDING (a
-   command for another drive is under way and nothing is remembered yet). `why` (may be NULL) gets the method for _OK ("scsi_log_sense" or "ata_smart"), else the
-   step and the codes of a failure or of "does not report". */
+/* The temperature of the drive mounted at `mount` (/mnt/usbN, /mnt/ext0) whose device is /dev/da<da> and whose file system has `size` bytes. Returns PS5TM_DT_OK
+   (*temp_c set), _EJECT (an eject is under way or has just been: the drive was not touched), _BLOCKED (the last eject did not come back, so the eject is blocked:
+   no drive is touched until it is allowed again), _UNSUPPORTED (it does not report one), _FAILED, or _PENDING (a command for another drive is under way and
+   nothing is remembered yet). `why` (may be NULL) gets the method for _OK ("scsi_log_sense" or "ata_smart"), else the step and the codes of a failure or of
+   "does not report". */
 int
-ps5tm_drivetemp_read(const char *mount, int da, int *temp_c, char *why, size_t why_n) {
+ps5tm_drivetemp_read(const char *mount, int da, uint64_t size, int *temp_c, char *why, size_t why_n) {
   if(why && why_n) why[0] = 0;
   int slot = ps5tm_drive_slot(mount);
   if(slot < 0 || da < 0 || da > 15) return PS5TM_DT_FAILED;
   int st = 0, t = 0;
-  if(ps5tm_usbeject_settling(mount) || ps5tm_usbeject_blocked()) {
+  const int settling = ps5tm_usbeject_settling(mount);
+  if(settling || ps5tm_usbeject_blocked()) {
     pthread_mutex_lock(&g_mu);
     g_mem[slot].da = -1;                                 /* what was remembered belongs to a drive that is going: the next one is asked afresh */
     g_mem[slot].method = DT_AUTO;
     pthread_mutex_unlock(&g_mu);
-    return PS5TM_DT_EJECT;
+    return settling ? PS5TM_DT_EJECT : PS5TM_DT_BLOCKED;
   }
-  if(recall(slot, da, &st, &t, why, why_n)) { if(temp_c) *temp_c = t; return st; }
+  if(recall(slot, da, size, &st, &t, why, why_n)) { if(temp_c) *temp_c = t; return st; }
 
   if(pthread_mutex_trylock(&g_rd) != 0) return PS5TM_DT_PENDING;
   int gate = ps5tm_drive_enter(mount);                   /* counted first, asked second: an eject sees this reader, or this reader sees the eject */
@@ -419,16 +452,24 @@ ps5tm_drivetemp_read(const char *mount, int da, int *temp_c, char *why, size_t w
     return PS5TM_DT_EJECT;
   }
   pthread_mutex_lock(&g_mu);
-  int prefer = g_mem[slot].da == da ? g_mem[slot].method : DT_AUTO;     /* the method of this device, not of a drive that sat here before */
+  int prefer = g_mem[slot].da == da && g_mem[slot].size == size ? g_mem[slot].method : DT_AUTO;   /* the method of this drive, not of one that sat here before */
   pthread_mutex_unlock(&g_mu);
   char w[WHY_LEN] = "";
   int used = DT_AUTO;
-  int rc = cam_read(da, prefer, &t, &used, w, sizeof(w));
+  int rc = cam_read(mount, da, prefer, &t, &used, w, sizeof(w));
   ps5tm_drive_leave(gate);
 
   pthread_mutex_lock(&g_mu);
-  if(g_mem[slot].da != da) g_mem[slot].method = DT_AUTO;
-  if(rc == PS5TM_DT_OK) g_mem[slot].method = used;
+  if(rc == PS5TM_DT_EJECT) {                             /* stopped because the drive is being ejected: nothing to remember (see above) */
+    g_mem[slot].da = -1;
+    g_mem[slot].method = DT_AUTO;
+    pthread_mutex_unlock(&g_mu);
+    pthread_mutex_unlock(&g_rd);
+    return rc;
+  }
+  if(g_mem[slot].da != da || g_mem[slot].size != size) g_mem[slot].method = DT_AUTO;
+  if(rc == PS5TM_DT_OK || (rc == PS5TM_DT_FAILED && used != DT_AUTO)) g_mem[slot].method = used;
+  g_mem[slot].size   = size;
   g_mem[slot].da     = da;
   g_mem[slot].state  = rc;
   g_mem[slot].temp_c = rc == PS5TM_DT_OK ? t : 0;

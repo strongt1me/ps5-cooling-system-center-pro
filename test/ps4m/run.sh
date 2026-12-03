@@ -22,3 +22,5 @@ $CC -Isrc -o "$OUT/klogdup_test" third_party/ps4mount/test/klogdup_test.c src/ps
 "$OUT/klogdup_test"
 $CC -Isrc -o "$OUT/accopy_test" third_party/ps4mount/test/accopy_test.c src/ps4m_accopy.c
 "$OUT/accopy_test"
+$CC -Isrc -o "$OUT/systree_test" test/ps4m/systree_test.c src/ps4m_pkg.c src/ps4m_crypto.c   # (app) install tree never walked (review of 03.12.2026, P-1)
+"$OUT/systree_test"

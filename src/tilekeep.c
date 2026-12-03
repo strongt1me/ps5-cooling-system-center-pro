@@ -1,52 +1,89 @@
-/* Keeps the home-screen tile of a helper program away (14.11.2026, wish of the user: Dump Forge "ohne Kachel, wie bei Kraken Mount und PS4Mount").
+/* Keeps the home-screen tile of a helper program away while THIS app starts it (14.11.2026, wish of the user: Dump Forge "ohne Kachel, wie bei
+ * Kraken Mount und PS4Mount"; 03.12.2026: only while the app starts it, not for good).
  *
  * Kraken Mount (kraken.c) and Dump Forge (dumpforge.c) are programs of their own, and each makes a tile of its own at every start:
- * /user/app/<title id> with sce_sys/param.json, registered with the system. The app wants only its page or its format, no tile. Both
- * programs leave the place alone when /user/app/<title id> exists and is not a folder (Kraken Mount: ensure_tile, when its marker is
- * missing, up to 0.3.1; from 0.3.2 its mkdir of <title id>/sce_sys fails on the file; Dump Forge: tile.rs, "is not a folder"), so before every
- * start the app puts an empty file there (an empty folder in its place is taken away first). A tile made earlier (a marker of
- * the program says it is theirs: Kraken Mount's tile.ok, Dump Forge's tile-<title id>.owner) is uninstalled first and the marker removed; a
- * folder with no marker is another app's and is left as it is. */
+ * /user/app/<title id> with sce_sys/param.json, registered with the system. When the app starts one of them it wants only its page or its
+ * format, no tile. Both programs leave the place alone when /user/app/<title id> exists and is not a folder (Kraken Mount: ensure_tile,
+ * when its marker is missing, up to 0.3.1; from 0.3.2 its mkdir of <title id>/sce_sys fails on the file; Dump Forge: tile.rs, "is not a
+ * folder"), so before the start the app puts an empty file there (an empty folder in its place is taken away first).
+ *
+ * The empty file is only for the start: some time after the program has been sent, the app takes it away again (ps5tm_tile_release_later),
+ * and at its own start it takes away what an earlier run left (ps5tm_tile_release_stale). Left in place for good it kept the tile away from
+ * the people who start Kraken Mount or Dump Forge by themselves (report of users, 03.12.2026). A tile that exists (a real folder with a
+ * param.json: the program's own start made it) is left as it is: the app does not uninstall it. */
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "ps5tm.h"
 
+#define TILE_ID_KRAKEN "KRKN00001"
+#define TILE_ID_DUMPFORGE "PDFG00001"
+
 void
-ps5tm_tile_keep_away(const char *tile_id, const char *name, const char *const *markers, int n_markers) {
+ps5tm_tile_keep_away(const char *tile_id, const char *name) {
   char path[64], param[96];
   snprintf(path, sizeof path, "/user/app/%s", tile_id);
   snprintf(param, sizeof param, "%s/sce_sys/param.json", path);
   struct stat st;
-  int marker = 0;
-  for(int i = 0; i < n_markers; i++)
-    if(stat(markers[i], &st) == 0) marker = 1;
   int present = lstat(path, &st) == 0;
-  if(marker) {
-    if(present && S_ISDIR(st.st_mode) && stat(param, &st) == 0) {
-      int pat = 0, add = 0;
-      char why[300] = "";
-      int rc = ps5tm_pkginst_uninstall(tile_id, &pat, &add, why, sizeof why);
-      if(rc != 0) {
-        PS5TM_WARN("tile_keep_away", "Die Kachel von %s (%s) ließ sich nicht entfernen: %s", name, tile_id, why[0] ? why : "ohne Angabe");
-        return;                                         /* marker and tile stay together: nothing is made worse */
-      }
-      PS5TM_INFO("tile_keep_away", "Die Kachel von %s (%s) ist entfernt.", name, tile_id);
-      for(int i = 0; i < 50 && lstat(path, &st) == 0; i++) usleep(100 * 1000);
-    }
-    for(int i = 0; i < n_markers; i++) unlink(markers[i]);
-    present = lstat(path, &st) == 0;
-  }
+  /* a tile that exists is the person's to keep: nothing is uninstalled, no file is put beside it */
+  if(present && S_ISDIR(st.st_mode) && stat(param, &st) == 0) return;
   /* An empty folder is no app's tile (an uninstall that left it, or a start that stopped after its mkdir). Kraken Mount 0.3.2 and later no longer
      leave a folder without their marker alone: they fill it and register the tile. rmdir takes only an empty folder. */
   if(present && S_ISDIR(st.st_mode) && rmdir(path) == 0) present = 0;
   if(!present) {
     int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
     if(fd >= 0) close(fd);
-    else PS5TM_WARN("tile_keep_away", "%s ließ sich nicht anlegen: %s", path, strerror(errno));
+    else PS5TM_WARN("tile_keep_away", "%s ließ sich für %s nicht anlegen: %s", path, name, strerror(errno));
   }
+}
+
+/* Takes the empty file of ps5tm_tile_keep_away away again; only a regular file of size 0 (never a folder, never a file with content). */
+void
+ps5tm_tile_release(const char *tile_id) {
+  char path[64];
+  snprintf(path, sizeof path, "/user/app/%s", tile_id);
+  struct stat st;
+  if(lstat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 0 && unlink(path) == 0)
+    PS5TM_INFO("tile_release", "Die Sperrdatei für die Kachel %s ist entfernt: das Programm darf seine Kachel wieder anlegen.", tile_id);
+}
+
+typedef struct { char id[16]; unsigned delay_s; } release_arg_t;
+
+static void *
+release_worker(void *p) {
+  release_arg_t a = *(release_arg_t *)p;
+  free(p);
+  for(unsigned i = 0; i < a.delay_s; i++) sleep(1);
+  ps5tm_tile_release(a.id);
+  return NULL;
+}
+
+/* After the program has had the time to start (it makes its tile at the start, or leaves it): its own detached thread. */
+void
+ps5tm_tile_release_later(const char *tile_id, unsigned delay_s) {
+  release_arg_t *a = calloc(1, sizeof *a);
+  if(!a) return;
+  snprintf(a->id, sizeof a->id, "%s", tile_id);
+  a->delay_s = delay_s;
+  pthread_t th;
+  pthread_attr_t at;
+  pthread_attr_init(&at);
+  pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+  pthread_attr_setstacksize(&at, 64 * 1024);
+  if(pthread_create(&th, &at, release_worker, a) != 0) free(a);
+  pthread_attr_destroy(&at);
+}
+
+/* At the start of the app: what an earlier run (or an older version of the app, which left the file for good) left behind. */
+void
+ps5tm_tile_release_stale(void) {
+  ps5tm_tile_release(TILE_ID_KRAKEN);
+  ps5tm_tile_release(TILE_ID_DUMPFORGE);
 }

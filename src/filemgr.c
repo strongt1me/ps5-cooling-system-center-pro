@@ -2152,6 +2152,22 @@ paths_settling(const fm_args_t *a, const char *dest, char *err, size_t n) {
   return 0;
 }
 
+/* 1 when the folder `src` (its lstat) is the target folder rd itself or one of the folders above it, compared by device and inode. The check by
+   name in handle_copy misses a source chosen through a link to a folder (/x/L/A with L -> /data, target /data/A/sub): the copy would then read its
+   own growing copy back until the depth or the path length stops it (review of 03.12.2026, D-4). The target has no links (dir_writable). */
+static int
+dest_inside(const char *rd, const struct stat *src) {
+  char p[FM_PATH + 64];
+  if(snprintf(p, sizeof(p), "%s", rd) >= (int)sizeof(p)) return 0;
+  for(;;) {
+    struct stat st;
+    if(stat(p, &st) == 0 && st.st_dev == src->st_dev && st.st_ino == src->st_ino) return 1;
+    char *s = strrchr(p, '/');
+    if(!s || s == p) return 0;
+    *s = 0;
+  }
+}
+
 /* POST copy/move {paths, dest} */
 static void
 handle_copy(int fd, const ps5tm_request_t *req, int move) {
@@ -2194,7 +2210,7 @@ handle_copy(int fd, const ps5tm_request_t *req, int move) {
     if(move && !writable(a->src[i])) {
       http = 403; snprintf(err, sizeof(err), "%.300s darf nicht verschoben werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", a->src[i]); break;
     }
-    if(!strncmp(a->dest, a->src[i], sl) && (a->dest[sl] == 0 || a->dest[sl] == '/')) {
+    if((!strncmp(a->dest, a->src[i], sl) && (a->dest[sl] == 0 || a->dest[sl] == '/')) || (S_ISDIR(ss.st_mode) && dest_inside(rd, &ss))) {
       http = 400; snprintf(err, sizeof(err), "Ein Ordner kann nicht in sich selbst %s werden.", move ? "verschoben" : "kopiert"); break;
     }
     if(join(a->dest, base_name(a->src[i]), t, sizeof(t)) != 0 || !writable(t) || real_path(t, rt, sizeof(rt)) != 0) {

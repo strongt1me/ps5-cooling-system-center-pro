@@ -286,6 +286,7 @@ marker_load(void) {
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(r, "fan_pct"))) fan = clampi(it->valueint, -1, 100);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(r, "seen")))    seen = it->valueint != 0;
   cJSON_Delete(r);
+  if(hot < 0) return;                       /* without a reading ("-1 °C", only ever written by 2.3.x on a pass without one): not shown */
 
   g_oh_last.last_valid   = 1;
   g_oh_last.last_rule    = rule;
@@ -302,12 +303,25 @@ marker_load(void) {
   marker_write(at, rule, hot, fan, 1);
 }
 
+/* The shutdown that the record written before the power call announces did not happen (refused, rest mode, or the app still runs after
+   it): the record goes back to the last real one, so that the next start does not report one that never was (audit 03.12.2026). */
+static void
+marker_restore(void) {
+  if(g_oh_last.last_valid)
+    marker_write(g_oh_last.last_at_ms, g_oh_last.last_rule, g_oh_last.last_hot_c, g_oh_last.last_fan_pct, 1);
+  else
+    unlink(OH_FILE);
+}
+
 typedef struct {
   int      fast_n, slow_n;   /* seconds counted */
   int      fan_lo_s;         /* seconds in a row the fan was below full */
   int      warned;           /* the person was told for the running count */
   int      off;              /* the shutdown was asked for */
+  int      warn_s;           /* passes since the warning went out */
+  int      last_hot;         /* the last valid reading, -1 = none yet: a pass without one shows and records no "-1 °C" (audit 03.12.2026) */
   uint64_t retry_at;
+  uint64_t sent_at;          /* an accepted shutdown that was not rest mode, 0 = none: the app still running OH_AGAIN_S later means it did not happen */
 } oh_t;
 
 static void
@@ -329,13 +343,26 @@ oh_step(oh_t *o, uint64_t now, int hottest, int fan_valid, int fan_pct) {
   const int fast_c = atomic_load(&g_oh_fast_c), fast_s = atomic_load(&g_oh_fast_s);
   const int slow_c = atomic_load(&g_oh_slow_c), slow_s = atomic_load(&g_oh_slow_s);
   if(hottest > OH_BAD_C) hottest = -1;
-  atomic_store(&g_oh_hot, hottest);
+  if(hottest >= 0) o->last_hot = hottest;
+  atomic_store(&g_oh_hot, o->last_hot);
+  const int hot = o->last_hot;                          /* for the words: the last valid reading */
+
+  if(o->sent_at && now - o->sent_at >= (uint64_t)OH_AGAIN_S * 1000) {
+    /* An accepted shutdown, and the app still runs: the console stayed on or went to rest mode (the power-button flow follows the
+       rest-mode setting). The log file takes lines again and the record goes back to the last real shutdown (audit 03.12.2026). */
+    o->sent_at = 0;
+    ps5tm_log_file_resume();
+    marker_restore();
+    PS5TM_WARN("overheat_still_on", "Übertemperaturschutz: Die App läuft %d s nach dem Ausschalten noch, die Konsole ist an oder war im Ruhemodus.",
+               OH_AGAIN_S);
+  }
 
   if(!on) {
     if(o->warned || o->off)
       PS5TM_INFO("overheat_disabled", "Übertemperaturschutz: Ausgeschaltet, die Konsole bleibt an.");
     oh_reset(o);
     o->warned = o->off = 0;
+    o->warn_s = 0;
     oh_publish(PS5TM_OVERHEAT_IDLE, PS5TM_OVERHEAT_RULE_NONE, -1);
     return;
   }
@@ -358,6 +385,10 @@ oh_step(oh_t *o, uint64_t now, int hottest, int fan_valid, int fan_pct) {
   if(o->slow_n > 0 && slow_s - o->slow_n < left) { left = slow_s - o->slow_n; rule = PS5TM_OVERHEAT_RULE_SLOW; count = o->slow_n; }
 
   if(rule == PS5TM_OVERHEAT_RULE_NONE) {                /* nothing counts: cooled down, or never was hot */
+    if((o->warned || o->off) && hottest < 0) {          /* the all-clear only with a reading to show (after rest mode the counts start empty) */
+      oh_publish(PS5TM_OVERHEAT_IDLE, PS5TM_OVERHEAT_RULE_NONE, -1);
+      return;
+    }
     if(o->warned || o->off) {
       PS5TM_INFO("overheat_cleared", "Übertemperaturschutz: Die Konsole hat sich auf %d °C abgekühlt, sie bleibt an.", hottest);
       char text[160];
@@ -365,6 +396,7 @@ oh_step(oh_t *o, uint64_t now, int hottest, int fan_valid, int fan_pct) {
       note_post(0, text);
     }
     o->warned = o->off = 0;
+    o->warn_s = 0;
     oh_publish(PS5TM_OVERHEAT_IDLE, PS5TM_OVERHEAT_RULE_NONE, -1);
     return;
   }
@@ -378,13 +410,20 @@ oh_step(oh_t *o, uint64_t now, int hottest, int fan_valid, int fan_pct) {
   if(left <= PS5TM_OVERHEAT_WARN_S) {
     if(!o->warned) {
       o->warned = 1;
+      o->warn_s = 0;
       PS5TM_WARN("overheat_warning", "Übertemperaturschutz: %d °C seit %d s (%s, Lüfter %d %%). Die Konsole wird in %d s ausgeschaltet, wenn sie nicht abkühlt.",
-                 hottest, count, rule_word(rule), fan_valid ? fan_pct : -1, left);
+                 hot, count, rule_word(rule), fan_valid ? fan_pct : -1, PS5TM_OVERHEAT_WARN_S > left ? PS5TM_OVERHEAT_WARN_S : left);
       char text[256];
       snprintf(text, sizeof(text), "Übertemperatur-Schutz\nDie Konsole wird in %d s ausgeschaltet (heißester Sensor %d °C). Lüfter und Belüftung prüfen.",
-               left, hottest);
+               PS5TM_OVERHEAT_WARN_S > left ? PS5TM_OVERHEAT_WARN_S : left, hot);
       note_post(0, text);
+    } else if(o->warn_s < PS5TM_OVERHEAT_WARN_S) {
+      o->warn_s++;
     }
+    /* The warning stands its full PS5TM_OVERHEAT_WARN_S seconds before the shutdown, also when the time set is so short that it could
+       only come later (overheat_fast_s 10-12 with the first OH_SHOW_S seconds not shown): the shutdown then waits those seconds longer
+       (audit 03.12.2026). */
+    if(left < PS5TM_OVERHEAT_WARN_S - o->warn_s) left = PS5TM_OVERHEAT_WARN_S - o->warn_s;
     oh_publish(left <= 0 || o->off ? PS5TM_OVERHEAT_OFF : PS5TM_OVERHEAT_WARNING, rule, left);
   } else {
     oh_publish(PS5TM_OVERHEAT_COUNTING, rule, left);
@@ -394,9 +433,12 @@ oh_step(oh_t *o, uint64_t now, int hottest, int fan_valid, int fan_pct) {
     o->off = 1;
     oh_publish(PS5TM_OVERHEAT_OFF, rule, 0);
     PS5TM_WARN("overheat_shutdown", "Übertemperaturschutz: %d °C seit %d s (%s, Lüfter %d %%). Die Konsole wird ausgeschaltet.",
-               hottest, count, rule_word(rule), fan_valid ? fan_pct : -1);
-    marker_write(ps5tm_now_ms(), rule, hottest, fan_valid ? fan_pct : -1, 0);
-    int rc = ps5tm_power_off_emergency();
+               hot, count, rule_word(rule), fan_valid ? fan_pct : -1);
+    marker_write(ps5tm_now_ms(), rule, hot, fan_valid ? fan_pct : -1, 0);
+    int rest = 0;
+    int rc = ps5tm_power_off_emergency(&rest);
+    if(rc != 0 || rest) marker_restore();              /* refused, or rest mode: no shutdown to report at the next start */
+    o->sent_at = rc == 0 && !rest ? now : 0;
     o->retry_at = now + (uint64_t)(rc == 0 ? OH_AGAIN_S : OH_RETRY_S) * 1000;
   }
 }
@@ -406,6 +448,7 @@ guard_worker(void *arg) {
   (void)arg;
   oh_t     oh;
   memset(&oh, 0, sizeof(oh));
+  oh.last_hot = -1;
   uint64_t prev        = ps5tm_mono_ms();
   uint64_t last_change = prev;     /* when the beat last moved */
   uint64_t beat_since  = 0;        /* first beat after a dead spell */

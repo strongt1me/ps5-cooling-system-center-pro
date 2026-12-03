@@ -311,9 +311,11 @@ ps5tm_http_send_json(int fd, int status, const char *json) {
                    : status == 404 ? "Not Found"
                    : status == 405 ? "Method Not Allowed"
                    : status == 409 ? "Conflict"
+                   : status == 411 ? "Length Required"
                    : status == 413 ? "Payload Too Large"
                    : status == 414 ? "URI Too Long"
                    : status == 415 ? "Unsupported Media Type"
+                   : status == 501 ? "Not Implemented"
                    : status == 502 ? "Bad Gateway"
                    : status == 503 ? "Service Unavailable"
                    : status == 507 ? "Insufficient Storage"
@@ -323,7 +325,14 @@ ps5tm_http_send_json(int fd, int status, const char *json) {
 }
 
 
-/* Escapes the few characters that can appear in our own messages. */
+/* Bytes of the UTF-8 sequence a lead byte starts (1 for ASCII and for a stray byte). */
+static size_t
+utf8_seq_len(unsigned char c) {
+  return c >= 0xF0 && c < 0xF8 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+}
+
+/* Escapes the few characters that can appear in our own messages. When the room runs out, the text ends before a
+   character, never inside one: a cut-off umlaut was invalid UTF-8 in the JSON (audit 03.12.2026, H-4). */
 static void
 json_escape(const char *in, char *out, size_t out_len) {
   size_t o = 0;
@@ -335,9 +344,26 @@ json_escape(const char *in, char *out, size_t out_len) {
     else if(c == '\t')        { out[o++] = '\\'; out[o++] = 't';     }
     else if(c < 0x20)         { o += (size_t)snprintf(out + o, out_len - o,
                                                       "\\u%04x", c); }
+    else if(c >= 0x80) {      /* a whole character or nothing (at most 4 bytes; the loop keeps 7 free) */
+      size_t k = utf8_seq_len(c), j = 1;
+      while(j < k && ((unsigned char)in[i + j] & 0xC0) == 0x80) j++;
+      memcpy(out + o, in + i, j);
+      o += j;
+      i += j - 1;
+    }
     else                      { out[o++] = (char)c; }
   }
   out[o] = 0;
+}
+
+/* How many bytes of s fit into max without cutting a UTF-8 character (for a "%.*s" into the log). */
+static int
+utf8_prefix(const char *s, size_t max) {
+  size_t n = strnlen(s, max + 1);
+  if(n <= max) return (int)n;
+  n = max;
+  while(n && ((unsigned char)s[n] & 0xC0) == 0x80) n--;   /* s[n] is the first byte left out: step back to its lead */
+  return (int)n;
 }
 
 
@@ -369,7 +395,10 @@ ps5tm_http_drain(int fd, size_t already, size_t total) {
 void
 ps5tm_http_send_error(int fd, int status, const char *code,
                       const char *message) {
-  char esc_code[128], esc_msg[512], body[768];
+  /* Callers keep up to 640 bytes for a refusal that names a game or a path (api.c: the USB eject, closing a game), and a
+     cut message is not translated by the page any more: room for 640 bytes with every one of them escaped twice over
+     (audit 03.12.2026, H-4; the frame adds less than 64). */
+  char esc_code[128], esc_msg[1408], body[1600];
   json_escape(code ? code : "error", esc_code, sizeof(esc_code));
   json_escape(message ? message : "", esc_msg, sizeof(esc_msg));
   snprintf(body, sizeof(body),
@@ -381,7 +410,8 @@ ps5tm_http_send_error(int fd, int status, const char *code,
     uint64_t now = ps5tm_mono_ms(), last = __atomic_load_n(&last_ms, __ATOMIC_RELAXED);
     if(!last || now - last >= 1000) {
       __atomic_store_n(&last_ms, now, __ATOMIC_RELAXED);
-      PS5TM_WARN("http_error", "Antwort %d (%.60s): %.200s", status, code ? code : "error", message ? message : "");
+      const char *c = code ? code : "error", *m = message ? message : "";
+      PS5TM_WARN("http_error", "Antwort %d (%.*s): %.*s", status, utf8_prefix(c, 60), c, utf8_prefix(m, 200), m);
     }
   }
   ps5tm_http_send_json(fd, status, body);
@@ -743,6 +773,17 @@ serve_connection(void *arg) {
     want = (size_t)v;
   }
 
+  /* Only a body with a Content-Length is read. A chunked one (curl -T -, a script that streams) used to reach the
+     handlers as an empty body: an upload of the file manager then wrote an empty file and said it went well (audit
+     03.12.2026, H-3). Refused before any route sees it; requests without the header (every browser) are unaffected. */
+  if(find_header(headers, "Transfer-Encoding")) {
+    ps5tm_http_send_error(fd, 411, "length_required",
+                          "Die Anfrage braucht eine Content-Length-Angabe; Transfer-Encoding (chunked) wird nicht unterstützt.");
+    free(raw);
+    close_after_answer(fd);
+    return NULL;
+  }
+
   /* The tile package is ten megabytes and must never be held in memory — that
      is what broke the app when it was embedded. It streams straight to disk
      instead, and is the only path allowed to exceed the body limit. */
@@ -850,6 +891,15 @@ serve_connection(void *arg) {
 }
 
 
+/* The bind address (the setting's text) the listener is open for, and one that could not be bound while the old listener
+   stayed. The accept loop compares the setting with them each second, so a change on the settings page takes effect
+   without a restart: "127.0.0.1" used to leave the listener open to the home network until the next start, with the page
+   saying "saved" (audit 03.12.2026, H-1). */
+static pthread_mutex_t g_bind_lock = PTHREAD_MUTEX_INITIALIZER;
+static char g_bound_addr[sizeof(((ps5tm_config_t *)0)->bind_address)];
+static char g_bind_failed[sizeof(((ps5tm_config_t *)0)->bind_address)];
+
+
 static void *
 connection_thread(void *arg) {
   conn_arg_t ca = *(conn_arg_t *)arg;
@@ -933,7 +983,36 @@ ps5tm_http_bind(unsigned port) {
     return -1;
   }
 
+  pthread_mutex_lock(&g_bind_lock);
+  snprintf(g_bound_addr, sizeof(g_bound_addr), "%s", bind_addr);
+  g_bind_failed[0] = 0;
+  pthread_mutex_unlock(&g_bind_lock);
   return srv;
+}
+
+
+/* Where does the setting `addr` stand? 1 = the listener is open for it, 0 = it could not be bound and the old listener
+   stayed, -1 = not taken over yet. */
+static int
+bind_state(const char *addr) {
+  pthread_mutex_lock(&g_bind_lock);
+  int st = !strcmp(addr, g_bound_addr) ? 1 : !strcmp(addr, g_bind_failed) ? 0 : -1;
+  pthread_mutex_unlock(&g_bind_lock);
+  return st;
+}
+
+/* For PUT /api/v1/config and the import: waits until the accept loop (one-second tick) has taken a changed bind address
+   over, at most timeout_ms. 1 = in effect, 0 = could not be bound (the old address stays until the next start), -1 = no
+   word within the time. */
+int
+ps5tm_http_wait_bind(const char *addr, unsigned timeout_ms) {
+  uint64_t t0 = ps5tm_mono_ms();
+  for(;;) {
+    int st = bind_state(addr);
+    if(st >= 0) return st;
+    if(ps5tm_mono_ms() - t0 >= timeout_ms) return -1;
+    usleep(50 * 1000);
+  }
 }
 
 
@@ -1014,6 +1093,22 @@ listener_refused(int srv) {
 }
 
 
+/* A refusal by the accept loop itself (over a limit, no thread): the answer goes out without waiting. Reading the rest of
+   the request for 100 ms first (close_after_answer_ms) held the only accepting thread each time: a client that kept opening
+   connections and sent nothing took the loop away from everybody else, the console's own helpers on 127.x too (audit
+   03.12.2026, H-2). The socket is made non-blocking: the short answer fits into its empty send buffer, what of the request
+   has arrived already is read away so that the close does not reset the answer, and nothing is waited for. */
+static void
+refuse_now(int fd, const char *code, const char *message) {
+  fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+  if(code) ps5tm_http_send_error(fd, 503, code, message);
+  shutdown(fd, SHUT_WR);
+  char sink[4096];
+  for(int i = 0; i < 16 && read(fd, sink, sizeof(sink)) > 0; i++) {}
+  close(fd);
+}
+
+
 int
 ps5tm_http_run(int srv, unsigned port) {
   PS5TM_INFO("http_started",
@@ -1032,8 +1127,10 @@ ps5tm_http_run(int srv, unsigned port) {
 
     int rc = select(srv + 1, &rfds, NULL, NULL, &tv);
 
+    char want_addr[sizeof(g_config.bind_address)];
     ps5tm_config_lock();
     unsigned desired = g_config.http_port;
+    snprintf(want_addr, sizeof(want_addr), "%s", g_config.bind_address);
     ps5tm_config_unlock();
     ps5tm_config_tick();           /* a timed probe session may be due */
     if(desired != port) {
@@ -1042,6 +1139,37 @@ ps5tm_http_run(int srv, unsigned port) {
                  "Port geändert: %u → %u, Server wird neu gebunden.",
                  port, desired);
       return 0;
+    }
+
+    /* The bind address changed (H-1). The new listener is opened first and the old one closed only then: connections
+       already accepted - the PUT that made the change among them - run on, they do not hang on the listener. Where the
+       system does not let two listeners share the port (EADDRINUSE), the old one is closed and the bind loop in main.c
+       opens the new one, as on a port change. Any other failure keeps the old listener and says so: the PUT reports it
+       (ps5tm_http_wait_bind) and the setting is tried again at the next start. */
+    if(bind_state(want_addr) < 0) {
+      int nsrv = ps5tm_http_bind(port);
+      if(nsrv >= 0) {
+        close(srv);
+        srv = nsrv;
+        idle = 0;
+        PS5TM_INFO("http_rebind_address",
+                   "Bind-Adresse geändert: Die Weboberfläche lauscht jetzt auf %s (Port %u).", want_addr, port);
+        continue;
+      }
+      if(nsrv == -2) {
+        close(srv);
+        PS5TM_INFO("http_rebind_address",
+                   "Bind-Adresse geändert (%s): Die Weboberfläche wird auf Port %u neu gebunden.", want_addr, port);
+        return 0;
+      }
+      pthread_mutex_lock(&g_bind_lock);
+      snprintf(g_bind_failed, sizeof(g_bind_failed), "%s", want_addr);
+      pthread_mutex_unlock(&g_bind_lock);
+      PS5TM_ERROR("http_rebind_address_failed",
+                  "Die Bind-Adresse %s ließ sich nicht übernehmen; die Weboberfläche lauscht weiter auf %s. "
+                  "Die Einstellung ist gespeichert und gilt nach dem nächsten Start der App.",
+                  want_addr, g_bound_addr[0] ? g_bound_addr : "0.0.0.0");
+      continue;
     }
 
     /* A dead listener does not block — select() returns -1 immediately, every
@@ -1124,19 +1252,11 @@ ps5tm_http_run(int srv, unsigned port) {
        LOOPBACK_RESERVE places above it, so that clients of the network cannot lock it out (review of 21.11.2026, S3). */
     const int loopback = (ntohl(peer.sin_addr.s_addr) >> 24) == 127;
     if(atomic_load(&g_connections) >= MAX_CONNECTIONS + (loopback ? LOOPBACK_RESERVE : 0)) {
-      struct timeval sndtv = { 1, 0 };
-      setsockopt(cl_fd, SOL_SOCKET, SO_SNDTIMEO, &sndtv, sizeof(sndtv));
-      ps5tm_http_send_error(cl_fd, 503, "too_many_connections",
-                            "Zu viele gleichzeitige Verbindungen.");
-      close_after_answer_ms(cl_fd, 100);   /* short: the accept loop waits meanwhile */
+      refuse_now(cl_fd, "too_many_connections", "Zu viele gleichzeitige Verbindungen.");
       continue;
     }
     if(!peer_acquire(peer.sin_addr.s_addr)) {
-      struct timeval sndtv = { 1, 0 };
-      setsockopt(cl_fd, SOL_SOCKET, SO_SNDTIMEO, &sndtv, sizeof(sndtv));
-      ps5tm_http_send_error(cl_fd, 503, "too_many_connections_peer",
-                            "Zu viele gleichzeitige Verbindungen von dieser Adresse.");
-      close_after_answer_ms(cl_fd, 100);   /* short: the accept loop waits meanwhile */
+      refuse_now(cl_fd, "too_many_connections_peer", "Zu viele gleichzeitige Verbindungen von dieser Adresse.");
       continue;
     }
     atomic_fetch_add(&g_connections, 1);
@@ -1178,7 +1298,7 @@ ps5tm_http_run(int srv, unsigned port) {
                   "Eine Anfrage konnte nicht bearbeitet werden, die Konsole "
                   "gab keinen Arbeitsplatz mehr her (Fehler %d). Läuft diese "
                   "App womöglich mehrfach?", trc);
-      close_after_answer_ms(cl_fd, 100);
+      refuse_now(cl_fd, NULL, NULL);
     }
     pthread_attr_destroy(&attr);
   }

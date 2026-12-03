@@ -457,7 +457,7 @@ ps5tm_fan_curve_wish(const ps5tm_config_t *cfg, int temp_c100) {
   if(w <= 0) return 0;
   if(w < CURVE_FLOOR_PCT) w = CURVE_FLOOR_PCT;                       /* the console does not run slower than this in a game */
   int ceiling = comfort_ceiling(cfg);
-  if(w > ceiling && temp_c100 < (int)cfg->safety_temp_c * 100 - 300) w = ceiling;   /* the ceiling holds until the safety ramp takes over */
+  if(w > ceiling && temp_c100 < (int)cfg->safety_temp_c * 100) w = ceiling;   /* the ceiling holds until the safety ramp takes over, as in comfort_step (audit 03.12.2026: was 3 K earlier here) */
   return w;
 }
 

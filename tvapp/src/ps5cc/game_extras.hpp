@@ -65,6 +65,7 @@ class GameExtras
     std::string side_text() const;
     std::string job_line(float *fraction) const;
     bool image_job_active() const;
+    int tz_ = 0; // minutes east of UTC for the dates
 
     ui::Theme theme_;
     ui::Form form_;

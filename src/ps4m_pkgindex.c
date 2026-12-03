@@ -21,14 +21,37 @@ static int skip_folder(const char *name) {
 
 /* The console's own install tree on extended storage (/mnt/ext0/user, /mnt/ext1/user: app, patch, addcont): what is installed there
  * is no pkg of the player's, and the search must not offer or register it (review 01.12.2026: the walk reached
- * /mnt/ext0/user/app/<TID>/app.pkg). */
+ * /mnt/ext0/user/app/<TID>/app.pkg). Review 03.12.2026 (P-1): everything below it counts too, and the scan folders themselves are checked
+ * (a scan folder "user" or "user/app" went straight to walk()); "." parts and doubled slashes of a scan folder do not hide it. */
 static int system_tree(const char *path) {
-    if (strncmp(path, "/mnt/ext", 8))
+    char n[PATH_MAX];
+    size_t o = 0;
+    if (path[0] != '/')
         return 0;
-    const char *p = path + 8;
+    for (const char *p = path; *p;) {
+        while (*p == '/')
+            p++;
+        size_t l = strcspn(p, "/");
+        if (!l)
+            break;
+        if (l == 1 && p[0] == '.') {
+            p++;
+            continue;
+        }
+        if (o + 1 + l >= sizeof(n))
+            return 1; /* too long to tell: not walked */
+        n[o++] = '/';
+        memcpy(n + o, p, l);
+        o += l;
+        p += l;
+    }
+    n[o] = 0;
+    if (strncmp(n, "/mnt/ext", 8))
+        return 0;
+    const char *p = n + 8;
     while (*p >= '0' && *p <= '9')
         p++;
-    return p > path + 8 && !strcmp(p, "/user");
+    return p > n + 8 && !strncmp(p, "/user", 5) && (p[5] == '/' || !p[5]);
 }
 
 static int is_pkg_name(const char *name) {
@@ -137,7 +160,8 @@ int p4m_pidx_scan(p4m_pidx_t *idx, const char *root, const char (*folders)[128],
     for (int i = 0; i < idx->count; i++)
         idx->pkgs[i].seen = 0;
     for (int i = 0; i < nfolders; i++) {
-        if ((size_t)snprintf(dir, sizeof(dir), "%s%s%s", root, folders[i][0] ? "/" : "", folders[i]) < sizeof(dir))
+        /* a scan folder in the install tree (P-1) is left out; the setting itself stays as it is (on a USB drive "user" is a folder like any other) */
+        if ((size_t)snprintf(dir, sizeof(dir), "%s%s%s", root, folders[i][0] ? "/" : "", folders[i]) < sizeof(dir) && !system_tree(dir))
             walk(idx, sorted, dir, 0, read);
     }
     if ((size_t)snprintf(dir, sizeof(dir), "%s/ps4", root) < sizeof(dir))

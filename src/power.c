@@ -105,10 +105,13 @@ ps5tm_power_prepare(void) {
  * if it stays taken the call goes out without it. A call that is flaky under cross-thread overlap is a lesser risk than none.
  *
  * Order of the attempts: the direct power-off of the system state manager (the same one "Ausschalten" uses), the power-button flow,
- * and if the firmware offers neither, rest mode, which at least takes the load off. Returns 0 when a call was accepted. */
+ * and if the firmware offers neither, rest mode, which at least takes the load off. Returns 0 when a call was accepted; *rest (may be
+ * NULL) is 1 when the accepted call was the rest mode, in which the process lives on and the log file keeps taking lines (audit
+ * 03.12.2026: the file was ended before the fallback and stayed silent for the rest of the run, without the line saying why). */
 int
-ps5tm_power_off_emergency(void) {
-  int locked = 0;
+ps5tm_power_off_emergency(int *rest) {
+  int locked = 0, standby = 0;
+  if(rest) *rest = 0;
   for(int i = 0; i < 30 && !locked; i++) {
     locked = ps5tm_sony_api_trylock();
     if(!locked) usleep(100 * 1000);
@@ -123,13 +126,19 @@ ps5tm_power_off_emergency(void) {
   if(p_turn_off) rc = p_turn_off(0);
   if(rc != 0 && p_power_off) rc = p_power_off();
   if(rc != 0 && p_standby) {
+    /* Rest mode keeps the process alive: the file takes lines again, and this one reaches it before the console sleeps. */
+    standby = 1;
+    ps5tm_log_file_resume();
     PS5TM_WARN("overheat_standby", "Übertemperaturschutz: Ausschalten abgelehnt (0x%08X), die Konsole geht in den Ruhemodus.", (unsigned)rc);
+    ps5tm_log_file_flush();
     rc = p_standby();
   }
   if(locked) ps5tm_sony_api_unlock();
   if(rc != 0) {
-    ps5tm_log_file_resume();
+    if(!standby) ps5tm_log_file_resume();
     PS5TM_ERROR("overheat_power_off_failed", "Übertemperaturschutz: Die Konsole ließ sich nicht ausschalten (0x%08X).", (unsigned)rc);
+  } else if(rest) {
+    *rest = standby;
   }
   return rc;
 }
@@ -264,7 +273,7 @@ ps5tm_show_dialog(const char *text) {
 
 int  ps5tm_power_off(void)     { printf("[POWER] Ausschalten\n");  return 0; }
 void ps5tm_power_prepare(void) {}
-int  ps5tm_power_off_emergency(void) { printf("[POWER] Ausschalten (Notfall)\n"); return 0; }
+int  ps5tm_power_off_emergency(int *rest) { if(rest) *rest = 0; printf("[POWER] Ausschalten (Notfall)\n"); return 0; }
 int  ps5tm_power_reboot(void)  { printf("[POWER] Neustart\n");     return 0; }
 int  ps5tm_power_standby(void) { printf("[POWER] Ruhemodus\n");    return 0; }
 int  ps5tm_power_safemode(void){ printf("[POWER] Abgesichert\n");  return 0; }

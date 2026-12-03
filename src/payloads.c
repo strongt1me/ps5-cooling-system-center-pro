@@ -147,11 +147,16 @@ starts_read_locked(void) {
   g_nstarts = 0;
   FILE *f = fopen(PL_STARTS_FILE, "r");
   if(!f) return;
-  char buf[8192];
-  size_t got = fread(buf, 1, sizeof(buf) - 1, f);
+  /* as large as the file (32 starts with names of up to 199 bytes, escaped, can pass 8 KB: review of 03.12.2026, T-2), but bounded */
+  struct stat st;
+  if(fstat(fileno(f), &st) != 0 || st.st_size <= 0 || st.st_size > (256 << 10)) { fclose(f); return; }
+  char *buf = malloc((size_t)st.st_size + 1);
+  if(!buf) { fclose(f); return; }
+  size_t got = fread(buf, 1, (size_t)st.st_size, f);
   fclose(f);
   buf[got] = 0;
   cJSON *root = cJSON_Parse(buf);
+  free(buf);
   const cJSON *e = NULL;
   cJSON_ArrayForEach(e, root) {
     const cJSON *fi = cJSON_GetObjectItem(e, "file"), *at = cJSON_GetObjectItem(e, "at");
@@ -181,18 +186,21 @@ note_start(const char *file) {
     cJSON_AddNumberToObject(e, "at", (double)g_starts[i].at);
     cJSON_AddItemToArray(arr, e);
   }
-  pthread_mutex_unlock(&g_starts_lock);
   char *txt = cJSON_PrintUnformatted(arr);
   cJSON_Delete(arr);
+  /* Written under the lock (review of 03.12.2026, T-2): two starts close together wrote the same .tmp at once, or renamed an older list over a
+     newer one. One writer at a time, in the order of the list; the file is small. Renamed only once it is all on the drive. */
   if(txt) {
     FILE *f = fopen(PL_STARTS_FILE ".tmp", "w");
     if(f) {
-      fputs(txt, f);
-      fclose(f);
-      rename(PL_STARTS_FILE ".tmp", PL_STARTS_FILE);
+      int ok = fputs(txt, f) >= 0;
+      if(fflush(f) != 0 || ferror(f) || fsync(fileno(f)) != 0) ok = 0;
+      if(fclose(f) != 0) ok = 0;
+      if(!ok || rename(PL_STARTS_FILE ".tmp", PL_STARTS_FILE) != 0) unlink(PL_STARTS_FILE ".tmp");
     }
     free(txt);
   }
+  pthread_mutex_unlock(&g_starts_lock);
 }
 
 int

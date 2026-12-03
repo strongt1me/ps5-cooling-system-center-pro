@@ -136,6 +136,8 @@ static const scen_t SCEN[] = {
   /* a reading that dips below the band (96 / 90) restarts the count each time: never off */
   { BASE("OH_band_dips", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .spike_at = 100, .spike_len = 120, .spike_c = 46, .spike_jit = 6, .expect_off = -1 },
   /* the limits set by hand: 90 C for 20 s */
+  /* the shortest time allowed (10 s): the warning still stands its ten seconds, the shutdown waits for them (audit 03.12.2026, N-8) */
+  { BASE("OH_shortest", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .oh_fast_s = 10, .spike_at = 100, .spike_len = 60, .spike_c = 46, .expect_off = 1, .expect_rule = PS5TM_OVERHEAT_RULE_FAST, .expect_warn = 1 },
   { BASE("OH_hand_limits", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .oh_fast_c = 90, .oh_fast_s = 20, .spike_at = 100, .spike_len = 60, .spike_c = 41, .expect_off = 1, .expect_rule = PS5TM_OVERHEAT_RULE_FAST, .off_lo = 118, .off_hi = 122 },
 };
 
@@ -391,6 +393,7 @@ report(void) {
     else if(S.expect_warn == 1 && ev_oh_warn < 0) bad = "no warning went out";
     else if(S.expect_warn == -1 && ev_oh_warn >= 0) bad = "a warning went out";
     else if(S.expect_off == 1 && S.expect_warn == 1 && ev_oh_warn > ev_off) bad = "the warning came after the shutdown";
+    else if(S.expect_off == 1 && S.expect_warn == 1 && ev_off - ev_oh_warn < PS5TM_OVERHEAT_WARN_S) bad = "the warning came less than PS5TM_OVERHEAT_WARN_S before the shutdown";
     else if(S.expect_clear == 1 && ev_oh_clear < 0) bad = "no 'cleared' went out";
     else if(S.expect_clear == -1 && ev_oh_clear >= 0) bad = "a 'cleared' went out";
     if(bad) {
@@ -438,7 +441,8 @@ void ps5tm_notify(const char *fmt, ...) { (void)fmt; }
 void ps5tm_power_prepare(void) {}
 /* The shutdown of the over-temperature protection: noted, and the run ends three seconds later (a real console is gone by then). */
 int
-ps5tm_power_off_emergency(void) {
+ps5tm_power_off_emergency(int *rest) {
+  if(rest) *rest = 0;
   ps5tm_overheat_t oh;
   ps5tm_fanguard_overheat_get(&oh);
   if(ev_off < 0) { ev_off = (int)(g_vms / 1000); ev_off_rule = oh.rule; }
@@ -446,6 +450,7 @@ ps5tm_power_off_emergency(void) {
   return 0;
 }
 void ps5tm_log_file_end(const char *why) { (void)why; }
+void ps5tm_log_file_resume(void) {}
 void ps5tm_log_file_crash_signal_safe(int sig) { (void)sig; }
 void ps5tm_show_dialog(const char *text) { (void)text; }
 void ps5tm_chanlog_sample(const ps5tm_sensors_t *s) { (void)s; }
