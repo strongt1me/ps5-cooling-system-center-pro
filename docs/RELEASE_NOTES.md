@@ -16,7 +16,7 @@
 
 ## Notes
 - **Tried on the Slim (FW 12.00):** ShadowMountPlus stopped, then a 62 GB USB stick ejected with the app. The console accepted the request and unmounted the stick in half a second; the kernel log shows the console's own unmount path. No crash, no drive errors. Kraken Mount's scanning was off during the eject and came back on by itself. ShadowMountPlus was started again afterwards.
-- **Firmware 4.03:** The crash could not be reproduced on firmware 12.00. The quiet-drive measures aim at the most likely cause, and they have not been tried on 4.03.
+- **Firmware 4.03 – confirmed:** The tester who reported the crash says that ejecting works again with v2.5.0. On firmware 12.00 the crash could never be reproduced; the quiet-drive measures aim at the most likely cause (a temperature command to the drive shortly before the eject).
 - **Refused, not worked around:** The app does not eject by itself when a ShadowMountPlus is running that cannot eject (older than 1.7beta10) or does not answer, because its scanner watches the drives. It also refuses while images of a stopped ShadowMountPlus are still mounted under `/mnt/shadowmnt`. Start ShadowMountPlus again and eject there, or restart the console.
 - **Tested on the PC:** host tests for the eject (133 checks), the drive temperature (137) and the drive gate (39); 409 tests of the fullscreen app; the firmware import check finds every import in all readable firmwares from 1.00 to 12.70.
 - Send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that). After that, reload an open web page once.
