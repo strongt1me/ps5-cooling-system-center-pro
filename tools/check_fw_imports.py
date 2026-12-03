@@ -49,6 +49,16 @@ NID_SALT = bytes.fromhex("518D64A635DED8C1E6B039B1C3E55230")
 KNOWN_OPTIONAL = {
     "sceAppInstUtilAppInstallTitleDir": "not exported from 12.00 on; tile.c and PS4Mount fall back to AppInstallAll",
     "sceSystemServiceShowErrorDialog": "not exported before 3.00; power.c works without the dialog (p_dialog)",
+    # savemnt.c looks these up in libSceFsInternalForVsh.sprx when a save is mounted or created, and says so when one is missing
+    # ("Die Konsole stellt das Einhängen von Spielständen nicht bereit"); nothing calls them unchecked (03.12.2026)
+    "sceFsCreatePfsSaveDataImage": "savemnt.c, looked up at run time, clear error when missing",
+    "sceFsCreatePprPfsSaveDataImage": "savemnt.c, looked up at run time, clear error when missing",
+    "sceFsInitCreatePfsSaveDataOpt": "savemnt.c, looked up at run time, clear error when missing",
+    "sceFsInitMountSaveDataOpt": "savemnt.c, looked up at run time, clear error when missing",
+    "sceFsInitUmountSaveDataOpt": "savemnt.c, looked up at run time, clear error when missing",
+    "sceFsMountSaveData": "savemnt.c, looked up at run time, clear error when missing",
+    "sceFsUfsAllocateSaveData": "savemnt.c, looked up at run time, clear error when missing",
+    "sceFsUmountSaveData": "savemnt.c, looked up at run time, clear error when missing",
 }
 
 ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-"
