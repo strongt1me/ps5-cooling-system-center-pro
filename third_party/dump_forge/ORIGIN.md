@@ -6,8 +6,8 @@
 **Lizenz:** GPL-3.0-or-later (Lizenztext im Quellprojekt)
 **Datei:** `ps5-dump-forge-0.6.1-ps5.elf` (PS5-ELF, 18 975 936 Bytes), aus der Veröffentlichung, **in seinen Texten geändert: der Name des Konsolenherstellers
 steht nicht mehr darin** (seit 03.12.2026, siehe „Änderung an der Kopie“ unten; gleiche Länge, jede andere Stelle bleibt, `tools/patch_dumpforge.py`). Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
-`ps5-dump-forge-0.6.1-ps5.elf.zst` (Stufe 19, 8 569 430 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
-**SHA-256:** der **geänderten** entpackten ELF `7881752cfaeb8ad20d8a025d95ed081d96eb42a0398f49ca5f4bd17ae55d4b17` (steht in `ps5-dump-forge-0.6.1-ps5.elf.sha256`; die App vergleicht das entpackte Programm und
+`ps5-dump-forge-0.6.1-ps5.elf.zst` (Stufe 19, 8 585 841 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
+**SHA-256:** der **geänderten** entpackten ELF `5896e4c061c72967d93b4457393342537a10e33ec25e61b1780e26b25539efdf` (steht in `ps5-dump-forge-0.6.1-ps5.elf.sha256`; die App vergleicht das entpackte Programm und
 Dateien in ihren Ordnern damit); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): `58de06dfbdc47d31b5b920431fb81505a25776acb35f6276cd3f2b43a5385bac`
 
 ## Verwendung
@@ -50,11 +50,15 @@ Wunsch des Users: In der App steht der Name des Konsolenherstellers in keinem Te
 Spiels kommen vom offiziellen Update-Server), und zwar in der Weboberfläche (11 Sprachen) und in Hilfe und Meldungen der Kommandozeile; die Weboberfläche erreicht man nur über
 127.0.0.1:8095 während eines Auftrags, die App benutzt die Funktion nicht. `tools/patch_dumpforge.py` ändert nur diese Stellen, die Datei behält ihre Länge und keine Stelle rückt:
 
-- **Wörterbücher der Weboberfläche:** 22 gzip-Ströme (11 Sprachen, jeder zweimal in der Datei: auf den ersten Block zeigt die Tabelle des Programms, auf den zweiten zeigt in der Datei
-  nichts, weder ein Zeiger noch ein Befehl: er scheint eine tote Kopie zu sein). Jeder Strom wird entpackt, die Wendung durch „offiziell“ in der Sprache ersetzt (deutsch: Genitiv des Namens + „Update-Server“ → „vom offiziellen Update-Server“), mit zopfli neu gepackt und
-  mit dem Feld FNAME des gzip-Kopfs (RFC 1952, ein Name beliebiger Länge, von jedem Leser überlesen) auf genau die alte Länge aufgefüllt. Die zweite Kopie des Hauptpakets (`it-B0mKfqB4.js`
-  in der Datei, 281 KB, das die englischen Texte enthält) war in der Veröffentlichung **beschädigt** (Prüfsumme des Stroms falsch, der Text dahinter ab Zeichen 43 278 Wortsalat):
-  sie wird durch eine Kopie des gültigen ersten Stroms ersetzt, was die Rahmengröße um 12 KB senkt.
+- **Wörterbücher der Weboberfläche:** 11 gzip-Ströme (eine je Sprache; auf sie zeigt die Tabelle des Programms). Jeder Strom wird entpackt, die Wendung durch „offiziell“ in der Sprache ersetzt
+  (deutsch: Genitiv des Namens + „Update-Server“ → „vom offiziellen Update-Server“), mit zopfli neu gepackt und mit dem Feld FNAME des gzip-Kopfs (RFC 1952, ein Name beliebiger Länge, von jedem Leser überlesen)
+  auf genau die alte Länge aufgefüllt.
+- **Die gepackte Selbstkopie:** Das Programm trägt eine Kopie von sich (ein zstd-Rahmen bei Offset 13 673 253: Stufe 22, 4 787 249 Bytes, entpackt 14 175 424 Bytes). Es schreibt sie nach
+  `/data/dumpforge/ps5-dump-forge.elf` für seine Kachel auf dem Startbildschirm (die die App nie anlegt). Sie hat dieselben Wörterbücher und Texte; `tools/patch_dumpforge.py` entpackt sie, ändert sie wie das Programm,
+  packt sie mit zstd Stufe 22 neu (derselbe Aufruf ergibt für den alten Inhalt genau die alte Länge) und füllt das kürzere Ergebnis (12 109 Bytes weniger) mit einem überspringbaren zstd-Rahmen auf die alte Länge auf,
+  den jeder Entpacker überspringt. **Warum nicht in Ruhe lassen:** Die Wörterbücher stehen im Rahmen als rohe Blöcke (zstd kopiert, was es nicht verkleinern kann), mit einem 3-Byte-Kopf alle 128 KB dazwischen; die gzip-Ströme
+  darin sehen darum wie eine zweite, „beschädigte“ Kopie der Wörterbücher aus (Prüfsumme falsch, nichts zeigt darauf). Die erste Fassung des Werkzeugs hielt sie dafür und ersetzte sie an Ort und Stelle; das zerstörte
+  den Rahmen: Dump Forge meldete beim ersten Start an der Slim `self copy …: failed: decompressing: Destination buffer is too small` (03.12.2026; der Auftrag selbst lief). Behoben im Werkzeug.
 - **Kommandozeile (10 Stellen):** Hilfetext und Meldungen sind Rust-Textstücke fester Länge; jedes wird durch einen gleich langen Text ersetzt (der Name mit Genitiv → „online“ und Ähnliches).
 - **Nicht geändert:** der Name im Zertifikat des Vertrauensankers („Sony Computer Entertainment Inc.“ im DER-Wurzelzertifikat, gegen das Dump Forge den offiziellen Update-Server prüft; kein Text,
   eine Änderung bräche die Prüfung). `tools/patch_dumpforge.py --check` listet jede andere Stelle des Wortes und endet mit Fehler, wenn eine bleibt; derselbe Aufruf läuft in der Prüfung

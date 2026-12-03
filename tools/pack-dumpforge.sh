@@ -5,7 +5,8 @@
 #
 # 1. tools/fetch-dumpforge.sh downloads the pinned release file (ps5-dump-forge-<version>-ps5.elf) and checks its SHA-256 against the pin.
 # 2. tools/patch_dumpforge.py takes the name of the console maker out of its texts (since 03.12.2026; same length, gen/dumpforge/<name>-patched.elf).
-#    It needs the python module zopfli: PYTHON=<interpreter that has it> (default python3; pip install zopfli).
+#    It also changes the compressed copy of the program that Dump Forge carries (zstd frame, level 22). It needs the python modules zopfli and
+#    zstandard: PYTHON=<interpreter that has them> (default python3; pip install zopfli zstandard).
 # 3. zstd -19 packs the patched file from the FILE (not through a pipe: the frame must carry the size of the program, gen_zstd_blob.py reads it
 #    from there) into third_party/dump_forge/ps5-dump-forge-<version>-ps5.elf.zst (17.7 MiB -> 8.0 MiB for 0.5.6 and 0.5.7, 18.0 MiB -> 8.2 MiB for 0.6.0).
 # 4. The frame is unpacked again and compared with the patched file (SHA-256), the patch check runs on it; the SHA-256 of the patched file goes

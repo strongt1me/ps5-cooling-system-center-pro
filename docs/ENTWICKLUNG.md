@@ -601,7 +601,7 @@ tools/gen_emu_blob.py          bettet die APR-EMU-Fassungen, die PlayGo-Stubs un
 tools/gen_lz4_profiles.py      bettet die erprobten LZ4-Profile aus third_party/lz4_profiles ein
 tools/gen_p4m_templates.py     die PlayGo-Vorlagen von PS4Mount als C-Felder (gen/pdb_template.h)
 tools/patch_kraken.py          die drei Änderungen an Kraken Mount: kein Warten auf ShadowMountPlus, keine eigene Update-Abfrage, Port 18097 statt 10101
-tools/fetch-dumpforge.sh       lädt die festgelegte Fassung von Dump Forge und prüft die SHA-256; tools/patch_dumpforge.py nimmt den Namen des Konsolenherstellers aus ihren Texten (gleiche Länge, braucht zopfli); tools/pack-dumpforge.sh legt sie so geändert als zstd-Rahmen nach third_party/dump_forge
+tools/fetch-dumpforge.sh       lädt die festgelegte Fassung von Dump Forge und prüft die SHA-256; tools/patch_dumpforge.py nimmt den Namen des Konsolenherstellers aus ihren Texten (gleiche Länge, auch in der gepackten Selbstkopie des Programms; braucht zopfli und zstandard); tools/pack-dumpforge.sh legt sie so geändert als zstd-Rahmen nach third_party/dump_forge
 tools/mk_upd_ta.py             schreibt src/upd_ca.h (BearSSL-Vertrauensanker)
 tools/gen_theme_hell.py        Textfarben des hellen Designs in web/style.css
 tools/build_avatars.py         die 30 eingebauten Profilbilder (web/avatars); tools/build_avatar_thumbs.py ihre Vorschauen

@@ -83,7 +83,7 @@ ihrer Beiträge gibt es in der [README](README.de.md#credits-und-danksagung).
   Konvertierformats „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren in exFAT/ffpkg. Das PS5-Programm `ps5-dump-forge-0.6.1-ps5.elf` (18 975 936 Bytes, SHA-256
   `58de06dfbdc47d31b5b920431fb81505a25776acb35f6276cd3f2b43a5385bac`, gleich der `SHA256SUMS` der Veröffentlichung) ist seit dem 21.11.2026 in der App
   eingebettet, seit dem 03.12.2026 **mit geänderten Texten** (der Name des Konsolenherstellers steht in keinem Text der Weboberfläche und der Kommandozeile mehr, gleiche Länge,
-  `tools/patch_dumpforge.py`; SHA-256 der geänderten Datei `7881752cfaeb8ad20d8a025d95ed081d96eb42a0398f49ca5f4bd17ae55d4b17`), als zstd-Rahmen (Stufe 19, 8 569 430 Bytes: `third_party/dump_forge/ps5-dump-forge-0.6.1-ps5.elf.zst`, `tools/gen_zstd_blob.py`,
+  `tools/patch_dumpforge.py`; SHA-256 der geänderten Datei `5896e4c061c72967d93b4457393342537a10e33ec25e61b1780e26b25539efdf`), als zstd-Rahmen (Stufe 19, 8 585 841 Bytes: `third_party/dump_forge/ps5-dump-forge-0.6.1-ps5.elf.zst`, `tools/gen_zstd_blob.py`,
   `tools/pack-dumpforge.sh`). Die App entpackt es für jeden Auftrag im Speicher, vergleicht Größe und SHA-256, startet es über den ELF-Lader und gibt ihm die
   Aufträge über seine Schnittstelle (Port 8095; `src/dumpforge.c`, `src/gameconvert.c`); eine neuere Datei im Ordner `/data/PS5-Cooling-Center/dumpforge/` (auf
   Knopfdruck von der Veröffentlichung auf GitHub geladen, HTTPS, Prüfsumme aus `SHA256SUMS`) hat Vorrang. Aus seinem Quelltext (Rust) ist nichts übernommen:

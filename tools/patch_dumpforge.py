@@ -7,16 +7,24 @@ usage: patch_dumpforge.py <ps5-dump-forge.elf> <out.elf>
 Dump Forge 0.6.1 names the maker in its "Restore metadata online" texts (the metadata of a game comes from the official update server): in the
 dictionaries of its web page and in its command line help and messages. Only these places are changed, the length of the file stays the same:
 
-1. The web page ships one gzip dictionary per language (11 languages, 10 of them twice in the program). Each is unpacked, the phrase is
-   replaced by "official" in the language ("von Sonys Update-Server" -> "vom offiziellen Update-Server"), packed again with zopfli and padded
-   to exactly the old length with the FNAME field of the gzip header (RFC 1952: a name of any length, ignored by every reader), so that no
-   offset in the file moves. Needs the python module zopfli (pip install zopfli); the repacked stream must not be longer than the old one.
+1. The web page ships one gzip dictionary per language (11 languages). Each is unpacked, the phrase is replaced by "official" in the language
+   ("von Sonys Update-Server" -> "vom offiziellen Update-Server"), packed again with zopfli and padded to exactly the old length with the FNAME
+   field of the gzip header (RFC 1952: a name of any length, ignored by every reader), so that no offset in the file moves. Needs the python
+   module zopfli (pip install zopfli); the repacked stream must not be longer than the old one.
 2. Texts of the command line help and of the messages are length-prefixed or pooled strings of the Rust program: each is replaced by a
    text of the same length ("Sony's" -> "online" and the like; the table PLAIN).
+3. The program carries a compressed copy of itself (a zstd frame of 14 MB, level 22, which it writes to /data/dumpforge/ps5-dump-forge.elf for
+   the home-screen tile). That copy holds the same dictionaries and strings, so it is unpacked, changed like the program (1 and 2), packed again
+   with zstd at the same level (that gives the old length for the old content; a shorter result is padded with a skippable zstd frame, which
+   every decoder skips) and put back. Needs the python module zstandard (pip install zstandard).
+   Why not leave it: its dictionaries are stored as raw blocks of that frame (zstd copies data it cannot shrink), with a 3 byte block header
+   every 128 KB in between. The gzip streams in there look like a second, "damaged" copy of the dictionaries (CRC wrong, nothing points at it);
+   patching them in place breaks the frame (the first version of this tool did: "self copy ... failed: decompressing: Destination buffer is too
+   small" in the log of Dump Forge, found at the first start on the console on 03.12.2026).
 
 Not changed: the certificate name in the DER trust anchor ("Sony Computer Entertainment Inc." inside the root certificate the program
 checks the official update server against): it is not text, a change would break the certificate check. --check lists every place where the
-word is left and exits with 1 when one is not that certificate.
+word is left (in the program and in its compressed copy) and exits with 1 when one is not that certificate.
 
 Dump Forge is GPL-3.0-or-later (quer3q); the result is a modified copy: see third_party/dump_forge/ORIGIN.md. A newer Dump Forge needs its texts
 looked at again: a dictionary with a phrase not in RULES stops the run with the text in question.
@@ -85,6 +93,10 @@ PLAIN = [
 ]
 
 GZ_MAGIC = re.compile(rb"\x1f\x8b\x08[\x00\x08]\x00\x00\x00\x00\x02\xff")   # as Dump Forge writes it (and as this tool writes it back)
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+SKIP_MAGIC = b"\x50\x2a\x4d\x18"                                              # skippable frame 0x184D2A50 (little endian)
+ZSTD_SPAN = 16 * 1024 * 1024                                                  # more than any frame in the program (4.8 MB)
+COPY_MIN = 1 << 20                                                            # a compressed copy of the program is an ELF of at least this size
 
 
 def language(text):
@@ -100,18 +112,72 @@ def language(text):
     return "en"
 
 
-def streams(buf):
-    """All gzip streams of the program: (offset, length, unpacked, crc_ok).
+def zstandard():
+    try:
+        import zstandard
+    except ImportError:
+        sys.exit("patch_dumpforge: the python module zstandard is missing (pip install zstandard)")
+    return zstandard
 
-    A stream whose trailer does not fit its data is returned too, with crc_ok False: the second copy of the main bundle in Dump Forge 0.6.1
-    is such a one (its data decodes to the text of the first copy up to a point and to word salad after it; nothing in the program points
-    at that copy). The data behind the header (10 bytes, plus the name of an FNAME field, which this tool writes) is read as raw deflate."""
+
+def self_copies(buf):
+    """The compressed copies of the program in `buf`: [(offset, length incl. skippable padding, unpacked ELF)].
+
+    A zstd frame counts when it unpacks to an ELF of at least 1 MiB (the other zstd magics in the file are chance hits or the small home-screen
+    tile program)."""
+    zstd = zstandard()
+    out, i = [], 0
+    while True:
+        j = bytes(buf).find(ZSTD_MAGIC, i)
+        if j < 0:
+            return out
+        i = j + 4
+        part = bytes(buf[j:j + ZSTD_SPAN])
+        try:
+            dec = zstd.ZstdDecompressor().decompressobj()
+            raw = dec.decompress(part)
+        except zstd.ZstdError:
+            continue
+        if not dec.eof or raw[:4] != b"\x7fELF" or len(raw) < COPY_MIN:
+            continue
+        rest = dec.unused_data
+        used = len(part) - len(rest)
+        while rest[:4] == SKIP_MAGIC and len(rest) >= 8:                          # padding written by pack_frame
+            n = 8 + struct.unpack_from("<I", rest, 4)[0]
+            rest, used = rest[n:], used + n
+        out.append((j, used, raw))
+        i = j + used
+
+
+def pack_frame(raw, size):
+    """`raw` as a zstd frame of exactly `size` bytes: level 22 (the level of the original), the rest a skippable frame."""
+    zstd = zstandard()
+    frame = zstd.ZstdCompressor(level=22, write_checksum=False, write_content_size=True).compress(raw)
+    pad = size - len(frame)
+    if pad < 0:
+        sys.exit("patch_dumpforge: the repacked copy of the program is %d bytes longer than the old one" % -pad)
+    if pad:
+        if pad < 8:
+            sys.exit("patch_dumpforge: the repacked copy is %d bytes shorter than the old one, too little for a skippable frame (8 bytes)" % pad)
+        frame += SKIP_MAGIC + struct.pack("<I", pad - 8) + b"\x00" * (pad - 8)
+    assert len(frame) == size and zstd.ZstdDecompressor().decompress(frame, max_output_size=len(raw) + 1) == raw
+    return frame
+
+
+def streams(buf, skip=()):
+    """All gzip streams of the program outside the `skip` ranges: (offset, length, unpacked, crc_ok).
+
+    A stream whose trailer does not fit its data is returned too, with crc_ok False. The data behind the header (10 bytes, plus the name of
+    an FNAME field, which this tool writes) is read as raw deflate."""
     out, i = [], 0
     while True:
         m = GZ_MAGIC.search(buf, i)
         if not m:
             return out
         j = m.start()
+        if any(a <= j < b for a, b in skip):
+            i = j + 3
+            continue
         body = j + 10
         if buf[j + 3] & 8:                                      # FNAME: a zero-terminated name in front of the data
             body = buf.index(b"\x00", body) + 1
@@ -157,28 +223,30 @@ def pack(raw, size):
 
 
 def leftovers(buf):
-    """Every place of the word that is not the certificate: ('plain', offset) or ('gzip', offset); the certificate ones are not listed."""
-    left = [("plain", m.start()) for m in re.finditer(rb"(?i)sony", buf) if buf[m.start() - 2:m.start() - 2 + len(CERT)] != CERT]
-    left += [("gzip", o) for o, _, raw, _ in streams(buf) if re.search(rb"(?i)sony", raw)]
+    """Every place of the word that is not the certificate: ('plain', offset), ('gzip', offset) or the same inside a compressed copy
+    ('copy@offset/plain', offset); the certificate ones are not listed."""
+    copies = self_copies(buf)
+    skip = [(o, o + n) for o, n, _ in copies]                       # compressed data: the word cannot be read there, the copy is looked at below
+    inside = lambda p: any(a <= p < b for a, b in skip)
+    left = [("plain", m.start()) for m in re.finditer(rb"(?i)sony", buf)
+            if not inside(m.start()) and buf[m.start() - 2:m.start() - 2 + len(CERT)] != CERT]
+    left += [("gzip", o) for o, _, raw, _ in streams(buf, skip) if re.search(rb"(?i)sony", raw)]
+    for o, _, inner in copies:
+        left += [("copy@%d/%s" % (o, kind), p) for kind, p in leftovers(inner)]
     return left
 
 
-def patch(data):
+def patch_image(data, skip=()):
+    """The program `data` (not its compressed copies, the `skip` ranges) with the word out of its dictionaries and strings: (bytes, n_gz, n_plain)."""
     d = bytearray(data)
+    inside = lambda p: any(a <= p < b for a, b in skip)
     n_gz = 0
-    found = streams(data)
-    good = [(raw, None) for _, _, raw, ok in found if ok and b"Sony" in raw]     # [(original text, its new text)], filled below
     done = {}                                                                     # original text -> new text
-    for off, used, raw, ok in found:
+    for off, used, raw, ok in streams(data, skip):
         if b"Sony" not in raw:
             continue
         if not ok:
-            # a damaged copy: take the new text of the intact stream whose text begins the same (a copy of it, the data after the point of
-            # damage being salad), so that the copy reads as it should if anything ever reads it
-            twins = [r for r, _ in good if r[:20000] == raw[:20000]]
-            if len(twins) != 1:
-                sys.exit("patch_dumpforge: the damaged stream at %d has no intact twin (%d found)" % (off, len(twins)))
-            raw = twins[0]
+            sys.exit("patch_dumpforge: the gzip stream at %d has a wrong CRC and is not in a compressed copy: unknown layout" % off)
         if raw not in done:
             text = raw.decode("utf-8")
             lang = language(text)
@@ -194,16 +262,30 @@ def patch(data):
     for old, new in PLAIN:
         o, n = old.encode(), new.encode()
         assert len(o) == len(n), old
-        c = bytes(d).count(o)
-        if c:
-            d = bytearray(bytes(d).replace(o, n))
-            n_plain += c
-    left = leftovers(bytes(d))
+        i = d.find(o)
+        while i >= 0:
+            if not inside(i):
+                d[i:i + len(o)] = n
+                n_plain += 1
+            i = d.find(o, i + 1)
+    return bytes(d), n_gz, n_plain
+
+
+def patch(data):
+    d = bytearray(data)
+    skip = []
+    for off, used, inner in self_copies(data):
+        new_inner, g, p = patch_image(inner)
+        d[off:off + used] = pack_frame(new_inner, used)
+        skip.append((off, off + used))
+        print("patch_dumpforge: compressed copy at %d: %d dictionaries and %d strings changed" % (off, g, p))
+    out, n_gz, n_plain = patch_image(bytes(d), skip)
+    left = leftovers(out)
     if left:
         sys.exit("patch_dumpforge: the word is left outside the certificate at %s: add it to RULES or PLAIN" % left)
-    assert len(d) == len(data)
+    assert len(out) == len(data)
     print("patch_dumpforge: %d dictionaries and %d strings changed" % (n_gz, n_plain))
-    return bytes(d)
+    return out
 
 
 def main():

@@ -12,15 +12,19 @@
   (Kapitel „Spiele“ mit Tabelle, Warnkasten „Nur über den Reiter starten“, neue FAQ-Frage, Kapitel „Voraussetzungen“), in `docs/HANDBUCH.md`, `docs/LIESMICH.txt` und `docs/FORUM_BEITRAG.md`. Am Programm ändert sich nichts.
 
 ### Dump Forge ohne Herstellernamen (03.12.2026, Wunsch des Users: „patchen“)
-- **Dump Forge 0.6.1 (eingebettet) nennt den Namen des Konsolenherstellers nicht mehr:** Er stand in 22 Wörterbüchern seiner Weboberfläche (11 Sprachen, je zweimal in der Datei; die Seite ist nur über 127.0.0.1:8095 während eines Auftrags
+- **Dump Forge 0.6.1 (eingebettet) nennt den Namen des Konsolenherstellers nicht mehr:** Er stand in 11 Wörterbüchern seiner Weboberfläche (eines je Sprache; die Seite ist nur über 127.0.0.1:8095 während eines Auftrags
   erreichbar) und an 10 Stellen von Hilfe und Meldungen der Kommandozeile (Texte zu „Metadaten online wiederherstellen“, das die App nicht benutzt). `tools/patch_dumpforge.py` ersetzt die Wendungen durch „offiziell“ in der
   Sprache („vom offiziellen Update-Server“), packt die Wörterbücher mit zopfli neu und füllt sie mit dem Feld FNAME des gzip-Kopfs auf die alte Länge auf; die Datei behält ihre Größe, kein Offset rückt. Der Name im Zertifikat des
-  Vertrauensankers („Sony Computer Entertainment Inc.“, DER-Wurzelzertifikat zur Prüfung des offiziellen Update-Servers) bleibt: er ist kein Text, eine Änderung bräche die Prüfung. Eine zweite, **beschädigte** Kopie des englischen
-  Hauptpakets in der Veröffentlichung (Prüfsumme des Stroms falsch, nichts zeigt auf sie) wird durch eine Kopie des gültigen Stroms ersetzt. Der Rahmen schrumpft damit von 8 581 645 auf 8 569 430 Bytes; die SHA-256 der entpackten
-  Datei (jetzt `7881752c…`) steht in der `.sha256` neben dem Rahmen, die der Veröffentlichung bleibt in `tools/fetch-dumpforge.sh` festgelegt. `tools/pack-dumpforge.sh` ruft den Patch auf und prüft das Ergebnis
-  (`tools/patch_dumpforge.py --check`: kein Vorkommen außer dem Zertifikat); derselbe Aufruf läuft in `.github/workflows/tests.yml` gegen den eingebetteten Rahmen. Folge: eine Datei `ps5-dump-forge-0.6.1-ps5.elf` aus der
+  Vertrauensankers („Sony Computer Entertainment Inc.“, DER-Wurzelzertifikat zur Prüfung des offiziellen Update-Servers) bleibt: er ist kein Text, eine Änderung bräche die Prüfung. Das Programm trägt außerdem eine **gepackte Kopie
+  von sich** (zstd-Rahmen, Stufe 22, 14 MB entpackt; es schreibt sie als `/data/dumpforge/ps5-dump-forge.elf` für seine Kachel): Sie hat dieselben Texte, wird entpackt, genauso geändert, mit Stufe 22 neu gepackt und mit einem
+  überspringbaren zstd-Rahmen auf die alte Länge aufgefüllt. Der Rahmen hat jetzt 8 585 841 Bytes (vorher 8 581 645); die SHA-256 der entpackten
+  Datei (jetzt `5896e4c0…`) steht in der `.sha256` neben dem Rahmen, die der Veröffentlichung bleibt in `tools/fetch-dumpforge.sh` festgelegt. `tools/pack-dumpforge.sh` ruft den Patch auf und prüft das Ergebnis
+  (`tools/patch_dumpforge.py --check`: kein Vorkommen außer dem Zertifikat); derselbe Aufruf läuft in `.github/workflows/tests.yml` gegen den eingebetteten Rahmen (auch in der Selbstkopie). Folge: eine Datei `ps5-dump-forge-0.6.1-ps5.elf` aus der
   Veröffentlichung in einem Ordner der App oder einer Kachel hat eine andere Summe und wird mit einer Protokollzeile (`dumpforge_file`) nicht benutzt; eine **neuere** Fassung, die man auf Knopfdruck von GitHub lädt, bleibt
   unverändert. ORIGIN, Hinweise, `tools/upstream.json` und der Skill `upstream-update` nennen es.
+- **Gefunden beim Test an der Slim (03.12.2026):** Die erste Fassung des Patches hielt die rohen Blöcke der Wörterbücher in der Selbstkopie für eine „beschädigte zweite Kopie“ und ersetzte sie an Ort und Stelle. Der
+  FPKG-Auftrag lief (Asterix & Obelix: Heroes, 1,67 GB → 786 MB in 51 s, Prüfung gründlich bestanden, das geänderte Hauptpaket der Weboberfläche über Port 8095 ausgeliefert und entpackt, ohne den Namen), aber im Protokoll von Dump Forge stand
+  `self copy …: failed: decompressing: Destination buffer is too small`: Der Rahmen war zerstört. Jetzt wird die Selbstkopie als Ganzes entpackt, geändert und neu gepackt (`--check` schaut auch in sie hinein).
 
 ### Prüfrunde 03.12.2026 (Wunsch des Users: „prüfe die komplette App, bis es keine Fehler mehr gibt“)
 - **Kraken Mount und Dump Forge: Kachel wieder da, wenn man sie allein startet (Meldung von Usern):** Die App hielt `/user/app/KRKN00001` bzw. `PDFG00001` mit einer leeren Datei dauerhaft besetzt; wer Kraken Mount selbst startete, bekam deshalb keine Kachel. Jetzt gilt die Sperre nur, solange die App das Programm startet: 150 s (Dump Forge 60 s) nach dem Senden und beim nächsten Start der App wird die leere Datei entfernt (`src/tilekeep.c`). Eine vorhandene Kachel wird nie angefasst oder deinstalliert.
