@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.4.1 – 03.12.2026
 
 ### Power-Optionen mit der Meldung der Konsole (03.12.2026, Wunsch des Users: „die selben Meldungen auch bei den App-Knöpfen sehen“)
 - **Ruhemodus, Neustart und Ausschalten** der App (Browser und Vollbild, `POST /api/v1/power`) gehen jetzt denselben Weg wie das Ein/Aus-Menü der Konsole: `sceShellCoreUtilRequestShutdown` übergibt den Wunsch an die Systemoberfläche, die ihre Meldung zeigt („Die PS5 wird in den Ruhemodus versetzt“ usw.), die Benutzer abmeldet, ihre Erweiterungen schließt und erst dann den Zustand wechselt. Vorher rief die App diesen letzten Schritt (`sceSystemStateMgrEnterStandby`/`TurnOff`) direkt auf: ohne Meldung und ohne Abmelden.
