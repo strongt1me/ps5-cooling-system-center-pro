@@ -2,10 +2,11 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.5.1 – 03.12.2026
 
 ### Payloads
 - **Startprofil nach 5 s statt 25 s** (03.12.2026, Frage eines Users, der einen Spiel-Patch per Startprofil startet und danach das Spiel: „Lässt sich das beschleunigen?“; Entscheidung des Users: 5 s). Die 25 s waren eine nie gemessene Vorsicht; Kraken Mount startet seit 17.11.2026 ebenfalls 5 s nach der App, ohne Probleme. Wer länger warten will, setzt mit „Pause einfügen“ eine Pause an den Anfang des Profils. `docs/HANDBUCH.md` angepasst.
+- **An der Slim erprobt (FW 12.00):** Testprofil nur mit einer Pause von 1 s (sendet keinen Payload) als Startprofil, dann die neue ELF gesendet. Die Weboberfläche lief, und 5,0 s danach begann das Startprofil (6,0 s nach dem Start der App); danach die Profile der Slim wieder geleert.
 
 ## v2.5.0 – 03.12.2026
 
