@@ -1,7 +1,11 @@
-libdeflate 1.26 (https://github.com/ebiggers/libdeflate, tag v1.26, commit 92e6a0d),
+libdeflate 1.27 (https://github.com/ebiggers/libdeflate, tag v1.27, commit 1b17389),
 unchanged, with one file added. Only what zlib-format compression and
 decompression need on x86-64; gzip, the ARM and RISC-V parts and the programs
 are left out. Licence: see COPYING (MIT).
+
+Updated 03.12.2026 from 1.26 to 1.27 (faster compression and decompression, same
+output; two new headers: lib/find_min_cost_path_template.h, lib/x86/find_min_cost_path.h).
+lib/crc32.c stays this project's own file.
 
 Added (03.10.2026): lib/crc32.c, the entry point libdeflate_crc32() that the
 cut-down copy had left out — written for this project on the pattern of

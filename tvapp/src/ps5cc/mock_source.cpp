@@ -1624,8 +1624,8 @@ class MockSource final : public Source
         {
             k.running = true;
             k.starting = false;
-            k.version = "0.4.3";
-            msg = "Kraken Mount 0.4.3 wird gestartet. Das dauert einige Sekunden.";
+            k.version = "0.4.4";
+            msg = "Kraken Mount 0.4.4 wird gestartet. Das dauert einige Sekunden.";
         }
         else if (has("\"stop\""))
         {
@@ -3433,8 +3433,8 @@ class MockSource final : public Source
     {
         KrakenState &k = data_.kraken;
         k.loaded = k.running = true;
-        k.version = "0.4.3";
-        k.embedded_version = "0.4.3";
+        k.version = "0.4.4";
+        k.embedded_version = "0.4.4";
         struct Seed
         {
             const char *id, *name, *version, *kind, *packing, *drive, *status;

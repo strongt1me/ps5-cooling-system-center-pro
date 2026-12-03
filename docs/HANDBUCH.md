@@ -713,7 +713,7 @@ ein laufendes Spiel kann höchstens etwa 30 Pakete nutzen (Grenze der Konsole).
 
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren. Dafür bringt die App **Kraken Mount** von
-quer3q mit (GPL-3.0-or-later, Version 0.4.3; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+quer3q mit (GPL-3.0-or-later, Version 0.4.4; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
 **Neben ShadowMountPlus:** Drei Fälle.
@@ -741,7 +741,7 @@ des Geräts ist geändert, Kraken Mount erreicht den Lüfter nicht); den Lüfter
   umbenannt, sofern die Suchordner noch die von der App angelegten sind.
 - **Einschalten:** Ab Werk aus. „Einschalten“ sendet das Programm an den ELF-Lader; danach startet die App es bei jedem eigenen
   Start (nach etwa 5 s). Die Wahl steht in `kraken/zustand.txt` im Datenordner. Ausschalten wird abgelehnt, solange ein Spiel
-  läuft oder Kraken Mount installiert. Läuft nach einem Update noch die ältere Fassung, sagt es die Seite (aus- und einschalten).
+  läuft, Kraken Mount installiert oder im Reiter „Files“ an Dateien arbeitet. Läuft nach einem Update noch die ältere Fassung, sagt es die Seite (aus- und einschalten).
 - **Liste:** Name, Titel-ID, Version, Größe, Laufwerk, Art (FPKG, Ordner, Abbild) und Zustand. **Neu aufbauen** baut den
   Zwischenspeicher eines Spiels neu (`/data/krakenmount/caches`). **Spiel löschen** fragt und löscht Datei bzw. Ordner, Kachel
   und Zwischenspeicher; Spielstände bleiben. **PlayGo-Stub ausschalten/einschalten** (nur bei Spielen, die PlayGo laden) hilft,
@@ -749,6 +749,14 @@ des Geräts ist geändert, Kraken Mount erreicht den Lüfter nicht); den Lüfter
 - **Einstellungen** (Suchordner, Fakelib, Zusatzmodule, Auswerfen je USB-Laufwerk, Installieren auf die Konsole) bleiben auf
   der eigenen Seite von Kraken Mount (Port 8097, Link im Reiter). Die Liste im Reiter zeigt nur seine eigenen Spiele, nie die
   auf der Konsole installierten und nie die Kacheln der App.
+- **Seine Seite ab 0.4.4:** Reiter „Files“ (Dateien der Laufwerke umbenennen, verschieben, kopieren und löschen, Abbilder
+  auspacken) und Suchregeln je Ordner (`scan_depth`, Ordner und Dateien einzeln an/aus). Die Seite fragt nach keinem Kennwort:
+  Jedes Gerät im Heimnetz erreicht sie. Mit `web_ui = "loopback"` (auf seiner Seite oder in `/data/krakenmount/config.toml`)
+  antwortet sie nur noch dem Browser der Konsole; der Knopf „Weboberfläche von Kraken Mount“ öffnet sie dann nur noch dort.
+  Die App spricht Kraken Mount über 127.0.0.1 an und ist davon nicht betroffen.
+- **Ausschalten und Ruhemodus (ab 0.4.4):** Kraken Mount gibt seine Einhängungen (Spielordner und Abbilder) beim Ausschalten
+  der Konsole selbst frei; vorher konnte die Konsole dabei hängen. Vor dem Ruhemodus beendet es Spiele von USB-Laufwerken und
+  gibt deren Einhängungen frei.
 - **Fehlt die Quelle 5 Minuten** (abgezogenes Laufwerk), nimmt Kraken Mount das Spiel vom Startbildschirm; es kommt mit der
   Quelle zurück. Ein Spiel, das noch kopiert wird, wird übersprungen, bis sich seine Dateien 10 s nicht mehr ändern.
 - **Abbilder und Auswerfen:** Kraken Mount hängt Abbilder schreibgeschützt über `/dev/lvdN` ein. Hält es ein Abbild von einem

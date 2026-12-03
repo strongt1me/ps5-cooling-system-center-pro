@@ -59,6 +59,7 @@ static char              g_caps[512];  /* ",cap1,cap2," */
    kraken.c), a copy started otherwise has not. Its games are not ShadowMountPlus's, and it knows none of the routes the app sends there (eject,
    mount, move ...), so the app takes ShadowMountPlus as not reachable and sends it nothing (26.11.2026). */
 static int               g_not_smp;
+static uint64_t          g_port_seen_ms;        /* when an ask last got an answer on the port and so found out who holds it (g_not_smp) */
 
 
 /* Waits for fd until events or the deadline; 1 ready, 0 timeout, -1 error. */
@@ -234,7 +235,7 @@ refresh_locked(void) {
   int count = -1;
 
   cJSON *ver = post("/version", "{}", 1500);
-  const int kraken = answer_is_kraken(ver);
+  const int kraken = answer_is_kraken(ver), answered = ver != NULL;
   if(status_ok(ver) && !kraken) {
     copy_str(ver, "shadowmount_version", version, sizeof(version));
     const cJSON *capl = cJSON_GetObjectItem(ver, "capabilities");
@@ -291,10 +292,16 @@ refresh_locked(void) {
     g_caps[0] = 0;
   }
   g_count = count;
-  if(kraken != g_not_smp)                       /* said once when it changes, under the lock: no other ask runs now */
-    PS5TM_WARN("smp_port_kraken", kraken ? "Auf 127.0.0.1:10101 antwortet Kraken Mount statt ShadowMountPlus. Die App schickt dorthin keine Aufträge für ShadowMountPlus."
-                                         : "Auf 127.0.0.1:10101 antwortet wieder ShadowMountPlus.");
-  g_not_smp = kraken;
+  /* No answer (nothing listens, or Kraken Mount is busy with a scan) says nothing about who holds the port: what was seen stays, so a busy Kraken Mount
+     does not open the way for requests (ps5tm_smp_call asks again first) and a port nobody answers on is not logged as "ShadowMountPlus is back"
+     (Slim, 03.12.2026). */
+  if(answered) {
+    if(kraken != g_not_smp)                     /* said once when it changes, under the lock: no other ask runs now */
+      PS5TM_WARN("smp_port_kraken", kraken ? "Auf 127.0.0.1:10101 antwortet Kraken Mount statt ShadowMountPlus. Die App schickt dorthin keine Aufträge für ShadowMountPlus."
+                                           : "Auf 127.0.0.1:10101 antwortet wieder ShadowMountPlus.");
+    g_not_smp = kraken;
+    g_port_seen_ms = ps5tm_mono_ms();
+  }
   g_refreshing = 0;
   pthread_cond_broadcast(&g_refresh_cv);
 }
@@ -333,6 +340,17 @@ ps5tm_smp_answered_recently(unsigned ms) {
   const int up = g_games_ms != 0 && g_count >= 0 && ps5tm_mono_ms() - g_games_ms <= ms;
   pthread_mutex_unlock(&g_lock);
   return up;
+}
+
+/* Kraken Mount answered on ShadowMountPlus's port at the last ask, and that ask came after since_ms (ps5tm_mono_ms; 0 = any). Sends nothing.
+   A copy without the app's port change does that: one loaded with an older app (0.4.4 with v2.3.2, whose change missed it) or one sent by hand
+   (03.12.2026). */
+int
+ps5tm_smp_port_kraken_after(uint64_t since_ms) {
+  pthread_mutex_lock(&g_lock);
+  const int k = g_not_smp && g_port_seen_ms > since_ms;
+  pthread_mutex_unlock(&g_lock);
+  return k;
 }
 
 int

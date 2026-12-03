@@ -1,5 +1,5 @@
 /*
- * crc32.c - CRC-32 checksum, for this app's copy of libdeflate 1.26
+ * crc32.c - CRC-32 checksum, for this app's copy of libdeflate (written for 1.26, unchanged with 1.27)
  *
  * The vendored libdeflate (README.PS5TM) left CRC-32 out; the x86 PCLMULQDQ
  * implementation and the generated tables were already here, only this entry

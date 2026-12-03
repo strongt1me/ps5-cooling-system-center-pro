@@ -225,7 +225,7 @@ CJSON_OBJ := gen/cJSON.o
 # the amalgamation's warnings must not trip -Werror. One thread at a time (the import job), no WAL (the console's file is a rollback-journal one).
 SQLITE_OBJ := gen/sqlite3.o
 
-# libdeflate 1.26 (MIT) for compressing and checking .ffpfsc images
+# libdeflate 1.27 (MIT) for compressing and checking .ffpfsc images
 # (conv_pfs.c). Built separately like cJSON, and at -O2: it is the one place
 # where the app's speed is the user's waiting time. It replaced zlib on
 # 29.09.2026 — same streams, two to three times the speed. crc32.c is the one
@@ -371,7 +371,7 @@ gen/npfakesignin_blob.c: $(NPFSI_ELF) tools/gen_blob.py | gen
 	$(PYTHON) tools/gen_blob.py $@ $(NPFSI_ELF) ps5tm_npfakesignin
 
 # Kraken Mount (quer3q, GPL-3.0): the released ELF, started from the page KrakenMount (src/kraken.c) over the loader on 127.0.0.1:9021.
-KRAKEN_ELF := third_party/kraken_mount/kraken-mount_v0.4.3.elf
+KRAKEN_ELF := third_party/kraken_mount/kraken-mount_v0.4.4.elf
 # Since v0.2.0 Kraken Mount waits for ShadowMountPlus to end before it mounts anything; this app runs both side by side (as with v0.0.1-beta),
 # so one string constant of the program is changed, and since v0.4.1 the port of its listener for ShadowMountPlus's API (tools/patch_kraken.py; a downloaded
 # newer version gets the same changes in src/kraken.c).

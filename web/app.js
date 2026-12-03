@@ -2684,7 +2684,9 @@
      Mal lädt erst „Liste laden“. */
   const ps = { data: null, q: "", cat: "", timer: 0, sig: "" };
   const PS_CAT = { "Utilities & Tools": "Werkzeuge", "Networking & Servers": "Netzwerk & Server",
-                   "System & Jailbreak": "System & Jailbreak", "Loaders": "Lader" };
+                   "System & Jailbreak": "System & Jailbreak", "Loaders": "Lader",
+                   /* since Payload Manager 0.6.5 (30.11.2026) the list also uses these three */
+                   "Games": "Spiele", "Files & Saves": "Dateien & Spielstände", "Monitoring & Debugging": "Überwachung & Fehlersuche" };
   const psCat = (c) => PS_CAT[c] || c || "Sonstiges";
   const psRunning = () => !!(ps.data && ps.data.job && ps.data.job.state === "running");
   const psLoad = async (mode) => {
@@ -8985,12 +8987,14 @@
     $("#fp-lamp").className = `fp-lamp ${lamp}`;
     txt("#fp-smp-text", smpTxt);
     const note = $("#fp-note");
-    note.hidden = !!k && !k.waiting && !(k.cache && k.cache.low_space) && !k.paused && !d.restart_needed;
+    note.hidden = !!k && !k.waiting && !(k.cache && k.cache.low_space) && !k.paused && !d.restart_needed && !d.smp_port_taken;
     if (!k) note.textContent = d.starting ? "Kraken Mount startet. Das dauert einige Sekunden." : "Kraken Mount ist ausgeschaltet. Einschalten, damit die Spiele gesucht und angemeldet werden.";
     else if (k.waiting) note.textContent = k.waiting === "kstuff" ? "Kraken Mount wartet, bis kstuff geladen ist. Vorher meldet es kein Spiel an." : "Kraken Mount wartet, bis ShadowMountPlus beendet ist. Solange es läuft, meldet Kraken Mount kein Spiel an (so arbeitet es seit Version 0.2.0).";
     else if (k.cache && k.cache.low_space) note.textContent = "Auf der internen SSD ist nur noch wenig Platz frei. Kraken Mount legt dort den Zwischenspeicher der Spiele an.";
     else if (k.paused) note.textContent = "Ein Spiel läuft. Kraken Mount sucht und baut erst nach dem Spiel weiter.";
     else if (d.restart_needed) note.textContent = "Eine ältere Fassung läuft noch: Zum Wechsel Kraken Mount aus- und wieder einschalten.";   /* it runs on from before an update (the app never stops it itself) */
+    /* a copy without the app's port change answers on ShadowMountPlus's port (loaded with an older app, or sent by hand): the app's start moves it (03.12.2026) */
+    else if (d.smp_port_taken) note.textContent = "Kraken Mount antwortet auf dem Port von ShadowMountPlus (eine Fassung ohne die Änderung der App). Zum Wechsel Kraken Mount aus- und wieder einschalten.";
     dupFill($("#fp-dup"), d.conflicts);
     const fpListHtml = games.length ? games.map((g) => {
       const st = running.has(g.title_id) ? ["ok", "Läuft"] : (FP_STATE[g.status] || ["", g.status]);

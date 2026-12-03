@@ -42,7 +42,7 @@
 #include "upd_http.h"
 
 #define KR_PORT              8097
-#define KR_EMBEDDED_VERSION  "0.4.3"
+#define KR_EMBEDDED_VERSION  "0.4.4"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"
@@ -247,15 +247,20 @@ patch_self_update(unsigned char *d, size_t n) {
 
 /* Kraken Mount v0.4.1 and later also answer ShadowMountPlus's API on 127.0.0.1:10101. ShadowMountPlus binds 0.0.0.0:10101, and the more precise
    binding takes every connection to 127.0.0.1:10101 - the way the app talks to ShadowMountPlus (smp.c). The port of that listener is the immediate
-   of one instruction ("movw $0x2775, 0x70(%rsp)", 66 C7 44 24 70 75 27, once per stage); it becomes 18097, a port nothing asks, as
-   tools/patch_kraken.py does for the embedded copy (26.11.2026). A later version built otherwise is not found here: smp.c then still recognises
-   Kraken Mount on that port and does not take it for ShadowMountPlus. Number of places changed. */
+   of one instruction that stores it into the address on the stack right before the bind ("movw $0x2775, <d>(%rsp)", 66 C7 44 24 <d> 75 27,
+   once per stage; <d> was 0x70 up to v0.4.3 and is 0x60 in v0.4.4, so any 8-bit offset is taken); it becomes 18097, a port nothing asks, as
+   tools/patch_kraken.py does for the embedded copy (26.11.2026, offset free since 03.12.2026). A later version built otherwise is not found here:
+   smp.c then still recognises Kraken Mount on that port and does not take it for ShadowMountPlus. Number of places changed. */
 static int
 patch_smp_port(unsigned char *d, size_t n) {
-  static const unsigned char old[] = { 0x66, 0xC7, 0x44, 0x24, 0x70, 0x75, 0x27 };
   int changed = 0;
-  for(size_t i = 0; i + sizeof old <= n; i++)
-    if(d[i] == 0x66 && !memcmp(d + i, old, sizeof old)) { d[i + 5] = 0xB1; d[i + 6] = 0x46; changed++; i += sizeof old - 1; }
+  for(size_t i = 0; i + 7 <= n; i++)
+    if(d[i] == 0x66 && d[i + 1] == 0xC7 && d[i + 2] == 0x44 && d[i + 3] == 0x24 && d[i + 5] == 0x75 && d[i + 6] == 0x27) {
+      d[i + 5] = 0xB1;
+      d[i + 6] = 0x46;
+      changed++;
+      i += 6;
+    }
   return changed;
 }
 
@@ -375,6 +380,13 @@ ps5tm_kraken_state(void) {
     cJSON_AddBoolToObject(o, "stopping", stopping);
     const cJSON *kv = cJSON_GetObjectItem(k, "version");
     cJSON_AddBoolToObject(o, "restart_needed", cJSON_IsString(kv) && ps5tm_krakenboot_restart_needed(kv->valuestring, fv[0] ? fv : KR_EMBEDDED_VERSION));
+    /* It answers on ShadowMountPlus's port: a copy without the app's port change runs (loaded with an older app - 0.4.4 with v2.3.2, whose change
+       missed it - or sent by hand). The same version number, so restart_needed says nothing; the app's own start moves the port. Only what smp.c
+       saw after the app's last start of Kraken Mount counts (it asks only when a page or a job needs ShadowMountPlus; 03.12.2026). */
+    pthread_mutex_lock(&g_lock);
+    const uint64_t started_ms = g_started_ms;
+    pthread_mutex_unlock(&g_lock);
+    cJSON_AddBoolToObject(o, "smp_port_taken", ps5tm_smp_port_kraken_after(started_ms));
     cJSON_AddItemToObject(o, "kraken", k);
     /* its settings: the page names the folders it searches (scanpath; empty = its own defaults) */
     st = kr_http("GET", "/api/settings", NULL, 0, 2000, &body, &n);
@@ -580,7 +592,7 @@ ps5tm_kraken_icon(const char *id, unsigned char **png, size_t *len) {
    people who start Kraken Mount on its own want their tile): the file goes again KR_TILE_RELEASE_S seconds after the start and at the next
    start of the app (tilekeep.c), and a tile that exists is left as it is. */
 #define KR_TILE_ID      "KRKN00001"
-#define KR_TILE_RELEASE_S 150   /* it waits for kstuff first, then registers: well beyond that the empty file is taken away */
+#define KR_TILE_RELEASE_S 150   /* up to 0.4.3 it waited for kstuff first, then registered (0.4.4 only probes it, sooner): well beyond that the empty file is taken away */
 
 static void
 keep_tile_away(void) {
@@ -1119,8 +1131,8 @@ stop_kraken(char *msg, size_t n) {
     PS5TM_INFO("kraken_stop", "Kraken Mount beendet (Seite KrakenMount).");
     return 200;
   }
-  /* 409: a game runs, or (from 0.4.0) an install of its own runs or waits */
-  if(st == 409) { snprintf(msg, n, "Ein Spiel läuft gerade oder Kraken Mount installiert gerade ein Spiel. Es lässt sich erst danach beenden."); return 409; }
+  /* 409: a game runs, or (from 0.4.0) an install of its own runs or waits, or (from 0.4.4) a job of its Files tab runs */
+  if(st == 409) { snprintf(msg, n, "Ein Spiel läuft gerade, oder Kraken Mount installiert ein Spiel oder arbeitet an Dateien (Reiter „Files“). Es lässt sich erst danach beenden."); return 409; }
   if(st == LHTTP_NO_ANSWER) { snprintf(msg, n, "Kraken Mount antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen."); return 409; }
   if(st < 0) {
     pthread_mutex_lock(&g_lock);

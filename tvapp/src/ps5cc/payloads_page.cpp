@@ -74,6 +74,13 @@ std::string store_category(const std::string &category)
         return "Netzwerk & Server";
     if (category == "Loaders")
         return "Lader";
+    // since Payload Manager 0.6.5 (30.11.2026) the list also uses these three
+    if (category == "Games")
+        return "Spiele";
+    if (category == "Files & Saves")
+        return "Dateien & Spielstände";
+    if (category == "Monitoring & Debugging")
+        return "Überwachung & Fehlersuche";
     return category.empty() ? "Sonstiges" : category;
 }
 

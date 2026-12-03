@@ -1021,7 +1021,7 @@ struct cJSON *ps5tm_amprng_fetch(char *why, size_t why_len, int *http);
 struct cJSON *ps5tm_kraken_state(void);
 int           ps5tm_kraken_action(const struct cJSON *body, char *msg, size_t n);
 /* Starts a thread that sends Kraken Mount ~5 s after the app's start when the person switched it on in the page (kraken/zustand.txt, krakenboot.h; off from the start since 21.11.2026);
-   state adds {autostart, restart_needed}. */
+   state adds {autostart, restart_needed, smp_port_taken}. */
 void          ps5tm_kraken_boot(void);
 /* icon0.png of one of its games (malloc'd); 0 = found. */
 int           ps5tm_kraken_icon(const char *title_id, unsigned char **png, size_t *len);
@@ -1212,6 +1212,7 @@ int           ps5tm_smp_find(const char *title_id, ps5tm_smp_game_t *out);
 int           ps5tm_smp_available(char *version, size_t version_len);
 int           ps5tm_smp_last_known_up(void);   /* the last answer, no new ask (bgpause.c) */
 int           ps5tm_smp_answered_recently(unsigned ms);   /* ShadowMountPlus answered at an ask at most ms old; no new ask (kraken.c) */
+int           ps5tm_smp_port_kraken_after(uint64_t since_ms);   /* Kraken Mount answered on its port at an ask after since_ms (mono ms); no new ask (kraken.c) */
 /* 1 when it answers and lists this capability ("move_game_source", ...). */
 int           ps5tm_smp_can(const char *capability);
 int           ps5tm_smp_can_cached(const char *capability);          /* the same from what is known, without asking (never refreshes); 0 when it was never asked */

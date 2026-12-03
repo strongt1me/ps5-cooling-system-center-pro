@@ -1029,6 +1029,8 @@ struct KrakenState
     bool low_space = false;
     // the running one is not the version the next start takes: off and on again
     bool restart_needed = false;
+    // a copy without the app's port change answers on ShadowMountPlus's port: off and on again
+    bool smp_port_taken = false;
     std::string version; // the running one
     std::string embedded_version;
     std::string fetched_version;

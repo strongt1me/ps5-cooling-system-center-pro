@@ -600,7 +600,7 @@ class KrakenPage final : public Page
         // a newer release was loaded: the next start takes it (the web page says the same). Not
         // beside the note below, which says what to do about it: the two lines of the footer hold
         // one of them whole (audit 01.12.2026)
-        if (!state_.fetched_version.empty() && !state_.restart_needed)
+        if (!state_.fetched_version.empty() && !state_.restart_needed && !state_.smp_port_taken)
             s += " · geladen: " + state_.fetched_version + " (wird beim Start genommen)";
         if (!state_.fetch_result.empty())
             s += " · " + state_.fetch_result;
@@ -609,6 +609,11 @@ class KrakenPage final : public Page
         if (state_.restart_needed)
             s += " · Eine ältere Fassung läuft noch: Zum Wechsel Kraken Mount aus- und wieder "
                  "einschalten.";
+        // a copy without the app's port change answers on ShadowMountPlus's port (loaded with an
+        // older app, or sent by hand): the app's own start moves it (the web page says the same)
+        else if (state_.smp_port_taken)
+            s += " · Kraken Mount antwortet auf dem Port von ShadowMountPlus (eine Fassung ohne "
+                 "die Änderung der App). Zum Wechsel Kraken Mount aus- und wieder einschalten.";
         return s;
     }
 

@@ -196,9 +196,12 @@ copy_field(const cJSON *o, const char *key, char *out, size_t n) {
     if((unsigned char)*p < 0x20) *p = ' ';
 }
 
-/* Version order as in the Payload Manager (frontend/src/utils/payloadStatus.js): a leading "v" dropped, runs of digits
-   compared as numbers and runs of letters without case; where one ends, a further letter run counts lower ("1.7" is
-   newer than "1.7beta3"), a further number higher. */
+/* Version order as in the Payload Manager (frontend/src/utils/payloadStatus.js; since 0.6.5 the same rules in C,
+   src/update_rules.c, checked 03.12.2026): a leading "v" dropped, runs of digits compared as numbers and runs of letters
+   without case; where one ends, a further letter run counts lower ("1.7" is newer than "1.7beta3"), a further number
+   higher. Two equal versions: the Payload Manager then compares the dates of the list (a newer date is an update even with
+   the same file); here an equal version is an update only when the file differs (SHA-256) and the list's date is not
+   older - the same file is not downloaded again. */
 static int
 ver_cmp(const char *a, const char *b) {
   while(*a == ' ') a++;

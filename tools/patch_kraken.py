@@ -19,8 +19,11 @@ usage: patch_kraken.py <kraken-mount.elf> <out.elf>
    ShadowMountPlus). ShadowMountPlus binds 0.0.0.0:10101; Rust binds with SO_REUSEADDR, and the BSD kernel lets a socket bound to the more
    precise 127.0.0.1 take every connection to 127.0.0.1:10101 - the way this app talks to ShadowMountPlus (src/smp.c: game list, eject,
    mount, move). With both running side by side, as here, ShadowMountPlus would no longer be reached. The port of that one listener is a
-   16-bit immediate in the program ("movw $0x2775, 0x70(%rsp)" before the bind, 66 C7 44 24 70 75 27, found once per stage); it is changed
-   to 18097 (0x46B1), a port nothing else uses: the listener stays, on a port no client asks. Kraken Mount's own API on 8097 is untouched.
+   16-bit immediate in the program, stored into the address on the stack right before the bind ("movw $0x2775, <d>(%rsp)",
+   66 C7 44 24 <d> 75 27, found once per stage; <d> was 0x70 up to v0.4.3 and is 0x60 in v0.4.4, so any 8-bit offset is taken); it is
+   changed to 18097 (0x46B1), a port nothing else uses: the listener stays, on a port no client asks. Kraken Mount's own API on 8097 is
+   untouched. Its log still names 10101 (the log takes the number from other places, which are left alone). A version that has the listener
+   (its log text "ShadowMount+ API on") but not this instruction stops the build: it must not go out taking ShadowMountPlus's connections.
 4. Since v0.4.3 Kraken Mount has a Fan tab (src/fan.rs, off by default: fan_on = false): it writes the fan target temperature of
    /dev/icc_fan (byte 5 of the 28-byte block) and, with fan_reapply, writes it again every 15 s when the read-back differs. This app
    regulates that same byte (src/fan.c: it reads back every 2 s and takes the value back when something else moved it), so with the tab on
@@ -33,20 +36,33 @@ Nothing else of the program changes (same length, same layout). The program carr
 self copy), so each text is found twice. Kraken Mount is GPL-3.0-or-later (quer3q); this is a modified copy: see
 third_party/kraken_mount/ORIGIN.md.
 """
+import re
 import sys
 
 CHANGES = [
     (b"shadowmountplus.elf", b"shadowmountplus.elX", "process name of ShadowMountPlus (no wait for it)"),
     (b"https://api.github.com/repos/quer3q/kraken-mount/releases/latest",
      b"xttps://api.github.com/repos/quer3q/kraken-mount/releases/latest", "own update check (no update offered)"),
-    (bytes.fromhex("66c74424707527"), bytes.fromhex("66c7442470b146"), "ShadowMountPlus API port 10101 -> 18097 (keeps off ShadowMountPlus)"),
     (b"/dev/icc_fan", b"/dev/icc_faX", "fan device (its fan control off: the app regulates the fan)"),
 ]
+
+
+# 3: "movw $0x2775, <d>(%rsp)" (66 C7 44 24 <d> 75 27): the port 10101 of the ShadowMountPlus API listener, any 8-bit stack offset
+SMP_PORT_STORE = re.compile(rb"\x66\xc7\x44\x24([\x00-\xff])\x75\x27", re.DOTALL)
+
+
+def patch_smp_port(data):
+    """The listener for ShadowMountPlus's API on port 18097 instead of 10101: (data, places changed)."""
+    return SMP_PORT_STORE.subn(lambda m: b"\x66\xc7\x44\x24" + m.group(1) + b"\xb1\x46", data)
 
 
 def main():
     src, dst = sys.argv[1], sys.argv[2]
     data = open(src, "rb").read()
+    data, n = patch_smp_port(data)
+    print("patch_kraken: ShadowMountPlus API port 10101 -> 18097 (keeps off ShadowMountPlus): %d place(s) changed in %s" % (n, src))
+    if n == 0 and b"ShadowMount+ API on" in data:
+        sys.exit("patch_kraken: %s answers ShadowMountPlus's API but its port store was not found: look at how this version binds 10101" % src)
     for old, new, what in CHANGES:
         assert len(old) == len(new)
         n = data.count(old)

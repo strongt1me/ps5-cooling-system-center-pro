@@ -5239,6 +5239,7 @@ void HttpSource::poll_kraken()
     k.stopping = flag(root, "stopping");
     k.fetching = flag(root, "fetching");
     k.restart_needed = flag(root, "restart_needed");
+    k.smp_port_taken = flag(root, "smp_port_taken");
     k.embedded_version = str(root, "embedded_version");
     k.fetched_version = str(root, "fetched_version");
     const cJSON *kr = cJSON_GetObjectItemCaseSensitive(root, "kraken");

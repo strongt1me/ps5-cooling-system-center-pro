@@ -67,9 +67,11 @@ Zum Beispiel:
   Fehlersuch-Modus und über einen Umweg (DNS-Rebinding). Der Reiter KrakenMount
   zeigt abweichende Suchordner an; die Prüfung von `Host` und `Origin` kann nur
   der Autor von Kraken Mount einbauen. Die App bringt inzwischen Kraken Mount
-  0.4.3 mit, dessen Schnittstelle ein Spiel auch über seine Titel-ID löscht;
-  solange ShadowMountPlus nicht läuft, gibt die App ihm außerdem die Ordner
-  `homebrew` und `etaHEN/games`.
+  0.4.4 mit, dessen Schnittstelle ein Spiel auch über seine Titel-ID löscht und
+  dessen Reiter „Files“ Dateien auf den Laufwerken der Konsole umbenennt,
+  verschiebt, kopiert und löscht; `web_ui = "loopback"` in seinen Einstellungen
+  beschränkt seine Seite auf den Browser der Konsole. Solange ShadowMountPlus
+  nicht läuft, gibt die App ihm außerdem die Ordner `homebrew` und `etaHEN/games`.
 - Schwachstellen in der Konsole selbst, im Jailbreak, in kstuff, im Payload-Lader
   oder in anderen Homebrew-Programmen. Bitte melde sie dort.
 - Das Umgehen von Schutzmaßnahmen des Herstellers. Dieses Projekt leistet dazu keine
