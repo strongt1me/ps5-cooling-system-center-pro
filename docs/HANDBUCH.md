@@ -1244,7 +1244,8 @@ nicht; auf der Pro erscheint SoC-Kanal 7 als Grafiktemperatur, statt der Auslast
 ### USB-Laufwerk auswerfen
 
 Unter „Speicherplatz“ hat jedes USB-Laufwerk (`/mnt/usb0`–`usb7`, `/mnt/ext0`) den Knopf **Auswerfen** (Vollbild-App: System
-→ Speicher, X-Taste). Ausgeworfen wird über ShadowMountPlus (ab 1.7beta10), aber nur, wenn
+→ Speicher, X-Taste). Ausgeworfen wird über ShadowMountPlus (ab 1.7beta10); läuft gar kein ShadowMountPlus, bittet die App
+die Konsole selbst (siehe unten). In beiden Fällen nur, wenn
 
 - kein Auftrag der App läuft (Kopieren, Konvertieren, Verschieben, Löschen, Dateimanager, Spielstände, Pakete, AMPR-Index,
   Disc-Abbild),
@@ -1254,10 +1255,31 @@ Unter „Speicherplatz“ hat jedes USB-Laufwerk (`/mnt/usb0`–`usb7`, `/mnt/ex
 
 **Warum so vorsichtig:** Die Konsole trennt das Laufwerk mit einem erzwungenen Unmount und fragt niemanden; was dann noch darauf
 liest, wird mitgerissen. Darum beansprucht die App das Laufwerk zuerst (nichts Neues liest mehr davon, laufende Leser haben bis
-zu 4 s), prüft offene Dateien (`src/driveholders.c`; abfragbar mit `GET /api/v1/storage/holders?mount=/mnt/usb0`), ruft
-`sync()` auf und schreibt einen Zustandsbericht (`usb_eject_state`) sofort in `app.log`; erst dann fragt sie ShadowMountPlus.
+zu 4 s), hält die Suche von Kraken Mount an (ab 0.4.4 über dessen Schalter „Suche aus“, wie ShadowMountPlus seine eigene Suche
+anhält; ein laufender Durchgang hat bis zu 8 s, die Suche läuft eine Minute nach dem Auswerfen wieder), wartet auf PS4Mount,
+lässt einer eben gesendeten Abfrage der Laufwerkstemperatur 5 s Ruhe (10 s, wenn ein Befehl in seine Frist lief;
+Protokoll `usb_eject_wait_temp`), prüft offene Dateien (`src/driveholders.c`; abfragbar mit
+`GET /api/v1/storage/holders?mount=/mnt/usb0`), ruft `sync()` auf und schreibt einen Zustandsbericht (`usb_eject_state`) sofort
+in `app.log`; erst dann fragt sie ShadowMountPlus. Als in Benutzung gilt das Laufwerk auch, wenn ein Ordner davon als
+unionfs-Schicht eingehängt ist (die Einhängetabelle nennt ihn `<above>:/mnt/usbN/…`).
 Danach meldet die Konsole „… ist ausgeworfen und kann abgezogen werden“ oder den Grund der Ablehnung. Erst dann abziehen;
 manche Laufwerke meldet die Konsole nach einigen Sekunden von selbst wieder an.
+
+**Ohne ShadowMountPlus** (03.12.2026) macht die App, was ShadowMountPlus 1.7beta12 in `run_usb_eject_job` macht, nach
+denselben gemeinsamen Schritten wie oben: Sie prüft, dass das Laufwerk noch dasselbe ist (Quelle `/dev/daN…` und
+Dateisystemkennung aus der Einhängetabelle, kein nullfs), dass kein laufendes Spiel (auch im Hintergrund) unter
+`user/{app,patch,addcont}/<Titel-ID>` oder `ps5/user/…` des Laufwerks installiert ist, dass keine andere Partition derselben
+Platte eingehängt ist und dass unter `/mnt/shadowmnt` kein Abbild eines beendeten ShadowMountPlus mehr hängt (welche Datei
+dahintersteckt, weiß ohne ShadowMountPlus niemand; dann lehnt sie ab). Wird gerade ein Spiel gestartet oder beendet, lehnt sie
+ebenfalls ab. Dann bittet sie die Konsole über deren eigenen Dienst (`SceAutoMounterIpc`, derselbe wie „Sicher entfernen“ im Menü der
+Konsole; Port von ShadowMountPlus `src/sm_usb.c`, `src/usbipmi.c`): Geräte auflisten, Einhängepunkt lesen, kurz vor dem
+Auswurf noch einmal prüfen, dass es dasselbe Laufwerk ist, dann **einmal** auswerfen – auch nach einem Fehler nie ein zweites
+Mal. „Ausgeworfen“ meldet sie erst, wenn das Laufwerk aus der Einhängetabelle verschwunden ist (alle 0,1 s, höchstens 5 s;
+sonst „angenommen, aber noch da“). Ein Unterschied zu ShadowMountPlus: Das Nachsehen liest nur die Einhängetabelle und fragt
+das Laufwerk selbst nicht (`statfs`), solange es ausgehängt wird.
+Läuft ein ShadowMountPlus, das nicht auswerfen kann (vor 1.7beta10) oder nicht antwortet, lehnt die App ab, statt es zu
+umgehen: Dessen Suche beobachtet die Laufwerke, und nur sein eigenes Auswerfen schließt diese Beobachter vorher. Ob
+ShadowMountPlus läuft, erkennt die App am Prozess `shadowmountplus.elf`; ist die Prozessliste nicht lesbar, lehnt sie ebenfalls ab.
 
 - Der Auswerfen-Knopf auf der Seite von ShadowMountPlus kennt die Aufträge dieser App nicht: während eines Auftrags nur über
   diese App auswerfen.
@@ -1284,6 +1306,12 @@ Konsole (`/dev/xpt0` → `/dev/passN`; auf `/dev/daN` selbst liefert die Firmwar
   lesbar“ steht nur noch, wenn der Knoten auf einer Firmware fehlt oder abweist.
 - **Sicherheit:** gefragt wird nur auf Anfrage (solange die Seite offen ist), immer nur ein Befehl auf einmal, nie während eines
   Auswerfens (das Laufwerkstor lässt die Abfrage dann nicht durch), mit höchstens 1,8 s je Befehl und etwa 3 s für alle Befehle einer Abfrage; ein Messwert gilt 20 s. Ist das Auswerfen gesperrt (das letzte kam nicht zurück), wird kein Laufwerk abgefragt.
+- **Seit dem 03.12.2026 strenger** (nach einem Absturz kurz nach dem Auswerfen aus dem Dateimanager mit 2.4.0 an einer Konsole
+  mit Firmware 4.03, der ersten Fassung, die solche Befehle sendet): Während **irgendein** USB-Laufwerk ausgeworfen wird und eine
+  Minute danach bekommt **kein** Laufwerk einen Befehl (gemerkte Werte werden weiter gezeigt). Der Dateimanager und die
+  Vollbild-App fragen die Laufwerke dann gar nicht erst ab; vorher öffnete der Dateimanager die Seite System, die 1,5 s vor dem
+  Auswerfen die Laufwerke abfragte. Läuft ein Befehl in seine Frist, fragt die App das Laufwerk 30 Minuten nicht mehr
+  (Protokoll `drive_temp_timeout`).
 
 ### Firmware
 

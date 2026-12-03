@@ -925,12 +925,12 @@ struct Volume
     bool ejectable = false;
 };
 
-// The last eject through ShadowMountPlus (GET /api/v1/storage/eject): only while no job of the app
-// runs.
+// The last eject of a USB drive (GET /api/v1/storage/eject), through ShadowMountPlus or, when none
+// runs, by the app itself: only while no job of the app runs.
 struct UsbEject
 {
     bool loaded = false;
-    bool available = false; // ShadowMountPlus 1.7beta10 or newer runs
+    bool available = false; // ShadowMountPlus 1.7beta10 or newer runs, or no ShadowMountPlus at all
     bool blocked = false;   // the last eject did not come back (a crash): off until it is allowed
                             // again (in the browser)
     bool running = false;
@@ -1572,8 +1572,8 @@ class Source
     // The Disc page: a JSON body for POST /api/v1/<route>, route "disc", "dump", "dumps/scan" or
     // "dumps/delete"; the answer's message comes back as a notice.
     virtual void disc_post(const std::string &route, const std::string &json) = 0;
-    // A USB drive ejected through ShadowMountPlus ("/mnt/usb0"); the app refuses while one of its
-    // jobs runs.
+    // A USB drive ejected ("/mnt/usb0") through ShadowMountPlus, or by the app itself when none runs;
+    // the app refuses while one of its jobs runs.
     virtual void usb_eject(const std::string &mount) = 0;
     // POST /api/v1/storage/eject {"action":"rearm"}: ejecting allowed again after an eject that did
     // not come back.

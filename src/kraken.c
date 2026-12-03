@@ -1606,6 +1606,166 @@ ps5tm_kraken_action(const struct cJSON *b, char *msg, size_t n) {
   return 400;
 }
 
+/* ------------------------------------------------------------------ the eject of a USB drive (03.12.2026) */
+
+/* Kraken Mount walks the drives every 10 s (scan_interval_secs, depth 2) and knows nothing of an eject through ShadowMountPlus. From 0.4.4 its scanning can
+   be switched off and on (POST /api/scanning "off"/"on", in memory until it restarts; the loop then idles with busy false). The app switches it off for the
+   time of an eject and on again after the drive has settled. A marker file says the app did it, so that a crash of the app in between does not leave
+   Kraken Mount without its scan: the next start of the app switches it on again. Scanning that the person switched off in Kraken Mount's own page
+   (scan_off already true) is left alone. */
+#define KR_SCAN_HOLD KR_DIR "/suche-angehalten.txt"
+
+static pthread_mutex_t g_hold_mu = PTHREAD_MUTEX_INITIALIZER;   /* the two below; held across the POST "on" (a hold waits for it, see scan_release) */
+static unsigned        g_hold_gen = 1;                           /* counts the holds: a release that waits is dropped when a newer hold came (never 0: 0 is "any") */
+static int             g_hold_on;                                /* the app switched the scanning off and has not switched it on again */
+
+/* One look at /api/state: 1 busy (or no answer in time: a pass may hold what the answer needs), 0 idle, -1 nothing listens. *off: its scanning is off. */
+static int
+kr_scan_state(int *off) {
+  unsigned char *body = NULL;
+  size_t bn = 0;
+  *off = 0;
+  const int st = kr_http("GET", "/api/state", NULL, 0, 2000, &body, &bn);
+  if(st != 200) {
+    free(body);
+    return st == LHTTP_NO_ANSWER || st == LHTTP_TOO_BIG || st >= 0 ? 1 : -1;
+  }
+  cJSON *k = body ? cJSON_Parse((char *)body) : NULL;
+  free(body);
+  if(!k) return 1;
+  *off = cJSON_IsTrue(cJSON_GetObjectItem(k, "scan_off"));
+  const int busy = cJSON_IsTrue(cJSON_GetObjectItem(k, "busy"));
+  cJSON_Delete(k);
+  return busy;
+}
+
+static void
+hold_marker(int on) {
+  if(!on) { unlink(KR_SCAN_HOLD); return; }
+  make_dir(KR_DIR);
+  FILE *f = fopen(KR_SCAN_HOLD, "w");
+  if(!f) return;
+  fputs("aus\n", f);
+  fflush(f);
+  fsync(fileno(f));                                          /* the console may go down right after it: then the marker must be on the disk */
+  fclose(f);
+}
+
+/* Switches Kraken Mount's scanning on again, when the app switched it off and no newer hold came (gen 0: whatever the hold). A few tries while it does not
+   answer in time; nothing listening counts as done (a new start of Kraken Mount scans anyway). */
+static void
+scan_release(unsigned gen) {
+  for(int tries = 0; tries < 5; tries++) {
+    if(tries) sleep(2);
+    pthread_mutex_lock(&g_hold_mu);
+    if(!g_hold_on || (gen && g_hold_gen != gen)) { pthread_mutex_unlock(&g_hold_mu); return; }
+    const int st = kr_http("POST", "/api/scanning", "on", 2, 3000, NULL, NULL);
+    const int done = st >= 0 || (st != LHTTP_NO_ANSWER && st != LHTTP_TOO_BIG);
+    if(done) { g_hold_on = 0; hold_marker(0); }
+    pthread_mutex_unlock(&g_hold_mu);
+    if(done) {
+      if(st == 200 || st == 204) PS5TM_INFO("kraken_scan_on", "Kraken Mount sucht wieder nach Spielen.");
+      return;
+    }
+  }
+  PS5TM_WARN("kraken_scan_on_failed", "Kraken Mount ließ sich nach dem Auswerfen nicht wieder auf Suche schalten; die App versucht es bei ihrem nächsten Start.");
+}
+
+typedef struct { unsigned gen, ms; } kr_release_t;
+
+static void *
+release_thread(void *arg) {
+  kr_release_t r = *(kr_release_t *)arg;
+  free(arg);
+  for(unsigned slept = 0; slept < r.ms; slept += 500) {
+    usleep(500 * 1000);
+    pthread_mutex_lock(&g_hold_mu);
+    const int stale = g_hold_gen != r.gen || !g_hold_on;
+    pthread_mutex_unlock(&g_hold_mu);
+    if(stale) return NULL;
+  }
+  scan_release(r.gen);
+  return NULL;
+}
+
+void
+ps5tm_kraken_scan_release_after(unsigned ms) {
+  pthread_mutex_lock(&g_hold_mu);
+  const int on = g_hold_on;
+  const unsigned gen = g_hold_gen;
+  pthread_mutex_unlock(&g_hold_mu);
+  if(!on) return;
+  kr_release_t *r = malloc(sizeof(*r));
+  pthread_t th;
+  pthread_attr_t at;
+  pthread_attr_init(&at);
+  pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+  pthread_attr_setstacksize(&at, 64 * 1024);
+  if(r) { r->gen = gen; r->ms = ms; }
+  if(!r || pthread_create(&th, &at, release_thread, r) != 0) {
+    free(r);
+    scan_release(gen);                                       /* no thread: on again now, rather than never */
+  }
+  pthread_attr_destroy(&at);
+}
+
+int
+ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n) {
+  if(msg && n) msg[0] = 0;
+  pthread_mutex_lock(&g_hold_mu);                            /* waits for a POST "on" under way: it cannot overtake the "off" below */
+  g_hold_gen++;                                              /* a release that waits is dropped: this hold takes it over */
+  const int ours = g_hold_on || access(KR_SCAN_HOLD, F_OK) == 0;   /* switched off by the app (this run or the last): not the person's choice */
+  pthread_mutex_unlock(&g_hold_mu);
+  const uint64_t start = ps5tm_mono_ms();
+  int off = 0;
+  int s = kr_scan_state(&off);
+  if(s < 0) {                                                /* nothing listens: Kraken Mount does not run */
+    if(ours) {
+      pthread_mutex_lock(&g_hold_mu);
+      g_hold_on = 0;
+      hold_marker(0);
+      pthread_mutex_unlock(&g_hold_mu);
+    }
+    return 0;
+  }
+  if(!off || ours) {
+    /* the marker first: a crash between the two leaves at worst a needless "on" for the next start */
+    pthread_mutex_lock(&g_hold_mu);
+    hold_marker(1);
+    pthread_mutex_unlock(&g_hold_mu);
+    int st = kr_http("POST", "/api/scanning", "off", 3, 3000, NULL, NULL);
+    if(st == LHTTP_NO_ANSWER) st = kr_http("POST", "/api/scanning", "off", 3, 3000, NULL, NULL);
+    pthread_mutex_lock(&g_hold_mu);
+    if(st == 200 || st == 204) g_hold_on = 1;
+    else if(!ours) hold_marker(0);                           /* an older Kraken Mount without the switch (404): its pass is only waited for */
+    const int now_on = g_hold_on;
+    pthread_mutex_unlock(&g_hold_mu);
+    if(now_on && !ours) PS5TM_INFO("kraken_scan_off", "Kraken Mount sucht während des Auswerfens nicht nach Spielen.");
+  }
+  /* a pass that has begun runs to its end: waited for, at most max_ms */
+  for(;;) {
+    if(s == 0 || s < 0) return 0;
+    if(ps5tm_mono_ms() - start >= max_ms) break;
+    usleep(400 * 1000);
+    s = kr_scan_state(&off);
+  }
+  ps5tm_kraken_scan_release_after(0);
+  if(msg && n) snprintf(msg, n, "Kraken Mount durchsucht gerade die Laufwerke. Gleich noch einmal versuchen.");
+  return -1;
+}
+
+void
+ps5tm_kraken_scan_release_stale(void) {
+  if(access(KR_SCAN_HOLD, F_OK) != 0) return;
+  PS5TM_INFO("kraken_scan_stale", "Die App hatte die Suche von Kraken Mount für ein Auswerfen angehalten und nicht wieder eingeschaltet; das wird jetzt nachgeholt.");
+  /* the last run of the app switched it off and did not get to switch it on: the hold is this run's now. An eject in the next seconds takes it over (a
+     newer hold drops this release, and its own release switches the scanning on); without that it is switched on after the delay of the start */
+  pthread_mutex_lock(&g_hold_mu);
+  g_hold_on = 1;
+  pthread_mutex_unlock(&g_hold_mu);
+  ps5tm_kraken_scan_release_after(KR_BOOT_DELAY_SEC * 1000u);
+}
+
 /* ------------------------------------------------------------------ start with the app */
 
 /* Kraken Mount runs on when the app is replaced or restarted, and is gone after a restart of the console: the app starts it by itself (17.11.2026, wish of the
@@ -1660,6 +1820,7 @@ ps5tm_kraken_boot(void) {
   if(booted) return;
   booted = 1;
   pending_check();                                         /* a start with the app that the console did not survive: no second one (before the marker is looked at) */
+  ps5tm_kraken_scan_release_stale();                       /* an eject the last run did not finish: Kraken Mount's scanning on again */
   if(kr_is_on()) {
     pthread_mutex_lock(&g_lock);
     g_boot_pending = 1;

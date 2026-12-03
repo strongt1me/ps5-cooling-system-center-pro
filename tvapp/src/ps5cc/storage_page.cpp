@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // As the drives on the web app's System page: each with its free space; ✕ on a USB drive ejects it
-// through ShadowMountPlus (1.7beta10). The app itself refuses while one of its jobs runs or
+// through ShadowMountPlus (1.7beta10), or, when none runs, the app asks the console itself
+// (03.12.2026, the same checks). The app itself refuses while one of its jobs runs or
 // PS4Mount plays games from the drive (src/usbeject.c), and says why; nothing is asked twice
 // (user, 27.10.2026). Under the drives: the pictures
 // behind the areas (the cover and metadata folder is always on and no longer shown,
@@ -243,8 +244,10 @@ class StoragePage final : public Page
                                                       "Konvertieren, Sichern, Dateimanager …) oder "
                                                       "PS4Mount Spiele davon spielt, lehnt die App "
                                                       "ab und sagt, was noch läuft."
-                                                    : "Auswerfen braucht ShadowMountPlus ab "
-                                                      "1.7beta10; es läuft nicht oder ist älter.")
+                                                    : "ShadowMountPlus läuft, ist aber älter als "
+                                                      "1.7beta10 oder antwortet nicht. "
+                                                      "Aktualisieren oder beenden: Ohne "
+                                                      "ShadowMountPlus wirft die App selbst aus.")
                 : can_rearm(*v) ? "Auswerfen ist gesperrt: Beim letzten Auswerfen ist die Konsole "
                                   "oder die App abgestürzt. Die X-Taste erlaubt es wieder. "
                                   "Sicherer: die Konsole ganz ausschalten und das Laufwerk "

@@ -1077,6 +1077,14 @@ int ps5tm_kraken_image_held(const char *path);
 /* 1 while ShadowMountPlus's folders go back from Kraken Mount to ShadowMountPlus (it runs and the list still has them, or they were taken out less
    than a minute ago): one and the same source at both is the hand-over then, not two mounters fighting (mounters.c). */
 int ps5tm_kraken_smp_handover(void);
+/* The eject of a USB drive (usbeject.c, 03.12.2026): Kraken Mount looks through the drives every 10 s on its own and knows nothing of an eject through
+   ShadowMountPlus, which suspends only its own scanner. hold: from 0.4.4 its scanning is switched off (POST /api/scanning "off") and the app waits until no
+   pass runs any more (/api/state "busy"); an older copy without the switch is only waited for. 0: nothing of Kraken Mount on the drives (or it does not run);
+   -1: it was still busy after max_ms (scanning is switched on again, msg says why). release_after: switches its scanning on again after ms (0: now), only
+   when the app switched it off; a later hold cancels a release that has not come yet. A marker file brings it back after a crash of the app. */
+int  ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n);
+void ps5tm_kraken_scan_release_after(unsigned ms);
+void ps5tm_kraken_scan_release_stale(void);              /* at the start of the app: a hold the last run did not give back */
 
 /* Titles two mounters want at once (src/mounters.c, 14.11.2026): a game Kraken Mount lists that ShadowMountPlus (a folder or an image) or
    PS4Mount manages too. Both write /user/app/<ID> and mount /system_ex/app/<ID>; ShadowMountPlus also rewrites the param.json. An array of
@@ -1696,6 +1704,8 @@ int      ps5tm_procmgr_close_game(const char *title_id, unsigned timeout_ms);
 int      ps5tm_procmgr_closing(void);   /* 1 while a close_game runs, whoever asked for it (dump_job.c) */
 /* Whether that game title's eboot.bin is running: 1 yes, 0 no, -1 unknown. */
 int      ps5tm_procmgr_title_running(const char *title_id);
+/* The title ids of every game that runs now (the app's tiles left out), at most max: the count, -1 unknown. */
+int      ps5tm_procmgr_games_running(char (*ids)[16], int max);
 /* 1 and the id in out when one of the app's own tiles (titleid.h) is running now. */
 int      ps5tm_procmgr_own_tile_running(char *out, size_t out_len);
 /* 1 when the kernel route above is available at all, so that a failed lookup
@@ -1882,12 +1892,23 @@ int  ps5tm_backdrops_path(int area, char *out, size_t n);
 struct cJSON *ps5tm_backdrops_json(void);
 
 /* usbeject.c (29.10.2026): a USB drive ejected through ShadowMountPlus (1.7beta10, storage_eject), only while none of
-   this app's jobs runs and no folder of the drive is mounted elsewhere. start: 202 started, else the HTTP status of the
+   this app's jobs runs and no folder of the drive is mounted elsewhere; without ShadowMountPlus the app asks the console
+   itself, with ShadowMountPlus's checks (03.12.2026, usbipmi.c). start: 202 started, else the HTTP status of the
    refusal, msg says why. */
 int           ps5tm_usbeject_path_ok(const char *mount);
 int           ps5tm_usbeject_busy(void);
 /* 1 while ANY drive is being ejected or was a moment ago (30 s after ShadowMountPlus took it): the PS4Mount worker puts off what it does on the drives (22.11.2026). */
 int           ps5tm_usbeject_active(void);
+/* As ps5tm_usbeject_active, and for PS5TM_USBEJECT_QUIET_MS more after the quiet time of the last eject ended: the commands of the drive temperature go to no
+   USB drive then (a drive that was ejected and is still plugged in announces itself again in this time; 03.12.2026, the eject crash on firmware 4.03). */
+#define PS5TM_USBEJECT_QUIET_MS 30000
+int           ps5tm_usbeject_quiet(void);
+/* usbipmi.c (03.12.2026): the console's own eject of a USB drive over IPMI (SceAutoMounterIpc), a port of ShadowMountPlus src/sm_usb.c (1.7beta12,
+   GPL-3.0), for when ShadowMountPlus does not run. 0 the console took it; else an errno: ENOENT/ESTALE the drive is gone or another one. *asked is 1
+   once the eject itself was sent (from then the drive may be cut off), *native the console's status. */
+struct statfs;
+int           ps5tm_usb_ipmi_eject(const char *path, const char *source, uint64_t mount_id, int32_t *native, int *asked);
+uint64_t      ps5tm_usb_filesystem_id(const struct statfs *mount);
 
 /* The drive gate (drivegate.c, 21.11.2026). The console cuts a drive off with a forced unmount that asks nobody, so before an eject the app must be sure that
    none of its own readers is still on the drive: a reader brackets its access with enter .. leave, the eject claims the drive and waits until it is idle.
@@ -1916,6 +1937,11 @@ int           ps5tm_drivetemp_sense_asc(const uint8_t *sense, size_t n);
    _FAILED or _PENDING. The parser: the first 16-bit word of the 16 bytes is Kelvin (degrees Celsius; -1 short, -2 zero, -3 not plausible). */
 int           ps5tm_drivetemp_read_m2(int *temp_c, char *why, size_t why_n);
 int           ps5tm_drivetemp_parse_m2(const uint8_t *buf, size_t n);
+/* For the eject (usbeject.c, 03.12.2026): waits until no command of the drive temperature is under way and the last one ended at least gap_ms ago, at most
+   max_ms. Returns the time waited (ms); *ago_s gets how long ago the last command ended when it was within the last minute, else -1. -1 when max_ms was not
+   enough. Commands to a drive that does not know them leave the USB layer of the console busy for a while (sense data, retries, a reset of the bridge), and
+   the eject is not to cut the drive off in that time. */
+int           ps5tm_drivetemp_wait_quiet(unsigned gap_ms, unsigned max_ms, int *ago_s);
 
 /* Who has a file, folder or working directory open on a drive (driveholders.c, 21.11.2026; sysctl kern.proc.filedesc, read-only). Returns how many processes,
    -1 when the process table cannot be read (not known). */

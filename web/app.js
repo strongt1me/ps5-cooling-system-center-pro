@@ -69,6 +69,7 @@
 
   const state = {
     page: "cooling",
+    driveHoldUntil: 0,                 /* Date.now() until which /api/v1/drives is not asked: an eject is under way or just ended (03.12.2026) */
     cfg: null,
     status: null,
     hist: [],                          /* {cpu, soc, fan, t} */
@@ -684,7 +685,9 @@
       apiSafe("/api/v1/system"),
       apiSafe("/api/v1/channels"),
       apiSafe("/api/v1/controller/diag"),
-      apiSafe("/api/v1/drives"),
+      Date.now() < state.driveHoldUntil
+        ? Promise.resolve({ ok: false, error: "Während ein USB-Laufwerk ausgeworfen wird und eine Minute danach, fragt die App kein Laufwerk ab." })
+        : apiSafe("/api/v1/drives"),
       includeRisky ? apiSafe("/api/v1/sensors/risky")
                    : Promise.resolve({ ok: false, error: "Risikotelemetrie ist ausgeschaltet" })
     ]);
@@ -4374,6 +4377,9 @@
     let drive = null;
     let driveErr = "";
     let driveOff = false;
+    /* An eject is under way or just ended: the drives are not asked (the temperature sends commands straight to the drives; 03.12.2026). The file manager
+       opens this page right before its eject, and this page used to ask for the drives 1.5 s before the console cut one off. */
+    const driveHeld = Date.now() < state.driveHoldUntil;
     if (onSys) {
       try { diag = await api("/api/v1/controller/diag"); } catch {}
       try { chan = await api("/api/v1/channels"); } catch {}
@@ -4381,6 +4387,7 @@
          geladen), antwortet die Konsole seit 1.75.3 mit 200 und enabled:false statt mit 409. */
       const probeKnownOff = state.cfg && Number.isFinite(state.cfg.probe_mask) && !(state.cfg.probe_mask & 0x10);
       if (probeKnownOff) driveOff = true;
+      else if (driveHeld) drive = null;
       else try {
         drive = await api("/api/v1/drives");
         if (drive && drive.enabled === false) { driveOff = true; drive = null; }
@@ -4569,8 +4576,8 @@
       sl.__shape = shape;
       sl.innerHTML = ejectNote + (vols.length ? vols.map((v) => {
         const pct = volPct(v);
-        /* 29.10.2026: USB-Laufwerke lassen sich über ShadowMountPlus auswerfen, aber nur, solange kein Auftrag der App
-           läuft (usbeject.c prüft das und sagt sonst, welcher) */
+        /* 29.10.2026: USB-Laufwerke lassen sich über ShadowMountPlus auswerfen (läuft keins, wirft die App selbst aus,
+           03.12.2026), aber nur, solange kein Auftrag der App läuft (usbeject.c prüft das und sagt sonst, welcher) */
         const eject = v.ejectable ? `<button type="button" class="btn ghost vol-eject" data-eject="${esc(v.path)}"
           ${usbEject.running ? "disabled" : ""} title="Sicher auswerfen. Läuft noch ein Auftrag der App, wird nicht ausgeworfen, und die App sagt, welcher Auftrag es ist.">Auswerfen</button>` : "";
         return `<div class="vol">
@@ -4614,6 +4621,8 @@
         dHost.innerHTML = `<p class="muted">${esc(driveErr)}</p>`;
       } else if (driveOff) {
         dHost.innerHTML = `<p class="muted">Laufwerks-Telemetrie ist deaktiviert (Zusatzabfragen).</p>`;
+      } else if (driveHeld) {
+        dHost.innerHTML = `<p class="muted">Während ein USB-Laufwerk ausgeworfen wird und eine Minute danach, fragt die App kein Laufwerk ab.</p>`;
       } else {
         dHost.innerHTML = `<p class="muted">Keine /dev/daN-Laufwerke gemeldet.</p>`;
       }
@@ -8655,8 +8664,8 @@
 
 
   /* ── USB auswerfen (usbeject.c, 29.10.2026) ──────────────────────────
-   * Über ShadowMountPlus (ab 1.7beta10), aber nur, wenn kein Auftrag der App läuft und kein Ordner des Laufwerks
-   * woanders eingehängt ist (PS4Mount-Spiele). Die Konsole sagt sonst, was noch läuft; nichts wird doppelt bestätigt. */
+   * Über ShadowMountPlus (ab 1.7beta10); läuft keins, bittet die App die Konsole selbst, mit denselben Prüfungen
+   * (03.12.2026). Nur, wenn kein Auftrag der App läuft und kein Ordner des Laufwerks woanders eingehängt ist (PS4Mount-Spiele). Die Konsole sagt sonst, was noch läuft; nichts wird doppelt bestätigt. */
   const usbEject = { running: false, timer: 0, fails: 0, busy: false, okAt: 0, tickAt: 0 };
   const usbEjectStop = () => {
     clearInterval(usbEject.timer);
@@ -8687,6 +8696,7 @@
       /* while it runs the message stays up ("… not yet unplug"): the toast alone went after about 5 s, the eject took up to 7 s (21.11.2026) */
       if (r.running) { if (r.message) toast(r.message); return; }
       usbEjectStop();
+      state.driveHoldUntil = Date.now() + 60000;   /* as the console: no drive is asked for a minute after an eject (drivetemp.c) */
       if (r.message) toast(r.message, r.state === "done" ? "" : "error");
       if (typeof loadSystem === "function") loadSystem();
       if (typeof fmAfterEject === "function") fmAfterEject(r.state === "done" ? r.mount : "");
@@ -8694,7 +8704,7 @@
       /* die nächste Runde fragt wieder – aber nicht ewig, sonst bliebe jeder Auswerfen-Knopf stumm */
       /* not for ever, or every eject button would stay mute: 40 s without an answer (polls go one at a time now, so a count of failures took minutes) */
       ++usbEject.fails;
-      if (usbEject.timer && Date.now() - usbEject.okAt > 40000) { usbEjectStop(); toast("Die Konsole antwortet nicht. Ob das Laufwerk ausgeworfen ist, zeigt die Liste nach dem Neuladen.", "error"); }
+      if (usbEject.timer && Date.now() - usbEject.okAt > 40000) { usbEjectStop(); state.driveHoldUntil = Date.now() + 60000; toast("Die Konsole antwortet nicht. Ob das Laufwerk ausgeworfen ist, zeigt die Liste nach dem Neuladen.", "error"); }
     } finally {
       usbEject.busy = false;
     }
@@ -8703,17 +8713,21 @@
   const usbEjectStart = async (mount, b) => {
     if (usbEject.running) return;
     /* Sofort belegt, nicht erst nach der Antwort (21.11.2026): Die Seiten fragen nach „usbEject.running“, bevor sie das Laufwerk anfassen (der Dateimanager alle
-       4 s die Orte), und ein zweiter Klick findet den Knopf besetzt. Die Frist ist länger als die Standardfrist: Die App wartet vor dem Auswerfen, bis nichts
-       mehr vom Laufwerk liest (bis 6 s), schreibt alles aufs Laufwerk (sync) und fragt dann erst ShadowMountPlus. */
+       4 s die Orte), und ein zweiter Klick findet den Knopf besetzt. Die Frist ist länger als die Standardfrist: Die App wartet vor dem Auswerfen, bis Kraken
+       Mount und PS4Mount mit ihrer Suche fertig sind und nichts mehr vom Laufwerk liest, lässt einer eben gesendeten Abfrage der Laufwerkstemperatur ein paar
+       Sekunden (03.12.2026), schreibt alles aufs Laufwerk (sync) und fragt dann erst ShadowMountPlus. */
     usbEject.running = true;
+    state.driveHoldUntil = Math.max(state.driveHoldUntil, Date.now() + 120000);   /* no ask for the drives until it ends (usbEjectPoll gives the minute after) */
     if (b) b.disabled = true;
     try {
-      const r = await api("/api/v1/storage/eject", { method: "POST", body: JSON.stringify({ mount }), timeoutMs: 45000 });
+      const r = await api("/api/v1/storage/eject", { method: "POST", body: JSON.stringify({ mount }), timeoutMs: 60000 });
       toast(r.started || r.message || "Wird ausgeworfen …");
       usbEject.okAt = Date.now();
       if (!usbEject.timer) usbEject.timer = setInterval(usbEjectPoll, 1500);
     } catch (err) {
       usbEjectStop();
+      /* refused before anything was cut off: the drives may be asked again. No answer (a timeout) may be an eject that runs: the minute as after one */
+      state.driveHoldUntil = err && err.status >= 400 && err.status < 500 ? 0 : Date.now() + 60000;
       toast(err.message, "error");
       if (b) b.disabled = false;
       if (typeof loadSystem === "function") loadSystem();
@@ -10681,6 +10695,9 @@
        there, while the same drive ejected from System never did. */
     fm.ejecting = true;
     btn.disabled = true;
+    /* the System page that opens below does not ask for the drives (their temperature sends commands straight to the drives; 03.12.2026: a console
+       crashed shortly after this button, with 2.4.0, the first version that sends such commands) */
+    state.driveHoldUntil = Math.max(state.driveHoldUntil, Date.now() + 120000);
     fmSeq++;                                      /* answers and the loop of folder sizes that are under way fall away */
     if (inDrive(fm.path)) {
       fm.sel.clear();

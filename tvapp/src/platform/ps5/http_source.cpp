@@ -2975,16 +2975,19 @@ void HttpSource::handle(const Request &request)
         cJSON_AddStringToObject(root, "mount", request.id.c_str());
         char *text = cJSON_PrintUnformatted(root);
         cJSON_Delete(root);
-        // 40 s: before it asks the console the app waits for what still reads the drive, flushes it
-        // (sync) and asks ShadowMountPlus (up to 6 + 8 s)
+        // 60 s: before it asks the console the app waits for Kraken Mount's and PS4Mount's scans,
+        // for what still reads the drive and for the drives to settle after a temperature query,
+        // flushes it (sync) and asks ShadowMountPlus (03.12.2026)
         const Net net = exchange("POST", "/api/v1/storage/eject", text != nullptr ? text : "{}",
-                                 &status, &body, 40);
+                                 &status, &body, 60);
         cJSON_free(text);
         // A refusal (a job of the app runs, PS4Mount games on the drive) says why; the end comes
         // with the next poll.
         if (net != Net::ok || status >= 300)
         {
             eject_pending_ = 0; // refused: the drive stays, the page may ask for it again
+            if (net != Net::ok) // no answer: it may run all the same, so the minute as after one
+                drives_quiet_until_us_ = sys::monotonic_us() + 60 * 1000000LL;
             notice(Notice::Kind::error, "Nicht ausgeworfen",
                    message_of(body, "Die App hat nicht geantwortet."));
         }
@@ -4835,7 +4838,10 @@ void HttpSource::poll_system_extra(bool first)
     // the drives: "" while their probe is off; a failed reading keeps the last one instead of
     // showing none
     const bool drives_on = (mask & 16) != 0;
-    std::string drives = drives_on ? get("/api/v1/drives", 8) : std::string();
+    // not while an eject is asked for or runs, nor for a minute after it: the last reading stays
+    const bool drives_quiet =
+        eject_pending_ != 0 || sys::monotonic_us() < drives_quiet_until_us_.load();
+    std::string drives = drives_on && !drives_quiet ? get("/api/v1/drives", 8) : std::string();
     const bool keep_drives = drives_on && drives.empty();
     // The QR code at opening and then about once a minute (15 rounds of 4 s): the console's address
     // can change while the page stays open (a new DHCP lease), and the code must follow it.
@@ -4933,7 +4939,8 @@ bool HttpSource::read_usb_eject(UsbEject &e)
         // the queue - "no eject runs" is then the state before it, and clearing the mark let the
         // page ask the drive right before the eject (audit 01.12.2026).
         int sent = 2;
-        eject_pending_.compare_exchange_strong(sent, 0);
+        if (eject_pending_.compare_exchange_strong(sent, 0))
+            drives_quiet_until_us_ = sys::monotonic_us() + 60 * 1000000LL;
     }
     e.state = str(root, "state");
     e.mount = str(root, "mount");

@@ -264,6 +264,10 @@ class HttpSource final : public Source
     // 0 none, 1 asked for (the request waits in the queue), 2 sent: only a state read after it was
     // sent may say "it is over"
     std::atomic<int> eject_pending_{0};
+    // Until when (sys::monotonic_us) the System page does not ask for the drives after an eject:
+    // the app sends no command to any drive for a minute after one either (drivetemp.c,
+    // 03.12.2026: their temperature goes to the drives as SCSI commands)
+    std::atomic<std::int64_t> drives_quiet_until_us_{0};
     std::atomic<unsigned> queue_seq_{
         0}; // counts actions on the convert queue (twice each): a list fetched across one is older
     std::string store_force_id_; // worker thread only: the store entry whose next "install"

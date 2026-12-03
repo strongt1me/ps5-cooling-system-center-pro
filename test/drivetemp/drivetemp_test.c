@@ -32,9 +32,26 @@ ps5tm_usbeject_settling(const char *path) {
   return atomic_load(&g_settling);
 }
 #define SZ 64000000000ull                /* the size of the drive's file system */
+static atomic_int g_quiet;               /* some USB drive is being ejected, or was a moment ago */
 int  ps5tm_usbeject_active(void) { return atomic_load(&g_settling); }
+int  ps5tm_usbeject_quiet(void) { return atomic_load(&g_settling) || atomic_load(&g_quiet); }
 int  ps5tm_usbeject_blocked(void) { return atomic_load(&g_blocked); }
 uint64_t ps5tm_mono_ms(void) { return atomic_load(&g_now); }
+static atomic_int g_warns;
+void ps5tm_log(const char *level, const char *code, const char *fmt, ...) {
+  (void)fmt;
+  if(!strcmp(level, "WARN") && !strcmp(code, "drive_temp_timeout")) atomic_fetch_add(&g_warns, 1);
+}
+extern int ps5tm_drivetemp_test_hung;
+
+/* the clock moves on by itself (for ps5tm_drivetemp_wait_quiet, which sleeps) */
+static atomic_int g_tick;
+static void *
+ticker(void *arg) {
+  (void)arg;
+  while(atomic_load(&g_tick)) { atomic_fetch_add(&g_now, 10); usleep(1000); }   /* about ten times as fast as the real clock */
+  return NULL;
+}
 
 static int g_fail, g_n;
 #define CHECK(c) do { g_n++; if(!(c)) { g_fail++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while(0)
@@ -284,6 +301,71 @@ main(void) {
   ps5tm_drive_counts(per, &any);
   CHECK(per[0] == 0);                                                    /* and let go when it ended */
   CHECK(ps5tm_drive_wait_idle("/mnt/usb0", 30) == 0);
+
+  /* ---- the eject of ANOTHER drive: no command to any drive (they share the USB stack), what is remembered is still shown, and it stays remembered (03.12.2026) */
+  atomic_store(&g_now, 10000000);
+  atomic_store(&g_temp, 40);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb3", 7, SZ, &t, NULL, 0) == PS5TM_DT_OK && t == 40);
+  before = atomic_load(&g_cmds);
+  atomic_store(&g_quiet, 1);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb3", 7, SZ, &t, NULL, 0) == PS5TM_DT_OK && t == 40);          /* remembered: shown, no command */
+  CHECK(ps5tm_drivetemp_read("/mnt/usb4", 8, SZ, &t, NULL, 0) == PS5TM_DT_EJECT);                  /* nothing remembered: not asked */
+  atomic_store(&g_now, 10000000 + 21000);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb3", 7, SZ, &t, NULL, 0) == PS5TM_DT_EJECT);                  /* expired: not asked either */
+  CHECK(atomic_load(&g_cmds) == before);
+  atomic_store(&g_quiet, 0);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb3", 7, SZ, &t, NULL, 0) == PS5TM_DT_OK);                     /* asked once the quiet time is over */
+  CHECK(atomic_load(&g_cmds) == before + 1);
+
+  /* ---- a command that ran into its time limit: the drive is left alone for half an hour, and the log says it once */
+  atomic_store(&g_now, 11000000);
+  atomic_store(&g_answer, PS5TM_DT_FAILED);
+  ps5tm_drivetemp_test_hung = 1;
+  before = atomic_load(&g_cmds);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb5", 9, SZ, &t, NULL, 0) == PS5TM_DT_FAILED);
+  CHECK(atomic_load(&g_cmds) == before + 1 && atomic_load(&g_warns) == 1);
+  atomic_store(&g_now, 11000000 + 61000);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb5", 9, SZ, &t, NULL, 0) == PS5TM_DT_FAILED);                 /* after a minute: still remembered */
+  atomic_store(&g_now, 11000000 + 1700000);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb5", 9, SZ, &t, NULL, 0) == PS5TM_DT_FAILED);
+  CHECK(atomic_load(&g_cmds) == before + 1);
+  atomic_store(&g_now, 11000000 + 1801000);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb5", 9, SZ, &t, NULL, 0) == PS5TM_DT_FAILED);                 /* asked again after the half hour */
+  CHECK(atomic_load(&g_cmds) == before + 2 && atomic_load(&g_warns) == 1);                         /* the same drive again: no second line */
+  ps5tm_drivetemp_test_hung = 0;
+  atomic_store(&g_answer, PS5TM_DT_OK);
+
+  /* ---- the eject waits until the drives have been left alone for a while: gap after the last command, twice that after one that hung */
+  atomic_store(&g_now, 12000000);
+  CHECK(ps5tm_drivetemp_read("/mnt/usb6", 10, SZ, &t, NULL, 0) == PS5TM_DT_OK);                    /* the last command ends at 12000000 */
+  int ago = 0;
+  atomic_store(&g_now, 12000000 + 9000);
+  CHECK(ps5tm_drivetemp_wait_quiet(5000, 12000, &ago) == 0 && ago == 9);                          /* 9 s ago: nothing to wait for */
+  atomic_store(&g_now, 12000000 + 120000);
+  CHECK(ps5tm_drivetemp_wait_quiet(5000, 12000, &ago) == 0 && ago == -1);                         /* two minutes ago: not even named */
+  atomic_store(&g_now, 12000000 + 1000);
+  pthread_t tk;
+  atomic_store(&g_tick, 1);
+  CHECK(pthread_create(&tk, NULL, ticker, NULL) == 0);
+  int w = ps5tm_drivetemp_wait_quiet(5000, 12000, &ago);
+  CHECK(w >= 4000 && w <= 5500);                                                                  /* 1 s ago: waits the 4 s left */
+  atomic_store(&g_now, 12000000 + 1000);
+  CHECK(ps5tm_drivetemp_wait_quiet(5000, 2000, &ago) == -1);                                      /* not enough time: refused */
+  atomic_store(&g_tick, 0);
+  pthread_join(tk, NULL);
+  atomic_store(&g_now, 13000000);
+  atomic_store(&g_answer, PS5TM_DT_FAILED);
+  ps5tm_drivetemp_test_hung = 1;
+  CHECK(ps5tm_drivetemp_read("/mnt/usb7", 11, SZ, &t, NULL, 0) == PS5TM_DT_FAILED);                /* hung, ends at 13000000 */
+  ps5tm_drivetemp_test_hung = 0;
+  atomic_store(&g_answer, PS5TM_DT_OK);
+  atomic_store(&g_now, 13000000 + 6000);
+  atomic_store(&g_tick, 1);
+  CHECK(pthread_create(&tk, NULL, ticker, NULL) == 0);
+  w = ps5tm_drivetemp_wait_quiet(5000, 12000, &ago);
+  CHECK(w >= 4000 && w <= 5500);                                                                  /* 10 s after one that hung: 4 s left */
+  atomic_store(&g_tick, 0);
+  pthread_join(tk, NULL);
 
   /* ---- the M.2 expansion: the 16 bytes of /dev/m2.ctl, the first 16-bit word is Kelvin */
   static const uint8_t slim[16] = {0x49, 0x01, 0x75, 0x01, 0x7F, 0x01, 0x75, 0x01, 0x7F, 0x01, 0x71, 0x01, 0x01, 0, 0, 0};   /* as the Slim returned it */

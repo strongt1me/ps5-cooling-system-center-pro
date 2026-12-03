@@ -344,7 +344,7 @@ This project stands on the shoulders of the PS5 homebrew community. **Thank you!
 <details>
 <summary><b>Working together, knowledge and inspiration</b></summary>
 
-- **[drakmor](https://github.com/drakmor)**: [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) (mounting, moving, unpacking games) and [ps5-hwinfo](https://github.com/drakmor/ps5-hwinfo) (power rails, clocks).
+- **[drakmor](https://github.com/drakmor)**: [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) (mounting, moving, unpacking games; the app ejects USB drives without ShadowMountPlus with a port of its USB eject, GPL-3.0) and [ps5-hwinfo](https://github.com/drakmor/ps5-hwinfo) (power rails, clocks).
 - **V-10, [exFAT2AMPR](https://github.com/exFAT2AMPR/exfat2ampr)**: the list for "Automatic", recording for profile creation, upkeep of the game plugins.
 - **theghostonline (Husam Osman), PS5 LZ4 Compression**: files that must stay loose when packing, permissions 0777, repair while checking the packs, choice of the tested profiles.
 - **[kerrdec97](https://github.com/kerrdec97), [exFAT Image Builder](https://github.com/kerrdec97/ps5-exfat-builder)**: parameters for `.ffpkg` images.

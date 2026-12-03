@@ -1230,7 +1230,8 @@ handle_drives(int fd) {
           break;
         case PS5TM_DT_EJECT:
           sensor = "eject";
-          note = "Das Laufwerk wird gerade ausgeworfen. Es wird nicht abgefragt.";
+          /* this drive or another one: while a USB drive is being ejected, and a minute after it, no drive gets a command (drivetemp.c, 03.12.2026) */
+          note = "Während ein USB-Laufwerk ausgeworfen wird und eine Minute danach, fragt die App kein Laufwerk ab.";
           break;
         case PS5TM_DT_BLOCKED:                           /* the last eject did not come back: no drive is asked until it is allowed again (audit 03.12.2026) */
           sensor = "eject_blocked";
@@ -4896,7 +4897,7 @@ handle_backdrop_image(int fd, const char *query) {
     ps5tm_http_send_error(fd, 404, "no_backdrop", "Für diesen Bereich gibt es kein eigenes Bild.");
 }
 
-/* {"mount":"/mnt/usb0"}: the drive ejected through ShadowMountPlus, unless a job of the app runs (usbeject.c). */
+/* {"mount":"/mnt/usb0"}: the drive ejected through ShadowMountPlus, or by the app itself when none runs, unless a job of the app runs (usbeject.c). */
 static void
 handle_usb_eject(int fd, const ps5tm_request_t *req) {
   cJSON *body = req->body ? cJSON_Parse(req->body) : NULL;

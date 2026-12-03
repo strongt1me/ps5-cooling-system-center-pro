@@ -662,6 +662,48 @@ ps5tm_procmgr_title_running(const char *title_id) {
 }
 
 
+/* Every game whose eboot.bin runs now, in focus or in the background (the app's tiles are no games): their title ids, at most max. The count, or -1
+   when the kernel cannot be asked. The eject without ShadowMountPlus asks it (usbeject.c, 03.12.2026), as ShadowMountPlus asks for its background title. */
+int
+ps5tm_procmgr_games_running(char (*ids)[16], int max) {
+#ifdef PS5TM_HOST_TEST
+  (void)ids;
+  (void)max;
+  return -1;
+#else
+  if(!ids || max <= 0) return -1;
+  resolve();
+  if(!p_sceKernelGetAppInfo) return -1;
+
+  size_t need = 0;
+  void  *buf  = read_proc_table(&need);
+  if(!buf) return -1;
+
+  int n = 0;
+  for(char *p = buf; p < (char *)buf + need && n < max; ) {
+    struct kinfo_proc *ki = (struct kinfo_proc *)p;
+    if(ki->ki_structsize == 0) break;
+    p += ki->ki_structsize;
+    if(strcmp(ki->ki_comm, "eboot.bin")) continue;
+
+    app_info_t info;
+    memset(&info, 0, sizeof(info));
+    if(p_sceKernelGetAppInfo(ki->ki_pid, &info) != 0 || info.app_id == 0)
+      continue;
+    char t[sizeof(info.title_id) + 1];
+    memcpy(t, info.title_id, sizeof(info.title_id));
+    t[sizeof(info.title_id)] = '\0';
+    if(!ps5tm_counts_as_game(t)) continue;
+    int seen = 0;
+    for(int i = 0; i < n && !seen; i++) seen = !strcmp(ids[i], t);
+    if(!seen) snprintf(ids[n++], 16, "%s", t);
+  }
+  free(buf);
+  return n;
+#endif
+}
+
+
 int
 ps5tm_procmgr_own_tile_running(char *out, size_t out_len) {
   static const char *const ids[] = { PS5TM_TV_TITLE_ID, PS5TM_BROWSER_TITLE_ID, "PPSA86921", "PPSA86922" };

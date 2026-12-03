@@ -137,6 +137,7 @@ ps5tm_drivetemp_parse_m2(const uint8_t *buf, size_t n) {
 static int
 may_send(const char *mount, uint64_t start, int timed_out, char *why, size_t why_n, const char *what) {
   if(ps5tm_usbeject_settling(mount)) { snprintf(why, why_n, "stopped before %s: the drive is being ejected", what); return 0; }
+  if(ps5tm_usbeject_quiet()) { snprintf(why, why_n, "stopped before %s: a USB drive is being ejected", what); return 0; }
   if(timed_out) { snprintf(why, why_n, "stopped before %s: a command ran into its time limit", what); return 0; }
   uint64_t spent = ps5tm_mono_ms() - start;
   if(spent + 200 >= CAM_BUDGET_MS) { snprintf(why, why_n, "stopped before %s: %u ms spent", what, (unsigned)spent); return 0; }
@@ -148,12 +149,17 @@ may_send(const char *mount, uint64_t start, int timed_out, char *why, size_t why
 /* The host has no CAM: the test stands in for the commands (a hook) and covers the pages, the sense data, the memory and the refusals, not the ioctl. The ask
    before the first command is the real one (an eject that began after the gate let the reader in). */
 int (*ps5tm_drivetemp_test_hook)(int da, int *temp);
+int ps5tm_drivetemp_test_hung;                         /* the test says a command ran into its limit */
 static int
-cam_read(const char *mount, int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
+cam_read(const char *mount, int da, int prefer, int *temp, int *used, int *hung, char *why, size_t why_n) {
   (void)prefer;
   *used = DT_LOGSENSE;
-  if(!may_send(mount, ps5tm_mono_ms(), 0, why, why_n, "LOG SENSE")) return ps5tm_usbeject_settling(mount) ? PS5TM_DT_EJECT : PS5TM_DT_FAILED;
-  return ps5tm_drivetemp_test_hook ? ps5tm_drivetemp_test_hook(da, temp) : PS5TM_DT_FAILED;
+  *hung = 0;
+  if(!may_send(mount, ps5tm_mono_ms(), 0, why, why_n, "LOG SENSE"))
+    return ps5tm_usbeject_settling(mount) || ps5tm_usbeject_quiet() ? PS5TM_DT_EJECT : PS5TM_DT_FAILED;
+  int rc = ps5tm_drivetemp_test_hook ? ps5tm_drivetemp_test_hook(da, temp) : PS5TM_DT_FAILED;
+  *hung = ps5tm_drivetemp_test_hung;
+  return rc;
 }
 /* The M.2 control node: the test stands in with a hook that fills the 16 bytes (0), or fails with an errno (-1). */
 int (*ps5tm_drivetemp_m2_test_hook)(uint8_t *buf, int *err);
@@ -309,10 +315,21 @@ try_sat(int fd, uint32_t path, uint32_t target, uint32_t lun, int *temp, char *i
 /* The methods on the pass device that belongs to da<N>, the one that answered last time first (`prefer`: DT_*), so that a drive that does not know LOG SENSE is
    not sent it again and again (the console writes five lines of kernel log for every refused command). *used is the method that gave the temperature. `why`:
    the method's name for PS5TM_DT_OK, else where it stopped. */
+static int cam_read_cmds(const char *mount, int da, int prefer, int *temp, int *used, char *why, size_t why_n);
+
+/* cam_read_cmds below, and *hung set when a command ran into its time limit: the bridge then did not answer, may be resetting itself, and is not asked
+   again for a long while (see ps5tm_drivetemp_read). */
 static int
-cam_read(const char *mount, int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
-  const uint64_t start = ps5tm_mono_ms();
+cam_read(const char *mount, int da, int prefer, int *temp, int *used, int *hung, char *why, size_t why_n) {
   g_cmd_timed_out = 0;
+  int rc = cam_read_cmds(mount, da, prefer, temp, used, why, why_n);
+  *hung = g_cmd_timed_out;
+  return rc;
+}
+
+static int
+cam_read_cmds(const char *mount, int da, int prefer, int *temp, int *used, char *why, size_t why_n) {
+  const uint64_t start = ps5tm_mono_ms();
   int xpt = open("/dev/xpt0", O_RDWR);
   if(xpt < 0) {
     snprintf(why, why_n, "open /dev/xpt0: errno %d", errno);
@@ -348,7 +365,7 @@ cam_read(const char *mount, int da, int prefer, int *temp, int *used, char *why,
     if(!(g_cmd_ms = may_send(mount, start, g_cmd_timed_out, why, why_n, names[m]))) {
       close(fd);
       if(g_cmd_timed_out && i > 0) *used = m;           /* the method not sent goes first next time, or a drive whose first one hangs never gets to it */
-      return ps5tm_usbeject_settling(mount) ? PS5TM_DT_EJECT : PS5TM_DT_FAILED;
+      return ps5tm_usbeject_settling(mount) || ps5tm_usbeject_quiet() ? PS5TM_DT_EJECT : PS5TM_DT_FAILED;
     }
     int r = m == DT_SAT ? try_sat(fd, path, target, lun, &t, note[i], sizeof(note[i]), &err)
                         : try_log_sense(fd, path, target, lun, &t, note[i], sizeof(note[i]), &err);
@@ -402,10 +419,17 @@ static struct {
   int      method;      /* DT_*: the method that gave a temperature for this device last, kept when the answer expires */
   char     why[WHY_LEN];/* the method that gave the temperature, or for a failure or "does not report" the step and the codes (shown next to the note, so a report says where it stopped) */
   uint64_t size;        /* the size of the drive's file system: with da the key, as another drive can get the same mount and da (audit 03.12.2026) */
+  int      hung;        /* a command ran into its time limit: the answer (a failure) is kept as long as "does not report one" */
 } g_mem[SLOTS] = {
-  {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0},
-  {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0}, {-1, 0, 0, 0, 0, "", 0},
+  {-1, 0, 0, 0, 0, "", 0, 0}, {-1, 0, 0, 0, 0, "", 0, 0}, {-1, 0, 0, 0, 0, "", 0, 0}, {-1, 0, 0, 0, 0, "", 0, 0}, {-1, 0, 0, 0, 0, "", 0, 0},
+  {-1, 0, 0, 0, 0, "", 0, 0}, {-1, 0, 0, 0, 0, "", 0, 0}, {-1, 0, 0, 0, 0, "", 0, 0}, {-1, 0, 0, 0, 0, "", 0, 0},
 };
+
+/* Commands under way (one at most, g_rd) and the end of the last one, under g_mu: an eject waits until the drives have been left alone for a while
+   (ps5tm_drivetemp_wait_quiet). */
+static int      g_busy;
+static uint64_t g_last_end_ms;
+static int      g_last_hung;
 
 static unsigned
 ttl_of(int state) {
@@ -417,7 +441,8 @@ static int
 recall(int slot, int da, uint64_t size, int *state, int *temp, char *why, size_t why_n) {
   int hit = 0;
   pthread_mutex_lock(&g_mu);
-  if(g_mem[slot].da == da && g_mem[slot].size == size && g_mem[slot].at_ms && ps5tm_mono_ms() - g_mem[slot].at_ms < ttl_of(g_mem[slot].state)) {
+  const unsigned ttl = g_mem[slot].hung ? TTL_UNSUPPORTED_MS : ttl_of(g_mem[slot].state);
+  if(g_mem[slot].da == da && g_mem[slot].size == size && g_mem[slot].at_ms && ps5tm_mono_ms() - g_mem[slot].at_ms < ttl) {
     *state = g_mem[slot].state;
     *temp  = g_mem[slot].temp_c;
     if(why && why_n) snprintf(why, why_n, "%s", g_mem[slot].why);
@@ -447,10 +472,19 @@ ps5tm_drivetemp_read(const char *mount, int da, uint64_t size, int *temp_c, char
     return settling ? PS5TM_DT_EJECT : PS5TM_DT_BLOCKED;
   }
   if(recall(slot, da, size, &st, &t, why, why_n)) { if(temp_c) *temp_c = t; return st; }
+  /* While any USB drive is being ejected, and for a while after it, no drive gets a command (the others share the bus and the console's USB stack with it;
+     a drive re-announced after the eject is at its most fragile): what is remembered is shown, nothing is asked (03.12.2026). */
+  if(ps5tm_usbeject_quiet()) return PS5TM_DT_EJECT;
 
   if(pthread_mutex_trylock(&g_rd) != 0) return PS5TM_DT_PENDING;
-  int gate = ps5tm_drive_enter(mount);                   /* counted first, asked second: an eject sees this reader, or this reader sees the eject */
+  pthread_mutex_lock(&g_mu);
+  g_busy = 1;                                            /* marked first, asked second: an eject that claims after this sees it (wait_quiet), or this sees the eject */
+  pthread_mutex_unlock(&g_mu);
+  int gate = ps5tm_usbeject_quiet() ? 0 : ps5tm_drive_enter(mount);   /* counted first, asked second: an eject sees this reader, or this reader sees the eject */
   if(gate == 0) {
+    pthread_mutex_lock(&g_mu);
+    g_busy = 0;
+    pthread_mutex_unlock(&g_mu);
     pthread_mutex_unlock(&g_rd);
     return PS5TM_DT_EJECT;
   }
@@ -458,18 +492,24 @@ ps5tm_drivetemp_read(const char *mount, int da, uint64_t size, int *temp_c, char
   int prefer = g_mem[slot].da == da && g_mem[slot].size == size ? g_mem[slot].method : DT_AUTO;   /* the method of this drive, not of one that sat here before */
   pthread_mutex_unlock(&g_mu);
   char w[WHY_LEN] = "";
-  int used = DT_AUTO;
-  int rc = cam_read(mount, da, prefer, &t, &used, w, sizeof(w));
+  int used = DT_AUTO, hung = 0;
+  int rc = cam_read(mount, da, prefer, &t, &used, &hung, w, sizeof(w));
   ps5tm_drive_leave(gate);
 
   pthread_mutex_lock(&g_mu);
-  if(rc == PS5TM_DT_EJECT) {                             /* stopped because the drive is being ejected: nothing to remember (see above) */
-    g_mem[slot].da = -1;
-    g_mem[slot].method = DT_AUTO;
+  g_busy = 0;
+  g_last_end_ms = ps5tm_mono_ms();
+  g_last_hung = hung;
+  if(rc == PS5TM_DT_EJECT) {                             /* stopped because a drive is being ejected: nothing to remember (see above) */
+    if(ps5tm_usbeject_settling(mount)) {
+      g_mem[slot].da = -1;
+      g_mem[slot].method = DT_AUTO;
+    }
     pthread_mutex_unlock(&g_mu);
     pthread_mutex_unlock(&g_rd);
     return rc;
   }
+  const int was_hung = g_mem[slot].hung && g_mem[slot].da == da && g_mem[slot].size == size;
   if(g_mem[slot].da != da || g_mem[slot].size != size) g_mem[slot].method = DT_AUTO;
   if(rc == PS5TM_DT_OK || (rc == PS5TM_DT_FAILED && used != DT_AUTO)) g_mem[slot].method = used;
   g_mem[slot].size   = size;
@@ -477,12 +517,38 @@ ps5tm_drivetemp_read(const char *mount, int da, uint64_t size, int *temp_c, char
   g_mem[slot].state  = rc;
   g_mem[slot].temp_c = rc == PS5TM_DT_OK ? t : 0;
   g_mem[slot].at_ms  = ps5tm_mono_ms();
+  g_mem[slot].hung   = rc != PS5TM_DT_OK && hung;
   snprintf(g_mem[slot].why, sizeof(g_mem[slot].why), "%s", w);
   pthread_mutex_unlock(&g_mu);
   pthread_mutex_unlock(&g_rd);
+  /* once per drive that stops answering: a bridge that lets a command run out is not asked again for half an hour (it may reset itself, and an eject in that
+     time is the one thing to keep away from it) */
+  if(rc != PS5TM_DT_OK && hung && !was_hung)
+    PS5TM_WARN("drive_temp_timeout", "%s antwortete nicht rechtzeitig auf die Abfrage der Temperatur; die App fragt das Laufwerk 30 Minuten lang nicht mehr.", mount);
   if(rc == PS5TM_DT_OK && temp_c) *temp_c = t;
   if(why && why_n) snprintf(why, why_n, "%s", w);
   return rc;
+}
+
+/* Waits until no command to a drive is under way and the last one ended at least gap_ms ago (twice that when it ran into its time limit), at most max_ms.
+   Returns the time waited (0: nothing to wait for), -1 when max_ms was not enough. *ago_s (may be NULL): how many seconds ago the last command ended, when
+   that was within the last minute, else -1. The caller has claimed the eject before (ps5tm_usbeject_quiet() is true): no new command begins meanwhile. */
+int
+ps5tm_drivetemp_wait_quiet(unsigned gap_ms, unsigned max_ms, int *ago_s) {
+  const uint64_t start = ps5tm_mono_ms();
+  if(ago_s) *ago_s = -1;
+  for(;;) {
+    pthread_mutex_lock(&g_mu);
+    const int busy = g_busy;
+    const uint64_t end = g_last_end_ms;
+    const unsigned gap = g_last_hung ? gap_ms * 2 : gap_ms;
+    pthread_mutex_unlock(&g_mu);
+    const uint64_t now = ps5tm_mono_ms();
+    if(ago_s && !busy && end && now - end < 60000) *ago_s = (int)((now - end) / 1000);
+    if(!busy && (!end || now - end >= gap)) return (int)(now - start);
+    if(now - start >= max_ms) return -1;
+    usleep(100 * 1000);
+  }
 }
 
 static pthread_mutex_t g_m2_mu = PTHREAD_MUTEX_INITIALIZER;   /* the M.2 memory below */

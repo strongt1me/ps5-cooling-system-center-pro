@@ -661,8 +661,9 @@ class FilesPage final : public Page
                     ? note_card(canvas, paint, card, y, "Sicher auswerfen",
                                 "Quadrat-Taste · vor dem Abziehen des Laufwerks", kBlue)
                     : note_card(canvas, paint, card, y, "Auswerfen nicht möglich",
-                                "Auswerfen braucht ShadowMountPlus ab 1.7beta10; es läuft nicht "
-                                "oder ist älter.",
+                                "ShadowMountPlus läuft, ist aber älter als 1.7beta10 oder antwortet "
+                                "nicht. Aktualisieren oder beenden: Ohne ShadowMountPlus wirft die "
+                                "App selbst aus.",
                                 kWarning);
         if (!saved_name_.empty() && clock_ - saved_t_ < 6.0f)
             y = note_card(canvas, paint, card, y, "Gespeichert", saved_name_, kGood);
@@ -1074,7 +1075,8 @@ class FilesPage final : public Page
         return nullptr;
     }
 
-    // Ejecting needs ShadowMountPlus 1.7beta10 or newer, and only one drive at a time.
+    // Ejecting needs ShadowMountPlus 1.7beta10 or newer when one runs (without it the app ejects
+    // itself), and only one drive at a time.
     bool can_eject(const FsPlace &p) const
     {
         if (p.fs == "ntfs") // written out and let go by the app itself, no ShadowMountPlus

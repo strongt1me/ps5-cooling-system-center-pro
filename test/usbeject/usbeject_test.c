@@ -7,7 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <sys/mount.h>                              /* the shim of test/usbeject/shim */
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -60,6 +62,18 @@ int ps5tm_kraken_games(ps5tm_kraken_game_t *out, int max) {
   return n;
 }
 int ps5tm_procmgr_title_running(const char *title_id) { return g_running[0] && !strcmp(title_id, g_running); }
+static int g_games_unknown;                       /* the process table cannot be read: which games run is not known */
+int ps5tm_procmgr_games_running(char (*ids)[16], int max) {
+  if(g_games_unknown) return -1;
+  if(!g_running[0] || max < 1) return 0;
+  snprintf(ids[0], 16, "%s", g_running);
+  return 1;
+}
+static int g_switching;                           /* the app is closing a game and starting another */
+int ps5tm_game_switching(void) { return g_switching; }
+int ps5tm_procmgr_closing(void) { return 0; }
+static int g_smp_pid = -1;                        /* the process "shadowmountplus.elf": -1 none, -2 the table cannot be read, else its pid */
+int ps5tm_procmgr_pid_by_name(const char *name) { return !strcmp(name, "shadowmountplus.elf") ? g_smp_pid : -1; }
 
 static ps5tm_holder_t g_holders[8];
 static int            g_nh;                       /* the return value of ps5tm_drive_holders: how many, or -1 */
@@ -70,25 +84,89 @@ int ps5tm_drive_holders(const char *mount, ps5tm_holder_t *out, int max) {
 }
 void ps5tm_drive_holders_diag(char *out, size_t n) { snprintf(out, n, "test"); }
 
+/* Kraken Mount's scanning (kraken.c) and the drive temperature (drivetemp.c), as the eject asks them (03.12.2026) */
+static int      g_kr_hold_rc, g_kr_holds, g_kr_rel_n;
+static unsigned g_kr_rel_ms[8];
+int ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n) {
+  (void)max_ms;
+  g_kr_holds++;
+  if(g_kr_hold_rc && msg && n) snprintf(msg, n, "Kraken Mount durchsucht gerade die Laufwerke. Gleich noch einmal versuchen.");
+  return g_kr_hold_rc;
+}
+void ps5tm_kraken_scan_release_after(unsigned ms) { if(g_kr_rel_n < 8) g_kr_rel_ms[g_kr_rel_n] = ms; g_kr_rel_n++; }
+static int g_temp_wait;                           /* what ps5tm_drivetemp_wait_quiet returns: ms waited, -1 not enough */
+static int g_temp_waits;
+int ps5tm_drivetemp_wait_quiet(unsigned gap_ms, unsigned max_ms, int *ago_s) {
+  (void)gap_ms; (void)max_ms;
+  g_temp_waits++;
+  if(ago_s) *ago_s = g_temp_wait > 0 ? 2 : -1;
+  return g_temp_wait;
+}
+
 static int g_kraken_mount;                        /* Kraken Mount 0.4.2 has an image mounted: /mnt/krakenmount/<name> from /dev/lvd3 */
+static int g_union_mount;                         /* a unionfs layer of a folder of /mnt/usb5 (the mount table names it "<above>:/mnt/usb5/...") */
+static int g_part_mount;                          /* a second partition of the same disk (/dev/da0p2) is mounted on /mnt/usb1 */
+static int g_smp_image;                           /* an image that a ShadowMountPlus that is gone left mounted below /mnt/shadowmnt */
+static int g_drive_gone;                          /* the console unmounted the drive (the eject went through): its line is gone from the table */
+static int g_drive_other;                         /* another drive was mounted under the same name (another file system id) */
+static char g_mount_now[32] = "/mnt/usb0";        /* the drive the first line names: the one being ejected */
 #define KR_TEST_NAME "Quiet_Orbit_5c1e9a07"
+#define TEST_FSID 0x0123456789abcdefULL
+uint64_t ps5tm_usb_filesystem_id(const struct statfs *mount) { return mount->f_fsid; }
 int getfsstat(struct statfs *buf, long bufsize, int mode) {
   (void)mode;
-  const int n = 2 + (g_kraken_mount ? 1 : 0);
-  if(!buf) return n;
-  (void)bufsize;
-  snprintf(buf[0].f_mntfromname, sizeof(buf[0].f_mntfromname), "/dev/da0p1");
-  snprintf(buf[0].f_mntonname, sizeof(buf[0].f_mntonname), "/mnt/usb0");
-  snprintf(buf[0].f_fstypename, sizeof(buf[0].f_fstypename), "exfatfs");
-  snprintf(buf[1].f_mntfromname, sizeof(buf[1].f_mntfromname), "/dev/ssd0");
-  snprintf(buf[1].f_mntonname, sizeof(buf[1].f_mntonname), "/data");
-  snprintf(buf[1].f_fstypename, sizeof(buf[1].f_fstypename), "ufs");
-  if(g_kraken_mount) {
-    snprintf(buf[2].f_mntfromname, sizeof(buf[2].f_mntfromname), "/dev/lvd3");
-    snprintf(buf[2].f_mntonname, sizeof(buf[2].f_mntonname), "/mnt/krakenmount/" KR_TEST_NAME);
-    snprintf(buf[2].f_fstypename, sizeof(buf[2].f_fstypename), "exfatfs");
+  struct statfs rows[8];
+  int n = 0;
+  memset(rows, 0, sizeof(rows));
+  if(!g_drive_gone) {
+    snprintf(rows[n].f_mntfromname, sizeof(rows[n].f_mntfromname), "/dev/da0p1");
+    snprintf(rows[n].f_mntonname, sizeof(rows[n].f_mntonname), "%s", g_mount_now);
+    snprintf(rows[n].f_fstypename, sizeof(rows[n].f_fstypename), "exfatfs");
+    rows[n++].f_fsid = g_drive_other ? 42 : TEST_FSID;
   }
+  snprintf(rows[n].f_mntfromname, sizeof(rows[n].f_mntfromname), "/dev/ssd0");
+  snprintf(rows[n].f_mntonname, sizeof(rows[n].f_mntonname), "/data");
+  snprintf(rows[n++].f_fstypename, sizeof(rows[0].f_fstypename), "ufs");
+  if(g_kraken_mount) {
+    snprintf(rows[n].f_mntfromname, sizeof(rows[n].f_mntfromname), "/dev/lvd3");
+    snprintf(rows[n].f_mntonname, sizeof(rows[n].f_mntonname), "/mnt/krakenmount/" KR_TEST_NAME);
+    snprintf(rows[n++].f_fstypename, sizeof(rows[0].f_fstypename), "exfatfs");
+  }
+  if(g_union_mount) {
+    snprintf(rows[n].f_mntfromname, sizeof(rows[n].f_mntfromname), "<above>:/mnt/usb5/games/PPSA01234");
+    snprintf(rows[n].f_mntonname, sizeof(rows[n].f_mntonname), "/mnt/sandbox/PPSA01234_000/app0");
+    snprintf(rows[n++].f_fstypename, sizeof(rows[0].f_fstypename), "unionfs");
+  }
+  if(g_part_mount) {
+    snprintf(rows[n].f_mntfromname, sizeof(rows[n].f_mntfromname), "/dev/da0p2");
+    snprintf(rows[n].f_mntonname, sizeof(rows[n].f_mntonname), "/mnt/usb1");
+    snprintf(rows[n++].f_fstypename, sizeof(rows[0].f_fstypename), "exfatfs");
+  }
+  if(g_smp_image) {
+    snprintf(rows[n].f_mntfromname, sizeof(rows[n].f_mntfromname), "/dev/lvd2");
+    snprintf(rows[n].f_mntonname, sizeof(rows[n].f_mntonname), "/mnt/shadowmnt/Night_Signal_a1");
+    snprintf(rows[n++].f_fstypename, sizeof(rows[0].f_fstypename), "exfatfs");
+  }
+  if(!buf) return n;
+  const int fit = (int)((size_t)bufsize / sizeof(*buf));
+  if(n > fit) n = fit;
+  memcpy(buf, rows, sizeof(*buf) * (size_t)n);
   return n;
+}
+
+/* The console's own eject (usbipmi.c): what it is asked, what it answers. On success the drive leaves the mount table, as on the console. */
+static int  g_ipmi_calls, g_ipmi_rc, g_ipmi_asked = 1, g_ipmi_keep;   /* rc: its errno; asked: the eject itself was sent; keep: the drive stays mounted */
+static char g_ipmi_source[96];
+static uint64_t g_ipmi_fsid;
+int ps5tm_usb_ipmi_eject(const char *path, const char *source, uint64_t mount_id, int32_t *native, int *asked) {
+  (void)path;
+  g_ipmi_calls++;
+  snprintf(g_ipmi_source, sizeof(g_ipmi_source), "%s", source);
+  g_ipmi_fsid = mount_id;
+  *native = g_ipmi_rc ? (int32_t)0x80020005 : 0;
+  *asked = g_ipmi_asked;
+  if(!g_ipmi_rc && !g_ipmi_keep) g_drive_gone = 1;
+  return g_ipmi_rc;
 }
 
 /* Kraken Mount's record of that mount: "<unit>\n<image path>"; NULL takes it away */
@@ -112,6 +190,9 @@ static int  g_smp_eject_calls, g_smp_list_calls;
 static char g_smp_mount[32];
 int ps5tm_smp_can(const char *capability) { (void)capability; return g_smp_can; }
 int ps5tm_smp_can_cached(const char *capability) { (void)capability; return g_smp_can; }
+static int  g_smp_answers;                        /* ShadowMountPlus answers (an old one without the eject) */
+int ps5tm_smp_available(char *version, size_t version_len) { if(version && version_len) version[0] = 0; return g_smp_answers; }
+void ps5tm_smp_forget(void) {}
 cJSON *ps5tm_smp_call(const char *route, const cJSON *body, int timeout_ms, char *err, size_t err_len) {
   (void)body; (void)timeout_ms;
   if(!strcmp(route, "/storage")) {
@@ -149,7 +230,19 @@ reset(const char *mount) {
   g_smp_can = 1;
   g_smp_eject_noanswer = 0;
   g_smp_status_mode = 0;
+  g_kr_hold_rc = g_kr_holds = g_kr_rel_n = 0;
+  g_temp_wait = g_temp_waits = 0;
+  g_union_mount = 0;
+  g_part_mount = g_smp_image = g_drive_gone = g_drive_other = 0;
+  g_smp_pid = -1;
+  g_smp_answers = 0;
+  g_games_unknown = g_switching = 0;
+  g_ipmi_calls = g_ipmi_rc = g_ipmi_keep = 0;
+  g_ipmi_asked = 1;
+  g_ipmi_source[0] = 0;
+  g_ipmi_fsid = 0;
   snprintf(g_smp_mount, sizeof(g_smp_mount), "%s", mount);
+  snprintf(g_mount_now, sizeof(g_mount_now), "%s", mount);
 }
 
 static void
@@ -385,8 +478,10 @@ main(void) {
     CHECK(ps5tm_usbeject_start("/mnt/usb9", msg, sizeof(msg)) == 400);
     CHECK(ps5tm_usbeject_start(NULL, msg, sizeof(msg)) == 400);
     g_smp_can = 0;
+    g_smp_pid = 1234;                                                                         /* it runs, but cannot eject: not gone round */
+    g_smp_answers = 1;
     CHECK(ps5tm_usbeject_start("/mnt/usb0", msg, sizeof(msg)) == 409);
-    CHECK(g_smp_eject_calls == 0 && !exists());
+    CHECK(g_smp_eject_calls == 0 && g_ipmi_calls == 0 && !exists());
   }
 
   /* 13. Kraken Mount 0.4.2 has an image of the drive mounted (27.11.2026): that mount names no path of the drive and ShadowMountPlus's eject does not
@@ -444,8 +539,219 @@ main(void) {
     g_kg[1].duplicate = 0;                                                                   /* now it is the copy it plays */
     rc = start("/mnt/usb0", msg, sizeof(msg));
     CHECK(rc == 409 && strstr(msg, "Ein laufendes Spiel nutzt dieses Laufwerk") != NULL);
+    CHECK(g_kr_holds == 1 && g_kr_rel_n == 1 && g_kr_rel_ms[0] == 0);                         /* Kraken Mount's scanning was paused and is given back at once */
     g_nkg = 0;
     g_running[0] = 0;
+  }
+
+  /* 15. Kraken Mount's scanning (03.12.2026): paused before the eject, given back only after the quiet time when the drive was cut off, at once when
+     anything refused before; a pass that does not end in time is a refusal, ShadowMountPlus NOT asked */
+  {
+    usleep(400 * 1000);
+    int rc = start("/mnt/usb6", msg, sizeof(msg));
+    CHECK(rc == 202 && g_kr_holds == 1);
+    wait_end();
+    CHECK(g_kr_rel_n == 1 && g_kr_rel_ms[0] == 30000 + PS5TM_USBEJECT_QUIET_MS);             /* after the drive has settled, and the quiet time */
+    usleep(400 * 1000);
+
+    reset("/mnt/usb5");
+    g_kr_hold_rc = -1;
+    rc = ps5tm_usbeject_start("/mnt/usb5", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "Kraken Mount durchsucht gerade") != NULL);
+    CHECK(g_smp_eject_calls == 0 && g_smp_list_calls == 0 && !exists() && !ps5tm_usbeject_busy());
+
+    reset("/mnt/usb5");
+    g_ps4m_wait = -1;                                                                         /* refused after the pause: it is given back */
+    rc = ps5tm_usbeject_start("/mnt/usb5", msg, sizeof(msg));
+    CHECK(rc == 409 && g_kr_holds == 1 && g_kr_rel_n == 1 && g_kr_rel_ms[0] == 0);
+    CHECK(g_smp_eject_calls == 0);
+
+    reset("/mnt/usb5");
+    g_smp_status_mode = 1;                                                                    /* ShadowMountPlus refused before the detach: given back at once */
+    rc = ps5tm_usbeject_start("/mnt/usb5", msg, sizeof(msg));
+    CHECK(rc == 202);
+    wait_end();
+    CHECK(g_kr_rel_n == 1 && g_kr_rel_ms[0] == 0);
+    usleep(400 * 1000);
+  }
+
+  /* 16. the drive temperature: a command shortly before is waited out (and logged); when it does not settle in time, a refusal, SMP not asked */
+  {
+    reset("/mnt/usb4");
+    g_temp_wait = -1;
+    int rc = ps5tm_usbeject_start("/mnt/usb4", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "Temperatur") != NULL);
+    CHECK(g_temp_waits == 1 && g_smp_eject_calls == 0 && !exists() && g_kr_rel_n == 1 && g_kr_rel_ms[0] == 0);
+    reset("/mnt/usb4");
+    g_temp_wait = 2500;
+    rc = ps5tm_usbeject_start("/mnt/usb4", msg, sizeof(msg));
+    CHECK(rc == 202 && strstr(g_codes, "usb_eject_wait_temp") != NULL);
+    CHECK(strstr(g_codes, "usb_eject_wait_temp") < strstr(g_codes, "usb_eject_ask"));
+    wait_end();
+    usleep(400 * 1000);
+  }
+
+  /* 17. a unionfs layer of a folder of the drive ("<above>:/mnt/usb5/...", a game's app0): the drive is in use (03.12.2026; the prefix hid it before) */
+  {
+    reset("/mnt/usb5");
+    g_union_mount = 1;
+    int rc = ps5tm_usbeject_start("/mnt/usb5", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "an anderer Stelle eingehängt") != NULL);
+    CHECK(g_smp_eject_calls == 0 && !exists());
+    g_union_mount = 0;
+  }
+
+  /* 18. while and after an eject every drive is quiet for the drive temperature; another drive's eject counts too */
+  {
+    reset("/mnt/usb3");
+    CHECK(ps5tm_usbeject_quiet());                                                            /* the ejects above settle for 30 s and are quiet 30 s more */
+  }
+
+  /* 19. no ShadowMountPlus runs (03.12.2026): the app makes its checks (sm_api_service.c run_usb_eject_job) and asks the console itself (usbipmi.c), once */
+  {
+    usleep(400 * 1000);
+    /* everything quiet: asked once with the drive's source and file system id, "ejected" only once the mount is gone; ShadowMountPlus is never asked */
+    reset("/mnt/usb1");
+    g_smp_can = 0;
+    int rc = ps5tm_usbeject_start("/mnt/usb1", msg, sizeof(msg));
+    CHECK(rc == 202 && strstr(msg, "wird ausgeworfen") != NULL);
+    CHECK(exists());
+    wait_end();
+    CHECK(g_ipmi_calls == 1 && !strcmp(g_ipmi_source, "/dev/da0p1") && g_ipmi_fsid == TEST_FSID);
+    CHECK(g_smp_eject_calls == 0 && g_smp_list_calls == 0);
+    CHECK(strstr(g_codes, "usb_eject_state") != NULL && strstr(g_codes, "usb_eject_ask") != NULL && strstr(g_codes, "usb_ejected") != NULL);
+    CHECK(strstr(g_codes, "usb_eject_state") < strstr(g_codes, "usb_eject_ask"));
+    CHECK(g_kr_holds == 1 && g_kr_rel_n == 1 && g_kr_rel_ms[0] == 30000 + PS5TM_USBEJECT_QUIET_MS);
+    {
+      cJSON *j = ps5tm_usbeject_json();
+      CHECK(j && !strcmp(cJSON_GetObjectItem(j, "state")->valuestring, "done") && strstr(cJSON_GetObjectItem(j, "message")->valuestring, "kann abgezogen werden"));
+      CHECK(j && cJSON_IsTrue(cJSON_GetObjectItem(j, "available")));                         /* offered without ShadowMountPlus */
+      cJSON_Delete(j);
+    }
+    CHECK(exists());                                                                          /* cut off: the marker stays through the window */
+    usleep(400 * 1000);
+    CHECK(!exists());
+
+    /* a ShadowMountPlus that runs but cannot eject, does not answer, or whose process is not to be known: refused, the app does not go round it */
+    reset("/mnt/usb2");
+    g_smp_can = 0;
+    g_smp_pid = 1234;
+    g_smp_answers = 1;
+    rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "1.7beta10") != NULL);
+    {
+      cJSON *j = ps5tm_usbeject_json();
+      CHECK(j && !cJSON_IsTrue(cJSON_GetObjectItem(j, "available")));
+      cJSON_Delete(j);
+    }
+    g_smp_answers = 0;
+    rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "antwortet aber nicht") != NULL);
+    g_smp_pid = -2;
+    rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "Ob ShadowMountPlus läuft") != NULL);
+    CHECK(g_ipmi_calls == 0 && g_smp_eject_calls == 0 && !exists() && !ps5tm_usbeject_busy() && g_kr_holds == 0);
+
+    /* a game that runs and is installed on the drive (its app folder): refused before anything is asked; a game from elsewhere does not hold it */
+    reset("/mnt/usb2");
+    g_smp_can = 0;
+    {
+      char p[512];
+      snprintf(p, sizeof(p), "%s/mnt/usb2/user/app/PPSA05555", USBEJECT_TEST_ROOT);
+      for(char *s = p + strlen(USBEJECT_TEST_ROOT) + 1; *s; s++)
+        if(*s == '/') { *s = 0; mkdir(p, 0755); *s = '/'; }
+      mkdir(p, 0755);
+    }
+    snprintf(g_running, sizeof(g_running), "PPSA05555");
+    rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "Ein laufendes Spiel nutzt dieses Laufwerk") != NULL);
+    CHECK(strstr(g_codes, "usb_eject_game") != NULL && g_ipmi_calls == 0 && !exists() && !ps5tm_usbeject_busy());
+    CHECK(g_kr_rel_n == 1 && g_kr_rel_ms[0] == 0);                                            /* nothing was cut off: Kraken Mount gets its scanning back at once */
+    reset("/mnt/usb2");
+    g_smp_can = 0;
+    g_games_unknown = 1;                                                                      /* which games run is not to be known: held back */
+    rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "Ob ein laufendes Spiel") != NULL && g_ipmi_calls == 0);
+    reset("/mnt/usb2");
+    g_smp_can = 0;
+    g_switching = 1;                                                                          /* a game is being closed and another started */
+    rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "gestartet oder beendet") != NULL && g_ipmi_calls == 0);
+    reset("/mnt/usb2");
+    g_smp_can = 0;
+    snprintf(g_running, sizeof(g_running), "PPSA06666");                                      /* runs, but is not on this drive */
+    rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
+    CHECK(rc == 202);
+    wait_end();
+    CHECK(g_ipmi_calls == 1);
+    g_running[0] = 0;
+    usleep(400 * 1000);
+
+    /* another partition of the same disk is mounted, or a ShadowMountPlus that is gone left an image mounted: refused, nothing asked */
+    reset("/mnt/usb3");
+    g_smp_can = 0;
+    g_part_mount = 1;
+    rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "andere Partition") != NULL && strstr(g_codes, "usb_eject_blocker") != NULL);
+    CHECK(g_ipmi_calls == 0 && !exists());
+    reset("/mnt/usb3");
+    g_smp_can = 0;
+    g_smp_image = 1;
+    rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "/mnt/shadowmnt/Night_Signal_a1") != NULL);
+    CHECK(g_ipmi_calls == 0 && !exists());
+    reset("/mnt/usb3");
+    g_smp_can = 0;
+    g_drive_gone = 1;                                                                         /* nothing is mounted there (any more) */
+    rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "abgezogen") != NULL && g_ipmi_calls == 0 && !exists());
+
+    /* the console refused before the eject was sent (the connection did not come up): nothing was cut off, the marker goes at once */
+    reset("/mnt/usb3");
+    g_smp_can = 0;
+    g_ipmi_rc = EIO;
+    g_ipmi_asked = 0;
+    rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
+    CHECK(rc == 202);
+    wait_end();
+    CHECK(!exists() && g_kr_rel_n == 1 && g_kr_rel_ms[0] == 0);
+    {
+      cJSON *j = ps5tm_usbeject_json();
+      CHECK(j && !strcmp(cJSON_GetObjectItem(j, "state")->valuestring, "failed") && strstr(cJSON_GetObjectItem(j, "message")->valuestring, "abgelehnt"));
+      cJSON_Delete(j);
+    }
+
+    /* it was sent and failed: the drive may be half gone, the marker stays through the window */
+    reset("/mnt/usb4");
+    g_smp_can = 0;
+    g_ipmi_rc = EIO;
+    rc = ps5tm_usbeject_start("/mnt/usb4", msg, sizeof(msg));
+    CHECK(rc == 202);
+    wait_end();
+    CHECK(exists() && g_kr_rel_n == 1 && g_kr_rel_ms[0] == 30000 + PS5TM_USBEJECT_QUIET_MS);
+    usleep(400 * 1000);
+    CHECK(!exists());
+
+    /* the console took it, but the drive stays mounted for 5 s: not "ejected" (unconfirmed), and the marker stays through the window */
+    reset("/mnt/usb5");
+    g_smp_can = 0;
+    g_ipmi_keep = 1;
+    struct timespec a, b;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    rc = ps5tm_usbeject_start("/mnt/usb5", msg, sizeof(msg));
+    CHECK(rc == 202);
+    wait_end();
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    const long took = (b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000;
+    CHECK(took >= 4800);
+    {
+      cJSON *j = ps5tm_usbeject_json();
+      CHECK(j && !strcmp(cJSON_GetObjectItem(j, "state")->valuestring, "failed") && strstr(cJSON_GetObjectItem(j, "message")->valuestring, "noch da"));
+      cJSON_Delete(j);
+    }
+    CHECK(exists());
+    usleep(400 * 1000);
+    CHECK(!exists());
   }
 
   usleep(500 * 1000);

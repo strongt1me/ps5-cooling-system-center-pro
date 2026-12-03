@@ -510,7 +510,8 @@ src/fm_search.inc   Suche des Dateimanagers (eigener Thread, auch auf NTFS)
 src/fm_title.inc    Spieltitel zu Einträgen, die nach einer Titel-ID heißen (Ordnerliste und Suche)
 src/ntfsvol.c       NTFS-Laufwerke finden (ganze Platten daN ohne Einhängung, höchstens alle 3 s, nie beim Auswerfen), ntfs0..7, nur-lesbar-Gründe, Auswerfen
 src/third_party/ntfsb/  NTFS-Treiber aus PS5-NTFS-BROWSER v1.4.0 (abcde6543, GPL-3.0-or-later); die Änderungen (Prüfungen, Schreib-Cache, Schreibreihenfolge) nennt ORIGIN.md dort
-src/usbeject.c      USB-Laufwerk sicher auswerfen über ShadowMountPlus: nur ohne laufenden Auftrag, ohne PS4Mount-Spiel und ohne Abbild von Kraken Mount auf dem Laufwerk
+src/usbeject.c      USB-Laufwerk sicher auswerfen über ShadowMountPlus, oder ohne ShadowMountPlus selbst mit dessen Prüfungen: nur ohne laufenden Auftrag, ohne PS4Mount-Spiel und ohne Abbild von Kraken Mount auf dem Laufwerk
+src/usbipmi.c       das Auswerfen der Konsole über IPMI (SceAutoMounterIpc), Port von ShadowMountPlus src/sm_usb.c (1.7beta12, GPL-3.0); nur, wenn ShadowMountPlus nicht läuft
 src/drivegate.c     Laufwerks-Tor: Lesezugriffe der App melden sich an, ein Auswerfen wartet auf sie (bis 4 s) und lässt keine neuen zu
 src/driveholders.c  wer Dateien, Ordner oder sein Arbeitsverzeichnis auf einem Laufwerk offen hat (sysctl kern.proc.filedesc, nur lesend)
 src/ejectmark.c     Marke eines Auswerfens, das nicht zurückkam: danach bleibt das Auswerfen aus, bis es wieder erlaubt wird (rearm)
