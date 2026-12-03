@@ -2,6 +2,15 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Prüfung nach v2.4.1 (03.12.2026, Wunsch des Users: „prüfe, ob alles Offene gemacht ist und es keine Fehler mehr gibt“)
+- **Kraken Mount beenden bei offener Kachel:** Kraken Mount hält eine offene Kachel der App (Vollbild-App oder Browser-Kachel) für ein laufendes Spiel und lehnt das Beenden ab (409). Die App sagte dann „Ein Spiel läuft gerade …“, obwohl keines lief. Läuft eine eigene Kachel und kein Spiel, sagt sie jetzt genau das und wie es geht: Kachel schließen und Kraken Mount am Handy oder PC in der Weboberfläche beenden (offen seit v2.4.0).
+- **Übersetzungen:** Die neuen Meldungen zu den Power-Optionen sind ganze Sätze (vorher stand ein deutsches Wort wie „Neustart“ als Platzhalter darin, das unübersetzt geblieben wäre) und in sechs Sprachen übersetzt. Nachgetragen aus v2.4.0: die Meldungen des Übertemperaturschutzes (Warnung, Entwarnung, „zuletzt vom Schutz ausgeschaltet“), die Zeilen zur Sperrdatei der Kacheln und im Dateimanager „Nur lesbar · …“ und „… fertig: n Einträge“. `check_lang` meldet in allen sechs Sprachen 0 Fehler; was noch ohne Eintrag ist, sind Namen, Einheiten und Programm-Selektoren.
+- Lehnt die Systemoberfläche das Ausschalten ab, steht das jetzt im Protokoll (`power_off_shell_refused`), bevor die App direkt ausschaltet – wie beim Ruhemodus.
+- `docs/API.md`: Die Route `POST /api/v1/power` beschreibt den Weg über die Systemoberfläche (200 = angenommen, ausgeführt Sekunden später).
+- Geprüft: Bau mit `-Werror`, 55 Host-Tests mit der Lüfter-Simulation, `node --check` aller Skripte, `check_lang` für sechs Sprachen; die Slim lief mit der Power-Änderung ohne Warnung im Protokoll. Nicht an einer Konsole gesehen: die neue Kraken-Meldung.
+
 ## v2.4.1 – 03.12.2026
 
 ### Power-Optionen mit der Meldung der Konsole (03.12.2026, Wunsch des Users: „die selben Meldungen auch bei den App-Knöpfen sehen“)
