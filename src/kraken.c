@@ -1131,8 +1131,21 @@ stop_kraken(char *msg, size_t n) {
     PS5TM_INFO("kraken_stop", "Kraken Mount beendet (Seite KrakenMount).");
     return 200;
   }
-  /* 409: a game runs, or (from 0.4.0) an install of its own runs or waits, or (from 0.4.4) a job of its Files tab runs */
-  if(st == 409) { snprintf(msg, n, "Ein Spiel läuft gerade, oder Kraken Mount installiert ein Spiel oder arbeitet an Dateien (Reiter „Files“). Es lässt sich erst danach beenden."); return 409; }
+  /* 409: a game runs, or (from 0.4.0) an install of its own runs or waits, or (from 0.4.4) a job of its Files tab runs.
+     Kraken Mount counts an open tile of the app as a running game (seen 03.12.2026 with the fullscreen app): "a game runs"
+     would send the person looking for a game that is not there. */
+  if(st == 409) {
+    char tile[16], game[16];
+    if(ps5tm_procmgr_own_tile_running(tile, sizeof(tile)) && ps5tm_procmgr_game_title(0, game, sizeof(game)) != 0) {
+      if(!strcmp(tile, PS5TM_BROWSER_TITLE_ID) || !strcmp(tile, "PPSA86922"))
+        snprintf(msg, n, "Kraken Mount hält die offene Browser-Kachel für ein laufendes Spiel und lässt sich nicht beenden, solange sie offen ist. Browser-Kachel schließen und Kraken Mount am Handy oder PC in der Weboberfläche beenden.");
+      else
+        snprintf(msg, n, "Kraken Mount hält die offene Vollbild-App für ein laufendes Spiel und lässt sich nicht beenden, solange sie offen ist. Vollbild-App schließen und Kraken Mount am Handy oder PC in der Weboberfläche beenden.");
+    } else {
+      snprintf(msg, n, "Ein Spiel läuft gerade, oder Kraken Mount installiert ein Spiel oder arbeitet an Dateien (Reiter „Files“). Es lässt sich erst danach beenden.");
+    }
+    return 409;
+  }
   if(st == LHTTP_NO_ANSWER) { snprintf(msg, n, "Kraken Mount antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen."); return 409; }
   if(st < 0) {
     pthread_mutex_lock(&g_lock);

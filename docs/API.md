@@ -24,7 +24,7 @@ aus Skripten. Für Anfragen mit `Origin` gelten die Regeln aus
 | POST | `/api/v1/fan/threshold` | Direktwert setzen (`{"threshold_c":55}`): in `automatic` als Zieltemperatur, in `observe` als feste Schwelle. `409 mode_changed`, wenn die Betriebsart gerade auf Automatik umgestellt wurde (die Schwelle wird dann nicht übernommen) |
 | POST | `/api/v1/tile/ensure` | Frühere Homescreen-Kachel (PSCC69690) anlegen; von der Oberfläche nicht mehr angeboten |
 | POST | `/api/v1/tile/upload` | Kachel-Paket als Rohdaten hochladen (bis 64 MB, abgelegt als `/data/PS5-Cooling-Center/tile.pkg`) |
-| POST | `/api/v1/power` | Konsole ausschalten, neu starten, in den Ruhemodus oder abgesicherten Modus versetzen (`{"action":"off"\|"reboot"\|"standby"\|"safemode"}`); 409 `standby_disabled`, wenn der Ruhemodus in den Energieeinstellungen aus ist |
+| POST | `/api/v1/power` | Konsole ausschalten, neu starten, in den Ruhemodus oder abgesicherten Modus versetzen (`{"action":"off"\|"reboot"\|"standby"\|"safemode"}`); 409 `standby_disabled`, wenn der Ruhemodus in den Energieeinstellungen aus ist. `off`, `reboot` und `standby` gehen wie das Ein/Aus-Menü über die Systemoberfläche (ihre Meldung, Abmelden der Benutzer); 200 heißt „angenommen“, ausgeführt wird einige Sekunden später; 503 `power_action_failed`, wenn die Konsole ablehnt |
 | GET | `/api/v1/jobs/active` | `{ok, active, what}`: läuft irgendein Auftrag der App (Kopieren, Konvertieren, Dateimanager samt Upload, Spielstände, Pakete, Abbilder …)? Die Vollbild-Kachel fragt das, bevor sie die App ersetzt |
 | GET | `/api/v1/logs` | Ereignisse als JSON |
 | GET | `/api/v1/logs/tail?count=25` | letzte Einträge für Live-Anzeige |

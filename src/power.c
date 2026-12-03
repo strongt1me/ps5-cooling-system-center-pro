@@ -21,6 +21,7 @@
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -53,7 +54,7 @@
 #define SHUTDOWN_TYPE_SYSTEM_SERVICE_POWER_OFF 26
 #define SHUTDOWN_TYPE_SYSTEM_SERVICE_REBOOT    27
 
-static void watch_not_done(const char *what);
+static void watch_not_done(int reboot);
 
 typedef int (*fn_void_t)(void);
 typedef int (*fn_int_t)(int);
@@ -79,8 +80,8 @@ resolve(void) {
   p_shutdown_req = (fn_int_t)dlsym(RTLD_DEFAULT, "sceShellCoreUtilRequestShutdown");
   p_power_off = (fn_void_t)dlsym(RTLD_DEFAULT,
                                  "sceSystemServiceRequestPowerOff");
-  /* The direct power-off of the system state manager. RequestPowerOff goes through the power-button flow and follows
-     the rest-mode setting, so "Ausschalten" ended in rest mode (report 20.10.2026). */
+  /* The direct power-off of the system state manager: the way out of "Ausschalten" when the system UI refuses, and the
+     first try of the over-temperature shutdown. RequestPowerOff follows the rest-mode setting (report 20.10.2026). */
   p_turn_off  = (fn_int_t)dlsym(RTLD_DEFAULT, "sceSystemStateMgrTurnOff");
   p_reboot    = (fn_void_t)dlsym(RTLD_DEFAULT,
                                  "sceSystemServiceRequestReboot");
@@ -113,6 +114,9 @@ ps5tm_power_off(void) {
   if(p_shutdown_req) {
     rc = p_shutdown_req(SHUTDOWN_TYPE_POWER_BUTTON_LONG_PRESS);
     shell = (rc == 0);
+    if(rc != 0 && (p_turn_off || p_power_off))
+      PS5TM_WARN("power_off_shell_refused",
+                 "Die Systemoberfläche nahm das Ausschalten nicht an (0x%08X), es wird direkt eingeleitet.", (unsigned)rc);
   }
   /* Called with an int argument 0: if the symbol takes none the register is ignored, otherwise 0 is a normal shutdown. */
   if(rc != 0 && p_turn_off) rc = p_turn_off(0);
@@ -123,7 +127,7 @@ ps5tm_power_off(void) {
     PS5TM_ERROR("power_off_failed",
                 "Ausschalten abgelehnt (0x%08X).", (unsigned)rc);
   } else if(shell) {
-    watch_not_done("Ausschalten");
+    watch_not_done(0);
   }
   return rc;
 }
@@ -143,7 +147,8 @@ ps5tm_power_prepare(void) {
  * and tile.c record several) keeps a console that is too hot from being switched off. So: the lock is asked for up to three seconds, and
  * if it stays taken the call goes out without it. A call that is flaky under cross-thread overlap is a lesser risk than none.
  *
- * Order of the attempts: the direct power-off of the system state manager (the same one "Ausschalten" uses), the power-button flow,
+ * Not through the system UI like "Ausschalten": that one first shows its screen and logs the users out, and it may wait or refuse.
+ * Order of the attempts: the direct power-off of the system state manager (the way out of "Ausschalten"), the power-button flow,
  * and if the firmware offers neither, rest mode, which at least takes the load off. Returns 0 when a call was accepted; *rest (may be
  * NULL) is 1 when the accepted call was the rest mode, in which the process lives on and the log file keeps taking lines (audit
  * 03.12.2026: the file was ended before the fallback and stayed silent for the rest of the run, without the line saying why). */
@@ -187,24 +192,28 @@ ps5tm_power_off_emergency(int *rest) {
    update or a data transfer is being prepared (kernel log 03.12.2026) and does not go on while an app on its suspend
    block list runs. When the process still runs two minutes after an accepted switch-off or restart, the console stayed
    on: the log file, ended before the call, takes lines again and says so. Not for rest mode: there the process sleeps
-   with the console and wakes with it, and the wait would end after the waking as if nothing had happened. */
+   with the console and wakes with it, and the wait would end after the waking as if nothing had happened.
+   Whole sentences, not a word filled in: the interfaces translate a log line by its text, and a filled-in German word
+   would stay German. */
 static void *
 not_done_thread(void *arg) {
   sleep(120);
   ps5tm_log_file_resume();
-  PS5TM_WARN("power_not_done", "%s: Die Systemoberfläche hat den Befehl angenommen, die Konsole lief aber zwei Minuten später noch.",
-             (const char *)arg);
+  if(arg)
+    PS5TM_WARN("power_not_done", "Neustart: Die Systemoberfläche hat den Befehl angenommen, die Konsole lief aber zwei Minuten später noch.");
+  else
+    PS5TM_WARN("power_not_done", "Ausschalten: Die Systemoberfläche hat den Befehl angenommen, die Konsole lief aber zwei Minuten später noch.");
   return NULL;
 }
 
 static void
-watch_not_done(const char *what) {
+watch_not_done(int reboot) {
   pthread_t t;
   pthread_attr_t at;
   pthread_attr_init(&at);
   pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-  if(pthread_create(&t, &at, not_done_thread, (void *)what) != 0)
-    PS5TM_WARN("power_watch_failed", "%s: Kein Faden für die Nachkontrolle frei.", what);
+  if(pthread_create(&t, &at, not_done_thread, (void *)(intptr_t)(reboot != 0)) != 0)
+    PS5TM_WARN("power_watch_failed", "Kein Faden für die Nachkontrolle von Ausschalten oder Neustart frei.");
   pthread_attr_destroy(&at);
 }
 
@@ -230,7 +239,7 @@ ps5tm_power_reboot(void) {
     PS5TM_ERROR("reboot_failed",
                 "Neustart abgelehnt (0x%08X).", (unsigned)rc);
   } else {
-    watch_not_done("Neustart");
+    watch_not_done(1);
   }
   return rc;
 }
