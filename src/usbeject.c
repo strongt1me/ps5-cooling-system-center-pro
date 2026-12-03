@@ -448,14 +448,19 @@ snapshot(const char *mount, int nholders, const ps5tm_holder_t *h) {
 #define SMP_PROCESS    "shadowmountplus.elf"
 #define SMP_IMAGE_BASE "/mnt/shadowmnt/"          /* where ShadowMountPlus mounts its images (its sm_paths.h IMAGE_MOUNT_BASE) */
 
-/* Who ejects: 1 ShadowMountPlus (1.7beta10 and later, it answers), 0 the app itself (no ShadowMountPlus runs), -1 neither (msg says why). ShadowMountPlus is
-   asked from what is known first: a fresh ask is a stat() of every game's source (21.11.2026). One that runs but cannot eject, or does not answer, is not
-   gone round: its scanner watches the drives, and only its own eject closes those watchers before the drive is cut off. */
+/* Who ejects: 1 ShadowMountPlus (1.7beta10 and later, it answers), 0 the app itself (no ShadowMountPlus runs), -1 neither (msg says why). The process
+   table first: what is known of a ShadowMountPlus that has ended since (stopped under Payloads, crashed) still says it can eject, and the eject would go
+   to a port nobody answers on (Slim, 03.12.2026: stopped 10 s before, refused with "ShadowMountPlus antwortet nicht"). Then ShadowMountPlus is asked
+   from what is known first: a fresh ask is a stat() of every game's source (21.11.2026). One that runs but cannot eject, or does not answer, is not gone
+   round: its scanner watches the drives, and only its own eject closes those watchers before the drive is cut off. */
 static int
 eject_way(char *msg, size_t n) {
-  if(ps5tm_smp_can_cached("storage_eject") || ps5tm_smp_can("storage_eject")) return 1;
   const int pid = ps5tm_procmgr_pid_by_name(SMP_PROCESS);
-  if(pid == -1) return 0;
+  if(pid == -1) {
+    ps5tm_smp_forget();                              /* none runs: what was known of one is old */
+    return 0;
+  }
+  if(ps5tm_smp_can_cached("storage_eject") || ps5tm_smp_can("storage_eject")) return 1;
   if(pid < 0) {
     snprintf(msg, n, "Ob ShadowMountPlus läuft, ließ sich nicht feststellen. Gleich noch einmal versuchen.");
     return -1;

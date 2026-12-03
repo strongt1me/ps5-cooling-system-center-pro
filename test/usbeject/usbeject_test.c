@@ -234,7 +234,7 @@ reset(const char *mount) {
   g_temp_wait = g_temp_waits = 0;
   g_union_mount = 0;
   g_part_mount = g_smp_image = g_drive_gone = g_drive_other = 0;
-  g_smp_pid = -1;
+  g_smp_pid = 1234;                                  /* ShadowMountPlus runs (and can eject: g_smp_can) unless a case says otherwise */
   g_smp_answers = 0;
   g_games_unknown = g_switching = 0;
   g_ipmi_calls = g_ipmi_rc = g_ipmi_keep = 0;
@@ -478,6 +478,7 @@ main(void) {
     CHECK(ps5tm_usbeject_start("/mnt/usb9", msg, sizeof(msg)) == 400);
     CHECK(ps5tm_usbeject_start(NULL, msg, sizeof(msg)) == 400);
     g_smp_can = 0;
+    g_smp_pid = -1;
     g_smp_pid = 1234;                                                                         /* it runs, but cannot eject: not gone round */
     g_smp_answers = 1;
     CHECK(ps5tm_usbeject_start("/mnt/usb0", msg, sizeof(msg)) == 409);
@@ -613,6 +614,7 @@ main(void) {
     /* everything quiet: asked once with the drive's source and file system id, "ejected" only once the mount is gone; ShadowMountPlus is never asked */
     reset("/mnt/usb1");
     g_smp_can = 0;
+    g_smp_pid = -1;
     int rc = ps5tm_usbeject_start("/mnt/usb1", msg, sizeof(msg));
     CHECK(rc == 202 && strstr(msg, "wird ausgeworfen") != NULL);
     CHECK(exists());
@@ -635,6 +637,7 @@ main(void) {
     /* a ShadowMountPlus that runs but cannot eject, does not answer, or whose process is not to be known: refused, the app does not go round it */
     reset("/mnt/usb2");
     g_smp_can = 0;
+    g_smp_pid = -1;
     g_smp_pid = 1234;
     g_smp_answers = 1;
     rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
@@ -655,6 +658,7 @@ main(void) {
     /* a game that runs and is installed on the drive (its app folder): refused before anything is asked; a game from elsewhere does not hold it */
     reset("/mnt/usb2");
     g_smp_can = 0;
+    g_smp_pid = -1;
     {
       char p[512];
       snprintf(p, sizeof(p), "%s/mnt/usb2/user/app/PPSA05555", USBEJECT_TEST_ROOT);
@@ -669,16 +673,19 @@ main(void) {
     CHECK(g_kr_rel_n == 1 && g_kr_rel_ms[0] == 0);                                            /* nothing was cut off: Kraken Mount gets its scanning back at once */
     reset("/mnt/usb2");
     g_smp_can = 0;
+    g_smp_pid = -1;
     g_games_unknown = 1;                                                                      /* which games run is not to be known: held back */
     rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
     CHECK(rc == 409 && strstr(msg, "Ob ein laufendes Spiel") != NULL && g_ipmi_calls == 0);
     reset("/mnt/usb2");
     g_smp_can = 0;
+    g_smp_pid = -1;
     g_switching = 1;                                                                          /* a game is being closed and another started */
     rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
     CHECK(rc == 409 && strstr(msg, "gestartet oder beendet") != NULL && g_ipmi_calls == 0);
     reset("/mnt/usb2");
     g_smp_can = 0;
+    g_smp_pid = -1;
     snprintf(g_running, sizeof(g_running), "PPSA06666");                                      /* runs, but is not on this drive */
     rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
     CHECK(rc == 202);
@@ -690,18 +697,21 @@ main(void) {
     /* another partition of the same disk is mounted, or a ShadowMountPlus that is gone left an image mounted: refused, nothing asked */
     reset("/mnt/usb3");
     g_smp_can = 0;
+    g_smp_pid = -1;
     g_part_mount = 1;
     rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
     CHECK(rc == 409 && strstr(msg, "andere Partition") != NULL && strstr(g_codes, "usb_eject_blocker") != NULL);
     CHECK(g_ipmi_calls == 0 && !exists());
     reset("/mnt/usb3");
     g_smp_can = 0;
+    g_smp_pid = -1;
     g_smp_image = 1;
     rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
     CHECK(rc == 409 && strstr(msg, "/mnt/shadowmnt/Night_Signal_a1") != NULL);
     CHECK(g_ipmi_calls == 0 && !exists());
     reset("/mnt/usb3");
     g_smp_can = 0;
+    g_smp_pid = -1;
     g_drive_gone = 1;                                                                         /* nothing is mounted there (any more) */
     rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
     CHECK(rc == 409 && strstr(msg, "abgezogen") != NULL && g_ipmi_calls == 0 && !exists());
@@ -709,6 +719,7 @@ main(void) {
     /* the console refused before the eject was sent (the connection did not come up): nothing was cut off, the marker goes at once */
     reset("/mnt/usb3");
     g_smp_can = 0;
+    g_smp_pid = -1;
     g_ipmi_rc = EIO;
     g_ipmi_asked = 0;
     rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
@@ -724,6 +735,7 @@ main(void) {
     /* it was sent and failed: the drive may be half gone, the marker stays through the window */
     reset("/mnt/usb4");
     g_smp_can = 0;
+    g_smp_pid = -1;
     g_ipmi_rc = EIO;
     rc = ps5tm_usbeject_start("/mnt/usb4", msg, sizeof(msg));
     CHECK(rc == 202);
@@ -735,6 +747,7 @@ main(void) {
     /* the console took it, but the drive stays mounted for 5 s: not "ejected" (unconfirmed), and the marker stays through the window */
     reset("/mnt/usb5");
     g_smp_can = 0;
+    g_smp_pid = -1;
     g_ipmi_keep = 1;
     struct timespec a, b;
     clock_gettime(CLOCK_MONOTONIC, &a);
@@ -752,6 +765,18 @@ main(void) {
     CHECK(exists());
     usleep(400 * 1000);
     CHECK(!exists());
+
+    /* ShadowMountPlus was stopped a moment ago: what is known of it still says it can eject, but no process of it runs. The app ejects itself and
+       does not send the eject to a port nobody answers on (Slim, 03.12.2026: "ShadowMountPlus antwortet nicht") */
+    reset("/mnt/usb6");
+    g_smp_can = 1;
+    g_smp_pid = -1;
+    rc = ps5tm_usbeject_start("/mnt/usb6", msg, sizeof(msg));
+    CHECK(rc == 202 && strstr(msg, "wird ausgeworfen") != NULL);
+    wait_end();
+    CHECK(g_ipmi_calls == 1 && g_smp_list_calls == 0 && g_smp_eject_calls == 0);
+    CHECK(strstr(g_codes, "usb_ejected") != NULL);
+    usleep(400 * 1000);
   }
 
   usleep(500 * 1000);
