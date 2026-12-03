@@ -47,7 +47,7 @@ Es ist der Nachfolger des „PS5 Temperature Manager“. Backend (C) und Oberfl�
 ### Ohne Installation spielen und Disc
 
 - **PS4 PKG von USB** (PS4Mount von gasb07, eingebaut): PS4-Fake-PKGs direkt vom USB-Laufwerk, mit Updates und DLC. Ab Werk aus.
-- **KrakenMount** (Kraken Mount von quer3q, eingebaut): FPKG, Spielordner (ungepackt, zstd, LZ4) und Abbilder aus den Ordnern `Kraken-Games` ohne Installation spielen. Läuft ShadowMountPlus nicht, spielt Kraken Mount auch dessen Ordner (`homebrew`, `etaHEN/games`); ein Lämpchen im Reiter zeigt, welches Programm sie hat. Ab Werk aus.
+- **KrakenMount** (Kraken Mount von quer3q, eingebaut): FPKG, Spielordner (ungepackt, zstd, LZ4) und Abbilder aus den Ordnern `Kraken-Games` ohne Installation spielen. Zusammen mit ShadowMountPlus gilt: Läuft ShadowMountPlus und ist Kraken Mount in der App eingeschaltet, laufen beide nebeneinander (ShadowMountPlus nutzt die üblichen Ordner `homebrew` und `etaHEN/games`, Kraken Mount nur `Kraken-Games`). Läuft ShadowMountPlus nicht, startet Kraken Mount auch die Spiele aus `homebrew` und `etaHEN/games`; ein Lämpchen im Reiter zeigt, welches Programm sie hat. Eine Kraken-Mount-ELF, die du selbst als Payload sendest (in der App nicht eingeschaltet), darf nicht neben ShadowMountPlus laufen, sonst funktioniert sie nicht und startet keine Spiele. Ab Werk aus.
 - **Disc** (nur mit Laufwerk): zeigt, welche Disc im Laufwerk liegt, legt Abbilder von PS2-DVDs und PS3-Discs an (CRC-32, MD5, SHA-1, auf Wunsch gegen Redump geprüft) und dumpt von Disc installierte PS5- und PS4-Spiele als Sicherung auf ein Laufwerk.
 
 ### Reiter „Spielzeit“

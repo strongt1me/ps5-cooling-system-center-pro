@@ -71,6 +71,14 @@ PS4Mount (Reiter "PS4 PKG von USB") und Kraken Mount (Reiter "KrakenMount")
 sind ab Werk aus. Eingeschaltet startet die App sie bei jedem eigenen Start;
 die Wahl bleibt über Neustarts erhalten.
 
+ShadowMountPlus und Kraken Mount: Ist Kraken Mount in der App eingeschaltet und
+läuft ShadowMountPlus, laufen beide nebeneinander. ShadowMountPlus nutzt die
+üblichen Spielordner (homebrew, etaHEN/games), Kraken Mount nur die Spiele in
+den Ordnern Kraken-Games. Läuft kein ShadowMountPlus, startet Kraken Mount auch
+die Spiele aus homebrew und etaHEN/games. Sendest du Kraken Mount selbst als
+Payload (in der App nicht eingeschaltet), darf es nicht neben ShadowMountPlus
+laufen: Sonst funktioniert Kraken Mount nicht und startet keine Spiele.
+
 Wichtig: Immer nur EINE Instanz laufen lassen. Zwei Instanzen regeln den
 Lüfter gleichzeitig und stören sich. Eine alte Instanz lässt sich auf der
 Seite "Payloads" beenden, sonst hilft ein Neustart.

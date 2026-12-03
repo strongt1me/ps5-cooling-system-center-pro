@@ -4,9 +4,11 @@
 **Autor:** quer3q
 **Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.6.1`, Commit `11467f4f64f2dd4fba4d700137d6c3ef4d8b9e4f`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext im Quellprojekt)
-**Datei:** `ps5-dump-forge-0.6.1-ps5.elf` (PS5-ELF, 18 975 936 Bytes), unverändert aus der Veröffentlichung. Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
-`ps5-dump-forge-0.6.1-ps5.elf.zst` (Stufe 19, 8 581 645 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
-**SHA-256:** `58de06dfbdc47d31b5b920431fb81505a25776acb35f6276cd3f2b43a5385bac` (der entpackten ELF; gleich `SHA256SUMS` der Veröffentlichung, steht in `ps5-dump-forge-0.6.1-ps5.elf.sha256`; am 29.11.2026 mit `tools/pack-dumpforge.sh` geladen)
+**Datei:** `ps5-dump-forge-0.6.1-ps5.elf` (PS5-ELF, 18 975 936 Bytes), aus der Veröffentlichung, **in seinen Texten geändert: der Name des Konsolenherstellers
+steht nicht mehr darin** (seit 03.12.2026, siehe „Änderung an der Kopie“ unten; gleiche Länge, jede andere Stelle bleibt, `tools/patch_dumpforge.py`). Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
+`ps5-dump-forge-0.6.1-ps5.elf.zst` (Stufe 19, 8 569 430 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
+**SHA-256:** der **geänderten** entpackten ELF `7881752cfaeb8ad20d8a025d95ed081d96eb42a0398f49ca5f4bd17ae55d4b17` (steht in `ps5-dump-forge-0.6.1-ps5.elf.sha256`; die App vergleicht das entpackte Programm und
+Dateien in ihren Ordnern damit); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): `58de06dfbdc47d31b5b920431fb81505a25776acb35f6276cd3f2b43a5385bac`
 
 ## Verwendung
 
@@ -40,7 +42,27 @@ schreibt (Kompressionsstufen `fast`, `balanced`, `smallest`, `stored`). Die App 
   - **Unverändert** (im Quelltext verglichen): die Routen (`/api/session`, `/api/start_job`, `/api/jobs`, `/api/cancel_job`, `/api/quit` mit `if_idle`), die Felder der Auftragsliste, die Stufen (scan, preflight, check, plan, compress, write, measure, verify, finalize), die Kraken-Stufen, die Namensgrenze von 63 Bytes, die Kachel `PDFG00001` samt Besitzer-Datei, das Format der zstd-Pakete (`docs/zstd.md` byte-gleich, im Schreiber nur Kommentare und die Zählung) und das Fake-Signieren (`fself.rs`, `sdk.rs`: nur Kommentare; `src/fsign.c` bleibt).
 - Seit 0.6.1 (29.11.2026, Vergleich `v0.6.0...v0.6.1`, 56 Dateien): **DLC-Pakete** (#83: beim Ziel FPKG auf Wunsch je DLC aus `dlc_emu.ini` ein eigenes `.pkg`; neues Feld `dlc` in `start_job`, eine Liste von Content-IDs, Vorgabe leer), **installierte Spiele als Quelle** (#78: `/user/app` erscheint auf seiner eigenen Seite nur lesend, Ziel dann `/data/homebrew`; geschrieben wird dort nie, auch das Bereitstellen neben einem installierten Spiel lehnt es ab), `.ffpfsc` anderer Werkzeuge (#79: PFS-Inodes mit -1 in unbenutzten Plätzen, etwa vom GameCompressor) werden gelesen, Protokollzeilen zur AMPR-Laufzeit heißen bei ungepackten Spielen `AMPR:` statt `LZ4:`. Was die App betrifft: nichts. Sie schickt das Feld `dlc` nicht (dann entsteht wie bisher das Paket des Spiels); die Routen, die Felder der Auftragsliste, die Stufen, die Kraken-Stufen, die Namensgrenze von 63 Bytes und `progress` (`done`/`total`, `stage_done`/`stage_total`) sind im Quelltext unverändert; das Format der zstd-Pakete (`docs/zstd.md`) und das Fake-Signieren (`fself.rs`, `sdk.rs`) sind nicht berührt. Der eigene Leser der App (`src/imgread.c`) liest von einem `.ffpfsc` nur das erste Inode und prüft die Plätze, um die es in #79 geht, nicht. Die mitgebrachte ampr-emu-ng bleibt v0.5.1.
 - Seit 19.11.2026 schickt die App auch Aufträge, die ein Abbild mit gepacktem Spiel schreiben: `format` `exfat` oder `ffpkg` mit `lz4: "pack"` (`lz4_level` 0 oder 3 bis 12, `lz4_runtime` `ng`; `ampr_emu` nur bis Dump Forge 0.5.7) oder `zstd_pack: true` (`zstd_level` 1 bis 22), ohne `kraken_level`; Dump Forge misst und schreibt im Strom, ohne Zwischenordner (Stufen scan, preflight, measure, write, verify, finalize). Das verlangt Dump Forge 0.5.6 oder neuer (`src/dumpforge.c`, `ps5tm_dumpforge_lacks_image_pack`; `src/gameconvert.c`).
-- Das Programm bleibt unverändert; aus seinem Quelltext ist nichts in diese App übernommen.
+- Das Programm ist bis auf die oben genannten Texte unverändert; aus seinem Quelltext ist nichts in diese App übernommen.
+
+## Änderung an der Kopie (03.12.2026)
+
+Wunsch des Users: In der App steht der Name des Konsolenherstellers in keinem Text. Dump Forge 0.6.1 nennt ihn in seinen Texten zu „Metadaten online wiederherstellen“ (die Metadaten eines
+Spiels kommen vom offiziellen Update-Server), und zwar in der Weboberfläche (11 Sprachen) und in Hilfe und Meldungen der Kommandozeile; die Weboberfläche erreicht man nur über
+127.0.0.1:8095 während eines Auftrags, die App benutzt die Funktion nicht. `tools/patch_dumpforge.py` ändert nur diese Stellen, die Datei behält ihre Länge und keine Stelle rückt:
+
+- **Wörterbücher der Weboberfläche:** 22 gzip-Ströme (11 Sprachen, jeder zweimal in der Datei: auf den ersten Block zeigt die Tabelle des Programms, auf den zweiten zeigt in der Datei
+  nichts, weder ein Zeiger noch ein Befehl: er scheint eine tote Kopie zu sein). Jeder Strom wird entpackt, die Wendung durch „offiziell“ in der Sprache ersetzt (deutsch: Genitiv des Namens + „Update-Server“ → „vom offiziellen Update-Server“), mit zopfli neu gepackt und
+  mit dem Feld FNAME des gzip-Kopfs (RFC 1952, ein Name beliebiger Länge, von jedem Leser überlesen) auf genau die alte Länge aufgefüllt. Die zweite Kopie des Hauptpakets (`it-B0mKfqB4.js`
+  in der Datei, 281 KB, das die englischen Texte enthält) war in der Veröffentlichung **beschädigt** (Prüfsumme des Stroms falsch, der Text dahinter ab Zeichen 43 278 Wortsalat):
+  sie wird durch eine Kopie des gültigen ersten Stroms ersetzt, was die Rahmengröße um 12 KB senkt.
+- **Kommandozeile (10 Stellen):** Hilfetext und Meldungen sind Rust-Textstücke fester Länge; jedes wird durch einen gleich langen Text ersetzt (der Name mit Genitiv → „online“ und Ähnliches).
+- **Nicht geändert:** der Name im Zertifikat des Vertrauensankers („Sony Computer Entertainment Inc.“ im DER-Wurzelzertifikat, gegen das Dump Forge den offiziellen Update-Server prüft; kein Text,
+  eine Änderung bräche die Prüfung). `tools/patch_dumpforge.py --check` listet jede andere Stelle des Wortes und endet mit Fehler, wenn eine bleibt; derselbe Aufruf läuft in der Prüfung
+  der Schritte (`.github/workflows/tests.yml`) gegen den eingebetteten Rahmen.
+- **Folgen:** `tools/pack-dumpforge.sh` lädt die Veröffentlichung weiter über die festgelegte Prüfsumme, ändert sie und legt die geänderte Datei in den Rahmen; deren Summe steht in der `.sha256`.
+  Eine Datei `ps5-dump-forge-0.6.1-ps5.elf` aus der Veröffentlichung in einem Ordner der App oder einer Kachel hat eine andere Summe als das eingebettete Programm und wird mit einer Zeile
+  im Protokoll (`dumpforge_file`) nicht benutzt; es gilt das eingebettete. Eine **neuere** Fassung („Neue Fassung von GitHub laden“) bleibt unverändert, ihre Weboberfläche nennt den Namen
+  wieder; bei einer neuen Fassung, die die App einbetten soll, `tools/patch_dumpforge.py` prüfen (stoppt mit dem Text, wenn eine Wendung fehlt).
 
 ## Hinweise des Autors (aus `ps5-dump-forge convert --help`)
 

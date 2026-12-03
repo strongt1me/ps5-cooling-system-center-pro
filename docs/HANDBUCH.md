@@ -716,13 +716,21 @@ Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) un
 quer3q mit (GPL-3.0-or-later, Version 0.4.3; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
+**Neben ShadowMountPlus:** Drei Fälle.
+
+| Fall | Was gilt |
+|---|---|
+| ShadowMountPlus läuft, Kraken Mount ist in der App eingeschaltet | Beide laufen nebeneinander. ShadowMountPlus nutzt die üblichen Spielordner (`homebrew`, `etaHEN/games`), Kraken Mount nur die Spiele in den Ordnern `Kraken-Games`. |
+| Kraken Mount ist in der App eingeschaltet, ShadowMountPlus ist nicht geladen | Kraken Mount startet auch die Spiele aus `homebrew` und `etaHEN/games` (Abschnitt „Ohne ShadowMountPlus“ unten). |
+| Kraken Mount wird separat als Payload gesendet (in der App nicht eingeschaltet) | Es darf nicht neben ShadowMountPlus laufen, sonst funktioniert Kraken Mount nicht und startet keine Spiele. Erst ShadowMountPlus beenden oder Kraken Mount stattdessen in der App einschalten. |
+
 **Was die App an Kraken Mount ändert.** Im Original wartet Kraken Mount, bis ShadowMountPlus beendet ist. Damit beide
 nebeneinander laufen, ändert die App in ihrer Fassung (eingebaut oder von GitHub geladen) den Namen des Prozesses, auf den es
 wartet; das Warten auf kstuff bleibt. Außerdem schaltet sie die Selbst-Aktualisierung ab (neue Fassungen kommen über „Neue
 Fassung von GitHub laden“) und verlegt seine Ersatz-Schnittstelle für ShadowMountPlus von Port 10101 auf 18097, weil die App
 selbst über 10101 mit ShadowMountPlus spricht. Antwortet trotzdem Kraken Mount auf 10101 (eine selbst gestartete Fassung),
-schickt die App ihm keine Aufträge für ShadowMountPlus (`smp_port_kraken`); eine selbst gesendete ELF wartet weiter auf
-ShadowMountPlus. Ab 0.4.3 hat Kraken Mount einen Reiter „Fan“, der die Lüfterschwelle von `/dev/icc_fan` setzt; die App
+schickt die App ihm keine Aufträge für ShadowMountPlus (`smp_port_kraken`); eine selbst gesendete ELF darf nicht neben
+ShadowMountPlus laufen: Sie wartet, bis ShadowMountPlus beendet ist, und startet bis dahin keine Spiele. Ab 0.4.3 hat Kraken Mount einen Reiter „Fan“, der die Lüfterschwelle von `/dev/icc_fan` setzt; die App
 regelt dieselbe Schwelle, beide würden sich abwechseln. In der Fassung der App bleibt der Reiter deshalb ohne Wirkung (der Name
 des Geräts ist geändert, Kraken Mount erreicht den Lüfter nicht); den Lüfter regelt nur die App.
 

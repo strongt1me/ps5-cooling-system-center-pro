@@ -4,6 +4,24 @@
 
 ## Unveröffentlicht
 
+### ShadowMountPlus und Kraken Mount nebeneinander: die drei Fälle in allen Dokumenten (03.12.2026, Wunsch des Users)
+- **Die Dokumente sagen jetzt ausdrücklich, wann ShadowMountPlus und Kraken Mount nebeneinander laufen dürfen** (bisher stand es nur verstreut im Handbuch): (1) ShadowMountPlus läuft und Kraken Mount ist in der App eingeschaltet:
+  beide laufen nebeneinander, ShadowMountPlus nutzt die üblichen Ordner (`homebrew`, `etaHEN/games`), Kraken Mount nur die Spiele in den Ordnern `Kraken-Games`; (2) Kraken Mount ist in der App eingeschaltet, ShadowMountPlus
+  nicht geladen: Kraken Mount startet auch die Spiele aus `homebrew` und `etaHEN/games`; (3) Kraken Mount wird separat als Payload gesendet (in der App nicht eingeschaltet): es darf **nicht** neben ShadowMountPlus laufen, sonst
+  funktioniert es nicht und startet keine Spiele. Eingetragen in den sieben READMEs (Funktionsliste, dazu ein Warnkasten bei der Installation), im Handbuch und in der FAQ in allen sieben Sprachen
+  (Kapitel „Spiele“ mit Tabelle, Warnkasten „Nur über den Reiter starten“, neue FAQ-Frage, Kapitel „Voraussetzungen“), in `docs/HANDBUCH.md`, `docs/LIESMICH.txt` und `docs/FORUM_BEITRAG.md`. Am Programm ändert sich nichts.
+
+### Dump Forge ohne Herstellernamen (03.12.2026, Wunsch des Users: „patchen“)
+- **Dump Forge 0.6.1 (eingebettet) nennt den Namen des Konsolenherstellers nicht mehr:** Er stand in 22 Wörterbüchern seiner Weboberfläche (11 Sprachen, je zweimal in der Datei; die Seite ist nur über 127.0.0.1:8095 während eines Auftrags
+  erreichbar) und an 10 Stellen von Hilfe und Meldungen der Kommandozeile (Texte zu „Metadaten online wiederherstellen“, das die App nicht benutzt). `tools/patch_dumpforge.py` ersetzt die Wendungen durch „offiziell“ in der
+  Sprache („vom offiziellen Update-Server“), packt die Wörterbücher mit zopfli neu und füllt sie mit dem Feld FNAME des gzip-Kopfs auf die alte Länge auf; die Datei behält ihre Größe, kein Offset rückt. Der Name im Zertifikat des
+  Vertrauensankers („Sony Computer Entertainment Inc.“, DER-Wurzelzertifikat zur Prüfung des offiziellen Update-Servers) bleibt: er ist kein Text, eine Änderung bräche die Prüfung. Eine zweite, **beschädigte** Kopie des englischen
+  Hauptpakets in der Veröffentlichung (Prüfsumme des Stroms falsch, nichts zeigt auf sie) wird durch eine Kopie des gültigen Stroms ersetzt. Der Rahmen schrumpft damit von 8 581 645 auf 8 569 430 Bytes; die SHA-256 der entpackten
+  Datei (jetzt `7881752c…`) steht in der `.sha256` neben dem Rahmen, die der Veröffentlichung bleibt in `tools/fetch-dumpforge.sh` festgelegt. `tools/pack-dumpforge.sh` ruft den Patch auf und prüft das Ergebnis
+  (`tools/patch_dumpforge.py --check`: kein Vorkommen außer dem Zertifikat); derselbe Aufruf läuft in `.github/workflows/tests.yml` gegen den eingebetteten Rahmen. Folge: eine Datei `ps5-dump-forge-0.6.1-ps5.elf` aus der
+  Veröffentlichung in einem Ordner der App oder einer Kachel hat eine andere Summe und wird mit einer Protokollzeile (`dumpforge_file`) nicht benutzt; eine **neuere** Fassung, die man auf Knopfdruck von GitHub lädt, bleibt
+  unverändert. ORIGIN, Hinweise, `tools/upstream.json` und der Skill `upstream-update` nennen es.
+
 ### Prüfrunde 03.12.2026 (Wunsch des Users: „prüfe die komplette App, bis es keine Fehler mehr gibt“)
 - **Kraken Mount und Dump Forge: Kachel wieder da, wenn man sie allein startet (Meldung von Usern):** Die App hielt `/user/app/KRKN00001` bzw. `PDFG00001` mit einer leeren Datei dauerhaft besetzt; wer Kraken Mount selbst startete, bekam deshalb keine Kachel. Jetzt gilt die Sperre nur, solange die App das Programm startet: 150 s (Dump Forge 60 s) nach dem Senden und beim nächsten Start der App wird die leere Datei entfernt (`src/tilekeep.c`). Eine vorhandene Kachel wird nie angefasst oder deinstalliert.
 - **Übertemperaturschutz:** Die Warnung steht immer die vollen zehn Sekunden; eine Abschaltung, die die Konsole ablehnt (Ruhemodus) oder nach der die App weiterläuft, wird nicht mehr als wirkliche gemeldet (`overheat_last.json` geht zurück); keine Meldung „-1 °C“ mehr; die Zeilen stehen jetzt in allen sechs Wörterbüchern.

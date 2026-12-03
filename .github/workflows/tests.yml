@@ -35,6 +35,14 @@ jobs:
           if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
       - name: Fan simulation (test/sim)
         run: sh test/sim/run.sh
+      - name: Dump Forge frame (SHA-256 of the program, no name of the console maker left in its texts)
+        run: |
+          sudo apt-get install -y --no-install-recommends zstd
+          zstd -d -q -c third_party/dump_forge/ps5-dump-forge-*-ps5.elf.zst > /tmp/dump-forge.elf
+          want="$(cut -d' ' -f1 third_party/dump_forge/ps5-dump-forge-*-ps5.elf.sha256)"
+          have="$(sha256sum /tmp/dump-forge.elf | cut -d' ' -f1)"
+          test "$have" = "$want" || { echo "::error::the unpacked frame has SHA-256 $have, the .sha256 says $want"; exit 1; }
+          python3 tools/patch_dumpforge.py --check /tmp/dump-forge.elf
 
   web-and-data:
     name: Web scripts and JSON files

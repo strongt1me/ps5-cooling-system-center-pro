@@ -181,7 +181,10 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
 - Konvertera till exFAT-, ffpkg- och ffpfsc-avbilder utan dator (samma tre mål); allt läses tillbaka och kontrolleras, med en `.sha256`-fil, och osignerade PS5-programfiler fejksigneras. Dessutom ett felsöknings-FPKG (`.pkg`) för Kraken Mount, skrivet av det inbyggda Dump Forge (quer3q).
 - LZ4- och zstd-paket, AMPR-index, APR-EMU (ampr_emu och AMPR EMU NG), PlayGo-stub och DLC-moduler per spel; kontrollera, packa upp och reparera avbilder.
 - PS4 PKG från USB: PS4-fake-PKG från en USB-enhet in i biblioteket utan installation (PS4Mount av gasb07; avstängt från början).
-- KrakenMount: spela FPKG, spelmappar och avbilder från mapparna `Kraken-Games` utan installation, med Kraken Mount från quer3q (inbyggt, avstängt från början). När ShadowMountPlus inte körs spelar det även dess mappar (`homebrew`, `etaHEN/games`); en lampa på fliken visar vilket program som har dem.
+- KrakenMount: spela FPKG, spelmappar och avbilder från mapparna `Kraken-Games` utan installation, med Kraken Mount från quer3q (inbyggt, avstängt från början). En lampa på fliken visar vilket program som har vilka mappar. Tillsammans med ShadowMountPlus:
+  - **ShadowMountPlus körs och Kraken Mount är påslaget i appen:** båda körs sida vid sida. ShadowMountPlus använder de vanliga spelmapparna (`homebrew`, `etaHEN/games`), Kraken Mount bara spelen i mapparna `Kraken-Games`.
+  - **Kraken Mount påslaget i appen, ShadowMountPlus inte laddat:** Kraken Mount startar även spelen i `homebrew` och `etaHEN/games`.
+  - **Kraken Mount skickat separat som payload (inte påslaget i appen):** det får inte köra bredvid ShadowMountPlus, annars fungerar Kraken Mount inte och startar inga spel.
 - Skiva: visar vilken skiva som ligger i enheten (PS2/PS3/PS4/PS5, titel-ID), gör en avbild av PS2-DVD och PS3-skivor med CRC-32, MD5 och SHA-1, på begäran kontrollerad mot Redump (efter ps-disc-detect), och dumpar PS5- och PS4-spel som installerats från skiva till en enhet som säkerhetskopia.
 - Speltid med temperaturer, säkerhetskopiera och återställ spelsparningar, hitta, dela och installera paket, historik över alla jobb.
 
@@ -214,6 +217,9 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
 
 > [!IMPORTANT]
 > Bara **en** instans får köra åt gången, annars kämpar två program om fläkten. En gammal instans kan avslutas på sidan ”Payloads”. Mer i [LIESMICH](docs/LIESMICH.txt) (tyska).
+
+> [!WARNING]
+> **ShadowMountPlus och Kraken Mount:** med Kraken Mount påslaget i appen kan ShadowMountPlus köra samtidigt utan problem (detaljer under KrakenMount i funktionslistan). En Kraken Mount-ELF som du själv skickar till konsolen får **inte** köra bredvid ShadowMountPlus: den skulle inte fungera och inte starta några spel. Avsluta först ShadowMountPlus eller slå på Kraken Mount i appen i stället.
 
 ## Krav
 

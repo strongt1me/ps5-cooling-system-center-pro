@@ -181,7 +181,10 @@ Dieselbe App, zwei Arten der Bedienung. Die Vollbild-App kann fast alles, was di
 - Ohne PC in exFAT-, ffpkg- und ffpfsc-Abbilder umwandeln (dieselben drei Ziele); alles wird zurückgelesen und geprüft, mit `.sha256`-Datei; unsignierte PS5-Programmdateien werden fake-signiert. Dazu ein Debug-FPKG (`.pkg`) für Kraken Mount, geschrieben vom eingebauten Dump Forge (quer3q).
 - LZ4- und zstd-Pakete, AMPR-Index, APR-EMU (ampr_emu und AMPR EMU NG), PlayGo-Stub und DLC-Module pro Spiel, Abbilder prüfen, entpacken und reparieren.
 - PS4 PKG von USB: PS4-Fake-PKGs vom USB-Laufwerk in die Bibliothek, ohne Installation (PS4Mount von gasb07; ab Werk aus).
-- KrakenMount: FPKG, Spielordner und Abbilder aus den Ordnern `Kraken-Games` ohne Installation spielen, mit Kraken Mount von quer3q (eingebaut, ab Werk aus). Läuft ShadowMountPlus nicht, spielt es auch dessen Ordner (`homebrew`, `etaHEN/games`); ein Lämpchen im Reiter zeigt, welches Programm sie hat.
+- KrakenMount: FPKG, Spielordner und Abbilder aus den Ordnern `Kraken-Games` ohne Installation spielen, mit Kraken Mount von quer3q (eingebaut, ab Werk aus). Ein Lämpchen im Reiter zeigt, welches Programm welche Ordner hat. Zusammen mit ShadowMountPlus gilt:
+  - **ShadowMountPlus läuft, Kraken Mount ist in der App eingeschaltet:** Beide laufen nebeneinander. ShadowMountPlus nutzt die üblichen Spielordner (`homebrew`, `etaHEN/games`), Kraken Mount nur die Spiele in den Ordnern `Kraken-Games`.
+  - **Kraken Mount in der App eingeschaltet, ShadowMountPlus nicht geladen:** Kraken Mount startet auch die Spiele aus `homebrew` und `etaHEN/games`.
+  - **Kraken Mount separat als Payload gesendet (in der App nicht eingeschaltet):** Es darf nicht neben ShadowMountPlus laufen, sonst funktioniert Kraken Mount nicht und startet keine Spiele.
 - Disc: zeigt, welche Disc im Laufwerk liegt (PS2/PS3/PS4/PS5, Titelkennung), legt von PS2-DVDs und PS3-Discs ein Abbild mit CRC-32, MD5 und SHA-1 an, auf Wunsch geprüft gegen Redump (nach ps-disc-detect), und dumpt von Disc installierte PS5- und PS4-Spiele als Sicherung auf ein Laufwerk.
 - Spielzeit mit Temperaturen, Spielstände sichern, zurückspielen und auf eine andere Konsole übertragen, Pakete finden, aufteilen und installieren, Verlauf aller Vorgänge.
 
@@ -214,6 +217,9 @@ Dieselbe App, zwei Arten der Bedienung. Die Vollbild-App kann fast alles, was di
 
 > [!IMPORTANT]
 > Es darf immer nur **eine** Instanz laufen, sonst regeln zwei Programme gegeneinander am Lüfter. Eine alte Instanz lässt sich auf der Seite „Payloads“ beenden. Mehr in der [LIESMICH](docs/LIESMICH.txt).
+
+> [!WARNING]
+> **ShadowMountPlus und Kraken Mount:** Mit dem in der App eingeschalteten Kraken Mount läuft ShadowMountPlus problemlos daneben (Einzelheiten bei KrakenMount in der Funktionsliste). Eine Kraken-Mount-ELF, die du selbst an die Konsole sendest, darf **nicht** neben ShadowMountPlus laufen: Sie würde nicht funktionieren und keine Spiele starten. Beende erst ShadowMountPlus oder schalte Kraken Mount stattdessen in der App ein.
 
 ## Voraussetzungen
 

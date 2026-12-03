@@ -181,7 +181,10 @@ One app, two ways to use it. The fullscreen app can do almost everything the bro
 - Convert to exFAT, ffpkg and ffpfsc images without a PC (same three targets); everything is read back and checked, with a `.sha256` file, and unsigned PS5 executables are fake-signed. Plus a debug FPKG (`.pkg`) for Kraken Mount, written by the built-in Dump Forge (quer3q).
 - LZ4 and zstd packs, AMPR index, APR-EMU (ampr_emu and AMPR EMU NG), PlayGo stub and DLC modules per game; check, unpack and repair images.
 - PS4 PKG from USB: PS4 fake PKGs from a USB drive into the library without installing them (PS4Mount by gasb07; off by default).
-- KrakenMount: play FPKG, game folders and images from the `Kraken-Games` folders without installing them, with Kraken Mount by quer3q (built in, off by default). While ShadowMountPlus is not running, it also plays its folders (`homebrew`, `etaHEN/games`); a lamp on the tab shows which program has them.
+- KrakenMount: play FPKG, game folders and images from the `Kraken-Games` folders without installing them, with Kraken Mount by quer3q (built in, off by default). A lamp on the tab shows which program has which folders. Together with ShadowMountPlus:
+  - **ShadowMountPlus running, Kraken Mount switched on in the app:** both run side by side. ShadowMountPlus uses the usual game folders (`homebrew`, `etaHEN/games`), Kraken Mount only the games in the `Kraken-Games` folders.
+  - **Kraken Mount switched on in the app, ShadowMountPlus not loaded:** Kraken Mount also starts the games in `homebrew` and `etaHEN/games`.
+  - **Kraken Mount sent separately as a payload (not switched on in the app):** it must not run next to ShadowMountPlus, otherwise Kraken Mount does not work and starts no games.
 - Disc: shows which disc is in the drive (PS2/PS3/PS4/PS5, title ID), makes an image of PS2 DVDs and PS3 discs with CRC-32, MD5 and SHA-1, checked against Redump if wanted (after ps-disc-detect), and dumps PS5 and PS4 games installed from disc to a drive as a backup.
 - Play time with temperatures, back up and restore saves, find, split and install packages, history of all jobs.
 
@@ -214,6 +217,9 @@ One app, two ways to use it. The fullscreen app can do almost everything the bro
 
 > [!IMPORTANT]
 > Only **one** instance may run at a time, otherwise two programs fight over the fan. An old instance can be stopped on the "Payloads" page. More in the [LIESMICH](docs/LIESMICH.txt) (German).
+
+> [!WARNING]
+> **ShadowMountPlus and Kraken Mount:** with Kraken Mount switched on in the app, ShadowMountPlus can run alongside it without trouble (details under KrakenMount in the feature list). A Kraken Mount ELF that you send to the console yourself must **not** run next to ShadowMountPlus: it would not work and would start no games. Stop ShadowMountPlus first, or switch Kraken Mount on in the app instead.
 
 ## Requirements
 

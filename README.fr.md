@@ -181,7 +181,10 @@ Une seule application, deux façons de l'utiliser. L'application plein écran fa
 - Convertir en images exFAT, ffpkg et ffpfsc sans PC (les trois mêmes destinations) ; tout est relu et vérifié, avec un fichier `.sha256`, et les exécutables PS5 non signés reçoivent une fausse signature. En plus, un FPKG de débogage (`.pkg`) pour Kraken Mount, écrit par le Dump Forge intégré (quer3q).
 - Paquets LZ4 et zstd, index AMPR, APR-EMU (ampr_emu et AMPR EMU NG), stub PlayGo et modules DLC par jeu ; vérifier, décompresser et réparer des images.
 - PS4 PKG depuis USB : faux PKG PS4 d'un disque USB dans la bibliothèque sans installation (PS4Mount de gasb07 ; désactivé par défaut).
-- KrakenMount : jouer des FPKG, des dossiers de jeu et des images depuis les dossiers `Kraken-Games` sans installation, avec Kraken Mount de quer3q (intégré, désactivé par défaut). Quand ShadowMountPlus ne tourne pas, il joue aussi ses dossiers (`homebrew`, `etaHEN/games`) ; un voyant dans l'onglet indique quel programme les détient.
+- KrakenMount : jouer des FPKG, des dossiers de jeu et des images depuis les dossiers `Kraken-Games` sans installation, avec Kraken Mount de quer3q (intégré, désactivé par défaut). Un voyant dans l'onglet indique quel programme détient quels dossiers. Avec ShadowMountPlus :
+  - **ShadowMountPlus tourne et Kraken Mount est activé dans l'app :** les deux fonctionnent côte à côte. ShadowMountPlus utilise les dossiers de jeu habituels (`homebrew`, `etaHEN/games`), Kraken Mount seulement les jeux des dossiers `Kraken-Games`.
+  - **Kraken Mount activé dans l'app, ShadowMountPlus non chargé :** Kraken Mount lance aussi les jeux de `homebrew` et `etaHEN/games`.
+  - **Kraken Mount envoyé séparément comme payload (non activé dans l'app) :** il ne doit pas tourner à côté de ShadowMountPlus, sinon Kraken Mount ne fonctionne pas et ne lance aucun jeu.
 - Disc : indique quel disque est dans le lecteur (PS2/PS3/PS4/PS5, ID de titre), crée une image des DVD PS2 et des disques PS3 avec CRC-32, MD5 et SHA-1, vérifiée avec Redump si on le souhaite (d'après ps-disc-detect), et copie (dump) sur un disque, comme sauvegarde, les jeux PS5 et PS4 installés depuis un disque.
 - Temps de jeu avec températures, sauvegarde et restauration des données de jeu, trouver, découper et installer des paquets, historique de toutes les tâches.
 
@@ -214,6 +217,9 @@ Une seule application, deux façons de l'utiliser. L'application plein écran fa
 
 > [!IMPORTANT]
 > Une seule **instance** à la fois, sinon deux programmes se disputent le ventilateur. Une ancienne instance s'arrête sur la page « Payloads ». Plus dans le [LIESMICH](docs/LIESMICH.txt) (en allemand).
+
+> [!WARNING]
+> **ShadowMountPlus et Kraken Mount :** avec Kraken Mount activé dans l'app, ShadowMountPlus peut tourner en même temps sans problème (détails sous KrakenMount dans la liste des fonctions). Un ELF de Kraken Mount que vous envoyez vous-même à la console ne doit **pas** tourner à côté de ShadowMountPlus : il ne fonctionnerait pas et ne lancerait aucun jeu. Arrêtez d'abord ShadowMountPlus ou activez plutôt Kraken Mount dans l'app.
 
 ## Prérequis
 
