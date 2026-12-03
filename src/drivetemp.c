@@ -221,7 +221,10 @@ scsi_cmd(int fd, uint32_t path, uint32_t target, uint32_t lun, const uint8_t *cd
   g_ccb.csio.ccb_h.target_id   = target;
   g_ccb.csio.ccb_h.target_lun  = lun;
   g_ccb.csio.ccb_h.flags       = CAM_DIR_IN;
-  g_ccb.csio.ccb_h.timeout     = (uint32_t)g_cmd_ms;
+  /* retry_count 1 lets the system repeat a command that failed, a timed-out one too (a drive that was just attached answers the first one with a
+     unit attention): each of the two tries gets half the limit, so that the command as a whole stays within g_cmd_ms, the time the eject
+     is willing to wait for a reader (audit round 2, 03.12.2026). */
+  g_ccb.csio.ccb_h.timeout     = (uint32_t)(g_cmd_ms / 2 > 400 ? g_cmd_ms / 2 : 400);
   g_ccb.csio.data_ptr          = buf;
   g_ccb.csio.dxfer_len         = buf_len;
   g_ccb.csio.sense_len         = SSD_FULL_SIZE;

@@ -1174,16 +1174,22 @@ std::string GameExtras::job_line(float *fraction) const
         *fraction = 0.0f;
         return str(a.root, "phase").empty() ? "läuft …" : str(a.root, "phase");
     }
-    const std::string err =
-        !str(a.root, "error").empty() ? str(a.root, "error") : str(i.root, "error");
+    // The two jobs keep their last result after the end, whichever game it was for: the window of
+    // another game must not show it (the browser compares the id as well)
+    const bool mine_a = str(a.root, "id") == game_.id;
+    const bool mine_i = str(i.root, "id") == game_.id;
+    const std::string err = mine_a && !str(a.root, "error").empty() ? str(a.root, "error")
+                            : mine_i                                ? str(i.root, "error")
+                                                                    : std::string();
     if (!err.empty())
     {
         // a cancelled job says in the same field what the app cleaned up ("Abgebrochen. · …"):
         // that is no error, as the browser's line shows it too
-        const bool cancelled = str(a.root, "error").empty() && str(i.root, "state") == "cancelled";
+        const bool cancelled =
+            !(mine_a && !str(a.root, "error").empty()) && str(i.root, "state") == "cancelled";
         return cancelled ? err : "Fehler: " + err;
     }
-    if (str(a.root, "state") == "done" && !str(a.root, "warn").empty())
+    if (mine_a && str(a.root, "state") == "done" && !str(a.root, "warn").empty())
         return str(a.root, "warn");
     return {};
 }

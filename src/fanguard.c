@@ -329,6 +329,19 @@ oh_reset(oh_t *o) {
   o->fast_n = o->slow_n = o->fan_lo_s = 0;
 }
 
+/* After a pause of the console (rest mode) or of the guard itself: the counts AND what was announced for them start empty, so that a
+   console that wakes up cooled gets no all-clear for a warning from before the sleep, and one that is still hot gets its warning again
+   (audit round 2, 03.12.2026). The last real reading stays: it is only for the words. */
+static void
+oh_reset_all(oh_t *o) {
+  oh_reset(o);
+  o->warned = o->off = 0;
+  o->warn_s = 0;
+  atomic_store(&g_oh_state, PS5TM_OVERHEAT_IDLE);
+  atomic_store(&g_oh_rule, PS5TM_OVERHEAT_RULE_NONE);
+  atomic_store(&g_oh_left, -1);
+}
+
 static void
 oh_publish(int state, int rule, int left) {
   atomic_store(&g_oh_rule, rule);
@@ -467,7 +480,7 @@ guard_worker(void *arg) {
       last_change = now;
       hot_s = 0;
       last_write = 0;
-      oh_reset(&oh);                   /* the readings from before the sleep say nothing about now */
+      oh_reset_all(&oh);               /* the readings from before the sleep, and what was announced for them, say nothing about now */
     }
     prev = now;
 

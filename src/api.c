@@ -6412,9 +6412,10 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     ps5tm_fan_snapshot(&sn);
     /* The curve the controller runs: the target and profile in force (a game's own rule or the night target, fan.c), not the global ones
        (audit 03.12.2026). The snapshot has them from the last pass; before the first one the global ones stand. */
-    if(sn.effective_target_c >= PS5TM_TARGET_MIN_C && sn.effective_target_c <= PS5TM_TARGET_MAX_C)
+    const int pass_done = sn.effective_target_c >= PS5TM_TARGET_MIN_C && sn.effective_target_c <= PS5TM_TARGET_MAX_C;   /* a snapshot before the first pass is all zero: its profile 0 would read as COMFORT */
+    if(pass_done)
       c.target_temp_c = (unsigned)sn.effective_target_c;
-    if((sn.effective_profile == PS5TM_PROFILE_COMFORT || sn.effective_profile == PS5TM_PROFILE_BALANCED || sn.effective_profile == PS5TM_PROFILE_COOL) &&
+    if(pass_done && (sn.effective_profile == PS5TM_PROFILE_COMFORT || sn.effective_profile == PS5TM_PROFILE_BALANCED || sn.effective_profile == PS5TM_PROFILE_COOL) &&
        sn.effective_profile != (int)c.profile) {
       c.profile = (ps5tm_profile_t)sn.effective_profile;
       ps5tm_config_apply_profile(&c);                 /* the rule's whole profile, as fan.c takes it */

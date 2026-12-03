@@ -1382,7 +1382,7 @@ hooken); die Systembenachrichtigung erscheint zuverlässig über Spielen und Men
 
 Die Weboberfläche ist im Heimnetz offen erreichbar – jedes Gerät im selben Netz kann lesen **und** ändern. Das ist bewusst so:
 Die Konsole steht im eigenen LAN, und eine Kennwortabfrage brachte dort nur eine Hürde. Wer das anders braucht, setzt die
-**Bind-Adresse** (`bind_address`, Kühlung → Expertenansicht → Erweiterte Einstellungen) auf `127.0.0.1`; dann antwortet der Server nur der Konsole selbst. Die neue Adresse gilt sofort; gelingt das nicht, sagt die Oberfläche es und die Einstellung gilt nach dem nächsten Start der App.
+**Bind-Adresse** (`bind_address`, Kühlung → Expertenansicht → Erweiterte Einstellungen) auf `127.0.0.1`; dann antwortet der Server nur der Konsole selbst. Die neue Adresse gilt sofort. Gehört sie der Konsole nicht, lauscht die Weboberfläche auf allen Adressen (Protokollzeile `http_bind_address_unavailable`); lässt sich der Anschluss aus einem anderen Grund nicht binden, sagt die Oberfläche es und die Einstellung gilt nach dem nächsten Start der App.
 
 ShadowMountPlus nimmt ab 1.7beta8 ebenfalls Anfragen aus dem ganzen Heimnetz an (Port 10101, ohne Anmeldung); wer das nicht
 möchte, setzt in dessen `config.ini` `api_bind_address=127.0.0.1` (die App spricht es ohnehin über `127.0.0.1` an).

@@ -348,6 +348,7 @@ ps5tm_dumpforge_start_c(char *msg, size_t n, int (*cancelled)(void)) {
     }
     if(!elf) {
       pthread_mutex_lock(&g_lock); g_started_ms = 0; pthread_mutex_unlock(&g_lock);
+      ps5tm_tile_release(DF_TILE_ID);                    /* no start, no blocker file */
       if(why_in[0]) PS5TM_WARN("dumpforge_unpack", "%s", why_in);
       snprintf(msg, n, "%s", why_in[0] ? why_in : "Die Datei von Dump Forge ließ sich nicht lesen.");
       return -1;
@@ -359,6 +360,7 @@ ps5tm_dumpforge_start_c(char *msg, size_t n, int (*cancelled)(void)) {
     free(elf);
     if(rc != 0) {
       pthread_mutex_lock(&g_lock); g_started_ms = 0; pthread_mutex_unlock(&g_lock);
+      ps5tm_tile_release(DF_TILE_ID);                    /* no start, no blocker file */
       snprintf(msg, n, "%s", why ? why : "Dump Forge ließ sich nicht senden.");
       return -1;
     }

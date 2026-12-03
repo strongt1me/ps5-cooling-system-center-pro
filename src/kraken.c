@@ -1053,6 +1053,7 @@ start_kraken(char *msg, size_t n, int by_person) {
     elf = ps5tm_blob_inflate(ps5tm_kraken, ps5tm_kraken_len, ps5tm_kraken_raw_len, &elf_len);
     if(!elf) {
       pthread_mutex_lock(&g_lock); g_started_ms = 0; pthread_mutex_unlock(&g_lock);
+      ps5tm_tile_release(KR_TILE_ID);                    /* no start, no blocker file */
       snprintf(msg, n, "Kraken Mount ließ sich nicht entpacken (zu wenig Speicher).");
       return 500;
     }
@@ -1064,6 +1065,7 @@ start_kraken(char *msg, size_t n, int by_person) {
       g_started_ms = 0;
       pthread_mutex_unlock(&g_lock);
       free(elf);
+      ps5tm_tile_release(KR_TILE_ID);                    /* no start, no blocker file */
       snprintf(msg, n, "Kraken Mount wurde ausgeschaltet, bevor die App es gesendet hat.");
       return 409;
     }
@@ -1085,6 +1087,7 @@ start_kraken(char *msg, size_t n, int by_person) {
   if(rc != 0) {
     pthread_mutex_lock(&g_lock); g_started_ms = 0; pthread_mutex_unlock(&g_lock);
     if(!by_person) pending_clear();
+    ps5tm_tile_release(KR_TILE_ID);                      /* no start, no blocker file */
     snprintf(msg, n, "%s", why ? why : "Kraken Mount ließ sich nicht senden.");
     return 502;
   }

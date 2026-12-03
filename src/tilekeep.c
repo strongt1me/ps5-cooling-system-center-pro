@@ -22,15 +22,37 @@
 
 #include "ps5tm.h"
 
+/* Where the titles live; the host test (test/tilekeep) puts it into a folder of its own. */
+#ifndef PS5TM_TILE_BASE
+#define PS5TM_TILE_BASE "/user/app"
+#endif
+
 #define TILE_ID_KRAKEN "KRKN00001"
 #define TILE_ID_DUMPFORGE "PDFG00001"
+
+/* One due time per tile and at most one waiting thread for it: a second start of the program within the first one's wait moves the due
+   time (the thread of the first start must not take away the file the second start put there, audit round 2, 03.12.2026). */
+#define RELEASE_SLOTS 4
+static pthread_mutex_t g_release_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { char id[16]; uint64_t due_ms; int active; } g_release[RELEASE_SLOTS];
+
+/* A start is under way for this tile: a wait that is still running for an earlier start of it must not take the file away now (the new start
+   relies on it until its own release_later sets the real time). Before the file is made. */
+static void
+hold_release(const char *tile_id) {
+  pthread_mutex_lock(&g_release_mu);
+  for(int i = 0; i < RELEASE_SLOTS; i++)
+    if(g_release[i].active && !strcmp(g_release[i].id, tile_id)) g_release[i].due_ms = ps5tm_mono_ms() + 10 * 60 * 1000ull;
+  pthread_mutex_unlock(&g_release_mu);
+}
 
 void
 ps5tm_tile_keep_away(const char *tile_id, const char *name) {
   char path[64], param[96];
-  snprintf(path, sizeof path, "/user/app/%s", tile_id);
+  snprintf(path, sizeof path, PS5TM_TILE_BASE "/%s", tile_id);
   snprintf(param, sizeof param, "%s/sce_sys/param.json", path);
   struct stat st;
+  hold_release(tile_id);
   int present = lstat(path, &st) == 0;
   /* a tile that exists is the person's to keep: nothing is uninstalled, no file is put beside it */
   if(present && S_ISDIR(st.st_mode) && stat(param, &st) == 0) return;
@@ -48,42 +70,65 @@ ps5tm_tile_keep_away(const char *tile_id, const char *name) {
 void
 ps5tm_tile_release(const char *tile_id) {
   char path[64];
-  snprintf(path, sizeof path, "/user/app/%s", tile_id);
+  snprintf(path, sizeof path, PS5TM_TILE_BASE "/%s", tile_id);
   struct stat st;
   if(lstat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 0 && unlink(path) == 0)
     PS5TM_INFO("tile_release", "Die Sperrdatei für die Kachel %s ist entfernt: das Programm darf seine Kachel wieder anlegen.", tile_id);
 }
 
-typedef struct { char id[16]; unsigned delay_s; } release_arg_t;
-
 static void *
 release_worker(void *p) {
-  release_arg_t a = *(release_arg_t *)p;
-  free(p);
-  for(unsigned i = 0; i < a.delay_s; i++) sleep(1);
-  ps5tm_tile_release(a.id);
-  return NULL;
+  const int idx = (int)(intptr_t)p;
+  for(;;) {
+    pthread_mutex_lock(&g_release_mu);
+    if(ps5tm_mono_ms() >= g_release[idx].due_ms) {
+      /* the file goes under the lock: a start (hold_release) either came before, and moved the time, or comes after the file is gone */
+      ps5tm_tile_release(g_release[idx].id);
+      g_release[idx].active = 0;
+      pthread_mutex_unlock(&g_release_mu);
+      return NULL;
+    }
+    pthread_mutex_unlock(&g_release_mu);
+    sleep(1);
+  }
 }
 
-/* After the program has had the time to start (it makes its tile at the start, or leaves it): its own detached thread. */
+/* After the program has had the time to start (it makes its tile at the start, or leaves it): a detached thread of its own. */
 void
 ps5tm_tile_release_later(const char *tile_id, unsigned delay_s) {
-  release_arg_t *a = calloc(1, sizeof *a);
-  if(!a) return;
-  snprintf(a->id, sizeof a->id, "%s", tile_id);
-  a->delay_s = delay_s;
-  pthread_t th;
-  pthread_attr_t at;
-  pthread_attr_init(&at);
-  pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-  pthread_attr_setstacksize(&at, 64 * 1024);
-  if(pthread_create(&th, &at, release_worker, a) != 0) free(a);
-  pthread_attr_destroy(&at);
+  pthread_mutex_lock(&g_release_mu);
+  int idx = -1;
+  for(int i = 0; i < RELEASE_SLOTS; i++)
+    if(g_release[i].id[0] && !strcmp(g_release[i].id, tile_id)) { idx = i; break; }
+  if(idx < 0)
+    for(int i = 0; i < RELEASE_SLOTS; i++)
+      if(!g_release[i].active) { idx = i; break; }
+  if(idx < 0) { pthread_mutex_unlock(&g_release_mu); return; }
+  snprintf(g_release[idx].id, sizeof g_release[idx].id, "%s", tile_id);
+  g_release[idx].due_ms = ps5tm_mono_ms() + (uint64_t)delay_s * 1000;
+  if(!g_release[idx].active) {
+    g_release[idx].active = 1;
+    pthread_t th;
+    pthread_attr_t at;
+    pthread_attr_init(&at);
+    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&at, 64 * 1024);
+    if(pthread_create(&th, &at, release_worker, (void *)(intptr_t)idx) != 0) g_release[idx].active = 0;
+    pthread_attr_destroy(&at);
+  }
+  pthread_mutex_unlock(&g_release_mu);
 }
 
-/* At the start of the app: what an earlier run (or an older version of the app, which left the file for good) left behind. */
+/* At the start of the app: what an earlier run (or an older version of the app, which left the file for good) left behind. Once only: the
+   start of the web server may run again within the wait of a start (main.c), and the file of that start must stay until its time is up. */
 void
 ps5tm_tile_release_stale(void) {
+  static int done;
+  pthread_mutex_lock(&g_release_mu);
+  const int again = done;
+  done = 1;
+  pthread_mutex_unlock(&g_release_mu);
+  if(again) return;
   ps5tm_tile_release(TILE_ID_KRAKEN);
   ps5tm_tile_release(TILE_ID_DUMPFORGE);
 }
