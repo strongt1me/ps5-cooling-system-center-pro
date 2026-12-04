@@ -283,8 +283,6 @@ class FilesPage final : public Page
         // the clipboard after "Hier einfügen" (audit 30.11.2026 abends, as the browser): a copy is
         // forgotten once its job has started, what was cut once the move is done; a refused paste
         // keeps it, to paste again elsewhere
-        if (paste_wait_ == 1 && clock_ - paste_clock_ > 20.0f)
-            paste_wait_ = 0; // no job came: the console refused the paste, the clipboard stays
         if (paste_wait_ != 0 && job_.dest == paste_dest_ &&
             job_.kind == (clip_move_ ? "move" : "copy"))
         {
@@ -308,6 +306,15 @@ class FilesPage final : public Page
                 paste_wait_ = 0;
             }
         }
+        // No job came: the console refused the paste, the clipboard stays. The job is looked at
+        // first and the time runs from the last thing that can delay it - the console counts the
+        // tree before it answers, and a question about names waits for the user: with the 20 s
+        // from the paste, a move answered later ran to its end while the clipboard still said
+        // "Ausgeschnitten" (audit 04.12.2026).
+        if (paste_wait_ == 1 && (conflict_ask_ || conflict_menu_))
+            paste_deadline_ = clock_ + kPasteWait;
+        if (paste_wait_ == 1 && clock_ > paste_deadline_)
+            paste_wait_ = 0;
         if (data.fs_conflict.seq != conflict_seq_)
         {
             conflict_seq_ = data.fs_conflict.seq;
@@ -470,6 +477,7 @@ class FilesPage final : public Page
             if (conflict_menu_ && !menu_.is_open())
             {
                 conflict_menu_ = false;
+                paste_wait_ = 0; // no job will come, the clipboard stays
                 source().files_conflict({});
             }
             return;
@@ -1487,6 +1495,7 @@ class FilesPage final : public Page
             paste_wait_ = 1;
             paste_dest_ = folder_.path;
             paste_clock_ = clock_;
+            paste_deadline_ = clock_ + kPasteWait;
             paste_base_ago_ = job_.finished_ago_s; // no job runs now (the item is grey then): this
                                                    // is the last end, or -1
             break;
@@ -1537,6 +1546,10 @@ class FilesPage final : public Page
         case kConflictSkip:
         case kConflictCancel:
             conflict_menu_ = false;
+            if (tag == kConflictCancel)
+                paste_wait_ = 0; // given up: no job will come, the clipboard stays
+            else if (paste_wait_ == 1)
+                paste_deadline_ = clock_ + kPasteWait; // the job starts only now
             source().files_conflict(tag == kConflictReplace ? "replace"
                                     : tag == kConflictKeep  ? "keep"
                                     : tag == kConflictSkip  ? "skip"
@@ -2595,7 +2608,11 @@ class FilesPage final : public Page
     int paste_wait_ = 0; // after "Hier einfügen": 1 until its job is seen, 2 while the move runs
     std::string paste_dest_;   // where it was pasted
     float paste_clock_ = 0.0f; // clock_ at the paste
-    int paste_base_ago_ = -1;  // finished_ago_s of the last job at the paste (-1: none)
+    // how long a paste waits for its job: the console counts the tree inside the request (the
+    // app's own limit there is 120 s)
+    static constexpr float kPasteWait = 150.0f;
+    float paste_deadline_ = 0.0f; // clock_ after which a paste without a job is given up
+    int paste_base_ago_ = -1;     // finished_ago_s of the last job at the paste (-1: none)
     std::string clip_from_;
     std::vector<std::string> clip_paths_;
     std::string came_from_;            // the folder just left with O, until its row has the focus

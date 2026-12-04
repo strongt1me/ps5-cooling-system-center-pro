@@ -719,6 +719,7 @@ ps5tm_pkglive_receive(int fd, const char *query, const char *prefix, size_t pref
   char *end = NULL;
   unsigned long n = nstr[0] ? strtoul(nstr, &end, 10) : 0;
   if(!nstr[0] || (end && *end) || n > 0x7FFFFFFFul || total == 0 || total > LV_SEG) {
+    ps5tm_http_drain(fd, prefix_len, total);                    /* as the other refusals: else the sender gets a reset instead of the answer (review 04.12.2026) */
     ps5tm_http_send_error(fd, 400, "bad_piece", "Das Stück ist falsch angegeben.");
     return;
   }

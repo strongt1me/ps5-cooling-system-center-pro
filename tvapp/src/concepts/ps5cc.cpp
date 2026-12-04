@@ -288,6 +288,20 @@ const char *history_kind(const std::string &kind)
         return "Löschen";
     if (kind == "install")
         return "Installieren";
+    // The kinds the app writes besides those (the browser's HV_KIND names them all): a dump and a
+    // disc image stood there as "Auftrag" (review 04.12.2026).
+    if (kind == "dump")
+        return "Dumpen";
+    if (kind == "disc")
+        return "Disc-Abbild";
+    if (kind == "split")
+        return "Paket teilen";
+    if (kind.rfind("files_", 0) == 0)
+        return "Dateimanager";
+    if (kind.rfind("saves_", 0) == 0)
+        return "Spielstände";
+    if (kind.rfind("img_", 0) == 0)
+        return "Abbild";
     return "Auftrag";
 }
 
@@ -709,16 +723,22 @@ class Ps5cc final : public app::Concept
             show_notice(notice, feedback);
         // The console app launches the game once this app has gone (it is a title of its own and
         // would count as the running game); a moment for the toast first.
+        if (switch_total_ > 0.0f)
+            switch_total_ -= dt;
         if (switch_wait_ > 0.0f)
         {
             switch_wait_ -= dt;
-            if (data_.status.valid && data_.status.game_id != running_id_)
+            if (switch_retry_in_ > 0.0f)
+                switch_retry_in_ -= dt;
+            if (data_.status.valid && data_.status.game_id != running_id_ &&
+                switch_retry_in_ <= 0.0f)
             {
                 switch_wait_ = 0.0f;
                 src.launch(switch_target_);
             }
             else if (switch_wait_ <= 0.0f)
             {
+                switch_total_ = 0.0f;
                 toasts_.push(ui::StatusKind::danger, "Das laufende Spiel ist nicht beendet",
                              "Bitte über die PS-Taste schließen und dann noch einmal starten.");
             }
@@ -2199,7 +2219,26 @@ class Ps5cc final : public app::Concept
             none.disabled = true;
             items.push_back(none);
         }
-        const int focus = ps5cc::refocus(games_, items);
+        // The focus follows the game, not its name: two entries can carry the same title (the PS4
+        // and the PS5 version, an original and its copy), and the rows have no tag to tell them
+        // apart - the first of them won, and X started the other game (audit 04.12.2026). Of
+        // several rows with the same id the one nearest to the old place.
+        int focus = -1;
+        const int keep = games_.focus();
+        if (keep >= 0 && keep < static_cast<int>(row_game_ids_.size()) &&
+            !row_game_ids_[static_cast<std::size_t>(keep)].empty())
+        {
+            const std::string &was = row_game_ids_[static_cast<std::size_t>(keep)];
+            for (std::size_t i = 0; i < data_.games.size(); ++i)
+                if (data_.games[i].id == was &&
+                    (focus < 0 || std::abs(static_cast<int>(i) - keep) < std::abs(focus - keep)))
+                    focus = static_cast<int>(i);
+        }
+        if (focus < 0)
+            focus = ps5cc::refocus(games_, items);
+        row_game_ids_.clear();
+        for (const ps5cc::Game &g : data_.games)
+            row_game_ids_.push_back(g.id);
         games_.set_items(items);
         games_.set_focus(focus);
         shown_games_ = games_key();
@@ -2885,9 +2924,22 @@ class Ps5cc final : public app::Concept
             // A start the user asked for while another game runs: that one is closed and the new
             // one started, without a question (user, 27.10.2026). The start follows once the status
             // no longer names the closed game.
+            // The same answer again while this switch is under way: the game being closed is
+            // still there, but the status did not name it (it runs behind this app), so the
+            // start went out at once. It is tried again a little later, without closing and
+            // announcing a second time (audit 04.12.2026).
+            if (switch_total_ > 0.0f && n.target_id == switch_target_ &&
+                n.running_id == running_id_)
+            {
+                switch_wait_ = switch_total_;
+                switch_retry_in_ = 2.0f;
+                return;
+            }
             running_id_ = n.running_id;
             switch_target_ = n.target_id;
             switch_wait_ = kSwitchWaitSeconds;
+            switch_total_ = kSwitchWaitSeconds;
+            switch_retry_in_ = 0.0f;
             ps5cc::source().close_game(n.running_id);
             toasts_.push(ui::StatusKind::info, "Spiel wird gewechselt",
                          "„" + n.running_name + "“ wird beendet, danach startet „" + n.target_name +
@@ -3446,7 +3498,8 @@ class Ps5cc final : public app::Concept
     ui::DetailList details_;
     std::string details_key_; // what details_ shows, to skip refilling it unchanged
     ui::Sheet sheet_;
-    std::string shown_games_ = "\x01"; // games_key() of what the rows show
+    std::string shown_games_ = "\x01";      // games_key() of what the rows show
+    std::vector<std::string> row_game_ids_; // the title id behind each row of games_, for the focus
 
     std::array<ui::ProgressBar, static_cast<std::size_t>(JobKind::count)> bars_;
     ui::ListView history_;
@@ -3459,6 +3512,8 @@ class Ps5cc final : public app::Concept
     ui::Menu language_menu_;    // Options → Sprache / Language
     std::string switch_target_; // game to start once running_id_ has closed
     float switch_wait_ = 0.0f;  // seconds left to wait for that
+    float switch_total_ = 0.0f; // seconds left of the whole switch (it outlasts the start request)
+    float switch_retry_in_ = 0.0f; // the start is not asked again before this has run out
     std::string running_id_;
     float leave_in_ = 0.0f; // seconds until the app ends itself for a booked launch
     ui::Dialog link_dialog_;

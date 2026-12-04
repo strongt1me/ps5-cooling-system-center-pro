@@ -37,6 +37,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/time.h>
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
@@ -406,10 +407,46 @@ space_free(const char *dir, uint64_t *avail) {
   return 0;
 }
 
+/* A FAT32 drive ("msdosfs" is the kernel's name for it) takes no file of 4 GiB or more (gamecopy.c's FAT32_MAX_FILE). The upload asks this
+   before it reads a byte: the write itself fails only at 4 GiB, with most of the file still on its way, and the page then saw a broken connection
+   instead of the reason (04.12.2026). One statfs of the folder the free room is asked of right after, nothing new for the drive. */
+#define FM_FAT32_MAX     0xFFFFFFFFull
+#ifdef FM_TEST_FSTYPE
+const char *FM_TEST_FSTYPE(const char *dir);      /* host test only: the file system the folder is said to lie on */
+#endif
+static int
+fat32_too_big(const char *dir, uint64_t total) {
+  if(total <= FM_FAT32_MAX) return 0;
+#ifdef FM_TEST_FSTYPE
+  return !strcmp(FM_TEST_FSTYPE(dir), "msdosfs");
+#elif !defined(PS5TM_HOST_TEST)
+  char real[FM_PATH + 64];
+  struct statfs sf;
+  return real_path(dir, real, sizeof(real)) == 0 && statfs(real, &sf) == 0 && !strcmp(sf.f_fstypename, "msdosfs");
+#else
+  (void)dir;
+  return 0;
+#endif
+}
+#define FM_FAT32_WORDS   "Die Datei ist zu groß für dieses Laufwerk (FAT32 nimmt höchstens 4 GB je Datei; exFAT kann mehr)."
+#define FM_DIR_WORDS     "Im Ziel ist das ein Ordner und lässt sich nicht durch eine Datei ersetzen."
+
+/* A name that is taken, for the upload and the question before it: 409 "exists", and whether a folder has the name. The page then does not
+   offer "replace" for it (04.12.2026: it did, and the console refused only after the whole file had come). */
+static cJSON *
+taken_obj(int is_dir) {
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddBoolToObject(o, "ok", 0);
+  cJSON_AddStringToObject(o, "code", "exists");
+  cJSON_AddStringToObject(o, "message", is_dir ? "Einen Ordner dieses Namens gibt es hier schon." : "Eine Datei dieses Namens gibt es hier schon.");
+  cJSON_AddBoolToObject(o, "is_dir", is_dir);
+  return o;
+}
+
 /* The words for a failed write, with the case people meet: a file over 4 GB on a FAT32 stick. */
 static const char *
 io_words(int e) {
-  if(e == EFBIG) return "Die Datei ist zu groß für dieses Laufwerk (FAT32 nimmt höchstens 4 GB je Datei; exFAT kann mehr).";
+  if(e == EFBIG) return FM_FAT32_WORDS;
   if(e == ENOSPC) return "Auf dem Laufwerk ist kein Platz mehr.";
   if(e == EROFS) return "Das Laufwerk ist schreibgeschützt.";
   if(e == E2BIG) return "Zu viele Dateien für einen Vorgang (höchstens eine Million).";
@@ -516,7 +553,7 @@ places_json(void) {
 #include "fm_title.inc"                          /* the games of entries named after a title ID (25.11.2026) */
 
 typedef struct {
-  char     name[FM_NAME];
+  char     name[FM_NAME + 8];     /* a name of 255 bytes fits: name_for_json stops four bytes before the end (review 04.12.2026, it cut 253 to 255) */
   char     bad;                           /* the name is no UTF-8: shown cleaned, not offered for changing */
   char     type;                          /* 'd', 'f', 'l', 'o' */
   uint64_t size;
@@ -587,7 +624,7 @@ handle_list(int fd, const ps5tm_request_t *req) {
   cJSON_AddNumberToObject(o, "total", total);
   cJSON_AddBoolToObject(o, "truncated", total > n);
   cJSON *arr = cJSON_AddArrayToObject(o, "entries");
-  char vp[FM_PATH + FM_NAME];
+  char vp[FM_PATH + FM_NAME + 8];
   for(unsigned i = 0; i < n; i++) {
     cJSON *x = cJSON_CreateObject();
     cJSON_AddStringToObject(x, "name", v[i].name);
@@ -843,74 +880,162 @@ read_some(int fd, char *buf, size_t n) {
 
 static int keep_both_name(const char *dest, const char *base, int is_dir, char *t, size_t tn, char *rt, size_t rn);
 
-static void
-receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len, size_t total, up_reply_t *rep) {
-  char dir[FM_PATH], name[FM_NAME * 3], t[FM_PATH], real[FM_PATH + 64], tmp[FM_PATH + 96];
-  if(query_value(query, "path", dir, sizeof(dir)) != 0 || query_value(query, "name", name, sizeof(name)) != 0 ||
-     !path_plain(dir) || !name_ok(name) || join(dir, name, t, sizeof(t)) != 0 || real_path(t, real, sizeof(real)) != 0) {
-    ps5tm_http_drain(fd, prefix_len, total);
-    up_err(rep, 400, "bad_name", "Ungültiger Ordner oder Dateiname.");
-    return;
-  }
-  /* What to do about a name already taken: "" asks, or "replace", "keep", "skip" (below). Anything else is refused, not taken as "ask"
-     (audit 30.11.2026). */
-  char conflict[16] = "";
-  int has_conflict = 0;                                     /* the parameter itself, not "xconflict=" (review 30.11.2026) */
+/* An upload's folder, name and choice for a taken name, out of its query. */
+typedef struct { char dir[FM_PATH], name[FM_NAME * 3], conflict[16], t[FM_PATH], real[FM_PATH + 64]; } up_ask_t;
+
+static int
+query_has(const char *query, const char *key) {            /* the parameter itself, not "xkey=" (review 30.11.2026) */
+  const size_t kl = strlen(key);
   for(const char *q = query; q && *q; q = strchr(q, '&') ? strchr(q, '&') + 1 : NULL)
-    if(!strncmp(q, "conflict=", 9)) has_conflict = 1;
-  if(query_value(query, "conflict", conflict, sizeof(conflict)) != 0 && has_conflict)
-    snprintf(conflict, sizeof(conflict), "?");                 /* there, but broken or too long */
-  if(conflict[0] && strcmp(conflict, "replace") && strcmp(conflict, "keep") && strcmp(conflict, "skip")) {
-    ps5tm_http_drain(fd, prefix_len, total);
+    if(!strncmp(q, key, kl) && q[kl] == '=') return 1;
+  return 0;
+}
+
+/* The first questions of an upload, one piece of code for the upload and for the page's question before it (upload/ready), in one order: folder and
+   name, then the choice for a taken name. They were two copies (review 04.12.2026): a name too long or badly coded, and one with a backslash or a
+   control character for an NTFS drive, was "ok" for the question and "bad_name" for the upload. 0, or -1 with the answer in rep. */
+static int
+upload_names(const char *query, up_ask_t *a, up_reply_t *rep) {
+  memset(a, 0, sizeof(*a));
+  if(query_value(query, "path", a->dir, sizeof(a->dir)) != 0 || query_value(query, "name", a->name, sizeof(a->name)) != 0 ||
+     !path_plain(a->dir) || !name_ok(a->name) || join(a->dir, a->name, a->t, sizeof(a->t)) != 0 || real_path(a->t, a->real, sizeof(a->real)) != 0) {
+    up_err(rep, 400, "bad_name", "Ungültiger Ordner oder Dateiname.");
+    return -1;
+  }
+  /* What to do about a name already taken: "" asks, or "replace", "keep", "skip". Anything else is refused, not taken as "ask"
+     (audit 30.11.2026). */
+  if(query_value(query, "conflict", a->conflict, sizeof(a->conflict)) != 0 && query_has(query, "conflict"))
+    snprintf(a->conflict, sizeof(a->conflict), "?");           /* there, but broken or too long */
+  if(a->conflict[0] && strcmp(a->conflict, "replace") && strcmp(a->conflict, "keep") && strcmp(a->conflict, "skip")) {
     up_err(rep, 400, "bad_conflict", "Unbekannte Wahl für einen Namen, den es schon gibt.");
-    return;
+    return -1;
   }
-  if(ps5tm_ntfs_path(dir)) {
-    fmn_receive_upload(fd, dir, name, conflict, prefix, prefix_len, total, rep);
-    return;
-  }
-  if(!dir_writable(dir) || !writable(t)) {
-    ps5tm_http_drain(fd, prefix_len, total);
+  return 0;
+}
+
+/* What an upload onto the console's own file systems is asked before a byte of its body is read (for an NTFS drive fmn_upload_check asks it), for
+   the upload and for upload/ready alike. A name already taken is answered as copy/move answer it: "" asks (409 "exists"), "replace" writes over the
+   existing file once the whole upload is in, "keep" saves it under a free "name (2)", "skip" leaves the target untouched and reports success without
+   writing anything. 0 = it would be taken; 1 = the name is there and "skip" was chosen (the answer in rep, nothing to send); -1 = refused (in rep). */
+static int
+upload_room(const up_ask_t *a, uint64_t total, up_reply_t *rep) {
+  if(!dir_writable(a->dir) || !writable(a->t)) {
     up_err(rep, 403, "read_only", "Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).");
-    return;
+    return -1;
   }
-  /* What to do about a name already taken, as copy/move answer it: "" asks (409, refused for now), "replace" writes
-     over the existing file once the whole upload is in, "keep" saves it under a free "name (2)", "skip" leaves the
-     target untouched and reports success without writing anything. */
   struct stat st;
-  int exists = lstat(real, &st) == 0;
-  if(exists && !strcmp(conflict, "skip")) {
-    ps5tm_http_drain(fd, prefix_len, total);
+  const int exists = lstat(a->real, &st) == 0;
+  if(exists && !strcmp(a->conflict, "skip")) {
     cJSON *o = cJSON_CreateObject();
     cJSON_AddBoolToObject(o, "ok", 1);
     cJSON_AddBoolToObject(o, "skipped", 1);
-    cJSON_AddStringToObject(o, "path", t);
+    cJSON_AddStringToObject(o, "path", a->t);
     rep->status = 200;
     rep->obj = o;
-    return;
+    return 1;
   }
-  if(exists && conflict[0] == 0) {
-    ps5tm_http_drain(fd, prefix_len, total);
-    up_err(rep, 409, "exists", "Eine Datei dieses Namens gibt es hier schon.");
-    return;
+  if(exists && a->conflict[0] == 0) {
+    rep->status = 409;
+    rep->obj = taken_obj(S_ISDIR(st.st_mode));
+    return -1;
   }
-  uint64_t fr = 0;
-  if(space_free(dir, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < (uint64_t)total)) {
-    ps5tm_http_drain(fd, prefix_len, total);
-    up_err(rep, 409, "no_space", "Auf dem Laufwerk ist dafür nicht genug Platz.");
-    return;
+  /* a folder is not replaced by a file: said now, not after the whole file has come (again at the end, for a folder that appears meanwhile) */
+  if(exists && S_ISDIR(st.st_mode) && !strcmp(a->conflict, "replace")) {
+    up_err(rep, 409, "refused", FM_DIR_WORDS);
+    return -1;
   }
-  snprintf(tmp, sizeof(tmp), "%s" UPLOAD_EXT, real);
-  int out = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0777);          /* 0777 like a game file (lz4pack.h), as FTP does */
-  if(out < 0 && errno == EEXIST) {
-    /* A leftover of a crashed or killed upload (audit 11.11.2026, F-14). Only one upload runs at a time (g_upload_lock is
-       held here), so a plain file of this name is not under way any more; a link or folder of that name is left alone. */
-    struct stat ls;
-    if(lstat(tmp, &ls) == 0 && S_ISREG(ls.st_mode) && unlink(tmp) == 0) {
-      PS5TM_INFO("files_upload_leftover", "Dateien: eine übrig gebliebene Teil-Datei vom Hochladen entfernt: %.150s", tmp);
-      out = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0777);
+  if(exists && !strcmp(a->conflict, "keep")) {              /* no free "name (2)" to "name (999)": said now, too */
+    char t2[FM_PATH], rt2[FM_PATH + 64];
+    if(keep_both_name(a->dir, a->name, 0, t2, sizeof(t2), rt2, sizeof(rt2)) != 0) {
+      up_err(rep, 500, "name_failed", "Für diese Datei ließ sich im Ziel kein freier Name finden.");
+      return -1;
     }
   }
+  if(fat32_too_big(a->dir, total)) {
+    up_err(rep, 409, "too_big", FM_FAT32_WORDS);
+    return -1;
+  }
+  uint64_t fr = 0;
+  if(space_free(a->dir, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < total)) {
+    up_err(rep, 409, "no_space", "Auf dem Laufwerk ist dafür nicht genug Platz.");
+    return -1;
+  }
+  return 0;
+}
+
+/* The last upload that ended with a write error or as too slow, while part of its body was still on the way: the console answers and closes with the
+   rest unread, and the page then often sees only a broken connection. It asks upload/ready with broke=1 after that, and gets this reason once, instead
+   of "ok" (it sent the whole file a second time and ended with "Die Verbindung brach ab"; review 04.12.2026). Kept for a minute, for this folder, name
+   and size only; guarded by g_lock. */
+static struct { int set; char dir[FM_PATH], name[FM_NAME]; uint64_t size, at_ms; int status; char code[24], msg[500]; } g_up_failed;
+
+static void
+up_failed_note(const char *dir, const char *name, uint64_t size, const up_reply_t *rep) {
+  pthread_mutex_lock(&g_lock);
+  g_up_failed.set = 1;
+  snprintf(g_up_failed.dir, sizeof(g_up_failed.dir), "%s", dir);
+  snprintf(g_up_failed.name, sizeof(g_up_failed.name), "%s", name);
+  g_up_failed.size = size;
+  g_up_failed.at_ms = ps5tm_mono_ms();
+  g_up_failed.status = rep->status;
+  snprintf(g_up_failed.code, sizeof(g_up_failed.code), "%s", rep->code);
+  snprintf(g_up_failed.msg, sizeof(g_up_failed.msg), "%s", rep->msg);
+  pthread_mutex_unlock(&g_lock);
+}
+
+static int
+up_failed_take(const char *dir, const char *name, uint64_t size, up_reply_t *rep) {
+  int hit = 0;
+  pthread_mutex_lock(&g_lock);
+  if(g_up_failed.set && ps5tm_mono_ms() - g_up_failed.at_ms > 60000) g_up_failed.set = 0;
+  if(g_up_failed.set && g_up_failed.size == size && !strcmp(g_up_failed.dir, dir) && !strcmp(g_up_failed.name, name)) {
+    up_err(rep, g_up_failed.status, g_up_failed.code, g_up_failed.msg);
+    g_up_failed.set = 0;
+    hit = 1;
+  }
+  pthread_mutex_unlock(&g_lock);
+  return hit;
+}
+
+/* The part file an upload is written to: `<name>.ps5cc-hochladen` beside the target, and for a name too long for that ending (240 bytes and more
+   failed with "name too long", though the name itself fits; review 04.12.2026) `.ps5cc-hochladen-1` in the same folder. A leftover of a crashed or
+   killed upload under such a name (audit 11.11.2026, F-14) goes first: only one upload runs at a time (g_upload_lock is held here), so a plain file
+   of this name is not under way any more; a link or folder of that name is left alone. The descriptor, or -1 and errno. */
+static int
+upload_part_open(const char *real, char *tmp, size_t tn) {
+  for(int k = 0; k < 2; k++) {
+    int n;
+    if(k == 0) n = snprintf(tmp, tn, "%s" UPLOAD_EXT, real);
+    else {
+      const char *sl = strrchr(real, '/');
+      n = snprintf(tmp, tn, "%.*s/" UPLOAD_EXT "-1", sl ? (int)(sl - real) : 0, real);
+    }
+    if(n < 0 || (size_t)n >= tn) { errno = ENAMETOOLONG; continue; }
+    int out = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0777);          /* 0777 like a game file (lz4pack.h), as FTP does */
+    if(out < 0 && errno == EEXIST) {
+      struct stat ls;
+      if(lstat(tmp, &ls) == 0 && S_ISREG(ls.st_mode) && unlink(tmp) == 0) {
+        PS5TM_INFO("files_upload_leftover", "Dateien: eine übrig gebliebene Teil-Datei vom Hochladen entfernt: %.150s", tmp);
+        out = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0777);
+      } else errno = EEXIST;
+    }
+    if(out >= 0 || errno != ENAMETOOLONG) return out;
+  }
+  return -1;
+}
+
+static void
+receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len, size_t total, up_reply_t *rep) {
+  up_ask_t a;
+  char tmp[FM_PATH + 96];
+  if(upload_names(query, &a, rep) != 0) { ps5tm_http_drain(fd, prefix_len, total); return; }
+  if(ps5tm_ntfs_path(a.dir)) {
+    fmn_receive_upload(fd, a.dir, a.name, a.conflict, prefix, prefix_len, total, rep);
+    return;
+  }
+  /* every refusal reads the body off first (budgeted, ps5tm_http_drain): else the answer is lost in a reset */
+  if(upload_room(&a, (uint64_t)total, rep) != 0) { ps5tm_http_drain(fd, prefix_len, total); return; }
+  int out = upload_part_open(a.real, tmp, sizeof(tmp));
   if(out < 0) {
     char msg[500];
     snprintf(msg, sizeof(msg), "Die Datei ließ sich nicht anlegen: %s", io_words(errno));
@@ -957,30 +1082,31 @@ receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len,
     if(werr) snprintf(msg, sizeof(msg), "Schreiben ging nicht: %s", io_words(werr));
     else if(too_slow) snprintf(msg, sizeof(msg), "Die Übertragung war zu langsam und wurde nach %zu von %zu Bytes beendet. Nichts wurde gespeichert.", got, total);
     else snprintf(msg, sizeof(msg), "Die Übertragung brach nach %zu von %zu Bytes ab; nichts wurde gespeichert.", got, total);
-    PS5TM_WARN("files_upload_failed", "Dateien: Hochladen von %.120s gescheitert: %.200s", t, msg);
+    PS5TM_WARN("files_upload_failed", "Dateien: Hochladen von %.120s gescheitert: %.200s", a.t, msg);
     up_err(rep, werr ? 500 : 400, "upload_incomplete", msg);
+    if((werr || too_slow) && got < total) up_failed_note(a.dir, a.name, (uint64_t)total, rep);   /* the answer may not reach the page */
     return;
   }
   /* The name may have been taken (or taken again) while the bytes came. "replace" and "keep" were asked for
      up front, so they apply to whatever is there now, not only to what was there at the start. */
   struct stat lst;
-  int late_exists = lstat(real, &lst) == 0;
-  if(late_exists && !strcmp(conflict, "replace")) {
+  int late_exists = lstat(a.real, &lst) == 0;
+  if(late_exists && !strcmp(a.conflict, "replace")) {
     if(S_ISDIR(lst.st_mode)) {
       unlink(tmp);
-      up_err(rep, 409, "refused", "Im Ziel ist das ein Ordner und lässt sich nicht durch eine Datei ersetzen.");
+      up_err(rep, 409, "refused", FM_DIR_WORDS);
       return;
     }
-    if(rename(tmp, real) != 0) {
+    if(rename(tmp, a.real) != 0) {
       unlink(tmp);
       char msg[300];
       snprintf(msg, sizeof(msg), "Ersetzen ging nicht: %s", io_words(errno));
       up_err(rep, 500, "rename_failed", msg);
       return;
     }
-  } else if(late_exists && !strcmp(conflict, "keep")) {
+  } else if(late_exists && !strcmp(a.conflict, "keep")) {
     char t2[FM_PATH], rt2[FM_PATH + 64];
-    if(keep_both_name(dir, name, 0, t2, sizeof(t2), rt2, sizeof(rt2)) != 0) {
+    if(keep_both_name(a.dir, a.name, 0, t2, sizeof(t2), rt2, sizeof(rt2)) != 0) {
       unlink(tmp);
       up_err(rep, 500, "name_failed", "Für diese Datei ließ sich im Ziel kein freier Name finden.");
       return;
@@ -992,22 +1118,22 @@ receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len,
       up_err(rep, 500, "rename_failed", msg);
       return;
     }
-    snprintf(t, sizeof(t), "%s", t2);
+    snprintf(a.t, sizeof(a.t), "%s", t2);
   } else if(late_exists) {
     unlink(tmp);
     up_err(rep, 409, "exists", "Eine Datei dieses Namens ist inzwischen entstanden; nichts wurde überschrieben.");
     return;
-  } else if(rename(tmp, real) != 0) {
+  } else if(rename(tmp, a.real) != 0) {
     unlink(tmp);
     char msg[300];
     snprintf(msg, sizeof(msg), "Speichern ging nicht: %s", io_words(errno));
     up_err(rep, 500, "rename_failed", msg);
     return;
   }
-  PS5TM_INFO("files_upload", "Dateien: hochgeladen: %.140s (%zu KB).", t, total / 1024);
+  PS5TM_INFO("files_upload", "Dateien: hochgeladen: %.140s (%zu KB).", a.t, total / 1024);
   cJSON *o = cJSON_CreateObject();
   cJSON_AddBoolToObject(o, "ok", 1);
-  cJSON_AddStringToObject(o, "path", t);
+  cJSON_AddStringToObject(o, "path", a.t);
   cJSON_AddNumberToObject(o, "bytes", (double)total);
   rep->status = 200;
   rep->obj = o;
@@ -1031,7 +1157,8 @@ up_send(int fd, up_reply_t *r) {
 static int other_job_active(char *err, size_t n);
 
 /* GET /api/v1/files/upload/ready?path=&name=&size=&conflict=: whether the upload of this file would be taken now, the same questions as
-   the upload asks before it reads the body (busy, the drive ejecting, and with a name: name, rights, a name taken, room), nothing claimed.
+   the upload asks before it reads the body (busy, the drive ejecting, and with a name: name, rights, a name taken, room), nothing claimed. A name that
+   is there with conflict=skip is {ok, skipped}: nothing to send (it fell through to the room question; review 04.12.2026).
    The page asks it when an upload broke off without an answer (the refusal of a big file is read off only up to 64 MiB or 15 s, ps5tm_http_drain,
    then the connection closes) and, while it waits for a busy console, instead of sending the file again (review 30.11.2026). */
 static void
@@ -1050,43 +1177,28 @@ upload_ready_answer(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 409, "files_busy", "Das Laufwerk wird gerade ausgeworfen. Der Dateimanager liest in dieser Zeit nichts davon; danach geht es wieder.");
     return;
   }
-  char name[FM_NAME * 3], conflict[16] = "", num[24] = "";
-  if(query_value(req->query, "name", name, sizeof(name)) == 0 && name[0]) {
-    /* the same questions the upload asks, in its order: the path, the conflict word (review 30.11.2026: "bogus" was ok here, refused there) */
-    if(!path_plain(upath)) { ps5tm_http_send_error(fd, 400, "bad_name", "Ungültiger Ordner oder Dateiname."); return; }
-    int has_conflict = 0;
-    for(const char *q = req->query; q && *q; q = strchr(q, '&') ? strchr(q, '&') + 1 : NULL)
-      if(!strncmp(q, "conflict=", 9)) has_conflict = 1;
-    if(query_value(req->query, "conflict", conflict, sizeof(conflict)) != 0 && has_conflict) snprintf(conflict, sizeof(conflict), "?");
-    if(conflict[0] && strcmp(conflict, "replace") && strcmp(conflict, "keep") && strcmp(conflict, "skip")) {
-      ps5tm_http_send_error(fd, 400, "bad_conflict", "Unbekannte Wahl für einen Namen, den es schon gibt.");
-      return;
-    }
+  /* With a name: the questions the upload asks, from the same code and in its order (upload_names, upload_room; review 04.12.2026). */
+  if(query_has(req->query, "name")) {
+    up_ask_t a;
+    up_reply_t rep;
+    memset(&rep, 0, sizeof(rep));
+    if(upload_names(req->query, &a, &rep) != 0) { up_send(fd, &rep); return; }
+    char num[24] = "", broke[4] = "";
     query_value(req->query, "size", num, sizeof(num));
     const uint64_t total = num[0] ? strtoull(num, NULL, 10) : 0;
-    if(ps5tm_ntfs_path(upath)) {
+    /* asked after an upload that broke off without an answer: why the console ended it, when it did (g_up_failed) */
+    if(query_value(req->query, "broke", broke, sizeof(broke)) == 0 && !strcmp(broke, "1") && up_failed_take(a.dir, a.name, total, &rep)) {
+      up_send(fd, &rep);
+      return;
+    }
+    if(ps5tm_ntfs_path(a.dir)) {
       int status = 0;
       const char *code = "";
       char msg[500];
-      if(fmn_upload_check(upath, name, conflict, total, &status, &code, msg, sizeof(msg)) != 0) { ps5tm_http_send_error(fd, status, code, msg); return; }
-    } else {
-      char t[FM_PATH], real[FM_PATH + 64];
-      if(!path_plain(upath) || !name_ok(name) || join(upath, name, t, sizeof(t)) != 0 || real_path(t, real, sizeof(real)) != 0) {
-        ps5tm_http_send_error(fd, 400, "bad_name", "Ungültiger Ordner oder Dateiname.");
-        return;
-      }
-      if(!dir_writable(upath) || !writable(t)) {
-        ps5tm_http_send_error(fd, 403, "read_only", "Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).");
-        return;
-      }
-      struct stat st;
-      if(lstat(real, &st) == 0 && !conflict[0]) { ps5tm_http_send_error(fd, 409, "exists", "Eine Datei dieses Namens gibt es hier schon."); return; }
-      uint64_t fr = 0;
-      if(space_free(upath, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < total)) {
-        ps5tm_http_send_error(fd, 409, "no_space", "Auf dem Laufwerk ist dafür nicht genug Platz.");
-        return;
-      }
-    }
+      const int r = fmn_upload_check(a.dir, a.name, a.conflict, total, &status, &code, msg, sizeof(msg));
+      if(r < 0) { ps5tm_http_send_error(fd, status, code, msg); return; }
+      if(r > 0) { ps5tm_http_send_json(fd, 200, "{\"ok\":true,\"skipped\":true}"); return; }
+    } else if(upload_room(&a, total, &rep) != 0) { up_send(fd, &rep); return; }
   }
   ps5tm_http_send_json(fd, 200, "{\"ok\":true}");
 }
@@ -1358,6 +1470,15 @@ handle_write(int fd, const ps5tm_request_t *req) {
   }
   (void)unlink(tmp);                     /* a leftover of an earlier run, or a link put there: never written through */
   int out = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, st.st_mode & 0777u);
+  if(out < 0 && errno == ENAMETOOLONG) {
+    /* a name near the drive's limit has no room for the ending (from about 235 bytes saving failed, review 04.12.2026): a short name of its own in
+       the same folder, as open_beside does it for a copy */
+    const char *sl = strrchr(real, '/');
+    if(snprintf(tmp, sizeof(tmp), "%.*s/.ps5cc-tmp-%d-%u", sl ? (int)(sl - real) : 0, real, (int)getpid(), seq) < (int)sizeof(tmp)) {
+      (void)unlink(tmp);
+      out = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, st.st_mode & 0777u);
+    } else errno = ENAMETOOLONG;
+  }
   if(out < 0) {
     char msg[300];
     snprintf(msg, sizeof(msg), "Datei ließ sich nicht schreiben: %s", io_words(errno));
@@ -1628,11 +1749,34 @@ finish_beside(const char *tmp, const char *rt, int replace) {
   return rc;
 }
 
+/* A copy is told from its source by the time, after a move (same_as_copied): it gets the time it was written at, so a source changed after the copy
+   is newer. A source whose own time lies ahead of the console's clock (written at a PC whose clock or time zone is ahead, or the console's clock is
+   behind) looked "changed" for good: everything was copied, nothing deleted, and the note said the entries had changed (review 04.12.2026). Such a
+   copy now carries its source's time; 1 when it does. */
+static int
+keep_future_time(const char *path, int64_t mtime) {
+  if(mtime <= (int64_t)time(NULL)) return 0;
+  struct timeval tv[2] = { { (time_t)mtime, 0 }, { (time_t)mtime, 0 } };
+  return utimes(path, tv) == 0;
+}
+
+/* After a move: is the source (size, time) still the file its copy (size, time) was made from? A copy dated ahead of the clock carries its source's
+   time (keep_future_time): only that very time counts then (two seconds of slack for FAT's coarse times), and a source written to meanwhile, which
+   gets the time of the clock, differs. Else the copy has the time it was written at, and a source that is not newer is the one copied. */
+static int
+same_as_copied(uint64_t ssize, int64_t smtime, uint64_t csize, int64_t cmtime) {
+  if(ssize != csize) return 0;
+  if(cmtime > (int64_t)time(NULL)) return smtime >= cmtime - 2 && smtime <= cmtime + 2;
+  return smtime <= cmtime;
+}
+
 static int
 copy_file(const char *rs, const char *rt, const char *vs) {
   job_current(vs);
   int in = open(rs, O_RDONLY | O_NONBLOCK);
   if(in < 0) return errno;
+  struct stat ins;
+  const int64_t src_mtime = fstat(in, &ins) == 0 ? (int64_t)ins.st_mtime : 0;
   /* Written beside the target and put in its place at the end (open_beside): a copy that fails half way leaves neither a cut file
      under the real name nor, when it replaces, the old file changed. */
   char tmp[FM_PATH + 96];
@@ -1672,6 +1816,7 @@ copy_file(const char *rs, const char *rt, const char *vs) {
   if(!rc && fsync(out) != 0) rc = errno ? errno : EIO;
   if(close(out) != 0 && !rc) rc = errno ? errno : EIO;
   close(in);
+  if(!rc) (void)keep_future_time(beside ? tmp : rt, src_mtime);
   if(beside) {
     if(!rc) rc = finish_beside(tmp, rt, replace);
     else unlink(tmp);
@@ -1792,8 +1937,8 @@ run_delete(fm_args_t *a) {
 /* After a move between drives: removes from the source exactly what the copy holds (same name, a file of the same size), then
    the folders that became empty. What was made or changed in the source meanwhile (an upload, a renamed entry, a file that
    grew) is not in the copy and stays; *kept counts it (review 15.10.2026: the source used to be walked anew and deleted
-   whole). A file counts as the one copied only if it is not newer than its copy (the copy gets the time it was written at,
-   so a source changed after the copy is newer, even when its size did not change). s and d are PATH_MAX buffers that grow while going down. 0 or an errno. */
+   whole). A file counts as the one copied only if it is not newer than its copy (same_as_copied: the copy gets the time it was
+   written at, so a source changed after the copy is newer, even when its size did not change). s and d are PATH_MAX buffers that grow while going down. 0 or an errno. */
 static int
 delete_copied(char *s, size_t sl, char *d, size_t dl, int depth, unsigned *kept) {
   if(depth > 64) return ELOOP;
@@ -1816,7 +1961,8 @@ delete_copied(char *s, size_t sl, char *d, size_t dl, int depth, unsigned *kept)
         if(errno == ENOTEMPTY || errno == EEXIST) (*kept)++;
         else rc = errno ? errno : EIO;
       }
-    } else if(S_ISREG(dst.st_mode) && S_ISREG(sst.st_mode) && dst.st_size == sst.st_size && sst.st_mtime <= dst.st_mtime) {
+    } else if(S_ISREG(dst.st_mode) && S_ISREG(sst.st_mode) &&
+              same_as_copied((uint64_t)sst.st_size, (int64_t)sst.st_mtime, (uint64_t)dst.st_size, (int64_t)dst.st_mtime)) {
       if(unlink(s) != 0) rc = errno ? errno : EIO;
     } else (*kept)++;
     s[sl] = 0;
@@ -1832,7 +1978,8 @@ move_cleanup(const char *rs, const char *rt, unsigned *kept) {
   if(lstat(rs, &ss) != 0) return errno == ENOENT ? 0 : (errno ? errno : EIO);
   if(lstat(rt, &ts) != 0) return errno ? errno : EIO;
   if(!S_ISDIR(ss.st_mode)) {
-    if(S_ISREG(ss.st_mode) && S_ISREG(ts.st_mode) && ss.st_size == ts.st_size && ss.st_mtime <= ts.st_mtime) return unlink(rs) == 0 ? 0 : (errno ? errno : EIO);
+    if(S_ISREG(ss.st_mode) && S_ISREG(ts.st_mode) && same_as_copied((uint64_t)ss.st_size, (int64_t)ss.st_mtime, (uint64_t)ts.st_size, (int64_t)ts.st_mtime))
+      return unlink(rs) == 0 ? 0 : (errno ? errno : EIO);
     (*kept)++;
     return 0;
   }
@@ -2198,6 +2345,7 @@ handle_copy(int fd, const ps5tm_request_t *req, int move) {
   }
   uint64_t bytes = 0, files = 0;
   int merge_room = 0;                              /* a folder is merged by copying: it needs room even on the same drive */
+  unsigned char how[FM_SEL_MAX] = { 0 };           /* per entry: 1 = counted for the room it needs, 2 = for the bar only (a rename) */
   cJSON *conflicts = cJSON_CreateArray();
   if(!http && ntfs) http = fmn_copy_check(a, move, conflicts, &bytes, &files, err, sizeof(err));
   for(unsigned i = 0; !http && !ntfs && i < a->n; i++) {
@@ -2234,23 +2382,32 @@ handle_copy(int fd, const ps5tm_request_t *req, int move) {
         if(merging) merge_room = 1;
       }
     }
-    if(!move || ss.st_dev != ds.st_dev || merging) {
-      count_t c = { 0 };
+    if(i < FM_SEL_MAX) how[i] = !move || ss.st_dev != ds.st_dev || merging ? 1 : 2;
+  }
+  if(!http && cJSON_GetArraySize(conflicts) > 0) {
+    http = 409;
+    snprintf(err, sizeof(err), "Im Ziel gibt es schon Einträge mit diesen Namen; nichts wurde überschrieben.");
+  }
+  /* The trees are walked only now, when no name is in the way: "these names are taken" used to come after everything had been counted, and the
+     request with the choice counted it all again; the window came late (review 04.12.2026). */
+  for(unsigned i = 0; !http && !ntfs && i < a->n && i < FM_SEL_MAX; i++) {
+    struct stat ss;
+    if(!how[i]) continue;
+    if(real_path(a->src[i], rs, sizeof(rs)) != 0 || lstat(rs, &ss) != 0) {
+      http = 404; snprintf(err, sizeof(err), "%.300s gibt es nicht (mehr).", a->src[i]); break;
+    }
+    count_t c = { 0 };
+    if(how[i] == 1) {
       count_tree(rs, ss.st_dev, 0, &c);
       if(c.err) { http = 500; snprintf(err, sizeof(err), "%.300s ließ sich nicht durchzählen: %s", a->src[i], io_words(c.err)); break; }
       bytes += c.bytes;
       files += c.files;
     } else {
-      count_t c = { 0 };
       c.deadline_ms = ps5tm_mono_ms() + FM_PLAN_BUDGET_MS;   /* only the bar: a lower bound is enough (the counts that decide about room keep the entry limit, no time limit) */
       count_tree(rs, ss.st_dev, 0, &c);           /* only for the bar; a rename takes no room */
       files += c.files;
       bytes += c.err ? 0 : c.bytes;
     }
-  }
-  if(!http && cJSON_GetArraySize(conflicts) > 0) {
-    http = 409;
-    snprintf(err, sizeof(err), "Im Ziel gibt es schon Einträge mit diesen Namen; nichts wurde überschrieben.");
   }
   uint64_t fr = 0;
   int needs_room = merge_room;

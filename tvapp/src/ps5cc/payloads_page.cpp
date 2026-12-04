@@ -270,8 +270,19 @@ class PayloadsPage final : public Page
         store_fetching_ = data.store_fetching;
         store_error_ = data.store_error;
         job_ = data.store_job;
-        profiles_ = data.payload_profiles;
-        startup_ = data.profile_startup;
+        // What this page has just saved holds until the app reports it (or 15 s): the profiles go
+        // as one whole document built from profiles_, and with the old list back in between - the
+        // save still waiting behind a slow request - a second save dropped the first (audit
+        // 04.12.2026).
+        if (sent_until_ > 0.0f &&
+            (clock_ > sent_until_ ||
+             profiles_key(data.payload_profiles, data.profile_startup) == sent_key_))
+            sent_until_ = 0.0f;
+        if (sent_until_ <= 0.0f)
+        {
+            profiles_ = data.payload_profiles;
+            startup_ = data.profile_startup;
+        }
         profiles_loaded_ = data.profiles_loaded;
         run_ = data.profile_run;
         rebuild(false);
@@ -1172,8 +1183,7 @@ class PayloadsPage final : public Page
                 all.push_back(draft_);
         }
         feedback.play(audio::Cue::select);
-        source().save_payload_profiles(all, startup_);
-        profiles_ = all;
+        send_profiles(all, startup_);
         close_editor();
     }
 
@@ -1318,8 +1328,7 @@ class PayloadsPage final : public Page
         {
             // at once; the whole document goes, as the web page sends it
             const std::string startup = startup_ == it->id ? std::string() : it->id;
-            source().save_payload_profiles(profiles_, startup);
-            startup_ = startup;
+            send_profiles(profiles_, startup);
             rebuild(false);
         }
         else if (tag == kMenuDelete)
@@ -1344,9 +1353,7 @@ class PayloadsPage final : public Page
             const std::string gone = delete_profile_;
             std::erase_if(all, [&](const PayloadProfile &p) { return p.id == gone; });
             const std::string startup = startup_ == gone ? std::string() : startup_;
-            source().save_payload_profiles(all, startup);
-            profiles_ = all;
-            startup_ = startup;
+            send_profiles(all, startup);
             delete_profile_.clear();
             rebuild(false);
         }
@@ -1357,8 +1364,33 @@ class PayloadsPage final : public Page
         }
     }
 
+    static std::string profiles_key(const std::vector<PayloadProfile> &all,
+                                    const std::string &startup)
+    {
+        std::string key = startup;
+        for (const PayloadProfile &p : all)
+        {
+            key += "\n" + p.id + "\t" + p.name;
+            for (const std::string &item : p.items)
+                key += "\t" + item;
+        }
+        return key;
+    }
+
+    // The whole document to the app; the page shows it from now on (see absorb).
+    void send_profiles(const std::vector<PayloadProfile> &all, const std::string &startup)
+    {
+        source().save_payload_profiles(all, startup);
+        sent_key_ = profiles_key(all, startup);
+        sent_until_ = clock_ + 15.0f;
+        profiles_ = all;
+        startup_ = startup;
+    }
+
     std::vector<PayloadProfile> profiles_;
     std::string startup_;
+    std::string sent_key_;    // profiles_key() of the document last sent
+    float sent_until_ = 0.0f; // clock_ until which it holds against the app's list (0: not)
     bool profiles_loaded_ = false;
     ProfileRun run_;
     bool editing_ = false;

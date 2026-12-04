@@ -9,8 +9,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "ps5tm.h"
@@ -113,6 +117,9 @@ static const char *ROOT = FM_ROOT;
 /* filemgr.c calls this in every 1-MB step of a transfer (-DFM_TEST_HOOK, see run.sh): a test that needs a slow copy sets g_slow_ms. */
 static int g_slow_ms;
 void fm_slow(void) { if(g_slow_ms > 0) usleep((useconds_t)g_slow_ms * 1000); }
+/* filemgr.c asks this for the file system of an upload's folder (-DFM_TEST_FSTYPE, see run.sh): FAT32 while a test says so */
+static int g_fat32;
+const char *fm_fstype(const char *dir) { (void)dir; return g_fat32 ? "msdosfs" : "ufs"; }
 
 static void
 put(const char *rel, const char *text) {
@@ -383,6 +390,167 @@ main(void) {
   CHECK(strstr(g_body, "\"skipped\":true") != NULL, "upload skip reports skipped: %s", g_body);
   CHECK(is("/data/src/f.txt", "REPLACED"), "upload skip: target unchanged");
   CHECK(!has("/data/src/f.txt.ps5cc-hochladen"), "upload skip: no leftover temp file");
+
+  /* 17a. a folder has the name (04.12.2026): the refusal says so, "replace" is refused before a byte is read and leaves nothing behind,
+         "keep" saves the file beside the folder */
+  fresh();
+  CHECK(upload_once("path=%2Fdata%2Fsrc&name=d&conflict=", "FILE", 4, 0) == 409, "upload onto a folder's name: %d", g_status);
+  CHECK(strstr(g_body, "\"code\":\"exists\"") != NULL && strstr(g_body, "\"is_dir\":true") != NULL, "... says that a folder has it: %s", g_body);
+  CHECK(upload_once("path=%2Fdata%2Fsrc&name=f.txt&conflict=", "FILE", 4, 0) == 409 && strstr(g_body, "\"is_dir\":false") != NULL,
+        "a file's name is said to be a file's: %s", g_body);
+  CHECK(upload_once("path=%2Fdata%2Fsrc&name=d&conflict=replace", "FILE", 4, 0) == 409, "replace onto a folder: %d", g_status);
+  CHECK(strstr(g_body, "\"code\":\"refused\"") != NULL, "replace onto a folder is refused: %s", g_body);
+  CHECK(is("/data/src/d/y.txt", "NEWY") && !has("/data/src/d.ps5cc-hochladen"), "the folder stays, no part file beside it");
+  callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=d&size=4");
+  CHECK(g_status == 409 && strstr(g_body, "\"is_dir\":true") != NULL, "the question before the upload says the same: %d %s", g_status, g_body);
+  callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=d&size=4&conflict=replace");
+  CHECK(g_status == 409 && strstr(g_body, "\"code\":\"refused\"") != NULL, "... and refuses replace: %d %s", g_status, g_body);
+  callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=d&size=4&conflict=keep");
+  CHECK(g_status == 200, "... and takes keep: %d %s", g_status, g_body);
+  CHECK(upload_once("path=%2Fdata%2Fsrc&name=d&conflict=keep", "FILE", 4, 0) == 200 && is("/data/src/d (2)", "FILE"), "keep beside a folder: %d %s", g_status, g_body);
+
+  /* 17b. a file of 4 GiB or more for a FAT32 drive (04.12.2026): refused with the reason before a byte is read, by the upload and by the
+         question before it; a file just below the limit and any file on another file system are not */
+  fresh();
+  g_fat32 = 1;
+  callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=big.bin&size=4294967296");
+  CHECK(g_status == 409 && strstr(g_body, "\"code\":\"too_big\"") != NULL && strstr(g_body, "FAT32") != NULL, "4 GiB for FAT32: %d %s", g_status, g_body);
+  callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=big.bin&size=4294967295");
+  CHECK(strstr(g_body, "\"code\":\"too_big\"") == NULL, "one byte less is not too big: %d %s", g_status, g_body);
+  {
+    int sv[2];
+    if(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) exit(2);
+    close(sv[1]);
+    g_status = 0;
+    g_body[0] = 0;
+    ps5tm_filemgr_receive_upload(sv[0], "path=%2Fdata%2Fsrc&name=big.bin&conflict=", "", 0, (size_t)5 << 30);
+    close(sv[0]);
+    CHECK(g_status == 409 && strstr(g_body, "\"code\":\"too_big\"") != NULL, "the upload itself refuses it: %d %s", g_status, g_body);
+    CHECK(!has("/data/src/big.bin") && !has("/data/src/big.bin.ps5cc-hochladen"), "nothing was made for it");
+  }
+  CHECK(upload_once("path=%2Fdata%2Fsrc&name=small.bin&conflict=", "SMALL", 5, 0) == 200, "a small file goes to FAT32: %d %s", g_status, g_body);
+  g_fat32 = 0;
+  callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=big.bin&size=4294967296");
+  CHECK(strstr(g_body, "\"code\":\"too_big\"") == NULL, "no such limit on another file system: %d %s", g_status, g_body);
+
+  /* 17c. the question before an upload and the upload give the same answers (review 04.12.2026: a broken name, or one an NTFS drive cannot hold,
+         was "ok" for the question; with a bad name and a bad choice the two named different faults) */
+  fresh();
+  {
+    static const char *const bad[] = { "path=%2Fdata%2Fsrc&name=%zz", "path=%2Fdata%2Fsrc&name=a%5Cb", "path=%2Fdata%2Fsrc&name=..",
+                                       "path=%2Fdata%2Fsrc&name=", "path=%2Fdata%2Fsrc&name=%zz&conflict=bogus", "path=nonsense&name=a.txt" };
+    for(unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+      callq("/api/v1/files/upload/ready", bad[i]);
+      CHECK(g_status == 400 && strstr(g_body, "\"code\":\"bad_name\"") != NULL, "the question refuses \"%s\": %d %s", bad[i], g_status, g_body);
+      CHECK(upload_once(bad[i], "X", 1, 0) == 400 && strstr(g_body, "\"code\":\"bad_name\"") != NULL, "the upload refuses \"%s\": %d %s", bad[i], g_status, g_body);
+    }
+    callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=new.txt&conflict=bogus");
+    CHECK(g_status == 400 && strstr(g_body, "\"code\":\"bad_conflict\"") != NULL, "an unknown choice: %d %s", g_status, g_body);
+    callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc");
+    CHECK(g_status == 200, "without a name only busy is asked: %d %s", g_status, g_body);
+    callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=f.txt&size=3&conflict=skip");
+    CHECK(g_status == 200 && strstr(g_body, "\"skipped\":true") != NULL, "a taken name with skip: nothing to send: %d %s", g_status, g_body);
+    callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=f.txt&size=99999999999999&conflict=skip");
+    CHECK(g_status == 200 && strstr(g_body, "\"skipped\":true") != NULL, "... whatever its size (no room is asked for): %d %s", g_status, g_body);
+    callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=new.txt&size=3&conflict=skip");
+    CHECK(g_status == 200 && strstr(g_body, "\"skipped\"") == NULL, "a free name with skip is sent: %d %s", g_status, g_body);
+  }
+
+  /* 17d. a name near the drive's limit (255 bytes): the part file has no room for its ending, the list has to hold the whole name, and saving a
+         text file needs its own temporary name (review 04.12.2026: 240 bytes and more failed to upload, 253 to 255 were cut in the list) */
+  fresh();
+  {
+    char nm[256], q[400], rel[300], want[300];
+    memset(nm, 'n', 251);
+    memcpy(nm + 251, ".txt", 5);
+    snprintf(q, sizeof(q), "path=%%2Fdata%%2Fsrc&name=%s&conflict=", nm);
+    snprintf(rel, sizeof(rel), "/data/src/%s", nm);
+    CHECK(upload_once(q, "LONGNAME", 8, 2) == 200, "upload under a name of 255 bytes: %d %s", g_status, g_body);
+    CHECK(is(rel, "LONGNAME") && !has("/data/src/.ps5cc-hochladen-1"), "... saved, no part file left");
+    snprintf(q, sizeof(q), "path=%%2Fdata%%2Fsrc&name=%s&conflict=replace", nm);
+    CHECK(upload_once(q, "AGAIN", 5, 0) == 200 && is(rel, "AGAIN"), "... and replaced: %d %s", g_status, g_body);
+    callq("/api/v1/files/list", "path=%2Fdata%2Fsrc");
+    snprintf(want, sizeof(want), "\"name\":\"%s\"", nm);
+    CHECK(g_status == 200 && strstr(g_body, want) != NULL, "the list holds the whole name");
+    {
+      ps5tm_request_t req;
+      memset(&req, 0, sizeof(req));
+      snprintf(req.method, sizeof(req.method), "POST");
+      snprintf(req.path, sizeof(req.path), "/api/v1/files/write");
+      snprintf(req.query, sizeof(req.query), "path=%%2Fdata%%2Fsrc%%2F%s", nm);
+      req.body = (char *)"EDITED";
+      req.body_len = 6;
+      g_status = 0;
+      g_body[0] = 0;
+      ps5tm_filemgr_api(0, &req);
+      CHECK(g_status == 200 && is(rel, "EDITED"), "a text file of that name is saved: %d %s", g_status, g_body);
+    }
+    DIR *d;
+    char dp[512];
+    snprintf(dp, sizeof(dp), "%s/data/src", ROOT);
+    int left = 0;
+    if((d = opendir(dp)) != NULL) {
+      struct dirent *e;
+      while((e = readdir(d)) != NULL) if(!strncmp(e->d_name, ".ps5cc-", 7)) left++;
+      closedir(d);
+    }
+    CHECK(left == 0, "no working file left in the folder (%d)", left);
+  }
+
+  /* 17e. an upload that ends with a write error while its body is still coming: the reason is kept for the question the page asks after a broken
+         connection (broke=1), once (review 04.12.2026: the question said "ok", and the page sent the whole file again) */
+  fresh();
+  {
+    static char big[3 * 4096];
+    memset(big, 'B', sizeof(big));
+    struct rlimit was, lim;
+    getrlimit(RLIMIT_FSIZE, &was);
+    signal(SIGXFSZ, SIG_IGN);
+    lim = was;
+    lim.rlim_cur = 4096;                                   /* a file may not grow beyond 4 KB: the write fails with EFBIG, as FAT32 at 4 GiB */
+    setrlimit(RLIMIT_FSIZE, &lim);
+    /* 12 KB of a megabyte have come when the write fails: the rest of the body is still on its way, as with a big file */
+    int sv[2];
+    if(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) exit(2);
+    if(write(sv[1], big, sizeof(big)) != (ssize_t)sizeof(big)) exit(2);
+    close(sv[1]);
+    g_status = 0;
+    g_body[0] = 0;
+    ps5tm_filemgr_receive_upload(sv[0], "path=%2Fdata%2Fsrc&name=grow.bin&conflict=", "", 0, (size_t)1 << 20);
+    close(sv[0]);
+    int st = g_status;
+    setrlimit(RLIMIT_FSIZE, &was);
+    CHECK(st == 500 && strstr(g_body, "\"code\":\"upload_incomplete\"") != NULL, "the write fails mid-way: %d %s", st, g_body);
+    CHECK(!has("/data/src/grow.bin") && !has("/data/src/grow.bin.ps5cc-hochladen"), "nothing is left of it");
+    callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=grow.bin&size=1048576");
+    CHECK(g_status == 200, "a plain question is not answered with the old failure: %d %s", g_status, g_body);
+    callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=other.bin&size=1048576&broke=1");
+    CHECK(g_status == 200, "nor one for another file: %d %s", g_status, g_body);
+    callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=grow.bin&size=1048576&broke=1");
+    CHECK(g_status == 500 && strstr(g_body, "\"code\":\"upload_incomplete\"") != NULL && strstr(g_body, "FAT32") != NULL,
+          "after a broken connection the reason is told: %d %s", g_status, g_body);
+    callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=grow.bin&size=1048576&broke=1");
+    CHECK(g_status == 200, "... once: %d %s", g_status, g_body);
+  }
+
+  /* 17f. a move that copies (a folder merged into one that is there, as between two drives) and a source dated ahead of the clock (written at a PC
+         whose clock is ahead): the original goes like any other, and the copy carries its time (review 04.12.2026: it looked "changed meanwhile",
+         stayed where it was, and the note said so) */
+  fresh();
+  {
+    char sp[512], tp[512];
+    snprintf(sp, sizeof(sp), "%s/data/src/d/x.txt", ROOT);
+    snprintf(tp, sizeof(tp), "%s/data/dst/d/x.txt", ROOT);
+    const time_t ahead = time(NULL) + 7200;
+    struct timeval tv[2] = { { ahead, 0 }, { ahead, 0 } };
+    CHECK(utimes(sp, tv) == 0, "the source's time is set ahead");
+    CHECK(transfer("/api/v1/files/move", "/data/src/d", "/data/dst", "replace") == 200, "move merge, source ahead: %d %s", g_status, g_body);
+    struct stat ts;
+    CHECK(is("/data/dst/d/x.txt", "NEWX") && is("/data/dst/d/y.txt", "NEWY") && !has("/data/src/d"), "the original is gone, all of it");
+    CHECK(stat(tp, &ts) == 0 && ts.st_mtime == ahead, "the copy carries the source's time");
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "neu entstanden") == NULL, "no note about changed entries: %s", g_body);
+  }
 
   /* 18. speed and time left: a copy of 80 MB at about 25 MB/s reports a speed in the right range, and a time left that
         does not grow; nothing of it once the job is over */

@@ -1309,7 +1309,8 @@
   const describe = (s) => {
     const hot = s.temperatures.hottest_c;
     const fan = s.fan.measured_valid ? s.fan.measured_duty_pct : null;
-    const target = s.control.target_temp_c;
+    /* Das wirksame Ziel: eine Spielregel oder der Nachtmodus kann das Grundziel ersetzen. */
+    const target = Number.isFinite(s.control.effective_target_c) ? s.control.effective_target_c : s.control.target_temp_c;
 
     if (!s.adapters || s.adapters.sensors !== "ready")
       return { cls: "warn", icon: "!", title: "Sensoren nicht lesbar",
@@ -1594,7 +1595,7 @@
     const ref = auto ? target : shown;
     const diff = hot !== null && Number.isFinite(ref) ? Math.round(hot - ref) : null;
     const goal = auto ? "dem Ziel" : "der Schwelle";
-    const rule = byRule ? " (Spielregel)" : "";
+    const rule = byRule ? (C.night_active ? " (Nachtmodus)" : " (Spielregel)") : "";
     txt("#hero-diff", diff === null ? (!auto && !Number.isFinite(ref) ? "Noch kein Wert gesetzt." : "wird gelesen …")
       : diff > 0 ? `${diff} °C über ${goal}${rule}`
       : diff < 0 ? `${-diff} °C unter ${goal}${rule}`
@@ -2155,8 +2156,27 @@
 
   /* ── Konfiguration ──────────────────────────────────────────────── */
 
-  const loadConfig = async () => {
+  /* Die Formulare wurden früher nur beim Start gefüllt: was inzwischen an der Vollbild-App oder an einem zweiten Gerät geändert wurde, stand
+     hier nie, und ein „Übernehmen“ schrieb die alten Werte darüber. Seit 04.12.2026 werden sie beim Seitenwechsel und beim Zurückkommen neu
+     gelesen (loadConfig(true)). Was jemand angefangen und noch nicht gespeichert hat, bleibt stehen: cfgSnap hält, womit jedes Feld zuletzt
+     gefüllt wurde, und ein Feld, das davon abweicht, bekommt nach dem Füllen seinen Wert zurück. */
+  let cfgSnap = null;
+  const cfgCtlKey = (el) => el.id || (el.name ? `${el.name}=${el.type === "radio" ? el.value : ""}` : "");
+  const cfgCtlVal = (el) => (el.type === "checkbox" || el.type === "radio" ? (el.checked ? "1" : "0") : String(el.value));
+  /* Felder mit eigenem Merker (Zielregler, Lüftergrenze, Zusatzabfragen, Nachtmodus, Notabschaltung) schützt loadConfig schon selbst. */
+  const cfgOwn = (el) => /^(night-|oh-|probe-)/.test(el.id) || el.id === "target-range" || el.id === "fan-cap-range";
+  const cfgCtls = () => $$(".page input, .page select, .page textarea").filter((el) => el.type !== "file" && cfgCtlKey(el) && !cfgOwn(el));
+  const cfgEdited = () => (cfgSnap ? cfgCtls().filter((el) => cfgSnap.has(cfgCtlKey(el)) && cfgSnap.get(cfgCtlKey(el)) !== cfgCtlVal(el))
+    .map((el) => [el, cfgCtlVal(el)]) : []);
+  const cfgTyping = () => {
+    const a = document.activeElement;
+    return !!(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.closest && a.closest(".page"));
+  };
+  const loadConfig = async (keep) => {
+    if (keep && cfgTyping()) return;
     const c = await api("/api/v1/config");
+    if (keep && cfgTyping()) return;                    /* inzwischen tippt jemand: nichts unter den Fingern wegziehen */
+    const mine = keep ? cfgEdited() : [];
     state.cfg = c;
 
     if (!state.targetDirty) {
@@ -2231,6 +2251,11 @@
     syncProbeDiagSession(c);
     if (typeof nightFill === "function") nightFill();
     if (typeof ohFill === "function") ohFill();
+    cfgSnap = new Map(cfgCtls().map((el) => [cfgCtlKey(el), cfgCtlVal(el)]));
+    for (const [el, v] of mine) {
+      if (el.type === "checkbox" || el.type === "radio") el.checked = v === "1"; else el.value = v;
+    }
+    if (mine.length) syncChoices();
   };
 
   /* The first load is the one every form depends on. A single failed attempt
@@ -3441,7 +3466,7 @@
       state.probeDiagSession = {
         key: "restored",
         label: "Diagnoseprofil",
-        restoreMask: clampInt(c.probe_revert_mask, 0, 63, 0),
+        restoreMask: clampInt(c.probe_revert_mask, 0, 127, 0),   /* bis Bit 64 (USB-Laufwerkstemperatur): mit 63 als Grenze wurde aus 69 die 63 (Prüfung 04.12.2026) */
         endsAt
       };
       ensureProbeDiagTicker();
@@ -3491,7 +3516,7 @@
         const left = finiteOrNull(c.probe_revert_in_s);
         if (left !== null) state.probeDiagSession.endsAt = Date.now() + left * 1000;
         if (finiteOrNull(c.probe_revert_mask) !== null)
-          state.probeDiagSession.restoreMask = clampInt(c.probe_revert_mask, 0, 63, restoreMask);
+          state.probeDiagSession.restoreMask = clampInt(c.probe_revert_mask, 0, 127, restoreMask);
       } catch { /* the local figures are close enough */ }
       ensureProbeDiagTicker();
       renderProbeDiagState();
@@ -3646,6 +3671,7 @@
 
     uid.textContent = u.uid_hex;
     inp.maxLength = u.name_max || 16;
+    state.userNameMax = u.name_max || 16;
     /* Nicht dazwischenfunken, während jemand tippt. */
     if (document.activeElement !== inp) inp.value = u.username || "";
     state.userName = u.username || "";
@@ -3697,6 +3723,12 @@
       const name = inp.value.trim();
       if (!name) { toast("Bitte einen Namen eingeben.", "error"); return; }
       if (name === state.userName) { toast("Der Name ist unverändert."); return; }
+      /* Die Konsole zählt Bytes, das Feld Zeichen: ein Umlaut belegt zwei, ein Emoji vier (Prüfung 04.12.2026). */
+      const max = state.userNameMax || 16;
+      if (new TextEncoder().encode(name).length > max) {
+        toast(`Der Name ist zu lang: Die PS5 erlaubt ${max} Bytes, Umlaute und Sonderzeichen zählen mehrfach.`, "error");
+        return;
+      }
 
       btn.disabled = true;
       try {
@@ -5926,6 +5958,11 @@
     if (b === null) return true;
     if (typeof b === "number") return Number(it.updated_ms) > b;
     if (b === "fail") return live || !!(w && w.seenLive);
+    /* ohne Vergleichswert, aber mit dem Beginn des Auftrags (w.jobMs, monotone Uhr der Konsole): Die Wahl wird kurz vor dem Start ihres
+       Auftrags notiert (armed_ms). So zeigt auch ein später wieder geöffnetes Fenster, wie „Original danach“ ausging (Prüfung 04.12.2026:
+       Es zeigte nur einen laufenden Eintrag, ein fertiger erschien nie). */
+    const armed = Number(it.armed_ms) || 0, began = Number(w && w.jobMs) || 0;
+    if (armed > 0 && began > 0) return armed <= began && began - armed < 60000;
     return live;
   };
   /* OG-PURE-END */
@@ -6371,11 +6408,13 @@
   };
   /* Ruft jedes Zeichnen eines Auftragsfensters. Ein Fenster, das einen laufenden Vorgang zeigt, den es nicht selbst gestartet hat
      (aus der Warteschlange, nach dem Wiederöffnen), fragt auch: ohne Vergleichswert, also nur einen laufenden Eintrag. */
-  const ogJobSeen = (kind, id, active) => {
+  const ogJobSeen = (kind, id, active, startedMs) => {
     let w = og.w;
     if (!(w && w.kind === kind && w.id === id)) {
-      if (!active) return;
-      w = og.w = { kind, id, after: "", dest: "", base: undefined, item: null, seenLive: false, fails: 0, endedAt: 0, stopped: false };
+      /* ein beendeter Vorgang: nur mit seinem Beginn lässt sich sein Eintrag erkennen, und gefragt wird dafür einmal (endedAt weit zurück) */
+      if (!active && !(Number(startedMs) > 0)) return;
+      w = og.w = { kind, id, after: "", dest: "", base: undefined, item: null, seenLive: false, fails: 0, endedAt: active ? 0 : 1, stopped: false,
+                   jobMs: Number(startedMs) || 0 };
     }
     if (w.none || w.stopped || og.stBusy || og.stPend) return;
     ogStatusTick();
@@ -6391,6 +6430,8 @@
   const cp = { id: "", plan: null, drive: "", mode: "", job: null,
                view: "", timer: 0, ready: false };
 
+  /* der Auftrag, den die Konsole zuletzt meldete (das Fenster zeigt cp.job: siehe cpPoll) */
+  const cpLive = () => cp.live || cp.job;
   const cpBytes = (b) => (b > 0 ? bytes(b) : "0 B");
   const cpFiles = (n) => `${num(n)} ${n === 1 ? "Datei" : "Dateien"}`;
   const cpEta = (s) => (!(s > 0) ? "" : s < 60 ? "noch unter 1 Min."
@@ -6631,7 +6672,7 @@
     const body = $("#cp-body");
     if (!j || !body) return;
     cp.view = "job";
-    txt("#cp-title", `„${j.name || j.title_id}“ kopieren`);
+    txt("#cp-title", j.orig_move ? `Original von „${j.name || j.title_id}“ verschieben` : `„${j.name || j.title_id}“ kopieren`);
     /* Every byte is worked twice — written, then read back from the target —
        and both count towards the bar. */
     const work = (j.done_bytes || 0) + (j.checked_bytes || 0);
@@ -6659,7 +6700,7 @@
         ${j.mode === "kraken" ? `<p class="muted">Kraken Mount findet die Kopie im Ordner „Kraken-Games“ des Laufwerks (Reiter „KrakenMount“, Knopf „Jetzt suchen“) und meldet sie an. Läuft das Original noch bei ShadowMountPlus, hänge es vorher aus.</p>`
         : j.mode === "homebrew" ? (ogHandled("copy", j.title_id) ? "" : `<p class="muted">ShadowMountPlus bindet die Kopie bei seinem nächsten
           Durchlauf ein. Das Spiel liegt jetzt zweimal vor. Wenn du es nur verschieben wolltest,
-          lösche das Original.</p>`) : `<p class="muted">Die Sicherung wird nicht eingebunden.</p>`}`;
+          lösche das Original.</p>`) : j.orig_move ? "" : `<p class="muted">Die Sicherung wird nicht eingebunden.</p>`}`;
     } else if (j.state === "cancelled") {
       html = `<p>Abgebrochen. Was schon kopiert war, hat die App wieder entfernt
         (oder ersetzt es beim nächsten Versuch, falls das Laufwerk das Löschen verweigert).</p>${where}`;
@@ -6672,9 +6713,9 @@
     }
     const active = !!j.active;
     paintJob(body, html + ogJobHtml("copy", j.title_id), `
-        ${active ? `<button type="button" class="btn" data-cp="cancel">Kopie abbrechen</button>` : ""}
+        ${active ? `<button type="button" class="btn" data-cp="cancel">${j.orig_move ? "Verschieben abbrechen" : "Kopie abbrechen"}</button>` : ""}
         <button type="button" class="btn${active ? "" : " primary"}" data-cp="close">${active ? "Im Hintergrund weiter" : "Schließen"}</button>`);
-    ogJobSeen("copy", j.title_id, active);
+    if (!j.orig_move) ogJobSeen("copy", j.title_id, active, j.started_ms);
   };
 
   /* Auswahlkarten (.choice): die gewählte trägt .is-checked – Ersatz für :has(), das der Browser der Konsole nicht kennt. */
@@ -6715,7 +6756,7 @@
   const jobBanner = () => {
     const b = $("#gm-copy-banner");
     if (!b) return;
-    const c = cp.job && cp.job.state !== "idle" ? cp.job : null;
+    const c = cpLive() && cpLive().state !== "idle" ? cpLive() : null;
     const m = mv.job && mv.job.job_id > 0 && (mv.job.active || mv.job.job_id === mv.seen) ? mv.job : null;
     const k = cv.job && cv.job.state !== "idle" ? cv.job : null;
     let label = "", live = false, kind = "";
@@ -6736,7 +6777,10 @@
       /* written and read back count together, as in the dialog */
       const pct = c.total_bytes > 0
         ? Math.min(100, Math.floor(((c.done_bytes || 0) + (c.checked_bytes || 0)) * 100 / (2 * c.total_bytes))) : 0;
-      label = `Kopie läuft: „${c.name || c.title_id}“ → ${c.drive || ""} · ${c.state === "scanning" ? "wird vermessen" : `${pct} %`}`;
+      /* zwei ganze Sätze, damit jeder als Ganzes übersetzt wird */
+      label = c.orig_move
+        ? `Original wird verschoben: „${c.name || c.title_id}“ → ${c.drive || ""} · ${c.state === "scanning" ? "wird vermessen" : `${pct} %`}`
+        : `Kopie läuft: „${c.name || c.title_id}“ → ${c.drive || ""} · ${c.state === "scanning" ? "wird vermessen" : `${pct} %`}`;
       live = true; kind = "copy";
     }
     /* Nur was läuft steht über den Spielkarten. Das Ergebnis (fertig, gescheitert, abgebrochen) steht nur im Verlauf (Wunsch des Users, 16.11.2026;
@@ -6758,22 +6802,27 @@
     try {
       const j = await api("/api/v1/library/copy");
       if (my !== cp.gen) return;
-      cp.job = j;
+      /* „Original danach: Verschieben“ auf ein anderes Laufwerk läuft über denselben Auftrag der Konsole (orig_move). Das Fenster der Kopie
+         lief dann noch einmal von 0 auf 100 % und nannte am Ende den Ordner des Originals als Ziel; das Ergebnis der Kopie selbst erschien
+         nie, und „Kopie abbrechen“ brach den Umzug ab (Prüfung 04.12.2026). Das Fenster behält die fertige Kopie; den Umzug zeigt seine Zeile
+         „Original danach“ und das Band über den Karten (cp.live). */
+      cp.live = j;
+      if (!(j.orig_move && cp.job && !cp.job.orig_move && cp.job.state === "done" && cp.job.title_id === j.title_id)) cp.job = j;
     } catch (e) {
       if (my !== cp.gen) return;
-      if (cp.job && cp.job.active) cp.timer = setTimeout(cpPoll, 3000);
+      if (cpLive() && cpLive().active) cp.timer = setTimeout(cpPoll, 3000);
       return;
     }
     cpBanner();
     if (cp.view === "job") cpRenderJob();
-    if (cp.job.active) cp.timer = setTimeout(cpPoll, 1000);
+    if (cpLive().active) cp.timer = setTimeout(cpPoll, 1000);
   };
 
   const cpOpen = async (id) => {
     cpShell();
     const seq = ++dlg.seq;
     /* Eine laufende Kopie geht vor: Es gibt nur eine auf einmal. */
-    if (cp.job && cp.job.active || !id) {
+    if (cpLive() && cpLive().active || !id) {
       if (!cp.job) await cpPoll();
       if (seq !== dlg.seq) return;
       if (cp.job && cp.job.state !== "idle") { cpRenderJob(); return; }
@@ -6807,6 +6856,7 @@
       const base = orig.orig_after ? await ogBaseline("copy", cp.id) : undefined;
       cp.job = await api("/api/v1/library/copy", { method: "POST",
         body: JSON.stringify({ id: cp.id, target: cp.drive, mode: cp.mode, ...orig }) });
+      cp.live = cp.job;
       ogWatchSet("copy", cp.id, orig, base);
       cpRenderJob();
       cpBanner();
@@ -7198,10 +7248,13 @@
       const c = await api("/api/v1/library/convert/check", { method: "POST", timeoutMs: 120000,
         body: JSON.stringify({ id: cv.id, op: cv.op, target: cv.drive, mode: cv.mode, name: cv.name || "", ...cvPackFields(), ...cvDlcFields() }) });
       if (seq !== cv.cseq || cp.view !== "cvplan") return;
+      /* inzwischen wurde etwas anderes gewählt: diese Antwort gilt dem alten Stand und gibt den Start nicht frei; die neue Frage folgt
+         gleich (finally) (Prüfung 04.12.2026) */
+      if (cv.cpend) return;
       cv.check = c;
       cvCheckPaint(c);
     } catch (e) {
-      if (seq !== cv.cseq || cp.view !== "cvplan") return;
+      if (seq !== cv.cseq || cp.view !== "cvplan" || cv.cpend) return;
       cv.check = null;
       box.innerHTML = `<p class="cp-err">${esc(e.message)}</p>`;
       if (st) st.disabled = true;
@@ -7583,7 +7636,7 @@
         ${active ? `<button type="button" class="btn" data-cp="cancel">Konvertieren abbrechen</button>` : ""}
         ${qn || (cv.queue && cv.queue.items && cv.queue.items.length) ? `<button type="button" class="btn" data-cp="queueview">Warteschlange${qn ? ` (${qn})` : ""}</button>` : ""}
         <button type="button" class="btn${active ? "" : " primary"}" data-cp="close">${active ? "Im Hintergrund weiter" : "Schließen"}</button>`);
-    ogJobSeen("convert", j.title_id, active);
+    ogJobSeen("convert", j.title_id, active, j.started_ms);
   };
 
   /* The steps of a conversion with the time each took (gameconvert.c: stages): done, running (with its share), stopped there, still to come. */
@@ -7730,7 +7783,11 @@
     }
     jobBanner();
     if (cp.view === "cvjob") cvRenderJob();
-    if (cv.job.active) cv.timer = setTimeout(cvPoll, 1000);
+    if (cv.job.active) { cv.timer = setTimeout(cvPoll, 1000); return; }
+    /* Zwischen zwei Einträgen der Warteschlange läuft einen Augenblick nichts: weiterfragen, solange sie läuft und etwas offen ist. Vorher
+       endete die Abfrage dort, und das Band verschwand, während die Konsole weiter konvertierte (Prüfung 04.12.2026). */
+    if (!cv.queue || (cv.queue.running && cvQueueOpen() > 0)) await cvQueueLoad();
+    if (my === cv.gen && cv.queue && cv.queue.running && cvQueueOpen() > 0) cv.timer = setTimeout(cvPoll, 2000);
   };
 
   const cvOpen = async (id) => {
@@ -9115,7 +9172,11 @@
         else if (act === "dlc-go") p4mgSubmitDlc(b);
       });
       o.addEventListener("change", (e) => {
-        if (p4mg.view === "upd" && e.target.name === "p4mg-upd") p4mg.sel = e.target.value;
+        if (p4mg.view === "upd" && e.target.name === "p4mg-upd") {
+          p4mg.sel = e.target.value;
+          const go = o.querySelector('[data-p4mg="upd-go"]');   /* war keines als benutzt markiert, blieb der Knopf gesperrt (Prüfung 04.12.2026) */
+          if (go) go.disabled = !p4mg.sel;
+        }
       });
     }
     o.hidden = false;
@@ -9437,7 +9498,7 @@
      Alle Vorgänge der App mit Ergebnis, aus /api/v1/jobs/history, das neueste zuerst. */
   const HV_KIND = {
     copy: ["⧉", "Kopiert"], convert: ["⇄", "Konvertiert"], delete: ["🗑", "Gelöscht"], split: ["✂", "Paket geteilt"],
-    install: ["⬇", "Paket installiert"], ampr_index: ["🗜", "AMPR-Index gebaut"],
+    install: ["⬇", "Paket installiert"], ampr_index: ["🗜", "AMPR-Index gebaut"], dump: ["📦", "Spiel gedumpt"], disc: ["💿", "Disc-Abbild erstellt"],
     files_copy: ["📁", "Dateimanager: kopiert"], files_move: ["📁", "Dateimanager: verschoben"], files_delete: ["📁", "Dateimanager: gelöscht"],
     saves_backup: ["💾", "Spielstände gesichert"], saves_restore: ["💾", "Spielstände zurückgespielt"],
     saves_verify: ["💾", "Spielstände geprüft"], saves_delete: ["💾", "Spielstände gelöscht"], saves_export: ["💾", "Spielstand als ZIP ausgelesen"], saves_import: ["💾", "Spielstand eingespielt"],
@@ -9923,6 +9984,7 @@
     const body = $("#cp-body");
     const i = apr.info;
     if (!body || !i) return;
+    if (!aprViews.includes(cp.view)) return;      /* inzwischen ist ein anderes Fenster offen (Kopieren, Konvertieren …): nicht hineinmalen (Prüfung 04.12.2026) */
     const img = apr.img || {};
     const j = apr.job, ij = apr.ij;
     const mine = ij && ij.id === apr.id;
@@ -10276,12 +10338,19 @@
       aprRender();
     } else if (b.hasAttribute("data-apr-place")) {
       /* the other place: the states are read again with it (what can be changed there, and why not) */
-      apr.place = b.dataset.aprPlace || "";
+      const was = apr.place, want = b.dataset.aprPlace || "", id = apr.id;
+      apr.place = want;
       const my = apr.gen, lib = apr.lib, q = apr.place ? `&place=${apr.place}` : "";
       try {
         const st = await api(`/api/v1/library/emu?id=${encodeURIComponent(apr.id)}&lib=${lib}${q}`);
+        if (apr.id !== id) return;                  /* inzwischen ein anderes Spiel offen */
         if (lib === "playgo") apr.pgo = st; else apr.emu = st;
-      } catch (err) { apr.emuErr = err.message; }
+      } catch (err) {
+        if (apr.id !== id) return;
+        apr.emuErr = err.message;
+        /* die Markierung zeigt weiter den alten Ort (die alte Antwort): dann wird auch der gesendet (Prüfung 04.12.2026) */
+        if (apr.place === want) apr.place = was;
+      }
       if (apr.view === "emu" && my === apr.gen) aprRender();
     } else if (b.hasAttribute("data-apr-emu-install")) {
       b.disabled = true;
@@ -10530,7 +10599,8 @@
     const seq = dl.seq, kind = dl.kind;
     $("#dl-body").innerHTML = `<p class="muted">Wird gelöscht …</p>`;
     try {
-      await api("/api/v1/library/delete", { method: "POST",
+      /* der Start vermisst den Ordner noch einmal (wie der Plan): bei großen Spielen dauert das länger als die üblichen 8 s */
+      await api("/api/v1/library/delete", { method: "POST", timeoutMs: 120000,
         body: JSON.stringify({ kind: dl.kind, id: dl.id, confirm: dl.plan.confirm }) });
       /* auch wenn das Fenster inzwischen zu ist: die Liste soll erfahren, wann es vorbei ist (dlFollow wartet dann still; Prüfung 30.11.2026) */
       dlFollow(seq, kind);
@@ -11039,7 +11109,10 @@
       txt("#fm-cliptext", c.from
         ? `${cn} ${cn === 1 ? "Eintrag" : "Einträge"} zum ${c.move ? "Verschieben" : "Kopieren"} gemerkt (aus ${c.from})`
         : `${cn} ${cn === 1 ? "Eintrag" : "Einträge"} zum ${c.move ? "Verschieben" : "Kopieren"} gemerkt`);
-      $("#fm-paste").disabled = !(fm.list && fm.list.writable) || c.from === fm.path;
+      /* solange die Konsole für das Einfügen zählt: gesperrt und „…“, wie der Knopf im Fenster „Kopieren nach“ (Prüfung 04.12.2026: Die Leiste
+         zeigte nichts, und ein zweiter Klick wirkte wie ein Fehler) */
+      $("#fm-paste").disabled = !!fm.pasting || !(fm.list && fm.list.writable) || c.from === fm.path;
+      txt("#fm-paste", fm.pasting ? "…" : "Hier einfügen");
       $("#fm-paste").title = c.from === fm.path ? "Erst in den Zielordner wechseln" : (fm.list && fm.list.writable ? "" : "Hierhin darf nichts kopiert werden");
     }
   };
@@ -11079,7 +11152,8 @@
   /* Kopieren und Verschieben starten. Gibt es im Ziel schon Namen, fragt ein Fenster (wie im Prospero Manager):
      Ersetzen, Beide behalten oder Überspringen. Ersetzen legt eine Datei neben die alte und tauscht sie erst am Ende
      aus; ein Ordner wird zusammengeführt. true, wenn der Auftrag läuft. */
-  const fmAskConflict = (names, ntfs) => new Promise((resolve) => {
+  const fmAskConflict = (names, ntfs, onDir) => new Promise((resolve) => {
+    if (fm.ask) { const r = fm.ask; fm.ask = null; r(null); }   /* eine Frage, die noch offen stand, gilt als abgebrochen */
     const o = fmShell();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     txt("#fm-dlg-title", "Namen schon vorhanden");
@@ -11088,12 +11162,12 @@
     $("#fm-dlg-body").innerHTML = `
       <p>Im Ziel gibt es schon:</p>
       <ul class="fm-conflict-list">${shown}${more}</ul>
-      <p class="muted" style="font-size:12px">${ntfs ? "Auf einem NTFS-Laufwerk ersetzt die App nichts. „Beide behalten“ legt die neue Fassung mit „(2)“ im Namen daneben." : "Ordner werden zusammengeführt; gleichnamige Dateien darin werden ersetzt."}</p>
+      <p class="muted" style="font-size:12px">${onDir ? "Im Ziel ist das ein Ordner; eine Datei ersetzt ihn nicht. „Beide behalten“ legt die Datei mit „(2)“ im Namen daneben." : ntfs ? "Auf einem NTFS-Laufwerk ersetzt die App nichts. „Beide behalten“ legt die neue Fassung mit „(2)“ im Namen daneben." : "Ordner werden zusammengeführt; gleichnamige Dateien darin werden ersetzt."}</p>
       <div class="cp-actions">
         <button type="button" class="btn" data-fmc="">Abbrechen</button>
         <button type="button" class="btn" data-fmc="skip">Überspringen</button>
-        <button type="button" class="btn${ntfs ? " primary" : ""}" data-fmc="keep">Beide behalten</button>
-        ${ntfs ? "" : `<button type="button" class="btn primary" data-fmc="replace">Ersetzen</button>`}
+        <button type="button" class="btn${ntfs || onDir ? " primary" : ""}" data-fmc="keep">Beide behalten</button>
+        ${ntfs || onDir ? "" : `<button type="button" class="btn primary" data-fmc="replace">Ersetzen</button>`}
       </div>`;
     fm.ask = resolve;
     o.hidden = false;
@@ -11293,14 +11367,21 @@
     go.disabled = false;
     go.addEventListener("click", async () => {
       go.disabled = true;
+      /* Die Konsole zählt den Baum vor ihrer Antwort noch einmal durch: so lange warten wie beim Kopieren, nicht 8 s. Blieb die Antwort aus
+         oder wurde das Fenster inzwischen geschlossen, kann der Auftrag trotzdem laufen: seine Anzeige folgt ihm dann auch (Prüfung
+         04.12.2026: vorher „Die Konsole antwortet nicht.“, während sie löschte, ohne Balken und mit alter Liste). */
       try {
-        await api("/api/v1/files/delete", { method: "POST", body: JSON.stringify({ paths: plan.paths, confirm: plan.confirm }) });
-        if (mine !== fm.viewSeq) return;
-        fmClose();
-        if (fromSelection) fm.sel.clear();
-        fm.jobSeenAgo = Infinity;
-        fmFollow();
-      } catch (er) { fail(er); }
+        await api("/api/v1/files/delete", { method: "POST", body: JSON.stringify({ paths: plan.paths, confirm: plan.confirm }), timeoutMs: 120000 });
+      } catch (er) {
+        if (mine === fm.viewSeq) fail(er);
+        if (!er.status) { fm.jobSeenAgo = Infinity; fmFollow(); }
+        return;
+      }
+      fm.jobSeenAgo = Infinity;
+      fmFollow();
+      if (mine !== fm.viewSeq) return;
+      fmClose();
+      if (fromSelection) fm.sel.clear();
     });
   };
 
@@ -11396,7 +11477,7 @@
           txt("#fm-edit-note", "Gespeichert ✓");
           btn.textContent = "Gespeichert";
           setTimeout(() => { if (btn) { btn.disabled = false; btn.textContent = "Speichern"; } }, 2000);
-          fmLoad(fm.path, true);
+          fmLoad(fm.want || fm.path, true);
         } catch (ex) {
           err.textContent = ex.message; err.hidden = false;
           btn.disabled = false; btn.textContent = "Speichern";
@@ -11434,7 +11515,7 @@
     try {
       await fmNameAct(v);
       fmClose();
-      fmLoad(fm.path, true);
+      fmLoad(fm.want || fm.path, true);
     } catch (e) { err.textContent = e.message; err.hidden = false; }
   };
 
@@ -11485,19 +11566,26 @@
     box.innerHTML = `<p class="${j.state === "failed" ? "cp-err" : "dl-done"}">${msg}</p>
       ${j.error ? `<p class="cp-err">${esc(j.error)}</p>` : ""}${j.note ? `<p class="muted">${esc(j.note)}</p>` : ""}
       <div class="cp-actions"><button type="button" class="btn ghost" id="fm-jobhide">Ausblenden</button></div>`;
-    if (j.state === "done" && j.kind === "move") fm.clip = null;
     /* Einmal je fertigem Auftrag neu laden, nicht bei jeder Abfrage seiner letzten fünf Sekunden. Ein neues Ende zeigt sich an einem kleineren
        „fertig seit“ als dem zuletzt gesehenen: Ein schneller Auftrag ist oft schon vorbei, bevor die Seite ihn je als laufend sieht. */
     const seenAgo = fm.jobSeenAgo === undefined ? Infinity : fm.jobSeenAgo;
-    if (j.finished_ago_s >= 0 && j.finished_ago_s < 5 && j.finished_ago_s < seenAgo) fmLoad(fm.path, true);
+    const fresh = j.finished_ago_s >= 0 && j.finished_ago_s < seenAgo;
+    /* Das Verschobene ist nicht mehr gemerkt – einmal, wenn dieser Auftrag endet. Vorher nahm ein alter, fertiger Verschiebe-Auftrag bei jeder
+       Rückkehr auf die Seite auch eine neue Merkliste weg, und die Leiste „Hier einfügen“ blieb ohne Wirkung stehen (Prüfung 04.12.2026). */
+    if (fresh && j.state === "done" && j.kind === "move" && fm.clip && fm.clip.move) { fm.clip = null; fmRenderBars(); }
+    if (fresh && j.finished_ago_s < 5) fmLoad(fm.want || fm.path, true);
     if (j.finished_ago_s >= 0) fm.jobSeenAgo = j.finished_ago_s;
   };
 
   const fmPaste = async () => {
     const c = fm.clip;
-    if (!c) return;
-    const started = await fmTransfer(c.move, c.paths, fm.path);
-    fmClose();
+    if (!c || fm.pasting) return;
+    /* Solange die Konsole zählt, ist kein Fenster offen: Die Frage eines Hochladens wartet so lange (fmOverlayFree), sonst schloss das
+       fmClose() hier ihr Fenster oder die Frage des Einfügens ersetzte es, und das Hochladen blieb für immer stehen (Prüfung 04.12.2026). */
+    fm.pasting = true;
+    fmRenderBars();
+    let started = false;
+    try { started = await fmTransfer(c.move, c.paths, fm.path); } finally { fmClose(); fm.pasting = false; fmRenderBars(); }
     if (!started) return;
     if (!c.move) fm.clip = null;
     fmRenderBars();
@@ -11520,7 +11608,7 @@
   const FM_UP_BUSY = new Set(["files_busy", "job_busy", "upload_busy"]), FM_UP_WAIT_TRIES = 60, FM_UP_WAIT_MS = 3000;
   const FM_UP_ASK_BYTES = 1048576;                    /* ab dieser Größe fragt die Seite vor dem Senden nach (fmUpRun) */
   /* Das Fenster „Namen schon vorhanden“ wartet, bis kein anderes Fenster des Dateimanagers offen ist (sonst ersetzte es dessen Inhalt). */
-  const fmOverlayFree = () => { const o = $("#fm-overlay"); return !o || o.hidden; };
+  const fmOverlayFree = () => { const o = $("#fm-overlay"); return !fm.pasting && (!o || o.hidden); };
   const fmUpWritable = () => {
     if (fm.list && fm.list.writable) return true;
     toast("Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", "error");
@@ -11549,9 +11637,9 @@
   /* Ganze Ordner: items [{ f, rel: "Ordner/unter/datei" }], dirs: leere Ordner als relative Pfade. Ein Eintrag je Ordner der
      obersten Ebene; seine Ordner legt die Konsole an, wenn er an der Reihe ist (von oben nach unten, ein schon vorhandener zählt
      als da). Was es am Ziel schon gibt, wird übersprungen, nie überschrieben. */
-  const fmUploadTree = (items, dirs = []) => {
-    if (!fmUpWritable()) return;
-    const base = fm.path, groups = new Map(), loose = [];
+  const fmUploadTree = (items, dirs = [], dest) => {
+    if (dest === undefined && !fmUpWritable()) return;      /* mit dest hat der Aufrufer schon gefragt, als der Ordner noch offen war */
+    const base = dest === undefined ? fm.path : dest, groups = new Map(), loose = [];
     const group = (top) => {
       if (!groups.has(top)) groups.set(top, { items: [], dirs: [] });
       return groups.get(top);
@@ -11596,29 +11684,43 @@
   };
 
   /* „Namen schon vorhanden“ für eine oder mehrere Dateien eines Eintrags: wartet, bis kein anderes Fenster offen ist, dann die Frage.
-     "retry" mit der Wahl in it.conflict jeder dieser Dateien, sonst "stop". */
+     "retry" mit der Wahl in it.conflict jeder dieser Dateien, sonst "stop". Namen, die im Ziel ein Ordner hat (it.onDir), werden für sich
+     gefragt, ohne „Ersetzen“: Eine Datei ersetzt keinen Ordner, und die Konsole lehnte das erst ab, nachdem die ganze Datei gesendet war
+     (04.12.2026). */
   const fmUpConflict = async (job, its) => {
     job.loaded = 0;                                   /* nichts gespeichert: kein „100 %“, solange gefragt wird */
-    if (!fmOverlayFree()) { job.waitKind = "dialog"; fmUpRender(); }
-    while (!fmOverlayFree() && !job.cancel) await fmUpPause(300);
-    job.waitKind = "";
-    if (job.cancel) return "stop";
-    fmUpRender();
-    const choice = await fmAskConflict(its.map((it) => it.f.name), fmIsNtfs(its[0].dir));
-    fmClose();                                        /* das Fenster hat seine Aufgabe getan, mit oder ohne Wahl */
-    if (!choice) return "stop";
-    its.forEach((it) => { it.conflict = choice; });
+    for (const part of [its.filter((it) => !it.onDir), its.filter((it) => it.onDir)]) {
+      if (!part.length) continue;
+      if (!fmOverlayFree()) { job.waitKind = "dialog"; fmUpRender(); }
+      while (!fmOverlayFree() && !job.cancel) await fmUpPause(300);
+      job.waitKind = "";
+      if (job.cancel) return "stop";
+      fmUpRender();
+      const choice = await fmAskConflict(part.map((it) => it.f.name), fmIsNtfs(part[0].dir), !!part[0].onDir);
+      fmClose();                                      /* das Fenster hat seine Aufgabe getan, mit oder ohne Wahl */
+      if (!choice) return "stop";
+      /* „Überspringen“ sendet nichts mehr: Vorher ging die ganze Datei mit conflict=skip an die Konsole, nur damit sie sie verwirft, und
+         über 64 MiB brach das mit „Die Verbindung brach ab“ (Prüfung 04.12.2026). */
+      part.forEach((it) => { it.conflict = choice; it.skip = choice === "skip"; });
+    }
     return "retry";
   };
+  /* „Ordner hochladen“ lässt aus, was es am Ziel schon gibt. Hat dort aber ein Ordner den Namen der Datei, ist sie nicht da: Das zählte
+     als „übersprungen, weil es sie am Ziel schon gibt“ (Prüfung 04.12.2026). Jetzt scheitert der Eintrag damit, wie umgekehrt bei einer
+     Datei, wo ein Ordner hin soll. */
+  const fmUpHave = (it) => (it.onDir ? { error: "Im Ziel gibt es einen Ordner dieses Namens, keine Datei." } : "skip");
   /* Was das Hochladen dieser Datei jetzt antworten würde (GET, nichts wird gesendet): {} frei (oder keine Antwort), { busy } oder
-     { code, message }. */
-  const fmUpReady = async (it) => {
-    const q = `path=${encodeURIComponent(it.dir)}&name=${encodeURIComponent(it.f.name)}&size=${it.f.size || 0}${it.conflict ? `&conflict=${it.conflict}` : ""}`;
+     { code, message }. Bei „gibt es schon“ merkt sich die Datei, ob ein Ordner den Namen hat (it.onDir). */
+  const fmUpReady = async (it, broke) => {
+    /* broke: nach einem Hochladen, das ohne Antwort abbrach. Hat die Konsole es selbst beendet (kein Platz mehr mitten im Schreiben, das
+       Laufwerk weg), nennt sie hier einmal den Grund, statt „frei“ zu sagen (Prüfung 04.12.2026: Die Datei ging sonst ein zweites Mal hinaus). */
+    const q = `path=${encodeURIComponent(it.dir)}&name=${encodeURIComponent(it.f.name)}&size=${it.f.size || 0}${it.conflict ? `&conflict=${it.conflict}` : ""}${broke ? "&broke=1" : ""}`;
     try {
       await api(`/api/v1/files/upload/ready?${q}`, { timeoutMs: 15000 });
       return {};
     } catch (e) {
       if (e.status === 409 && FM_UP_BUSY.has(e.code)) return { busy: e.message || "" };
+      if (e.code === "exists") it.onDir = !!(e.data && e.data.is_dir);
       if (e.code) return { code: e.code, message: e.message };
       return {};
     }
@@ -11641,9 +11743,10 @@
       try { d = JSON.parse(x.responseText); } catch { /* keine Antwort */ }
       if (x.status === 200 && d && d.ok) { end(d.skipped ? "skip" : "ok"); return; }
       if (x.status === 409 && d && FM_UP_BUSY.has(d.code)) { end({ busy: d.message || "" }); return; }
-      if (x.status === 409 && d && d.code === "exists" && it.skipExisting) { end("skip"); return; }
+      if (x.status === 409 && d && d.code === "exists" && it.skipExisting) { it.onDir = !!d.is_dir; end(fmUpHave(it)); return; }
       if (x.status === 409 && d && d.code === "exists" && !it.conflict) {
         fm.xhr = null;
+        it.onDir = !!d.is_dir;
         end(await fmUpConflict(job, [it]));
         return;
       }
@@ -11730,7 +11833,8 @@
         const es = d.entries || [];
         have.set(dir, new Set(es.filter((e) => e.type === "file").map((e) => e.name)));
         /* jeder Name, auch der eines Ordners; eine gekürzte Liste (mehr als 3000 Einträge) sagt nichts über die fehlenden */
-        if (!d.truncated) taken.set(dir, { exact: new Set(es.map((e) => e.name)), fold: new Set(es.map((e) => e.name.toLowerCase())) });
+        if (!d.truncated) taken.set(dir, { exact: new Set(es.map((e) => e.name)), fold: new Set(es.map((e) => e.name.toLowerCase())),
+                                           dirs: new Set(es.filter((e) => e.type === "dir").map((e) => e.name)) });
       } catch (e) { /* die Konsole fragt je Datei */ }
     }
     if (job.cancel) { job.state = "cancel"; return; }
@@ -11741,13 +11845,16 @@
        NTFS unterscheiden nicht, das interne Laufwerk schon). */
     const dup = [];
     for (const it of job.items) {
-      const t = !it.skipExisting && !it.conflict && taken.get(it.dir);
-      if (!t) continue;
-      if (t.exact.has(it.f.name)) { dup.push(it); continue; }
-      if (!t.fold.has(it.f.name.toLowerCase())) continue;
+      if (it.skipExisting || it.conflict) continue;
+      const t = taken.get(it.dir);
+      if (t && t.exact.has(it.f.name)) { it.onDir = t.dirs.has(it.f.name); dup.push(it); continue; }
+      if (t && !t.fold.has(it.f.name.toLowerCase())) continue;
+      /* andere Schreibweise, oder der Ordner ließ sich nicht (ganz) auflisten: Die Konsole sagt es, auch das vorab, damit die Frage nicht
+         erst mitten in der Warteschlange kommt */
       const q = await fmUpReady(it);
       if (job.cancel) { job.state = "cancel"; return; }
       if (q.code === "exists") dup.push(it);
+      else if (q.busy === undefined && !q.code) it.asked = true;
     }
     if (dup.length && (await fmUpConflict(job, dup)) === "stop") { job.state = "cancel"; return; }
     let waits = 0;
@@ -11756,7 +11863,7 @@
       const it = job.items[i];
       job.cur = it;
       const known = it.skipExisting && have.get(it.dir);
-      if (known && known.has(it.f.name)) {
+      if (it.skip || (known && known.has(it.f.name))) {
         job.done++;
         job.doneBytes += it.f.size || 0;
         job.skipped++;
@@ -11767,11 +11874,11 @@
       /* Eine große Datei, oder eine, deren Zielordner sich nicht auflisten ließ: erst fragen, was das Hochladen antworten würde (GET), dann
          senden. Sonst gingen bis zu 64 MiB an die Konsole, nur damit sie „gibt es schon“, „belegt“ oder „kein Platz“ sagt (04.12.2026). */
       let r;
-      if ((it.f.size || 0) >= FM_UP_ASK_BYTES || (!it.skipExisting && !it.conflict && !taken.has(it.dir))) {
+      if ((it.f.size || 0) >= FM_UP_ASK_BYTES || (!it.skipExisting && !it.conflict && !it.asked && !taken.has(it.dir))) {
         const q = await fmUpReady(it);
         if (job.cancel) { job.state = "cancel"; return; }
         if (q.busy !== undefined) r = q;
-        else if (q.code === "exists") r = it.skipExisting ? "skip" : await fmUpConflict(job, [it]);
+        else if (q.code === "exists") r = it.skipExisting ? fmUpHave(it) : await fmUpConflict(job, [it]);
         else if (q.code) r = { error: q.message };
       }
       if (r === undefined) r = await fmUpSend(job, it);
@@ -11783,10 +11890,10 @@
          dieser Datei antworten würde, und handelt danach; ist alles frei, einmal neu (Prüfung 30.11.2026). */
       if (r && r.broke) {
         if (job.cancel) { job.state = "cancel"; return; }
-        const q = await fmUpReady(it);
+        const q = await fmUpReady(it, true);
         if (job.cancel) { job.state = "cancel"; return; }
         if (q.busy !== undefined) r = q;
-        else if (q.code === "exists") r = it.skipExisting ? "skip" : await fmUpConflict(job, [it]);
+        else if (q.code === "exists") r = it.skipExisting ? fmUpHave(it) : await fmUpConflict(job, [it]);
         else if (q.code) r = { error: q.message };
         else if (!it.brokeOnce) { it.brokeOnce = true; i--; continue; }
         if (r === "retry") { i--; continue; }
@@ -12217,6 +12324,15 @@
     else if (e.key === "Enter" && fmDeepOn() && fm.q) { e.preventDefault(); clearTimeout(fm.searchTimer); fmSearchStart(); }
   });
   try { fm.deep = localStorage.getItem("fmDeep") === "1"; $("#fm-deep").checked = fm.deep; } catch { /* ohne: nur der Ordner */ }
+  /* Eine Datei, die neben eine Ablagefläche fällt (oder auf einen Ordner, in den nichts darf), öffnete der Browser selbst: Die App war weg,
+     und ein laufendes Hochladen brach ab (Prüfung 04.12.2026). Was kein eigenes Ziel annimmt, wird jetzt nirgends abgelegt. */
+  const dragHasFiles = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
+  window.addEventListener("dragover", (e) => {
+    if (e.defaultPrevented || !dragHasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "none";
+  });
+  window.addEventListener("drop", (e) => { if (!e.defaultPrevented && dragHasFiles(e)) e.preventDefault(); });
   const fmDrop = $("#fm-list");
   fmDrop.addEventListener("dragover", (e) => { if (fm.list && fm.list.writable) { e.preventDefault(); fmDrop.classList.add("drop"); } });
   fmDrop.addEventListener("dragleave", () => fmDrop.classList.remove("drop"));
@@ -12229,7 +12345,11 @@
        Die Einträge nur hier, im Ereignis selbst, holen – danach gibt der Browser sie nicht mehr heraus. */
     const hasDir = [...(dt.items || [])].some((i) => { const en = i.webkitGetAsEntry && i.webkitGetAsEntry(); return en && en.isDirectory; });
     if (!hasDir) { fmUpload(dt.files); return; }
-    fmReadDrop(dt).then(({ items, dirs }) => fmUploadTree(items, dirs))
+    /* Das Ziel ist der Ordner, der jetzt offen ist: Das Einlesen eines großen Ordners dauert, und wer inzwischen den Ordner wechselte, bekam
+       ihn dorthin (Prüfung 04.12.2026). */
+    if (!fmUpWritable()) return;
+    const dest = fm.path;
+    fmReadDrop(dt).then(({ items, dirs }) => fmUploadTree(items, dirs, dest))
       .catch((er) => toast(`Der Ordner ließ sich nicht lesen: ${er.message || er}`, "error"));
   });
 
@@ -12538,6 +12658,9 @@
       const inbox = await api("/api/v1/saves/import/inbox", { method: "POST" });
       for (const file of list) {
         const name = svImName(file.name);
+        /* erst fragen, dann senden: Eine Ablehnung („belegt“, „kein Platz“) kam sonst erst nach der ganzen ZIP, bei einer großen gar nicht
+           (Prüfung 04.12.2026) */
+        await api(`/api/v1/files/upload/ready?path=${encodeURIComponent(inbox.path)}&name=${encodeURIComponent(name)}&size=${file.size || 0}`, { timeoutMs: 15000 });
         const r = await fetch(`/api/v1/files/upload?path=${encodeURIComponent(inbox.path)}&name=${encodeURIComponent(name)}`, { method: "POST", body: file });
         let d = null;
         try { d = await r.json(); } catch { /* keine Antwort */ }
@@ -12551,7 +12674,7 @@
       svIm.name = names[0];
       svIm.names = names;
     } catch (e) {
-      toast(e.message, "error");
+      toast(e instanceof TypeError ? "Die Verbindung brach ab." : e.message, "error");
       for (const name of names) { try { await api("/api/v1/saves/import/discard", { method: "POST", body: JSON.stringify({ name }) }); } catch { /* weg oder nie da */ } }
     }
     svIm.msg = "";
@@ -12958,7 +13081,9 @@
   /* "Dumpen starten" (vorher „Starten“, 16.11.2026): startet das Spiel und dumpt es gleich. Nur wenn nichts dagegen spricht; sonst startet der Knopf nur das Spiel. */
   const dgAuto = (g) => {
     const dd = dm.data || {}, dq = dd.queue || {};
-    return !!g && g.dump !== "done" && !gm.running && !!(dd.settings && dd.settings.target) && !dq.active
+    /* kein anderes Spiel läuft, auch keines hinter dem Browser der Konsole (gmLiveId): Vorher zählte nur ein Spiel im Vordergrund, die
+       Konsole lehnte den Dump dann ab, und das Spiel startete ohne ihn (Prüfung 04.12.2026) */
+    return !!g && g.dump !== "done" && !gm.running && !gmLiveId() && !!(dd.settings && dd.settings.target) && !dq.active
       && !(dq.items || []).some((it) => it.state === "pending" || it.state === "waiting_disc" || it.state === "launching" || it.state === "settling" || it.state === "dumping")
       && !(dd.job && (dd.job.state === "running" || dd.job.state === "verifying"));
   };
@@ -13582,12 +13707,12 @@
      etwa 40 Sekunden ab. */
   const LV_SEG = 1048576, LV_PAR = 3;
   const lv = { gen: 0, active: false, starting: false, id: "", file: null, st: null, plan: null, planErr: "", planBusy: false,
-               inflight: new Set(), err: "", fails: 0, sent: 0, t0: 0, installing: false, ended: "", last: "" };
+               inflight: new Set(), err: "", fails: 0, sent: 0, once: 0, seen: new Set(), t0: 0, installing: false, ended: "", last: "" };
 
   const lvReset = () => {
     lv.gen++;
     Object.assign(lv, { active: false, starting: false, id: "", file: null, st: null, plan: null, planErr: "", planBusy: false,
-                        inflight: new Set(), err: "", fails: 0, sent: 0, t0: 0, installing: false, ended: "", last: "" });
+                        inflight: new Set(), err: "", fails: 0, sent: 0, once: 0, seen: new Set(), t0: 0, installing: false, ended: "", last: "" });
   };
 
   const lvJson = async (url, opts) => {
@@ -13632,7 +13757,9 @@
       sub = f || sub;
       const secs = lv.t0 ? Math.max(1, (Date.now() - lv.t0) / 1000) : 1;
       const rate = lv.sent / secs;
-      const sentTxt = st.size ? `Gesendet: ${esc(bytes(lv.sent))} von ${esc(bytes(st.size))}` : `Gesendet: ${esc(bytes(lv.sent))}`;
+      /* lv.once zählt jedes Stück einmal: liest die Konsole Stücke erneut, stieg „Gesendet“ sonst über die Größe des Pakets (Prüfung
+         04.12.2026). Das Tempo rechnet weiter mit allem, was wirklich über die Leitung ging (lv.sent). */
+      const sentTxt = st.size ? `Gesendet: ${esc(bytes(Math.min(lv.once, st.size)))} von ${esc(bytes(st.size))}` : `Gesendet: ${esc(bytes(lv.once))}`;
       const rateTxt = rate > 0 && lv.installing ? ` · etwa ${esc(bytes(rate))}/s` : "";
       const prog = `<p class="muted cp-cur">${sentTxt}${rateTxt}</p>`;
       if (lv.err) {
@@ -13670,6 +13797,7 @@
       const d = await lvJson(`/api/v1/packages/live/segment?id=${encodeURIComponent(lv.id)}&n=${n}`, { method: "PUT", body: buf });
       if (gen === lv.gen) {
         lv.sent += buf.byteLength; lv.fails = 0; if (d && d.state) lv.st = d;
+        if (!lv.seen.has(n)) { lv.seen.add(n); lv.once += buf.byteLength; }
         if (lv.err && lv.err.startsWith("Das Senden scheitert")) lv.err = "";        /* it works again */
       }
     } catch (e) {
@@ -14285,6 +14413,7 @@
     if (!b.dataset.page) return;                       /* Handbuch und FAQ sind Links, keine Seiten */
     /* eine andere Seite beginnt oben (Durchsicht 15.10.2026: mit L1/R1 landete man mitten auf der nächsten Seite) */
     if (state.page !== b.dataset.page) { try { window.scrollTo(0, 0); } catch { /* alte Browser */ } }
+    if (state.cfg && state.page !== b.dataset.page) loadConfig(true).catch(() => {});   /* Einstellungen, die woanders geändert wurden */
     state.page = b.dataset.page;
     try { sessionStorage.setItem("ps5page", state.page); } catch { /* ohne Speicher: kein Merken */ }
     $$(".tab").forEach((x) => {
@@ -14647,6 +14776,22 @@
     return { patch, bad };
   };
 
+  /* Die Weboberfläche lauscht jetzt auf einem anderen Port (gespeichert in den Einstellungen oder mit einer importierten Konfiguration):
+     die neue Adresse nennen und auf Wunsch dorthin wechseln. r: die Antwort der Konsole auf das Speichern. */
+  const portMoved = async (port, was, r) => {
+    state.cfg.http_port = port;
+    const paras = [];
+    /* die Seite kam über genau diesen Port: dann ist die neue Adresse dieselbe mit dem neuen; sonst (eine Weiterleitung davor) nur der Port */
+    const direct = Number(location.port || (location.protocol === "https:" ? 443 : 80)) === was;
+    const addr = `${location.protocol}//${location.hostname}:${port}/`;
+    paras.push(direct ? `Die Weboberfläche ist jetzt unter ${addr} erreichbar. Unter der bisherigen Adresse antwortet sie nicht mehr.`
+                      : `Die Weboberfläche lauscht jetzt auf Port ${port}. Unter dem bisherigen Port ${was} antwortet sie nicht mehr.`);
+    if (port !== 8086) paras.push("Die Kacheln im Startmenü rufen fest Port 8086 auf und finden die App jetzt nicht mehr.");
+    if (r && r.restart_required && r.message) paras.push(r.message);
+    if (!direct) { toast(paras[0]); return; }                 /* ein Satz, damit er als Ganzes übersetzt wird */
+    if (await askYesNo({ title: "Port geändert", paras, yes: "Dorthin wechseln", no: "Schließen" })) location.href = addr + location.hash;
+  };
+
   $("#save-adv").addEventListener("click", () => {
     if (!needCfg()) return;
     const { patch, bad } = readAdvancedPatch();
@@ -14656,7 +14801,12 @@
     }
     patch.bind_address = String($("#s-bind") ? $("#s-bind").value : "0.0.0.0").trim() || "0.0.0.0";
     patch.lightbar_enabled = $("#s-lightbar-enabled") && $("#s-lightbar-enabled").checked ? 1 : 0;
-    saveConfig(patch, "Einstellungen gespeichert.").catch((e) => toast(e.message, "error"));
+    const was = Number(state.cfg.http_port), port = patch.http_port;
+    if (port === was) { saveConfig(patch, "Einstellungen gespeichert.").catch((e) => toast(e.message, "error")); return; }
+    /* Ein anderer Port: Die Konsole schließt den bisherigen binnen einer Sekunde, und unter der Adresse dieser Seite antwortet dann nichts
+       mehr. Die Seite sagte „Einstellungen gespeichert“ und verlor die Verbindung, ohne die neue Adresse zu nennen (Prüfung 04.12.2026).
+       Sie nennt sie jetzt und wechselt auf Wunsch dorthin; die Einstellungen liest sie hier nicht neu (die Anfrage ginge an den alten Port). */
+    api("/api/v1/config", { method: "PUT", body: JSON.stringify(patch) }).then((r) => portMoved(port, was, r)).catch((e) => toast(e.message, "error"));
   });
 
   const applyDirectThreshold = $("#apply-direct-threshold");
@@ -15011,7 +15161,19 @@
       if (!f) { toast("Bitte zuerst eine JSON-Datei wählen.", "error"); return; }
       try {
         const txtRaw = await f.text();
+        const was = Number(state.cfg && state.cfg.http_port);
+        let want = NaN;
+        try { const j = JSON.parse(txtRaw); want = Number(j && j.config && j.config.http_port); } catch { /* was an der Datei falsch ist, sagt die Konsole */ }
         const imp = await api("/api/v1/config/import", { method: "POST", body: txtRaw });
+        /* Die Datei nennt einen anderen Port: Die Konsole nimmt ihn, wenn er gültig und frei ist, und schließt den bisherigen binnen einer
+           Sekunde. Antwortet sie danach hier nicht mehr, ist sie umgezogen: die neue Adresse nennen, statt mit „Keine Verbindung“ stehen zu
+           bleiben (Prüfung 04.12.2026, wie beim Speichern des Ports in den Einstellungen). */
+        if (Number.isInteger(want) && Number.isInteger(was) && want !== was) {
+          await new Promise((res) => setTimeout(res, 1500));
+          let here = true;
+          try { await api("/api/v1/config", { timeoutMs: 4000 }); } catch (e) { here = !!e.status; }
+          if (!here) { toast("Konfiguration importiert."); await portMoved(want, was, imp); return; }
+        }
         toast(imp && imp.restart_required && imp.message ? imp.message : "Konfiguration importiert.");
         await loadConfig();
         await refresh();
@@ -15814,6 +15976,9 @@
     fanTest.timer = 0;
     let r = null;
     try { r = await api("/api/v1/fan/selftest"); } catch { r = null; }
+    /* eine verlorene Antwort mitten im Test: den letzten Stand behalten und gleich noch einmal fragen (höchstens fünfmal hintereinander) */
+    if (r === null && ftRunning(fanTest.last) && (fanTest.lost = (fanTest.lost || 0) + 1) <= 5) { fanTest.timer = setTimeout(ftPoll, 1000); return; }
+    fanTest.lost = 0;
     fanTest.last = r;
     ftRender(r);
     if (ftRunning(r)) fanTest.timer = setTimeout(ftPoll, 1000);
@@ -16045,8 +16210,8 @@
       hiddenSince = 0;
       pollStatus();
       pollSystem();
-      loadConfigUntilOk();
-      if (state.page === "games" && pt.tab === "disc") { loadDumps().then(dpSync); dmOpen(); }   /* a running dump must not stay frozen */
+      if (state.cfg) loadConfig(true).catch(() => {}); else loadConfigUntilOk();
+      if (state.page === "games" && pt.tab === "disc") { loadDumps().then(dpSync); dmOpen(); loadDisc().then(discSync); }   /* a running dump or disc image must not stay frozen */
     }
     syncLogTail();
     syncKlog();

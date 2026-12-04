@@ -305,7 +305,7 @@ fmn_rclose(fmn_rf_t *f) {
 }
 
 /* wvol: the drive counts this file as written to (ps5tm_ntfs_writing) from its creation to its end */
-typedef struct { int fd; ntfs_wfile_t *nw; int replace, beside; char tmp[PATH_MAX]; ps5tm_ntfsvol_t *wvol; } fmn_wf_t;
+typedef struct { int fd; ntfs_wfile_t *nw; int replace, beside; char tmp[PATH_MAX]; ps5tm_ntfsvol_t *wvol; int64_t mtime; } fmn_wf_t;
 
 /* A new file of size bytes at the node. On the console as copy_file makes it (0777, written beside the target and put in its place at
    the end, over a file that is there only when replace: open_beside); on a drive with its final size and the source's time, never over a
@@ -318,6 +318,7 @@ fmn_wcreate(fmn_node_t *t, uint64_t size, int64_t mtime, int replace, fmn_wf_t *
   w->beside = 0;
   w->tmp[0] = 0;
   w->wvol = NULL;
+  w->mtime = mtime;
   if(t->ntfs) {
     uint64_t parent;
     const char *name;
@@ -376,6 +377,7 @@ fmn_wclose(fmn_node_t *t, fmn_wf_t *w, int ok) {
     if(close(w->fd) != 0 && ok && !rc) rc = errno ? errno : EIO;
     w->fd = -1;
   }
+  if(ok && !rc) (void)keep_future_time(w->beside ? w->tmp : t->p, w->mtime);   /* a source dated ahead of the clock: see same_as_copied */
   if(w->beside) {
     if(ok && !rc) rc = finish_beside(w->tmp, t->p, w->replace);
     else unlink(w->tmp);
@@ -720,8 +722,8 @@ fmn_free_name(fmn_node_t *dir, const char *base, int is_dir, char *out, size_t o
   return -1;
 }
 
-/* What an upload of name into dir would answer before it reads the body (handle_upload_ready): 0 when it would be taken, else the answer in
-   *status, *code and msg. The same order of questions as fmn_receive_upload below. */
+/* What an upload of name into dir would answer before it reads the body (handle_upload_ready): 0 when it would be taken, 1 when the name is there
+   and "skip" was chosen (nothing to send), else -1 and the answer in *status, *code and msg. The same order of questions as fmn_receive_upload below. */
 static int
 fmn_upload_check(const char *dir, const char *name_in, const char *conflict, uint64_t total, int *status, const char **code, char *msg, size_t mn) {
   char name[FM_NAME];
@@ -733,14 +735,15 @@ fmn_upload_check(const char *dir, const char *name_in, const char *conflict, uin
   if(http) { fmn_unmake(&d); *status = http; *code = "read_only"; return -1; }
   size_t was = d.len;
   fmn_st_t st;
-  int exists = 0;
-  if(fmn_push(&d, name) == 0) {
-    exists = fmn_stat(&d, &st) == 0;
-    fmn_pop(&d, was);
-  }
+  if(fmn_push(&d, name) != 0) { fmn_unmake(&d); *status = 400; *code = "bad_name"; snprintf(msg, mn, "Pfad zu lang."); return -1; }
+  const int exists = fmn_stat(&d, &st) == 0;
+  fmn_pop(&d, was);
+  char free_name[FM_NAME];
+  const int no_name = exists && !strcmp(conflict, "keep") && fmn_free_name(&d, name, 0, free_name, sizeof(free_name)) != 0;
   uint64_t fr = 0;
   const int space_ok = !(fmn_free_space(&d, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < total));
   fmn_unmake(&d);
+  if(exists && !strcmp(conflict, "skip")) return 1;         /* nothing is written: no room is asked for (review 04.12.2026) */
   if(exists && !strcmp(conflict, "replace")) {
     *status = 409;
     *code = "no_replace";
@@ -748,6 +751,7 @@ fmn_upload_check(const char *dir, const char *name_in, const char *conflict, uin
     return -1;
   }
   if(exists && !conflict[0]) { *status = 409; *code = "exists"; snprintf(msg, mn, "Eine Datei dieses Namens gibt es hier schon."); return -1; }
+  if(no_name) { *status = 500; *code = "name_failed"; snprintf(msg, mn, "Für diese Datei ließ sich im Ziel kein freier Name finden."); return -1; }
   if(!space_ok) { *status = 409; *code = "no_space"; snprintf(msg, mn, "Auf dem Laufwerk ist dafür nicht genug Platz."); return -1; }
   return 0;
 }
@@ -867,6 +871,7 @@ fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *con
     else snprintf(msg, sizeof(msg), "Die Übertragung brach nach %zu von %zu Bytes ab; nichts wurde gespeichert.", got, total);
     PS5TM_WARN("files_upload_failed", "Dateien: Hochladen von %.120s gescheitert: %.200s", t, msg);
     up_err(rep, werr ? 500 : 400, "upload_incomplete", msg);
+    if((werr || too_slow) && got < total) up_failed_note(dir, name_in, (uint64_t)total, rep);   /* the answer may not reach the page */
     return;
   }
   PS5TM_INFO("files_upload", "Dateien: hochgeladen: %.140s (%zu KB).", t, total / 1024);
@@ -1017,7 +1022,7 @@ fmn_delete_copied(fmn_node_t *s, fmn_node_t *t, int depth, unsigned *kept, unsig
   if(rc) return rc == ENOENT ? 0 : rc;
   if(fmn_stat(t, &ts) != 0) { (*kept)++; return 0; }
   if(ss.type == 'f') {
-    if(ts.type == 'f' && ts.size == ss.size && ss.mtime <= ts.mtime) {
+    if(ts.type == 'f' && same_as_copied(ss.size, ss.mtime, ts.size, ts.mtime)) {
       if(!s->ntfs) return fmn_remove(s, 'f');
       if(ps5tm_ntfs_delete_begin(s->vol)) { (*read_kept)++; return 0; }   /* read meanwhile: the original stays */
       rc = fmn_remove(s, 'f');
@@ -1365,18 +1370,25 @@ fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64
       }
       fmn_pop(&t, tw);
     } else if(!http) { http = 400; snprintf(err, en, "Pfad zu lang."); }
-    if(!http) {
-      count_t c = { 0 };
-      fmn_count(&s, ss.dev, 0, &c);
-      if(c.err) { http = 500; snprintf(err, en, "%.300s ließ sich nicht durchzählen: %s", a->src[i], ntfs_words(c.err)); }
-      *bytes += c.bytes;
-      *files += c.files;
-    }
     fmn_unmake(&s);
   }
   if(!http && cJSON_GetArraySize(conflicts) > 0) {
     http = 409;
     snprintf(err, en, "Im Ziel gibt es schon Einträge mit diesen Namen; nichts wurde überschrieben.");
+  }
+  /* counted only now, when no name is in the way (handle_copy; review 04.12.2026: with a drive every tree was walked before the names were told) */
+  for(unsigned i = 0; !http && i < a->n; i++) {
+    fmn_node_t s;
+    fmn_st_t ss;
+    rc = fmn_make(a->src[i], &s);
+    if(!rc && (rc = fmn_stat(&s, &ss)) != 0) fmn_unmake(&s);
+    if(rc) { http = 404; snprintf(err, en, "%.300s gibt es nicht (mehr).", a->src[i]); break; }
+    count_t c = { 0 };
+    fmn_count(&s, ss.dev, 0, &c);
+    if(c.err) { http = 500; snprintf(err, en, "%.300s ließ sich nicht durchzählen: %s", a->src[i], ntfs_words(c.err)); }
+    *bytes += c.bytes;
+    *files += c.files;
+    fmn_unmake(&s);
   }
   uint64_t fr = 0;
   if(!http && fmn_free_space(&t, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < *bytes)) {

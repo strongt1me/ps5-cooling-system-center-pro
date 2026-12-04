@@ -252,7 +252,10 @@ class PackagesPage final : public Page
         const int before = list_.focus();
         const ui::Event event = list_.handle(input, feedback);
         if (list_.focus() != before)
+        {
+            remember_focus();
             refresh_info();
+        }
         const Package *p = focused();
         if (event == ui::Event::activated)
         {
@@ -412,6 +415,19 @@ class PackagesPage final : public Page
         return package_of(list_.items()[static_cast<std::size_t>(i)]);
     }
 
+    // What names a package from one search to the next: its ids are new with every search, where
+    // it lies is not.
+    static std::string row_key(const Package &p)
+    {
+        return p.drive + '\n' + p.file + '\n' + p.content_id;
+    }
+
+    void remember_focus()
+    {
+        const Package *p = focused();
+        focus_key_ = p != nullptr ? row_key(*p) : std::string();
+    }
+
     // The newest entry of the queue for a package (an old finished one stays listed until it is
     // cleared).
     const PackageQueueItem *queued(const std::string &id) const
@@ -512,6 +528,9 @@ class PackagesPage final : public Page
         };
         add(scan_.scanning ? "Suche läuft …" : "Neu suchen", kScan);
         items.back().disabled = scan_.scanning;
+        // the item does what it says: the queue can start or end by itself while the menu is
+        // open, and the press read the state anew and did the opposite (audit 04.12.2026)
+        menu_queue_pause_ = queue_.running;
         if (queue_.running)
             add(queue_.pause_requested ? "Hält nach diesem Paket an" : "Warteschlange anhalten",
                 kQueueGo);
@@ -636,7 +655,7 @@ class PackagesPage final : public Page
             source().package_action("scan", {});
             break;
         case kQueueGo:
-            source().package_action(queue_.running ? "queue_pause" : "queue_start", {});
+            source().package_action(menu_queue_pause_ ? "queue_pause" : "queue_start", {});
             break;
         case kInstallCancel:
             source().package_action("install_cancel", {});
@@ -733,9 +752,25 @@ class PackagesPage final : public Page
         list_.set_items(next);
         const int count = static_cast<int>(next.size());
         int focus = std::clamp(keep, 0, std::max(count - 1, 0));
+        // On the same package, wherever it stands now: a search that ends while the page is open
+        // puts rows above it or takes them away, and the focus stayed on the row number - the X
+        // button then installed another package than the one that was marked (review 04.12.2026).
+        if (!focus_key_.empty())
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                const Package *p = package_of(next[static_cast<std::size_t>(i)]);
+                if (p != nullptr && row_key(*p) == focus_key_)
+                {
+                    focus = i;
+                    break;
+                }
+            }
+        }
         while (focus < count && next[static_cast<std::size_t>(focus)].header)
             ++focus; // a section title is never where the focus rests
         list_.set_focus(focus < count ? focus : 0);
+        remember_focus();
         refresh_info();
     }
 
@@ -781,6 +816,7 @@ class PackagesPage final : public Page
     ui::ProgressBar split_bar_;
     ui::Menu menu_;
     std::string key_;
+    std::string focus_key_; // the package the focus is on (row_key): it stays on it over a refill
     std::string info_key_ = "\x01";
 
     std::vector<Package> packages_;
@@ -792,6 +828,7 @@ class PackagesPage final : public Page
     std::string split_id_; // the package the drive and size menus are about
     std::uint64_t split_size_ = 0;
     std::string split_target_;
+    bool menu_queue_pause_ = false; // what the open menu's queue item says: pause (else start)
 };
 
 } // namespace

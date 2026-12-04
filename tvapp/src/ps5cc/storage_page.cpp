@@ -95,6 +95,10 @@ class StoragePage final : public Page
                 const int mode = b.mode == BackdropMode::custom ? 1
                                  : b.mode == BackdropMode::off  ? 2
                                                                 : 0;
+                // ... but not for ever: a choice the app refused or never got is given up, and
+                // the row shows what holds (audit 04.12.2026)
+                if (bg_wanted_[a] >= 0 && clock_ > bg_until_[a])
+                    bg_wanted_[a] = -1;
                 if (bg_wanted_[a] < 0 || bg_wanted_[a] == mode)
                 {
                     bg_wanted_[a] = -1;
@@ -109,7 +113,6 @@ class StoragePage final : public Page
     void enter() override
     {
         list_.enter();
-        source().library_tools_fetch();
     }
 
     void handle(const InputFrame &input, ui::Feedback &feedback) override
@@ -161,6 +164,7 @@ class StoragePage final : public Page
             feedback.play(audio::Cue::select);
             bg_mode_[a] = next;
             bg_wanted_[a] = next;
+            bg_until_[a] = clock_ + 8.0f;
             source().set_backdrop(backdrop_name(tag - kBgArea), next == 1 ? BackdropMode::custom
                                                                 : next == 2
                                                                     ? BackdropMode::off
@@ -188,6 +192,7 @@ class StoragePage final : public Page
 
     void update(float dt) override
     {
+        clock_ += dt;
         list_.update(dt);
         info_.update(dt);
         ask_.update(dt);
@@ -461,6 +466,8 @@ class StoragePage final : public Page
     std::array<bool, kBackdropAreas> bg_custom_{};
     std::array<int, kBackdropAreas> bg_mode_{};
     std::array<int, kBackdropAreas> bg_wanted_{-1, -1, -1, -1, -1, -1, -1};
+    std::array<float, kBackdropAreas> bg_until_{}; // clock_ until which bg_wanted_ holds
+    float clock_ = 0.0f;
 };
 
 } // namespace

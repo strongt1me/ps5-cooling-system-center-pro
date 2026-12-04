@@ -316,7 +316,10 @@ class Ps4MountPage final : public Page
         const int before = list_.focus();
         const ui::Event event = list_.handle(input, feedback);
         if (list_.focus() != before)
+        {
+            focus_key_ = row_key(list_.focus());
             refresh_info();
+        }
         const Ps4Game *g = focused();
         if (event == ui::Event::activated && on_skip_toggle())
         {
@@ -567,6 +570,24 @@ class Ps4MountPage final : public Page
         return game_of(list_.items()[static_cast<std::size_t>(i)]);
     }
 
+    // What names a row from one answer of PS4Mount to the next (the tags are places in its lists
+    // and shift): the game's title id, a skipped package's path, the fold line; "" for a note.
+    std::string row_key(const ui::ListItem &item) const
+    {
+        if (const Ps4Game *g = game_of(item))
+            return "g:" + g->title_id;
+        if (const Ps4Skipped *s = skipped_of(item))
+            return "s:" + s->path;
+        return item.tag == kSkipToggle ? "t" : std::string();
+    }
+
+    std::string row_key(int row) const
+    {
+        if (row < 0 || row >= static_cast<int>(list_.items().size()))
+            return {};
+        return row_key(list_.items()[static_cast<std::size_t>(row)]);
+    }
+
     static bool can_toggle(const Ps4Game &g)
     {
         return g.state == "removed" || g.state == "ready" || g.state == "pending";
@@ -731,6 +752,8 @@ class Ps4MountPage final : public Page
             m.danger = danger;
             items.push_back(m);
         };
+        // the item does what it says, whatever the state is at the press (audit 04.12.2026)
+        menu_switch_off_ = mount_.enabled;
         add(mount_.enabled ? "PS4Mount ausschalten" : "PS4Mount einschalten", kPageSwitch,
             !mount_.loaded);
         add("Jetzt suchen", kPageScan, !mount_.running);
@@ -769,8 +792,8 @@ class Ps4MountPage final : public Page
                                    "{\"action\":\"restore\",\"id\":" + json_text(menu_game_) + "}");
             break;
         case kPageSwitch:
-            source().ps4mount_post({}, mount_.enabled ? "{\"action\":\"disable\"}"
-                                                      : "{\"action\":\"enable\"}");
+            source().ps4mount_post({}, menu_switch_off_ ? "{\"action\":\"disable\"}"
+                                                        : "{\"action\":\"enable\"}");
             break;
         case kPageScan:
             source().ps4mount_post({}, "{\"action\":\"scan\"}");
@@ -1137,10 +1160,25 @@ class Ps4MountPage final : public Page
         key_ = std::move(key);
         const int count = static_cast<int>(next.size());
         int focus = std::clamp(list_.focus(), 0, std::max(count - 1, 0));
+        // On the same game, wherever it stands now: a search that ends while the page is open
+        // changes the rows above it, and the focus stayed on the row number - the X button then
+        // took another game out or in than the one that was marked (review 04.12.2026).
+        if (!focus_key_.empty())
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                if (row_key(next[static_cast<std::size_t>(i)]) == focus_key_)
+                {
+                    focus = i;
+                    break;
+                }
+            }
+        }
         while (focus < count && next[static_cast<std::size_t>(focus)].header)
             ++focus;
         list_.set_items(next);
         list_.set_focus(std::min(focus, std::max(count - 1, 0)));
+        focus_key_ = row_key(list_.focus());
         refresh_info();
     }
 
@@ -1186,6 +1224,7 @@ class Ps4MountPage final : public Page
     tween::Spring shown_;
     float clock_ = 0.0f;
     std::string key_;
+    std::string focus_key_; // the row the focus is on (row_key): it stays on it over a refill
     std::string info_key_ = "\x01";
     std::string menu_game_;
 
@@ -1203,6 +1242,7 @@ class Ps4MountPage final : public Page
 
     Ps4Mount mount_;
     bool skip_open_ = false;
+    bool menu_switch_off_ = false; // what the open menu's switch says: off (else on)
 };
 
 } // namespace

@@ -1317,6 +1317,7 @@ void HttpSource::run()
     std::int64_t last_playtime = 0, last_save_job = 0, last_curve = 0;
     bool curve_open = false;
     bool playtime_open = false, saves_open = false, backups_open = false, backup_deleting = false;
+    std::int64_t last_backups = 0;
     std::int64_t last_fs_job = 0, last_fs_search = 0;
     bool files_open_ = false;
     std::int64_t last_extras = 0, last_record = 0, last_klog_files = 0, last_profile = 0;
@@ -1707,8 +1708,13 @@ void HttpSource::run()
                 std::lock_guard<std::mutex> lock(mutex_);
                 deleting = data_.jobs[static_cast<std::size_t>(JobKind::deletion)].active;
             }
-            if (!backups_open || (backup_deleting && !deleting))
+            const bool recheck =
+                !deleting && now < backups_recheck_until_.load() && now - last_backups >= 2000000;
+            if (!backups_open || (backup_deleting && !deleting) || recheck)
+            {
                 poll_game_backups();
+                last_backups = now;
+            }
             backup_deleting = deleting;
             backups_open = true;
         }
@@ -1962,6 +1968,11 @@ void HttpSource::handle(const Request &request)
             notice(Notice::Kind::leaving, "„" + game_name(request.id) + "“ wird gestartet",
                    "Die Vollbild-App schließt sich dafür.");
         }
+        else if (status >= 200 && status < 300 && flag(reply, "brought_forward"))
+        {
+            // the game that runs behind this app: it only comes to the front, nothing is started
+            notice(Notice::Kind::success, "„" + game_name(request.id) + "“ kommt nach vorn");
+        }
         else if (status >= 200 && status < 300)
         {
             notice(Notice::Kind::success, "„" + game_name(request.id) + "“ wird gestartet");
@@ -2050,6 +2061,13 @@ void HttpSource::handle(const Request &request)
             notice(Notice::Kind::error, "Nicht gespeichert",
                    message_of(body, "Die App hat nicht geantwortet."));
         poll_config();
+        {
+            // a refused save changes nothing in the settings, so nothing told the form to drop the
+            // value that was asked for (audit 04.12.2026)
+            std::lock_guard<std::mutex> lock(mutex_);
+            ++data_.config_round;
+            ++data_.serial;
+        }
         poll_status();
         // the System page reads the serial number from /api/v1/system: the new choice shows at
         // once, not with the next round
@@ -2451,7 +2469,11 @@ void HttpSource::handle(const Request &request)
             notice(Notice::Kind::error, "Sicherung",
                    message_of(body, "Die App hat nicht geantwortet."));
         else
+        {
             notice(Notice::Kind::info, "Sicherung", "„" + name + "“ wird gelöscht.");
+            backups_recheck_until_ = sys::monotonic_us() + 20000000;
+            jobs_wanted_ = true;
+        }
         break;
     }
     case Request::Kind::extras_post:
@@ -5752,6 +5774,11 @@ void HttpSource::poll_jobs()
             job.done = num(root, "done_bytes") + num(root, "checked_bytes");
             const std::string drive = str(root, "drive");
             job.detail = drive.empty() ? "" : "→ " + drive;
+            // "Original danach: Verschieben" onto another drive runs as a copy of its own
+            // (orig_move, 04.12.2026): the card says so instead of showing a second copy.
+            if (flag(root, "orig_move"))
+                job.detail = job.detail.empty() ? "Original wird verschoben"
+                                                : "Original wird verschoben · " + job.detail;
         }
         else if (i == 1)
         {

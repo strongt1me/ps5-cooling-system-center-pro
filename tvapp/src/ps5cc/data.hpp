@@ -1390,6 +1390,9 @@ struct Snapshot
     std::array<Job, static_cast<std::size_t>(JobKind::count)> jobs{};
     std::vector<HistoryEntry> history;
     Config config;
+    // counts the saves of the settings that have come back (kept or refused, the settings read
+    // again after either): the form shows what holds from then on, not what was asked for
+    std::uint64_t config_round = 0;
     std::vector<GameRule> game_rules;
     std::string active_rule; // the title id whose profile is in force, "" for none
     bool rules_loaded = false;
@@ -1572,8 +1575,8 @@ class Source
     // The Disc page: a JSON body for POST /api/v1/<route>, route "disc", "dump", "dumps/scan" or
     // "dumps/delete"; the answer's message comes back as a notice.
     virtual void disc_post(const std::string &route, const std::string &json) = 0;
-    // A USB drive ejected ("/mnt/usb0") through ShadowMountPlus, or by the app itself when none runs;
-    // the app refuses while one of its jobs runs.
+    // A USB drive ejected ("/mnt/usb0") through ShadowMountPlus, or by the app itself when none
+    // runs; the app refuses while one of its jobs runs.
     virtual void usb_eject(const std::string &mount) = 0;
     // POST /api/v1/storage/eject {"action":"rearm"}: ejecting allowed again after an eject that did
     // not come back.

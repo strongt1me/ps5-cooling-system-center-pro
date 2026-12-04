@@ -1,0 +1,476 @@
+// ps5cc - Tests of single pages with a source a test can steer: what a page sends when the data
+// changed under an open menu, after a save the console refused, and between two saves.
+// Copyright (C) 2026 strongt1me
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "ps5cc/pages.hpp"
+#include "ps5cc_spy_source.hpp"
+#include "ui/glyphs.hpp"
+#include "ui/theme.hpp"
+
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <string>
+
+namespace
+{
+
+using hui::Action;
+using hui::Direction;
+using namespace hui::ps5cc;
+using hui::ps5cc::testing::SpySource;
+
+// A page fed by hand: `data` is what it was last told, tell() tells it again.
+struct Rig
+{
+    explicit Rig(std::unique_ptr<Page> made) : page(std::move(made))
+    {
+        page->init(hui::ui::themes()[0]);
+        data = spy.now();
+    }
+    void open()
+    {
+        page->absorb(data);
+        page->enter();
+        run(0.5f);
+    }
+    void tell()
+    {
+        page->absorb(data);
+        run(0.1f);
+    }
+    void run(float seconds)
+    {
+        for (int i = 0, n = static_cast<int>(seconds * 60.0f); i < n; ++i)
+            page->update(1.0f / 60.0f);
+    }
+    void press(Action action, float seconds = 0.3f)
+    {
+        hui::InputFrame input;
+        input.connected = true;
+        input.pressed = input.held = hui::action_bit(action);
+        page->handle(input, feedback);
+        run(seconds);
+    }
+    void nav(Direction direction, float seconds = 0.2f)
+    {
+        hui::InputFrame input;
+        input.connected = true;
+        input.nav = direction;
+        page->handle(input, feedback);
+        run(seconds);
+    }
+    // A frame without input: what a page does by itself when it is asked for its input.
+    void idle(float seconds = 0.1f)
+    {
+        hui::InputFrame input;
+        input.connected = true;
+        page->handle(input, feedback);
+        run(seconds);
+    }
+    // Down the list until the hint row offers this (false: it never did).
+    bool down_to(const std::string &label, int most = 60)
+    {
+        for (int i = 0; i < most && !offers(label); ++i)
+            nav(Direction::down, 0.1f);
+        return offers(label);
+    }
+    // True when the page's hint row offers this.
+    bool offers(const std::string &label) const
+    {
+        hui::ui::Hint hints[8];
+        const int n = page->hints(hints);
+        for (int i = 0; i < n; ++i)
+            if (hints[i].label != nullptr && label == hints[i].label)
+                return true;
+        return false;
+    }
+
+    SpySource spy;
+    std::unique_ptr<Page> page;
+    Snapshot data;
+    hui::ui::Feedback feedback;
+};
+
+// A save the console refused: the settings did not change, and the row showed what was asked for.
+// It shows what holds again, so the same step asks for the same value (audit 04.12.2026).
+TEST(SettingsPage, ARefusedSaveLeavesNoValueStanding)
+{
+    Rig rig(make_settings_page());
+    rig.spy.hold = {"save_config"};
+    ASSERT_TRUE(rig.data.config.valid);
+    rig.data.config_round = 1;
+    rig.open();
+    rig.nav(Direction::down);        // "Betriebsart"
+    rig.nav(Direction::right, 1.0f); // the next one; saved after a moment
+    ASSERT_EQ(rig.spy.count("save_config"), 1);
+    const std::string first = rig.spy.last("save_config");
+    EXPECT_NE(first.find("\"profile\""), std::string::npos) << first;
+    // the answer came, the settings are the old ones
+    rig.data.config_round = 2;
+    rig.tell();
+    rig.nav(Direction::right, 1.0f);
+    ASSERT_EQ(rig.spy.count("save_config"), 2);
+    EXPECT_EQ(rig.spy.last("save_config"), first);
+    // without an answer in between the row keeps the choice: a second step goes on from it
+    rig.tell();
+    rig.nav(Direction::left, 1.0f);
+    ASSERT_EQ(rig.spy.count("save_config"), 3);
+    EXPECT_NE(rig.spy.last("save_config"), first);
+}
+
+// "Warteschlange starten" does what it says, although the queue started by itself while the menu
+// was open: the press read the state anew and paused it (audit 04.12.2026).
+TEST(PackagesPage, TheQueueItemDoesWhatItSaid)
+{
+    Rig rig(make_packages_page());
+    rig.spy.hold = {"package_action"};
+    rig.data.package_queue.running = false;
+    rig.data.package_queue.pause_requested = false;
+    rig.data.package_queue.waiting = 2;
+    rig.open();
+    rig.press(Action::north);
+    ASSERT_TRUE(rig.page->modal());
+    rig.nav(Direction::down); // "Neu suchen", then the queue
+    rig.data.package_queue.running = true;
+    rig.tell();
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("package_action"), "package_action|queue_start|");
+    // and the other way round
+    rig.spy.calls.clear();
+    rig.press(Action::north);
+    ASSERT_TRUE(rig.page->modal());
+    rig.nav(Direction::down);
+    rig.data.package_queue.running = false;
+    rig.tell();
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("package_action"), "package_action|queue_pause|");
+}
+
+// The same for "PS4Mount ausschalten" in the page's menu.
+TEST(Ps4MountPage, TheSwitchDoesWhatItSaid)
+{
+    Rig rig(make_ps4mount_page());
+    rig.spy.hold = {"ps4mount_post"};
+    rig.data.ps4mount.loaded = true;
+    rig.data.ps4mount.enabled = true;
+    rig.open();
+    rig.press(Action::north);
+    ASSERT_TRUE(rig.page->modal());
+    rig.data.ps4mount.enabled = false; // switched off elsewhere meanwhile
+    rig.tell();
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("ps4mount_post"), "ps4mount_post||{\"action\":\"disable\"}");
+    rig.spy.calls.clear();
+    rig.press(Action::north);
+    ASSERT_TRUE(rig.page->modal());
+    rig.data.ps4mount.enabled = true;
+    rig.tell();
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("ps4mount_post"), "ps4mount_post||{\"action\":\"enable\"}");
+}
+
+// The profiles go to the console as one whole document. What the page has just sent holds against
+// the console's old list until the console reports it: a second save built on the old list dropped
+// the first (audit 04.12.2026).
+TEST(PayloadsPage, ASecondSaveBuildsOnTheFirst)
+{
+    Rig rig(make_payloads_page());
+    rig.spy.hold = {"save_payload_profiles"};
+    ASSERT_GE(rig.data.payload_profiles.size(), 2u);
+    const std::string first_id = rig.data.payload_profiles[0].id;
+    const std::string second_id = rig.data.payload_profiles[1].id;
+    rig.data.profile_startup = first_id;
+    rig.open();
+    for (int i = 0; i < 3; ++i)
+        rig.press(Action::jump_next); // "Payload-Profile"
+    const auto startup_item = [&]()
+    {
+        rig.press(Action::north);
+        ASSERT_TRUE(rig.page->modal());
+        rig.nav(Direction::down);
+        rig.nav(Direction::down); // "Beim Start der App ausführen" / "Nicht mehr …"
+        rig.press(Action::confirm);
+    };
+    rig.nav(Direction::down); // the second profile
+    startup_item();
+    ASSERT_EQ(rig.spy.count("save_payload_profiles"), 1);
+    EXPECT_EQ(rig.spy.last("save_payload_profiles"), "save_payload_profiles|2|" + second_id);
+    // the console's list is still the old one
+    rig.tell();
+    startup_item();
+    ASSERT_EQ(rig.spy.count("save_payload_profiles"), 2);
+    EXPECT_EQ(rig.spy.last("save_payload_profiles"), "save_payload_profiles|2|");
+    // the console has caught up with the page; what it says from now on counts again
+    rig.data.profile_startup.clear();
+    rig.tell();
+    rig.data.profile_startup = second_id; // set in the browser
+    rig.tell();
+    startup_item();
+    ASSERT_EQ(rig.spy.count("save_payload_profiles"), 3);
+    EXPECT_EQ(rig.spy.last("save_payload_profiles"), "save_payload_profiles|2|");
+}
+
+// A backdrop the console refused or never got: the row showed the choice for ever. After 8 s it
+// shows what holds, and the X button asks for the same again (audit 04.12.2026).
+TEST(StoragePage, ABackdropChoiceWithoutAnswerIsGivenUp)
+{
+    Rig rig(make_storage_page());
+    rig.spy.hold = {"set_backdrop"};
+    ASSERT_TRUE(rig.data.backdrops_loaded);
+    rig.open();
+    for (int i = 0; i < 12 && !rig.offers("Aufklappen"); ++i)
+        rig.nav(Direction::down);
+    ASSERT_TRUE(rig.offers("Aufklappen"));
+    rig.press(Action::confirm);
+    rig.nav(Direction::down); // the first area
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.count("set_backdrop"), 1);
+    const std::string first = rig.spy.last("set_backdrop");
+    // nine seconds in which the console goes on reporting the old state
+    for (int i = 0; i < 9; ++i)
+    {
+        rig.run(1.0f);
+        rig.tell();
+    }
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.count("set_backdrop"), 2);
+    EXPECT_EQ(rig.spy.last("set_backdrop"), first);
+    // until then the choice holds against the old state: the next press goes on from it
+    rig.tell();
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.count("set_backdrop"), 3);
+    EXPECT_NE(rig.spy.last("set_backdrop"), first);
+}
+
+// The ids of the packages are new with every search. The focus stays on the package it was on,
+// wherever that stands after the search: it stayed on the row number, and the X button installed
+// the package that had moved there (audit 04.12.2026).
+TEST(PackagesPage, FocusStaysOnThePackageOverANewSearch)
+{
+    Rig rig(make_packages_page());
+    rig.spy.hold = {"package_action"};
+    const auto package = [](const char *id, const char *file)
+    {
+        Package p;
+        p.id = id;
+        p.name = file;
+        p.file = file;
+        p.drive = "/mnt/usb0";
+        p.drive_label = "usb0";
+        p.title_id = "PPSA00040";
+        p.content_id = std::string("EP0000-PPSA00040_00-") + file;
+        p.version = "01.00";
+        p.kind = "base";
+        p.plat = 5;
+        p.size = 1u << 30;
+        return p;
+    };
+    rig.data.package_scan.loaded = true;
+    rig.data.package_scan.ever = true;
+    rig.data.package_scan.scanning = false;
+    rig.data.package_install = PackageInstall();
+    rig.data.package_queue = PackageQueue();
+    rig.data.packages = {package("1", "alpha.pkg"), package("2", "beta.pkg"),
+                         package("3", "gamma.pkg")};
+    rig.open();
+    rig.nav(Direction::down);
+    rig.nav(Direction::down);
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.last("package_action"), "package_action|install|3"); // "gamma.pkg"
+    // a new search: one more package above, every id another one
+    rig.data.packages = {package("1", "aaa.pkg"), package("2", "alpha.pkg"),
+                         package("3", "beta.pkg"), package("4", "gamma.pkg")};
+    rig.tell();
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("package_action"), "package_action|install|4");
+    // and one where the packages above it are gone
+    rig.data.packages = {package("7", "gamma.pkg"), package("8", "zeta.pkg")};
+    rig.tell();
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("package_action"), "package_action|install|7");
+}
+
+// The same for the games of PS4Mount: its lists shift with every answer.
+TEST(Ps4MountPage, FocusStaysOnTheGameOverANewAnswer)
+{
+    Rig rig(make_ps4mount_page());
+    rig.spy.hold = {"ps4mount_post"};
+    const auto game = [](const char *id, const char *name)
+    {
+        Ps4Game g;
+        g.title_id = id;
+        g.name = name;
+        g.version = "01.00";
+        g.state = "ready";
+        g.size = 1u << 30;
+        return g;
+    };
+    rig.data.ps4mount.loaded = true;
+    rig.data.ps4mount.enabled = true;
+    rig.data.ps4mount.running = true;
+    rig.data.ps4mount.busy = false;
+    rig.data.ps4mount.standalone.clear();
+    rig.data.ps4mount.skipped.clear();
+    rig.data.ps4mount.games = {game("CUSA00001", "Alpha"), game("CUSA00002", "Beta"),
+                               game("CUSA00003", "Gamma")};
+    rig.open();
+    rig.nav(Direction::down);
+    rig.nav(Direction::down);
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.last("ps4mount_post"),
+              "ps4mount_post||{\"action\":\"remove\",\"id\":\"CUSA00003\"}");
+    rig.data.ps4mount.games.insert(rig.data.ps4mount.games.begin(), game("CUSA00000", "Aaa"));
+    rig.tell();
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("ps4mount_post"),
+              "ps4mount_post||{\"action\":\"remove\",\"id\":\"CUSA00003\"}");
+    rig.data.ps4mount.games.erase(rig.data.ps4mount.games.begin(),
+                                  rig.data.ps4mount.games.begin() + 3);
+    rig.tell();
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("ps4mount_post"),
+              "ps4mount_post||{\"action\":\"remove\",\"id\":\"CUSA00003\"}");
+    EXPECT_EQ(rig.spy.count("ps4mount_post"), 3);
+}
+
+// "Dumpen starten" only when the console runs no other game, whichever it is: with a game from
+// the library running the button promised a dump the app then refused (audit 04.12.2026).
+TEST(DiscPage, DumpAndStartOnlyWithNoOtherGameRunning)
+{
+    Rig rig(make_disc_page());
+    rig.spy.hold = {"launch", "disc_post"};
+    ASSERT_FALSE(rig.data.games.empty());
+    Game g = rig.data.games[0];
+    g.id = "PPSA00030";
+    g.name = "Disc Game";
+    g.platform = "PS5";
+    g.disc = "in";
+    g.can_launch = true;
+    g.dump.clear();
+    g.dump_mounted = false;
+    rig.data.games = {g};
+    rig.data.games_loaded = true;
+    rig.data.dump.loaded = true;
+    rig.data.dump.settings.valid = true;
+    rig.data.dump.settings.target = "/mnt/usb0";
+    rig.data.dump.queue = DumpQueue();
+    rig.data.dump.job = DumpJob();
+    rig.data.status.game_id.clear();
+    rig.open();
+    ASSERT_TRUE(rig.down_to("Dumpen starten", 12));
+    // a game that is not on this page runs
+    rig.data.status.game_id = "PPSA00099";
+    rig.tell();
+    EXPECT_TRUE(rig.offers("Starten"));
+    EXPECT_FALSE(rig.offers("Dumpen starten"));
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("launch"), "launch|PPSA00030");
+    EXPECT_EQ(rig.spy.count("disc_post"), 0);
+    // none runs
+    rig.data.status.game_id.clear();
+    rig.tell();
+    ASSERT_TRUE(rig.offers("Dumpen starten"));
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("disc_post"),
+              "disc_post|dump|{\"action\":\"queue_launch\",\"id\":\"PPSA00030\"}");
+    EXPECT_EQ(rig.spy.count("launch"), 1);
+}
+
+// "Ansehen und einspielen" asks the console what a ZIP is, and the menu opens with the answer.
+// Not when the page was left meanwhile: the answer of an earlier visit opened a menu over the page
+// the moment it was shown again (audit 04.12.2026).
+TEST(SavesPage, AnAnswerFromAnEarlierVisitOpensNoMenu)
+{
+    Rig rig(make_saves_page());
+    rig.spy.hold = {"saves_post"};
+    ASSERT_FALSE(rig.data.saves.zips.empty());
+    rig.data.saves.plan = SaveImportPlan();
+    rig.data.saves.job = SaveJob();
+    rig.open();
+    ASSERT_TRUE(rig.down_to("Ansehen und einspielen"));
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.count("saves_post"), 1);
+    EXPECT_EQ(rig.spy.last("saves_post").rfind("saves_post|import/plan|", 0), 0u);
+    // the page stays open: the answer opens the menu
+    const SaveZip zip = rig.data.saves.zips.front();
+    SaveImportPlan plan;
+    plan.key = zip.mount + "|" + zip.name;
+    plan.ready = true;
+    plan.importable = false;
+    plan.why = "foreign";
+    rig.data.saves.plan = plan;
+    rig.tell();
+    rig.idle();
+    ASSERT_TRUE(rig.page->modal());
+    rig.press(Action::back);
+    ASSERT_FALSE(rig.page->modal());
+    // asked again, and the page is left before the answer comes
+    rig.data.saves.plan = SaveImportPlan();
+    rig.tell();
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.count("saves_post"), 2);
+    EXPECT_FALSE(rig.page->modal());
+    rig.page->enter(); // shown again
+    rig.data.saves.plan = plan;
+    rig.tell();
+    rig.idle();
+    EXPECT_FALSE(rig.page->modal());
+    // the answer is there all the same: X shows it at once, without asking again
+    rig.press(Action::confirm);
+    EXPECT_TRUE(rig.page->modal());
+    EXPECT_EQ(rig.spy.count("saves_post"), 2);
+}
+
+// A game that lies on a drive twice (as a folder and as an image) has two rows with one title id.
+// The focus stays on the copy it was on when the list is refilled, and "Spiel löschen" names that
+// copy: it jumped onto the first row of the id, and the question was about the other one (audit
+// 04.12.2026).
+TEST(KrakenPage, FocusStaysOnTheCopyNotOnItsTitleId)
+{
+    Rig rig(make_kraken_page());
+    rig.spy.hold = {"kraken_post"};
+    const auto game = [](const char *id, const char *name, const char *path)
+    {
+        KrakenGame g;
+        g.title_id = id;
+        g.name = name;
+        g.version = "01.00";
+        g.path = path;
+        g.kind = "folder";
+        g.packing = "plain";
+        g.drive = "usb0";
+        g.status = "ready";
+        g.size = 1u << 30;
+        return g;
+    };
+    rig.data.kraken = KrakenState();
+    rig.data.kraken.loaded = true;
+    rig.data.kraken.running = true;
+    KrakenGame copy = game("PPSA00051", "Twin", "/mnt/krakenmount/Twin");
+    copy.image = "/mnt/usb0/Twin.ffpkg";
+    rig.data.kraken.games = {game("PPSA00050", "Alpha", "/mnt/usb0/Alpha"),
+                             game("PPSA00051", "Twin", "/mnt/usb0/Twin"),
+                             game("PPSA00052", "Beta", "/mnt/usb0/Beta"), copy};
+    rig.open();
+    for (int i = 0; i < 3; ++i)
+        rig.nav(Direction::down);
+    // a game appears above: the list is filled anew
+    rig.data.kraken.games.insert(rig.data.kraken.games.begin(),
+                                 game("PPSA00049", "Aaa", "/mnt/usb0/Aaa"));
+    rig.tell();
+    rig.press(Action::west); // "Aktionen"
+    ASSERT_TRUE(rig.page->modal());
+    rig.nav(Direction::down); // "Neu aufbauen", then "Spiel löschen"
+    rig.press(Action::confirm);
+    ASSERT_TRUE(rig.page->modal()); // the question; "Abbrechen" has the focus
+    EXPECT_EQ(rig.spy.count("kraken_post"), 0);
+    rig.nav(Direction::right);
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("kraken_post"),
+              "kraken_post|{\"action\":\"delete\",\"id\":\"PPSA00051\","
+              "\"path\":\"/mnt/krakenmount/Twin\"}");
+}
+
+} // namespace

@@ -199,7 +199,10 @@ class KrakenPage final : public Page
         if (list_.focus() != before)
         {
             if (const KrakenGame *now = focused())
+            {
                 focus_id_ = now->title_id;
+                focus_path_ = now->path;
+            }
             refresh_info();
         }
         const KrakenGame *g = focused();
@@ -778,20 +781,34 @@ class KrakenPage final : public Page
                 std::clamp(list_.focus(), 0, std::max(static_cast<int>(next.size()) - 1, 0));
             if (!focus_id_.empty())
             {
+                // A game that lies there twice (folder and image) has two rows with one title id:
+                // the row with the same path wins, else the first of that id. Before, the focus
+                // jumped from the copy onto the first row, and "delete" met the other one (review
+                // 04.12.2026).
+                int by_id = -1;
                 for (std::size_t i = 0; i < next.size(); ++i)
                 {
                     const KrakenGame *g = game_of(next[i]);
-                    if (g != nullptr && g->title_id == focus_id_)
+                    if (g == nullptr || g->title_id != focus_id_)
+                        continue;
+                    if (g->path == focus_path_)
                     {
-                        focus = static_cast<int>(i);
+                        by_id = static_cast<int>(i);
                         break;
                     }
+                    if (by_id < 0)
+                        by_id = static_cast<int>(i);
                 }
+                if (by_id >= 0)
+                    focus = by_id;
             }
             list_.set_items(next);
             list_.set_focus(focus);
             if (const KrakenGame *g = focused())
+            {
                 focus_id_ = g->title_id;
+                focus_path_ = g->path;
+            }
         }
         refresh_info();
     }
@@ -829,6 +846,7 @@ class KrakenPage final : public Page
     std::string key_;
     std::string
         focus_id_; // the game the focus is on (title id): it stays on it when the list is refilled
+    std::string focus_path_; // and its path: two rows can share a title id
     std::string info_key_ = "\x01";
     std::string menu_id_;
     std::string menu_path_;   // sent back to Kraken Mount as it listed it (it checks it)

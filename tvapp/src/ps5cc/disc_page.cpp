@@ -229,6 +229,7 @@ class DiscPage final : public Page
         disc_ = data.disc;
         dump_ = data.dump;
         dumps_ = data.dumps;
+        running_id_ = data.status.game_id;
         games_.clear();
         for (const Game &g : data.games)
         {
@@ -524,10 +525,14 @@ class DiscPage final : public Page
     // "Dumpen starten" (before 16.11.2026 "Starten"): the button starts the game and dumps it in
     // one go (the game is on the screen then, and the app would have to be opened again to press
     // "Dumpen"). Only when nothing speaks against it: a free queue, a chosen target, no other game
-    // running and no dump yet; else it only starts the game.
+    // running and no dump yet; else it only starts the game. "Another game" is any game the
+    // console runs, not only one of this page's disc games: with a game from the library running
+    // the button said "Dumpen starten", the app refused the dump (it would have closed that game
+    // unasked) and the game was started without one (review 04.12.2026).
     bool starts_dump(const Game &g) const
     {
         const bool other_runs =
+            (!running_id_.empty() && running_id_ != g.id) ||
             std::any_of(games_.begin(), games_.end(), [](const Game &x) { return x.dump_mounted; });
         return g.dump != "done" && !other_runs && dump_.settings.valid &&
                !dump_.settings.target.empty() && !dump_busy() && dump_.queue.items.empty();
@@ -1418,6 +1423,7 @@ class DiscPage final : public Page
     DumpState dump_;
     DumpList dumps_;
     std::vector<Game> games_;
+    std::string running_id_; // the game the console runs now (any game, "" for none)
 };
 
 } // namespace

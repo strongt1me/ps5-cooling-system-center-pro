@@ -278,9 +278,13 @@ class HttpSource final : public Source
     std::mutex
         kraken_poll_mutex_; // one question about KrakenMount at a time: the newer answer wins
     std::atomic<bool> jobs_wanted_{false}; // a tool started: ask for the jobs at once
-    bool orig_status_missing_ = false;     // an older app has no /library/orig/status (worker only)
-    bool leaving_for_delete_ = false;      // the app ends itself for a delete (worker thread only)
-    bool leaving_for_storage_ = false;     // ... or for a move or an unpack of ShadowMountPlus
+    // A backup's delete was started: until then (monotonic us) the list is asked again every two
+    // seconds while no delete runs. A small backup is gone before the jobs are ever seen running,
+    // and its row stayed until the page was left (review 04.12.2026).
+    std::atomic<std::int64_t> backups_recheck_until_{0};
+    bool orig_status_missing_ = false; // an older app has no /library/orig/status (worker only)
+    bool leaving_for_delete_ = false;  // the app ends itself for a delete (worker thread only)
+    bool leaving_for_storage_ = false; // ... or for a move or an unpack of ShadowMountPlus
     std::atomic<bool> library_wanted_{false}; // a job ended: games may have moved or gone
     std::atomic<Watch> watching_{Watch::none};
     std::atomic<bool> config_wanted_{true};

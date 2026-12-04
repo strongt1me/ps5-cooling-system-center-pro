@@ -228,6 +228,19 @@ class SettingsPage final : public Page
                                         : kRuleBase + static_cast<int>(rules_.size()) - 1);
             }
         }
+        // a save has come back: the form shows what holds now. After a refused one that is the
+        // old value - the settings did not change, so their key did not either, and the row kept
+        // what was asked for (audit 04.12.2026)
+        if (data.config_round != config_round_)
+        {
+            config_round_ = data.config_round;
+            resync_ = true;
+        }
+        if (data.config.valid && pending_.empty() && resync_)
+        {
+            resync_ = false;
+            applied_.clear();
+        }
         if (data.config.valid && pending_.empty())
         {
             const std::string key = config_key(data.config);
@@ -901,6 +914,7 @@ class SettingsPage final : public Page
         }
         json += "}";
         pending_.clear();
+        resync_ = false; // this save's own answer brings the next look
         source().save_config(json);
     }
 
@@ -940,8 +954,10 @@ class SettingsPage final : public Page
     ui::LineChart chart_;
     std::map<std::string, std::string> pending_; // field -> JSON value, waiting for the save
     float save_in_ = 0.0f;
-    std::string applied_; // the config the form shows
-    Config config_;       // the last one from the app: what a game profile keeps
+    std::string applied_;            // the config the form shows
+    std::uint64_t config_round_ = 0; // Snapshot::config_round as last seen
+    bool resync_ = false;            // a save came back while another edit was waiting
+    Config config_;                  // the last one from the app: what a game profile keeps
     std::string rules_key_;
     std::string game_id_, game_name_;
     std::vector<GameRule> rules_;

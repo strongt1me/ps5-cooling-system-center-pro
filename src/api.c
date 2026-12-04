@@ -2119,6 +2119,14 @@ handle_library_launch(int fd, const ps5tm_request_t *req) {
   char out[256];
 
   if(after_id[0] && !other_running) {
+    /* The game asked for is the one that runs behind the full-screen app: nothing is started and the tile need not end, the game only
+       comes to the front, as from the web page (hand-over). Until 04.12.2026 this was refused ("Dieser Titel lässt sich so nicht
+       starten.") although the tile's hint under the game says "Nach vorn holen". */
+    if(same_running && game_link && ps5tm_library_hand_over(id, 0) == 0) {
+      PS5TM_INFO("library_front", "Nach vorn: %s (%s), angefragt von der Vollbild-App.", name, id);
+      ps5tm_http_send_json(fd, 200, "{\"ok\":true,\"started\":false,\"brought_forward\":true}");
+      return;
+    }
     if(same_running || !game_link) {
       ps5tm_http_send_error(fd, 409, "not_after_exit", "Dieser Titel lässt sich so nicht starten.");
       return;

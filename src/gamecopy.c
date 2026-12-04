@@ -145,6 +145,7 @@ typedef struct {
   char     error[640];        /* room for PS5TM_IO_TEXT_MAX (ioerr.h) after a label and a path */
   char     sums[320];         /* the checksum file, once written          */
   char     note[200];         /* something that did not stop the job      */
+  int      orig_move;         /* the copy that moves an original away ("Original danach", origafter.c), not one the user started */
   uint64_t started_ms;
   uint64_t finished_ms;
   uint64_t window_ms;
@@ -1380,6 +1381,7 @@ copy_start_impl(const char *title_id, const char *mount, const char *mode, const
   snprintf(g_job.source, sizeof(g_job.source), "%s", source);
   snprintf(g_job.target, sizeof(g_job.target), "%s", a->target);
   snprintf(g_job.drive, sizeof(g_job.drive), "%s", label);
+  g_job.orig_move = dest_dir != NULL;
   g_job.started_ms = ps5tm_mono_ms();
   __atomic_store_n(&g_cancel, 0, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&g_lock);
@@ -1486,6 +1488,8 @@ ps5tm_gamecopy_status(void) {
   if(j.error[0])   cJSON_AddStringToObject(root, "error", j.error);
   if(j.sums[0])    cJSON_AddStringToObject(root, "sums", j.sums);
   if(j.note[0])    cJSON_AddStringToObject(root, "note", j.note);
+  /* the page keeps the result of the copy it showed and does not take this for a second copy (review 04.12.2026) */
+  if(j.orig_move)  cJSON_AddBoolToObject(root, "orig_move", 1);
   uint64_t end = j.finished_ms ? j.finished_ms : ps5tm_mono_ms();
   cJSON_AddNumberToObject(root, "elapsed_s", (double)((end - j.started_ms) / 1000));
   cJSON_AddNumberToObject(root, "started_ms", (double)j.started_ms);   /* the monotonic clock: which "Original danach" entry is this job's (armed_ms) */

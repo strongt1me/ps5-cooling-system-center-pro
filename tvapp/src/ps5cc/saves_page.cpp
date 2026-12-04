@@ -144,6 +144,10 @@ class SavesPage final : public Page
 
     void enter() override
     {
+        // a look at a ZIP asked for on an earlier visit: its menu does not open by itself now
+        // (audit 04.12.2026)
+        wait_key_.clear();
+        open_zip_menu_pending_ = false;
         list_.enter();
     }
 
