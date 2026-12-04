@@ -11518,6 +11518,7 @@
   /* Belegt (der Dateimanager oder ein Auftrag der App arbeitet, oder die vorige Datei ist noch nicht ganz abgeschlossen): warten statt
      scheitern, höchstens FM_UP_WAIT_TRIES-mal (Prüfung 30.11.2026) */
   const FM_UP_BUSY = new Set(["files_busy", "job_busy", "upload_busy"]), FM_UP_WAIT_TRIES = 60, FM_UP_WAIT_MS = 3000;
+  const FM_UP_ASK_BYTES = 1048576;                    /* ab dieser Größe fragt die Seite vor dem Senden nach (fmUpRun) */
   /* Das Fenster „Namen schon vorhanden“ wartet, bis kein anderes Fenster des Dateimanagers offen ist (sonst ersetzte es dessen Inhalt). */
   const fmOverlayFree = () => { const o = $("#fm-overlay"); return !o || o.hidden; };
   const fmUpWritable = () => {
@@ -11594,19 +11595,19 @@
     return { items, dirs };
   };
 
-  /* „Namen schon vorhanden“ für eine Datei: wartet, bis kein anderes Fenster offen ist, dann die Frage. "retry" mit der Wahl in
-     it.conflict, sonst "stop". */
-  const fmUpConflict = async (job, it) => {
+  /* „Namen schon vorhanden“ für eine oder mehrere Dateien eines Eintrags: wartet, bis kein anderes Fenster offen ist, dann die Frage.
+     "retry" mit der Wahl in it.conflict jeder dieser Dateien, sonst "stop". */
+  const fmUpConflict = async (job, its) => {
     job.loaded = 0;                                   /* nichts gespeichert: kein „100 %“, solange gefragt wird */
     if (!fmOverlayFree()) { job.waitKind = "dialog"; fmUpRender(); }
     while (!fmOverlayFree() && !job.cancel) await fmUpPause(300);
     job.waitKind = "";
     if (job.cancel) return "stop";
     fmUpRender();
-    const choice = await fmAskConflict([it.f.name], fmIsNtfs(it.dir));
+    const choice = await fmAskConflict(its.map((it) => it.f.name), fmIsNtfs(its[0].dir));
     fmClose();                                        /* das Fenster hat seine Aufgabe getan, mit oder ohne Wahl */
     if (!choice) return "stop";
-    it.conflict = choice;
+    its.forEach((it) => { it.conflict = choice; });
     return "retry";
   };
   /* Was das Hochladen dieser Datei jetzt antworten würde (GET, nichts wird gesendet): {} frei (oder keine Antwort), { busy } oder
@@ -11643,7 +11644,7 @@
       if (x.status === 409 && d && d.code === "exists" && it.skipExisting) { end("skip"); return; }
       if (x.status === 409 && d && d.code === "exists" && !it.conflict) {
         fm.xhr = null;
-        end(await fmUpConflict(job, it));
+        end(await fmUpConflict(job, [it]));
         return;
       }
       end({ error: (d && d.message) || `HTTP ${x.status}` });
@@ -11721,15 +11722,34 @@
        Ordner sind leer und werden nicht gefragt. Der Eintrag läuft schon dabei (Abbrechen geht, Entfernen nicht mehr). */
     job.state = "run";
     fmUpRender();
-    const have = new Map();
-    for (const dir of new Set(job.items.filter((it) => it.skipExisting && !job.fresh.has(it.dir)).map((it) => it.dir))) {
+    const have = new Map(), taken = new Map();
+    for (const dir of new Set(job.items.filter((it) => !job.fresh.has(it.dir)).map((it) => it.dir))) {
       if (job.cancel) { job.state = "cancel"; return; }
       try {
         const d = await api(`/api/v1/files/list?path=${encodeURIComponent(dir)}`, { timeoutMs: 30000 });
-        have.set(dir, new Set((d.entries || []).filter((e) => e.type === "file").map((e) => e.name)));
+        const es = d.entries || [];
+        have.set(dir, new Set(es.filter((e) => e.type === "file").map((e) => e.name)));
+        /* jeder Name, auch der eines Ordners; eine gekürzte Liste (mehr als 3000 Einträge) sagt nichts über die fehlenden */
+        if (!d.truncated) taken.set(dir, { exact: new Set(es.map((e) => e.name)), fold: new Set(es.map((e) => e.name.toLowerCase())) });
       } catch (e) { /* die Konsole fragt je Datei */ }
     }
     if (job.cancel) { job.state = "cancel"; return; }
+    /* Namen, die es am Ziel schon gibt: fragen, bevor irgendetwas gesendet wird, einmal für alle Dateien des Eintrags (04.12.2026, Meldung
+       des Users: Die Datei wurde erst ganz hochgeladen, dann kam die Frage, und nach „Ersetzen“ lud sie noch einmal). Die Konsole lehnt einen
+       vergebenen Namen erst ab, nachdem sie den Inhalt mitgelesen hat, und der Browser liest ihre Antwort erst nach dem Senden. Steht der
+       Name genau so in der Liste, ist er vergeben; steht er nur in anderer Groß- und Kleinschreibung da, entscheidet die Konsole (exFAT und
+       NTFS unterscheiden nicht, das interne Laufwerk schon). */
+    const dup = [];
+    for (const it of job.items) {
+      const t = !it.skipExisting && !it.conflict && taken.get(it.dir);
+      if (!t) continue;
+      if (t.exact.has(it.f.name)) { dup.push(it); continue; }
+      if (!t.fold.has(it.f.name.toLowerCase())) continue;
+      const q = await fmUpReady(it);
+      if (job.cancel) { job.state = "cancel"; return; }
+      if (q.code === "exists") dup.push(it);
+    }
+    if (dup.length && (await fmUpConflict(job, dup)) === "stop") { job.state = "cancel"; return; }
     let waits = 0;
     for (let i = 0; i < job.items.length; i++) {
       if (job.cancel) { job.state = "cancel"; return; }
@@ -11744,7 +11764,17 @@
         continue;
       }
       fmUpTick();
-      let r = await fmUpSend(job, it);
+      /* Eine große Datei, oder eine, deren Zielordner sich nicht auflisten ließ: erst fragen, was das Hochladen antworten würde (GET), dann
+         senden. Sonst gingen bis zu 64 MiB an die Konsole, nur damit sie „gibt es schon“, „belegt“ oder „kein Platz“ sagt (04.12.2026). */
+      let r;
+      if ((it.f.size || 0) >= FM_UP_ASK_BYTES || (!it.skipExisting && !it.conflict && !taken.has(it.dir))) {
+        const q = await fmUpReady(it);
+        if (job.cancel) { job.state = "cancel"; return; }
+        if (q.busy !== undefined) r = q;
+        else if (q.code === "exists") r = it.skipExisting ? "skip" : await fmUpConflict(job, [it]);
+        else if (q.code) r = { error: q.message };
+      }
+      if (r === undefined) r = await fmUpSend(job, it);
       if (r === "retry") { i--; continue; }
       if (r === "cancel") { job.state = "cancel"; job.cut = true; return; }
       if (r === "stop") { job.state = "cancel"; return; }
@@ -11756,7 +11786,7 @@
         const q = await fmUpReady(it);
         if (job.cancel) { job.state = "cancel"; return; }
         if (q.busy !== undefined) r = q;
-        else if (q.code === "exists") r = it.skipExisting ? "skip" : await fmUpConflict(job, it);
+        else if (q.code === "exists") r = it.skipExisting ? "skip" : await fmUpConflict(job, [it]);
         else if (q.code) r = { error: q.message };
         else if (!it.brokeOnce) { it.brokeOnce = true; i--; continue; }
         if (r === "retry") { i--; continue; }

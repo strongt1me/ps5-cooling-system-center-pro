@@ -2,6 +2,15 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Dateimanager: Hochladen fragt bei einem vergebenen Namen, bevor etwas gesendet wird (04.12.2026, Meldung des Users)
+- **Fehler:** Wer eine Datei in den Dateimanager zog, die es im Ziel schon gab, sah sie erst ganz hochladen, dann kam das Fenster „Namen schon vorhanden“, und nach „Ersetzen“ lud sie noch einmal. Die Konsole lehnt einen vergebenen Namen erst ab, nachdem sie den Inhalt mitgelesen hat (bis 64 MiB), und der Browser liest ihre Antwort erst nach dem Senden.
+- **Jetzt:** Ist ein Eintrag der Warteschlange an der Reihe, liest die Seite zuerst den Zielordner (eine Abfrage) und fragt sofort, einmal für alle Dateien des Eintrags, die es dort schon gibt: Ersetzen, Beide behalten, Überspringen oder Abbrechen. Gesendet wird jede Datei nur einmal, mit der Wahl. Steht ein Name nur in anderer Groß- und Kleinschreibung da, entscheidet die Konsole (`GET /api/v1/files/upload/ready`): exFAT und NTFS unterscheiden nicht, das interne Laufwerk schon.
+- Vor jeder Datei ab 1 MB, und wenn sich der Zielordner nicht auflisten ließ (oder mehr als 3000 Einträge hat), fragt die Seite dieselbe Stelle, bevor sie sendet. So gehen auch bei „belegt“ und „kein Platz“ keine Daten mehr umsonst an die Konsole.
+- Nur die Browser-Seite (`web/app.js`); an der Konsole und am Auswerfen ändert sich nichts. „Ordner hochladen“ überspringt vorhandene Dateien wie bisher.
+- Geprüft im Browser gegen einen Testserver, der wie die Konsole antwortet: eine vorhandene Datei, vier Dateien (neu, vorhanden, andere Schreibweise, 2 MB), Abbrechen im Fenster; jede Datei ging genau einmal hinaus, die abgebrochene gar nicht. Danach an Slim und Pro gesendet; der User hat es dort ausprobiert: Die Frage kommt sofort, die Datei lädt einmal (04.12.2026).
+
 ## v2.5.3 – 04.12.2026
 
 ### Auswerfen: nicht, solange ein laufendes Spiel das Laufwerk in seiner Sandbox hat (04.12.2026)
