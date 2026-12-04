@@ -9,9 +9,16 @@
  * page cannot be held back: its checks
  * look only at its own registry (sm_api_service.c usb_eject_block_reason / check_usb_eject_mount).
  *
- * Without ShadowMountPlus (no process "shadowmountplus.elf") the app does what ShadowMountPlus 1.7beta12 does (run_usb_eject_job): the same checks
- * (a game that runs from the drive or is being started, the mount still the one that was looked at, no other partition of the disk mounted, no image
- * of the drive attached), then the console's own eject over IPMI (usbipmi.c, a port of its sm_usb.c) and a look every 100 ms until the mount is gone.
+ * The user's rule (04.12.2026): a drive is ejected THROUGH ShadowMountPlus. Only when ShadowMountPlus does not run does the app eject, and then the way
+ * ShadowMountPlus does, one to one.
+ *
+ * Without ShadowMountPlus (no process "shadowmountplus.elf") the app does what ShadowMountPlus 1.7beta12 does (handle_storage_eject and
+ * run_usb_eject_job), step by step: the look at the live volume when the eject is asked for (statfs, its sm_usb_check_mount); its checks (the console is
+ * not leaving for rest mode, a game that runs from the drive or is being started, the mount still the one that was looked at, no other partition of the
+ * disk mounted, no image of the drive attached); the same checks a second time right before the request; the console's own eject over IPMI (usbipmi.c,
+ * a port of its sm_usb.c); and its look every 100 ms (statfs again, at most 5 s) until the mount is gone. What cannot be the same: ShadowMountPlus asks
+ * its own registry which title mounts and images are its own; when it is gone nobody knows, so every mount out of the drive and every image left below
+ * /mnt/shadowmnt holds the eject back.
  * Everything the app does before (its jobs, the gate, PS4Mount, Kraken Mount, the drive temperature, sync, the marker) is the same on both ways.
  * A ShadowMountPlus that runs but is older than 1.7beta10, or does not answer, is not gone round: its scanner watches the drives, and only its own
  * eject closes those watchers first.
@@ -183,7 +190,36 @@ ps5tm_any_job_running(char *why, size_t n) {
   return ps5tm_jobs_busy_except(-1, PS5TM_JOBS_READERS, why, n);
 }
 
-/* A folder of the drive mounted somewhere else (PS4Mount's games, a ShadowMountPlus title): 1 with the reason. */
+/* The title a mount point belongs to when it lies in a title's sandbox ("/mnt/sandbox/PPSA38500_000/mnt/usb1" -> "PPSA38500"): 1 and the id in tid, 0 for
+   any other place. The console names a sandbox <title id>_<three digits>; its other folders there (download, pfsmnt) have no such name. */
+static int
+sandbox_title(const char *on, char *tid, size_t n) {
+  static const char root[] = "/mnt/sandbox/";
+  if(strncmp(on, root, sizeof(root) - 1)) return 0;
+  const char *id = on + sizeof(root) - 1;
+  for(int i = 0; i < 9; i++)
+    if(!isupper((unsigned char)id[i]) && !isdigit((unsigned char)id[i])) return 0;
+  if(id[9] != '_') return 0;
+  snprintf(tid, n, "%.9s", id);
+  return 1;
+}
+
+/* A folder of the drive mounted somewhere else (PS4Mount's games, a ShadowMountPlus title), or the whole drive in the sandbox of a running game or
+   program: 1 with the reason.
+
+   The second (04.12.2026): the console itself mounts every USB drive whole into the sandboxes of its own programs (NPXS40087, NPXS40091: every eject shows
+   them, and they come to no harm), which is why a mount of the whole drive was passed over here, and why ShadowMountPlus passes it over too
+   (usb_shadowmount_title_mount: "their USB mappings must reach the native eject request without guessing ownership"). The one eject in a tester's log
+   that the console did not survive (firmware 4.03, 03.12.2026 15:45, through ShadowMountPlus 1.7beta12) was the one where a game ran and had the drive
+   in its sandbox as well: "/mnt/usb1 auf /mnt/sandbox/PPSA38500_000/mnt/usb1 (nullfs)", two payloads had been sent into the game a minute after its start.
+   The same drive went out without harm three and a half hours later, with no game running. That mount is ShadowMountPlus's own: for a game it gives
+   a fakelib or backport session it mounts /data, the fonts and every storage root (/mnt/usb0-7, /mnt/ext*, /mnt/disc) into the game's sandbox as
+   nullfs "aliases" (1.7beta12 sm_fakelib.c, mount_sandbox_storage_roots). It takes an alias away only after its scanner has seen the drive go
+   (sm_fakelib_game_on_usb_mount_change), and its eject pauses that scanner and counts no alias as a blocker (sm_fakelib_source_is_in_use looks at the
+   fakelib source alone): the console cuts the drive off underneath a nullfs mount a running game still has. A Slim with firmware 12.00 showed the same
+   aliases for a running game (CUSA41353, 04.12.2026); they were gone again eight minutes later, and the eject made then went through, so that test
+   did not meet this state. One case proves no cause; but a drive that a running title has in its own file tree is in use by every measure this
+   function has: for the console's own programs (NPXS) and the app's own tiles never, for any other title always. */
 static int
 drive_in_use(const char *mount, char *why, size_t n) {
   int count = getfsstat(NULL, 0, MNT_NOWAIT);
@@ -192,7 +228,8 @@ drive_in_use(const char *mount, char *why, size_t n) {
   if(!list) return 0;
   count = getfsstat(list, (long)(sizeof(*list) * (size_t)(count + 16)), MNT_NOWAIT);
   size_t ml = strlen(mount);
-  int ps4 = 0, other = 0;
+  int ps4 = 0, other = 0, boxed = 0;
+  char box_tid[16] = "", box_on[96] = "";
   int unknown = 0;       /* per call: it was a thread-local whose reset never ran, so one refused lock held every later question of the same thread back (core audit 01.12.2026) */
   char first[64] = "";
   for(int i = 0; i < count; i++) {
@@ -204,6 +241,15 @@ drive_in_use(const char *mount, char *why, size_t n) {
       int r = unknown ? -1 : ps4m_game_running_from(on + 10, mount);
       if(r < 0) unknown = 1;
       if(r != 0 && !ps4++) snprintf(first, sizeof(first), "%s", on + 10);
+      continue;
+    }
+    if(!strcmp(from, mount) && strcmp(on, mount)) {
+      /* the whole drive, somewhere else: in the sandbox of a title that is neither the console's own nor a tile of the app */
+      char tid[16];
+      if(sandbox_title(on, tid, sizeof(tid)) && strncmp(tid, "NPXS", 4) && !ps5tm_is_own_tile(tid) && !boxed++) {
+        snprintf(box_tid, sizeof(box_tid), "%s", tid);
+        snprintf(box_on, sizeof(box_on), "%s", on);
+      }
       continue;
     }
     if(strncmp(from, mount, ml) || from[ml] != '/' || !strcmp(on, mount)) continue;
@@ -222,6 +268,10 @@ drive_in_use(const char *mount, char *why, size_t n) {
   if(other) {
     snprintf(why, n, "Ein Ordner dieses Laufwerks ist an anderer Stelle eingehängt (%s). Erst das Spiel oder Programm "
              "dahinter beenden.", first);
+    return 1;
+  }
+  if(boxed) {
+    snprintf(why, n, "Das laufende Spiel oder Programm %s hat dieses Laufwerk eingehängt (%s). Erst beenden, dann auswerfen.", box_tid, box_on);
     return 1;
   }
   return 0;
@@ -295,6 +345,7 @@ kraken_images_on(const char *mount, char *first, size_t n) {
 static const char *
 reason_text(const char *r) {
   static const struct { const char *code, *text; } k[] = {
+    { "rest_mode",             "Die Konsole geht gerade in den Ruhemodus oder schaltet ab." },
     { "game_active",           "Ein laufendes Spiel nutzt dieses Laufwerk." },
     { "runtime_prepared",      "Ein Spiel wird gerade gestartet oder beendet." },
     { "runtime_busy",          "Ein Spiel wird gerade gestartet oder beendet." },
@@ -316,7 +367,7 @@ reason_text(const char *r) {
    (usb_eject_failed, usb_eject_unconfirmed) are after the detach was tried, the drive may be gone or half gone. */
 static int
 refused_before_detach(const char *r) {
-  static const char *const k[] = { "game_active", "runtime_prepared", "runtime_busy", "scanner_busy", "usb_mount_busy", "usb_partition_busy",
+  static const char *const k[] = { "rest_mode", "game_active", "runtime_prepared", "runtime_busy", "scanner_busy", "usb_mount_busy", "usb_partition_busy",
                                    "usb_image_busy", "usb_disk_busy", "usb_mount_changed" };
   for(size_t i = 0; r && i < sizeof(k) / sizeof(k[0]); i++)
     if(!strcmp(r, k[i])) return 1;
@@ -577,26 +628,53 @@ game_on_drive(const char *mount, char *tid, size_t n) {
   return 0;
 }
 
+/* ShadowMountPlus's checks of run_usb_eject_job, in its order: the console is not leaving (runtime_mutation_block_reason: rest_mode), no game is being
+   started or closed, no running game is on the drive (usb_eject_block_reason), the mount is the one that was looked at and nothing else of the disk is
+   mounted, no image is left (check_usb_eject_mount with its dependencies, the image cache). NULL free, else the reason in words. ShadowMountPlus runs
+   them twice, before it pauses its scanner and right before the request; so does the app (own_start, own_eject). */
+static const char *
+own_checks(const char *mount, const char *source, uint64_t fsid, char *why, size_t n) {
+  char tid[16] = "";
+  const int leaving = ps5tm_usb_console_leaving();
+  if(leaving > 0) return reason_text("rest_mode");
+  if(leaving < 0) PS5TM_INFO("usb_eject_state_unknown", "%s: Ob die Konsole gerade in den Ruhemodus geht, ließ sich nicht feststellen; es wird trotzdem ausgeworfen.", mount);
+  if(ps5tm_game_switching() || ps5tm_procmgr_closing()) return reason_text("runtime_busy");
+  const int g = game_on_drive(mount, tid, sizeof(tid));
+  if(g > 0) {
+    PS5TM_INFO("usb_eject_game", "%s: Das Spiel %s ist auf diesem Laufwerk installiert und läuft.", mount, tid);
+    return reason_text("game_active");
+  }
+  if(g < 0) return "Ob ein laufendes Spiel dieses Laufwerk nutzt, ließ sich nicht feststellen. Gleich noch einmal versuchen.";
+  if(own_mount_check(mount, source, fsid, why, n)) return why;
+  return NULL;
+}
+
 typedef struct { char mount[16], label[24], source[96]; uint64_t fsid; } own_t;
 
-/* The console's own eject, then a look every 100 ms (at most 5 s) until the mount is gone: a request the console took may queue work of its own, and
-   "ejected" is said only once the drive is really unmounted (as ShadowMountPlus does it). */
+/* The rest of ShadowMountPlus's run_usb_eject_job: its checks once more ("after the watcher handshake, before resolving a live device ID"), the console's
+   own eject, then its look every 100 ms (at most 5 s) until the mount is gone, with its own check of the live volume (sm_usb_check_mount, a statfs of the
+   mount point): a request the console took may queue work of its own, and "ejected" is said only once the drive is really unmounted. */
 static void *
 own_eject(void *arg) {
   own_t *o = arg;
-  char msg[240];
+  char msg[480], held_why[400] = "";
   int32_t native = 0;
   int asked = 0;
+  const char *held = own_checks(o->mount, o->source, o->fsid, held_why, sizeof(held_why));
+  if(held) {
+    snprintf(msg, sizeof(msg), "%s wurde nicht ausgeworfen: %s", o->label, held);
+    PS5TM_INFO("usb_eject_held", "%s", msg);
+    conclude(o->mount, 0, 1, msg);                        /* nothing was asked of the console: nothing was cut off */
+    free(o);
+    return NULL;
+  }
   int st = ps5tm_usb_ipmi_eject(o->mount, o->source, o->fsid, &native, &asked);
   const char *why = !st ? NULL : st == ESTALE || st == ENOENT ? "usb_mount_changed" : "usb_eject_failed";
   for(unsigned i = 0; !st && i < 50; ++i) {
-    char src[96] = "", fs[16] = "";
-    uint64_t id = 0;
-    int m = mount_entry(o->mount, src, sizeof(src), &id, fs, sizeof(fs));
-    if(m == ENOENT) break;
-    if(!m && (strcmp(src, o->source) || id != o->fsid || !strcmp(fs, "nullfs"))) m = ESTALE;   /* another drive under the same name */
-    if(m || i == 49) {
-      st = m ? m : ETIMEDOUT;
+    const int mounted = ps5tm_usb_check_mount(o->mount, o->source, o->fsid);
+    if(mounted == ENOENT) break;
+    if(mounted || i == 49) {
+      st = mounted ? mounted : ETIMEDOUT;
       why = "usb_eject_unconfirmed";
       break;
     }
@@ -612,24 +690,13 @@ own_eject(void *arg) {
 /* The rest of the eject without ShadowMountPlus, after everything both ways share. 202 started, else 409 with the reason. */
 static int
 own_start(const char *mount, const char *label, char *msg, size_t n) {
-  char source[96] = "", fs[16] = "", why[400] = "", tid[16] = "";
+  char source[96] = "", fs[16] = "", why[400] = "";
   uint64_t fsid = 0;
+  /* source and id from the mount table, as ShadowMountPlus's GET /storage hands them out; then its handler's look at the live volume (statfs) */
   int st = mount_entry(mount, source, sizeof(source), &fsid, fs, sizeof(fs));
   if(!st && (!source[0] || !strcmp(fs, "nullfs"))) st = ESTALE;
-  const char *reason = NULL;
-  if(st) reason = reason_text("usb_mount_changed");
-  else if(ps5tm_game_switching() || ps5tm_procmgr_closing()) reason = reason_text("runtime_busy");
-  else {
-    const int g = game_on_drive(mount, tid, sizeof(tid));
-    if(g > 0) {
-      reason = reason_text("game_active");
-      PS5TM_INFO("usb_eject_game", "%s: Das Spiel %s ist auf diesem Laufwerk installiert und läuft.", mount, tid);
-    } else if(g < 0) {
-      reason = "Ob ein laufendes Spiel dieses Laufwerk nutzt, ließ sich nicht feststellen. Gleich noch einmal versuchen.";
-    } else if(own_mount_check(mount, source, fsid, why, sizeof(why))) {
-      reason = why;
-    }
-  }
+  if(!st) st = ps5tm_usb_check_mount(mount, source, fsid);
+  const char *reason = st ? reason_text("usb_mount_changed") : own_checks(mount, source, fsid, why, sizeof(why));
   if(reason) {
     snprintf(msg, n, "%s wurde nicht ausgeworfen: %s", label, reason);
     PS5TM_INFO("usb_eject_held", "%s", msg);

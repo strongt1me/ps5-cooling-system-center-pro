@@ -10,7 +10,13 @@
  * found the same interface on 4.00 to 12.70 (the firmware 4.03 of the colleague whose console crashed included).
  *
  * The IPMI part is ShadowMountPlus's code (copyright drakmor), GPL-3.0 as there; changed only in names, the log and the `asked` field. See
- * THIRD_PARTY_NOTICES.md. */
+ * THIRD_PARTY_NOTICES.md.
+ *
+ * 04.12.2026, the user's rule: without ShadowMountPlus the app ejects the way ShadowMountPlus does, one to one. Its look at the live volume
+ * (sm_usb_check_mount, a statfs of the mount point) is therefore used by usbeject.c as well, where ShadowMountPlus uses it: when the eject is asked for
+ * and while it waits for the mount to go. And its stop when the console leaves for rest mode or switches off (the state it reads from the system's
+ * event flags, sm_shellcore_flags.c) is read here, once, when the eject is asked for and once more right before the request. */
+#include "dynsym.h"
 #include "ps5tm.h"
 
 #include <errno.h>
@@ -80,15 +86,52 @@ ps5tm_usb_filesystem_id(const struct statfs *mount) {
   return id;
 }
 
-/* The mount on `path` is still the one that was checked: same source, same file system id, no nullfs. 0 yes, ENOENT not mounted any more (the folder may
-   stay behind on its tmpfs after the unmount), ESTALE another one, else the errno of statfs. */
-static int
-check_mount(const char *path, const char *source, uint64_t mount_id) {
+/* ShadowMountPlus's sm_usb_check_mount: the mount on `path` is still the one that was checked: same source, same file system id, no nullfs. 0 yes,
+   ENOENT not mounted any more (the folder may stay behind on its tmpfs after the unmount), ESTALE another one, else the errno of statfs. */
+int
+ps5tm_usb_check_mount(const char *path, const char *source, uint64_t mount_id) {
   if(!mount_path_ok(path) || !source || !source[0]) return EINVAL;
   struct statfs cur;
   if(statfs(path, &cur) != 0) return errno ? errno : EIO;
   if(strcmp(cur.f_mntonname, path)) return ENOENT;
   return !strcmp(cur.f_mntfromname, source) && strcmp(cur.f_fstypename, "nullfs") && ps5tm_usb_filesystem_id(&cur) == mount_id ? 0 : ESTALE;
+}
+
+/* Is the console leaving: on its way to rest mode, in it, or switching off? ShadowMountPlus keeps a thread on the system's event flags and holds every
+   eject back from the moment "SceSystemStateMgrInfo" names SUSPEND_ON_GOING (300), MAIN_ON_STANDBY (500) or SHUTDOWN_ON_GOING (100), or
+   "SceSystemStateMgrStatus" carries the bit of a shutdown the system UI has begun (0x200000), until the state is WORKING (1000) again
+   (sm_shellcore_flags.c poll_shellcore_flag, main.c runtime_sleep_mode_active). The app has no such thread: it reads the two flags at the moment it needs
+   them, the same call (poll, OR over all bits). 1 leaving, 0 not, -1 not to be known (the eject goes on then, as before 04.12.2026; the caller logs it).
+   Resolved by name in the kernel library (dynsym.c; ShadowMountPlus links them through a stub of its own): a firmware without these calls answers
+   "not to be known". */
+#define KERNEL_LIB "libkernel_sys.sprx"
+int
+ps5tm_usb_console_leaving(void) {
+  typedef int (*open_fn)(intptr_t *, const char *);
+  typedef int (*poll_fn)(intptr_t, uint64_t, unsigned int, uint64_t *);
+  typedef int (*close_fn)(intptr_t);
+  open_fn  ef_open  = (open_fn)ps5tm_dynsym(KERNEL_LIB, "sceKernelOpenEventFlag");
+  poll_fn  ef_poll  = (poll_fn)ps5tm_dynsym(KERNEL_LIB, "sceKernelPollEventFlag");
+  close_fn ef_close = (close_fn)ps5tm_dynsym(KERNEL_LIB, "sceKernelCloseEventFlag");
+  if(!ef_open || !ef_poll || !ef_close) return -1;
+  int leaving = -1;
+  intptr_t ef = -1;
+  if(ef_open(&ef, "SceSystemStateMgrInfo") >= 0) {
+    uint64_t pattern = 0;
+    if(ef_poll(ef, UINT64_MAX, 2u, &pattern) >= 0) {
+      const unsigned state = (unsigned)(pattern & 0xFFFFu);
+      leaving = state == 100u || state == 300u || state == 500u;
+    }
+    ef_close(ef);
+  }
+  if(leaving != 0) return leaving;
+  ef = -1;
+  if(ef_open(&ef, "SceSystemStateMgrStatus") >= 0) {         /* not a required flag there either: unreadable means "no shutdown begun" */
+    uint64_t pattern = 0;
+    if(ef_poll(ef, UINT64_MAX, 2u, &pattern) >= 0 && (pattern & 0x0000000000200000ULL)) leaving = 1;
+    ef_close(ef);
+  }
+  return leaving;
 }
 
 static int
@@ -191,7 +234,7 @@ ps5tm_usb_ipmi_eject(const char *path, const char *source, uint64_t mount_id, in
       continue;
     }
     /* listing and connecting may take time: a drive plugged in meanwhile under the same usbN/daN names must not get the eject meant for the old one */
-    status = check_mount(path, source, mount_id);
+    status = ps5tm_usb_check_mount(path, source, mount_id);
     if(status) goto done;
     usb_ipmi_input_t eject_input = { &ids[i], sizeof(ids[i]) };
     *asked = 1;                                                /* from here the console may cut the drive off */

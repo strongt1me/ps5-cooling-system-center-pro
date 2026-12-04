@@ -1251,6 +1251,8 @@ die Konsole selbst (siehe unten). In beiden Fällen nur, wenn
 - kein Auftrag der App läuft (Kopieren, Konvertieren, Verschieben, Löschen, Dateimanager, Spielstände, Pakete, AMPR-Index,
   Disc-Abbild),
 - PS4Mount keine Spiele von diesem Laufwerk spielt und Kraken Mount kein Abbild davon hält,
+- kein laufendes Spiel oder Programm das Laufwerk in seiner Sandbox eingehängt hat (die Meldung nennt den Titel; erst beenden,
+  dann auswerfen),
 - die App selbst nichts darauf offen hat; andere Programme prüft sie, wo die Konsole die Abfrage zulässt (auf der Pro mit
   Firmware 12.00 nicht).
 
@@ -1263,21 +1265,45 @@ Protokoll `usb_eject_wait_temp`), prüft offene Dateien (`src/driveholders.c`; a
 `GET /api/v1/storage/holders?mount=/mnt/usb0`), ruft `sync()` auf und schreibt einen Zustandsbericht (`usb_eject_state`) sofort
 in `app.log`; erst dann fragt sie ShadowMountPlus. Als in Benutzung gilt das Laufwerk auch, wenn ein Ordner davon als
 unionfs-Schicht eingehängt ist (die Einhängetabelle nennt ihn `<above>:/mnt/usbN/…`).
+
+**Laufwerk in der Sandbox eines Spiels (04.12.2026):** Die Konsole hängt jedes USB-Laufwerk ganz in die Sandboxen ihrer eigenen
+Programme ein (`/mnt/sandbox/NPXS40087_000/usb0` und andere); das steht bei jedem Auswerfen in `usb_eject_state` und stört nicht.
+Hat aber ein laufendes Spiel oder Programm das Laufwerk ebenfalls in seiner Sandbox (im Protokoll etwa
+`/mnt/usb1 auf /mnt/sandbox/PPSA38500_000/mnt/usb1 (nullfs)`), wirft die App nicht aus und nennt den Titel: erst beenden, dann
+auswerfen. Anlass: Im Protokoll eines Testers (Firmware 4.03, ShadowMountPlus 1.7beta12) ist das einzige Auswerfen, das die
+Konsole nicht überstand, genau dieses; dasselbe Laufwerk ließ sich dreieinhalb Stunden später ohne laufendes Spiel auswerfen.
+Die Einhängung legt ShadowMountPlus an: Startet es ein Spiel mit Fakelib oder Backport, hängt es `/data`, die Schriften und jedes
+Laufwerk (`/mnt/usb0` bis `usb7`, `/mnt/ext…`, `/mnt/disc`) als nullfs in dessen Sandbox (1.7beta12, `sm_fakelib.c`). Es nimmt
+sie erst weg, nachdem es das Laufwerk hat verschwinden sehen; sein Auswerfen hält genau diese Suche an und zählt die Einhängung
+nicht als Hindernis. Die Konsole trennt das Laufwerk dann unter einer Einhängung, die das laufende Spiel noch hat. Ein einzelner
+Fall belegt keine Ursache; an einer Slim mit Firmware 12.00 war die Einhängung beim Test schon wieder weg (04.12.2026). ShadowMountPlus prüft diesen Zustand nicht. Die Sperre gilt mit und ohne ShadowMountPlus, nie für die
+eigenen Programme der Konsole (NPXS…) und nie für die beiden Kacheln der App.
 Danach meldet die Konsole „… ist ausgeworfen und kann abgezogen werden“ oder den Grund der Ablehnung. Erst dann abziehen;
 manche Laufwerke meldet die Konsole nach einigen Sekunden von selbst wieder an.
 
-**Ohne ShadowMountPlus** (03.12.2026) macht die App, was ShadowMountPlus 1.7beta12 in `run_usb_eject_job` macht, nach
-denselben gemeinsamen Schritten wie oben: Sie prüft, dass das Laufwerk noch dasselbe ist (Quelle `/dev/daN…` und
-Dateisystemkennung aus der Einhängetabelle, kein nullfs), dass kein laufendes Spiel (auch im Hintergrund) unter
+**Regel (04.12.2026):** Ausgeworfen wird **über ShadowMountPlus**. Nur wenn ShadowMountPlus nicht läuft, wirft die App selbst aus,
+und dann so, wie ShadowMountPlus es macht, Schritt für Schritt.
+
+**Ohne ShadowMountPlus** (03.12.2026, seit 04.12.2026 eins zu eins) macht die App, was ShadowMountPlus 1.7beta12 in
+`handle_storage_eject` und `run_usb_eject_job` macht, nach denselben gemeinsamen Schritten wie oben: Sie prüft, dass das Laufwerk
+noch dasselbe ist (Quelle `/dev/daN…` und Dateisystemkennung aus der Einhängetabelle, kein nullfs; dann wie ShadowMountPlus mit
+`statfs` am Einhängepunkt, dessen `sm_usb_check_mount`), dass die Konsole nicht gerade in den Ruhemodus geht oder abschaltet
+(die Ereignisflaggen `SceSystemStateMgrInfo` mit Zustand 100, 300 oder 500 und `SceSystemStateMgrStatus` mit dem Bit `0x200000`,
+wie ShadowMountPlus sie liest; Meldung „Die Konsole geht gerade in den Ruhemodus oder schaltet ab.“; lässt sich der Zustand nicht
+lesen, wird ausgeworfen und das Protokoll nennt es, `usb_eject_state_unknown`), dass kein laufendes Spiel (auch im Hintergrund) unter
 `user/{app,patch,addcont}/<Titel-ID>` oder `ps5/user/…` des Laufwerks installiert ist, dass keine andere Partition derselben
 Platte eingehängt ist und dass unter `/mnt/shadowmnt` kein Abbild eines beendeten ShadowMountPlus mehr hängt (welche Datei
 dahintersteckt, weiß ohne ShadowMountPlus niemand; dann lehnt sie ab). Wird gerade ein Spiel gestartet oder beendet, lehnt sie
-ebenfalls ab. Dann bittet sie die Konsole über deren eigenen Dienst (`SceAutoMounterIpc`, derselbe wie „Sicher entfernen“ im Menü der
+ebenfalls ab. Diese Prüfungen laufen wie bei ShadowMountPlus **zweimal**: wenn das Auswerfen verlangt wird und noch einmal
+unmittelbar vor der Anfrage an die Konsole. Dann bittet sie die Konsole über deren eigenen Dienst (`SceAutoMounterIpc`, derselbe wie „Sicher entfernen“ im Menü der
 Konsole; Port von ShadowMountPlus `src/sm_usb.c`, `src/usbipmi.c`): Geräte auflisten, Einhängepunkt lesen, kurz vor dem
 Auswurf noch einmal prüfen, dass es dasselbe Laufwerk ist, dann **einmal** auswerfen – auch nach einem Fehler nie ein zweites
-Mal. „Ausgeworfen“ meldet sie erst, wenn das Laufwerk aus der Einhängetabelle verschwunden ist (alle 0,1 s, höchstens 5 s;
-sonst „angenommen, aber noch da“). Ein Unterschied zu ShadowMountPlus: Das Nachsehen liest nur die Einhängetabelle und fragt
-das Laufwerk selbst nicht (`statfs`), solange es ausgehängt wird.
+Mal. „Ausgeworfen“ meldet sie erst, wenn das Laufwerk ausgehängt ist: Sie sieht wie ShadowMountPlus alle 0,1 s mit `statfs` am
+Einhängepunkt nach, höchstens 5 s; sonst „angenommen, aber noch da“. (Bis v2.5.2 las dieses Nachsehen nur die Einhängetabelle;
+seit 04.12.2026 ist es dasselbe wie bei ShadowMountPlus.) Was nicht gleich sein kann: ShadowMountPlus fragt sein eigenes
+Verzeichnis, welche Titel-Einhängungen und Abbilder seine sind, und hält vor der Anfrage seine eigene Suche an. Ohne
+ShadowMountPlus gibt es beides nicht; darum hält jede Einhängung aus dem Laufwerk und jedes Abbild unter `/mnt/shadowmnt` das
+Auswerfen zurück.
 Läuft ein ShadowMountPlus, das nicht auswerfen kann (vor 1.7beta10) oder nicht antwortet, lehnt die App ab, statt es zu
 umgehen: Dessen Suche beobachtet die Laufwerke, und nur sein eigenes Auswerfen schließt diese Beobachter vorher. Ob
 ShadowMountPlus läuft, erkennt die App am Prozess `shadowmountplus.elf`; ist die Prozessliste nicht lesbar, lehnt sie ebenfalls ab.

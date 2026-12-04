@@ -115,13 +115,16 @@ static int g_part_mount;                          /* a second partition of the s
 static int g_smp_image;                           /* an image that a ShadowMountPlus that is gone left mounted below /mnt/shadowmnt */
 static int g_drive_gone;                          /* the console unmounted the drive (the eject went through): its line is gone from the table */
 static int g_drive_other;                         /* another drive was mounted under the same name (another file system id) */
+static int g_box_mount;                           /* the whole drive in a sandbox: 1 the console's own programs (always there), 2 a running game as well,
+                                                     3 a tile of the app as well */
+static char g_box_drive[32];                      /* the drive that is in those sandboxes */
 static char g_mount_now[32] = "/mnt/usb0";        /* the drive the first line names: the one being ejected */
 #define KR_TEST_NAME "Quiet_Orbit_5c1e9a07"
 #define TEST_FSID 0x0123456789abcdefULL
 uint64_t ps5tm_usb_filesystem_id(const struct statfs *mount) { return mount->f_fsid; }
 int getfsstat(struct statfs *buf, long bufsize, int mode) {
   (void)mode;
-  struct statfs rows[8];
+  struct statfs rows[12];
   int n = 0;
   memset(rows, 0, sizeof(rows));
   if(!g_drive_gone) {
@@ -148,6 +151,20 @@ int getfsstat(struct statfs *buf, long bufsize, int mode) {
     snprintf(rows[n].f_mntonname, sizeof(rows[n].f_mntonname), "/mnt/usb1");
     snprintf(rows[n++].f_fstypename, sizeof(rows[0].f_fstypename), "exfatfs");
   }
+  if(g_box_mount) {
+    /* as the console's mount table has them (log of 03.12.2026): the drive itself is the source */
+    static const char *const sys[] = { "/mnt/sandbox/NPXS40087_000", "/mnt/sandbox/NPXS40087_000/sce_sbx/001", "/mnt/sandbox/NPXS40091_000" };
+    for(int i = 0; i < 3; i++) {
+      snprintf(rows[n].f_mntfromname, sizeof(rows[n].f_mntfromname), "%s", g_box_drive);
+      snprintf(rows[n].f_mntonname, sizeof(rows[n].f_mntonname), "%s/%s", sys[i], g_box_drive + 5);
+      snprintf(rows[n++].f_fstypename, sizeof(rows[0].f_fstypename), "nullfs");
+    }
+    if(g_box_mount > 1) {
+      snprintf(rows[n].f_mntfromname, sizeof(rows[n].f_mntfromname), "%s", g_box_drive);
+      snprintf(rows[n].f_mntonname, sizeof(rows[n].f_mntonname), "/mnt/sandbox/%s_000%s", g_box_mount == 2 ? "PPSA38500" : "FAKE86921", g_box_drive);
+      snprintf(rows[n++].f_fstypename, sizeof(rows[0].f_fstypename), "nullfs");
+    }
+  }
   if(g_smp_image) {
     snprintf(rows[n].f_mntfromname, sizeof(rows[n].f_mntfromname), "/dev/lvd2");
     snprintf(rows[n].f_mntonname, sizeof(rows[n].f_mntonname), "/mnt/shadowmnt/Night_Signal_a1");
@@ -158,6 +175,23 @@ int getfsstat(struct statfs *buf, long bufsize, int mode) {
   if(n > fit) n = fit;
   memcpy(buf, rows, sizeof(*buf) * (size_t)n);
   return n;
+}
+
+/* ShadowMountPlus's look at the live volume (usbipmi.c ps5tm_usb_check_mount, a statfs on the console): the same drive the mount table names. */
+static int g_check_calls;
+int ps5tm_usb_check_mount(const char *path, const char *source, uint64_t mount_id) {
+  g_check_calls++;
+  if(g_drive_gone || strcmp(path, g_mount_now)) return ENOENT;
+  if(strcmp(source, "/dev/da0p1")) return ESTALE;
+  return (g_drive_other ? 42 : TEST_FSID) == mount_id ? 0 : ESTALE;
+}
+
+/* The console's state (usbipmi.c ps5tm_usb_console_leaving): g_leaving is the answer; g_leave_at > 0 lets the console leave from that question on. */
+static int g_leaving, g_leave_at, g_leave_calls;
+int ps5tm_usb_console_leaving(void) {
+  g_leave_calls++;
+  if(g_leave_at > 0 && g_leave_calls >= g_leave_at) return 1;
+  return g_leaving;
 }
 
 /* The console's own eject (usbipmi.c): what it is asked, what it answers. On success the drive leaves the mount table, as on the console. */
@@ -241,11 +275,13 @@ reset(const char *mount) {
   g_disc_wait = g_disc_waits = g_ntfs_marks = 0;
   g_ntfs_source[0] = 0;
   g_union_mount = 0;
-  g_part_mount = g_smp_image = g_drive_gone = g_drive_other = 0;
+  g_part_mount = g_smp_image = g_drive_gone = g_drive_other = g_box_mount = 0;
+  snprintf(g_box_drive, sizeof(g_box_drive), "%s", mount);
   g_smp_pid = 1234;                                  /* ShadowMountPlus runs (and can eject: g_smp_can) unless a case says otherwise */
   g_smp_answers = 0;
   g_games_unknown = g_switching = 0;
   g_ipmi_calls = g_ipmi_rc = g_ipmi_keep = 0;
+  g_check_calls = g_leaving = g_leave_at = g_leave_calls = 0;
   g_ipmi_asked = 1;
   g_ipmi_source[0] = 0;
   g_ipmi_fsid = 0;
@@ -646,6 +682,8 @@ main(void) {
     wait_end();
     CHECK(g_ipmi_calls == 1 && !strcmp(g_ipmi_source, "/dev/da0p1") && g_ipmi_fsid == TEST_FSID);
     CHECK(g_smp_eject_calls == 0 && g_smp_list_calls == 0);
+    CHECK(g_check_calls == 2);                                                                /* the live volume: when asked for, and once after the eject (gone) */
+    CHECK(g_leave_calls == 2);                                                                /* the console's state: when asked for, and right before the request */
     CHECK(strstr(g_codes, "usb_eject_state") != NULL && strstr(g_codes, "usb_eject_ask") != NULL && strstr(g_codes, "usb_ejected") != NULL);
     CHECK(strstr(g_codes, "usb_eject_state") < strstr(g_codes, "usb_eject_ask"));
     CHECK(g_kr_holds == 1 && g_kr_rel_n == 1 && g_kr_rel_ms[0] == 30000 + PS5TM_USBEJECT_QUIET_MS);
@@ -741,6 +779,45 @@ main(void) {
     rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
     CHECK(rc == 409 && strstr(msg, "abgezogen") != NULL && g_ipmi_calls == 0 && !exists());
 
+    /* 04.12.2026, as ShadowMountPlus: the console is leaving for rest mode (or switching off) - refused, nothing asked of the console */
+    reset("/mnt/usb3");
+    g_smp_can = 0;
+    g_smp_pid = -1;
+    g_leaving = 1;
+    rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "Ruhemodus") != NULL && g_ipmi_calls == 0 && !exists() && !ps5tm_usbeject_busy());
+    /* ... and it begins to leave between the first checks and the request: the second round of checks holds the eject back, nothing was cut off */
+    reset("/mnt/usb3");
+    g_smp_can = 0;
+    g_smp_pid = -1;
+    g_leave_at = 2;
+    rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
+    CHECK(rc == 202);
+    wait_end();
+    CHECK(g_ipmi_calls == 0 && !exists() && g_kr_rel_n == 1 && g_kr_rel_ms[0] == 0);
+    {
+      cJSON *j = ps5tm_usbeject_json();
+      CHECK(j && !strcmp(cJSON_GetObjectItem(j, "state")->valuestring, "failed") && strstr(cJSON_GetObjectItem(j, "message")->valuestring, "Ruhemodus"));
+      cJSON_Delete(j);
+    }
+    /* whether it is leaving is not to be known (a firmware without the call): the eject goes on, and the log says so */
+    reset("/mnt/usb3");
+    g_smp_can = 0;
+    g_smp_pid = -1;
+    g_leaving = -1;
+    rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
+    CHECK(rc == 202);
+    wait_end();
+    CHECK(g_ipmi_calls == 1 && strstr(g_codes, "usb_eject_state_unknown") != NULL && strstr(g_codes, "usb_ejected") != NULL);
+    usleep(400 * 1000);
+    /* with ShadowMountPlus the app does not ask the console's state or the live volume itself: ShadowMountPlus does all of it */
+    reset("/mnt/usb3");
+    g_leaving = 1;
+    rc = ps5tm_usbeject_start("/mnt/usb3", msg, sizeof(msg));
+    CHECK(rc == 202 && g_smp_eject_calls == 1 && g_ipmi_calls == 0 && g_leave_calls == 0 && g_check_calls == 0);
+    wait_end();
+    usleep(400 * 1000);
+
     /* the console refused before the eject was sent (the connection did not come up): nothing was cut off, the marker goes at once */
     reset("/mnt/usb3");
     g_smp_can = 0;
@@ -801,6 +878,53 @@ main(void) {
     wait_end();
     CHECK(g_ipmi_calls == 1 && g_smp_list_calls == 0 && g_smp_eject_calls == 0);
     CHECK(strstr(g_codes, "usb_ejected") != NULL);
+    usleep(400 * 1000);
+  }
+
+  /* The whole drive in a sandbox (04.12.2026, a tester's log: the one eject the console did not survive had "/mnt/usb1 auf
+     /mnt/sandbox/PPSA38500_000/mnt/usb1 (nullfs)" in its state lines; every eject that went well had only the console's own NPXS sandboxes). */
+  {
+    /* the console's own programs have every drive, always: that holds nothing back */
+    reset("/mnt/usb1");
+    g_box_mount = 1;
+    int rc = ps5tm_usbeject_start("/mnt/usb1", msg, sizeof(msg));
+    CHECK(rc == 202 && g_smp_eject_calls == 1);
+    wait_end();
+    usleep(400 * 1000);
+
+    /* a running game has it as well: held back before ShadowMountPlus is asked, with the title and the place in the answer */
+    reset("/mnt/usb1");
+    g_box_mount = 2;
+    rc = ps5tm_usbeject_start("/mnt/usb1", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "PPSA38500") != NULL && strstr(msg, "/mnt/sandbox/PPSA38500_000/mnt/usb1") != NULL);
+    CHECK(strstr(msg, "Erst beenden") != NULL);
+    CHECK(g_smp_eject_calls == 0 && g_smp_list_calls == 0 && !exists());
+    CHECK(strstr(g_codes, "usb_eject_held") != NULL && strstr(g_codes, "usb_eject_ask") == NULL);
+    CHECK(!ps5tm_usbeject_busy());
+
+    /* the same without ShadowMountPlus: the console is not asked either */
+    reset("/mnt/usb1");
+    g_box_mount = 2;
+    g_smp_pid = -1;
+    rc = ps5tm_usbeject_start("/mnt/usb1", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "PPSA38500") != NULL);
+    CHECK(g_ipmi_calls == 0 && g_smp_eject_calls == 0 && !exists());
+
+    /* another drive than the one in the game's sandbox goes out */
+    reset("/mnt/usb2");
+    g_box_mount = 2;
+    snprintf(g_box_drive, sizeof(g_box_drive), "/mnt/usb1");
+    rc = ps5tm_usbeject_start("/mnt/usb2", msg, sizeof(msg));
+    CHECK(rc == 202 && g_smp_eject_calls == 1);
+    wait_end();
+    usleep(400 * 1000);
+
+    /* a tile of the app is no game: an eject from the fullscreen app is not held back by the app's own sandbox */
+    reset("/mnt/usb1");
+    g_box_mount = 3;
+    rc = ps5tm_usbeject_start("/mnt/usb1", msg, sizeof(msg));
+    CHECK(rc == 202 && g_smp_eject_calls == 1);
+    wait_end();
     usleep(400 * 1000);
   }
 

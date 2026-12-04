@@ -1916,6 +1916,8 @@ int           ps5tm_usbeject_quiet(void);
 struct statfs;
 int           ps5tm_usb_ipmi_eject(const char *path, const char *source, uint64_t mount_id, int32_t *native, int *asked);
 uint64_t      ps5tm_usb_filesystem_id(const struct statfs *mount);
+int           ps5tm_usb_check_mount(const char *path, const char *source, uint64_t mount_id);   /* ShadowMountPlus's sm_usb_check_mount: 0, ENOENT, ESTALE */
+int           ps5tm_usb_console_leaving(void);                           /* rest mode or switching off: 1, 0, -1 not to be known */
 
 /* The drive gate (drivegate.c, 21.11.2026). The console cuts a drive off with a forced unmount that asks nobody, so before an eject the app must be sure that
    none of its own readers is still on the drive: a reader brackets its access with enter .. leave, the eject claims the drive and waits until it is idle.
