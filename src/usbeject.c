@@ -17,6 +17,7 @@
  * eject closes those watchers first.
  *
  * One eject at a time; a thread follows the eject until the drive is gone or the eject failed. */
+#include "ntfsvol.h"
 #include "ps4m.h"
 #include "ps5tm.h"
 #include "titleid.h"
@@ -39,6 +40,7 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct {
   int      running;
   char     mount[16];
+  char     source[96];          /* what the drive was mounted from when the eject began ("/dev/da1s1"), "" not known: for the search for NTFS disks (settle) */
   char     state[12];           /* "" never, running, done, failed */
   char     message[640];        /* the longest refusals (a program holding files, Kraken Mount's images) name a path: whole, or the translation finds no key */
   uint64_t at_ms;
@@ -133,9 +135,14 @@ static void
 settle(const char *mount) {
   int s = slot_of(mount);
   if(s < 0) return;
+  char source[96] = "";
   pthread_mutex_lock(&g_lock);
   g_settle_until[s] = ps5tm_mono_ms() + SETTLE_MS;
+  if(!strcmp(g_job.mount, mount)) snprintf(source, sizeof(source), "%s", g_job.source);
   pthread_mutex_unlock(&g_lock);
+  /* The disk has no mount any more, and the search for NTFS drives opens every whole disk the console has not mounted (ntfsvol.c): an ejected disk that is
+     still plugged in is left alone until it is pulled or announces itself anew (04.12.2026). */
+  if(source[0]) ps5tm_ntfs_console_ejected(source);
 }
 
 /* The marker of an eject that did not come back (ejectmark.c, 21.11.2026): the eject stays off after a crash until the person allows it again. */
@@ -419,6 +426,12 @@ snapshot(const char *mount, int nholders, const ps5tm_holder_t *h) {
   for(int i = 0; i < nholders && o < (int)sizeof(line) - 80; i++)
     o += snprintf(line + o, sizeof(line) - (size_t)o, "%s%s(%d)x%d", i ? ", " : "", h[i].name, h[i].pid, h[i].count);
   PS5TM_INFO("usb_eject_state", "%s", line);
+  {
+    unsigned reads = 0;
+    int ago = -1;
+    ps5tm_drivetemp_stats(&reads, &ago);
+    PS5TM_INFO("usb_eject_state", "Vor dem Auswerfen von %s: Temperaturabfragen an USB-Laufwerke seit dem Start der App: %u, die letzte vor %d s (-1: keine).", mount, reads, ago);
+  }
   int count = getfsstat(NULL, 0, MNT_NOWAIT);
   if(count > 0) {
     struct statfs *list = malloc(sizeof(*list) * (size_t)(count + 16));
@@ -680,6 +693,7 @@ ps5tm_usbeject_start(const char *mount, char *msg, size_t n) {
   int busy = g_job.running;
   if(!busy) {
     g_job.running = 1;
+    g_job.source[0] = 0;
     snprintf(g_job.mount, sizeof(g_job.mount), "%s", mount);
     snprintf(g_job.state, sizeof(g_job.state), "running");
     /* "not yet" in the text itself: pulled while this shows, the drive is pulled mid-unmount (the eject took 2 to 7 s on
@@ -778,6 +792,16 @@ ps5tm_usbeject_start(const char *mount, char *msg, size_t n) {
       PS5TM_INFO("usb_eject_wait_temp", "%s: Vor %d s wurde die Temperatur eines Laufwerks abgefragt; das Auswerfen wartete %d ms, bis es zur Ruhe kam.",
                  mount, ago, waited);
   }
+  /* The watcher of the optical drive (disc.c, when it is switched on) asks over the same layer every 1.5 s: /dev/xpt0 and a pass-through device. From the
+     claim on it asks nothing; a question under way (a disc that spins up takes a few seconds) is waited for (04.12.2026: it was the one reader of that
+     layer that knew nothing of an eject, and a USB-to-SATA bridge leaves and comes back when it is ejected, which rebuilds the device list it walks). */
+  if(ps5tm_disc_cam_wait(8000) != 0) {
+    snprintf(msg, n, "%s wurde nicht ausgeworfen: Die App fragt gerade das Disc-Laufwerk ab. Gleich noch einmal versuchen.", label);
+    PS5TM_INFO("usb_eject_held", "%s", msg);
+    ps5tm_kraken_scan_release_after(0);
+    finish("failed", msg);
+    return 409;
+  }
 
   /* Who else has a file open: the console's forced unmount takes it away from them (firmware analysis of 21.11.2026). Written to the log whatever the answer. */
   ps5tm_holder_t holders[16];
@@ -811,6 +835,15 @@ ps5tm_usbeject_start(const char *mount, char *msg, size_t n) {
     return 409;
   }
   snapshot(mount, nh, holders);
+  {
+    /* what the drive is mounted from, read from the mount table (the drive is not asked): kept for settle() */
+    char src[96] = "", fs[16] = "";
+    uint64_t id = 0;
+    const int known = mount_entry(mount, src, sizeof(src), &id, fs, sizeof(fs)) == 0;
+    pthread_mutex_lock(&g_lock);
+    snprintf(g_job.source, sizeof(g_job.source), "%s", known ? src : "");
+    pthread_mutex_unlock(&g_lock);
+  }
   if(!via_smp) return own_start(mount, label, msg, n);         /* without ShadowMountPlus: its checks and the console's eject, by the app */
 
   /* the drive as ShadowMountPlus lists it: its source and mount_id go back unchanged */

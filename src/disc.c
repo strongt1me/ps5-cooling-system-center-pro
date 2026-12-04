@@ -91,6 +91,49 @@ typedef struct {
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_cam_lock = PTHREAD_MUTEX_INITIALIZER;
+/* The questions to the optical drive go over /dev/xpt0 and a pass-through device, the same layer a USB drive hangs on. While a USB drive is being ejected,
+   and for the quiet time after it (the console cuts the drive off; a USB-to-SATA bridge then leaves and comes back, and the system rebuilds its device list),
+   none is asked: until 04.12.2026 the polling went on every 1.5 s right through an eject, the one reader of that layer that knew nothing of it. Counted
+   first, asked second, as the drive gate does (drivegate.c): either the eject sees a question under way and waits (ps5tm_disc_cam_wait), or the question
+   sees the eject and is not asked. */
+static int g_cam_users;                   /* under g_cam_gate: pass devices open, or being opened */
+static pthread_mutex_t g_cam_gate = PTHREAD_MUTEX_INITIALIZER;
+
+static int
+cam_enter(void) {
+  pthread_mutex_lock(&g_cam_gate);
+  g_cam_users++;
+  pthread_mutex_unlock(&g_cam_gate);
+  if(ps5tm_usbeject_quiet()) {
+    pthread_mutex_lock(&g_cam_gate);
+    g_cam_users--;
+    pthread_mutex_unlock(&g_cam_gate);
+    return 0;
+  }
+  return 1;
+}
+
+static void
+cam_leave(void) {
+  pthread_mutex_lock(&g_cam_gate);
+  if(g_cam_users > 0) g_cam_users--;
+  pthread_mutex_unlock(&g_cam_gate);
+}
+
+/* The eject is claimed (ps5tm_usbeject_quiet is 1, no new question begins): waits until no question to the optical drive is under way, at most max_ms.
+   0 none; -1 one is still under way. */
+int
+ps5tm_disc_cam_wait(unsigned max_ms) {
+  const uint64_t start = ps5tm_mono_ms();
+  for(;;) {
+    pthread_mutex_lock(&g_cam_gate);
+    const int users = g_cam_users;
+    pthread_mutex_unlock(&g_cam_gate);
+    if(users == 0) return 0;
+    if(ps5tm_mono_ms() - start >= max_ms) return -1;
+    usleep(100 * 1000);
+  }
+}
 static int  g_loaded, g_enabled, g_auto, g_poll_up, g_poll_stop;
 static int  g_drive = -1;                 /* 1 found, 0 no drive, -1 not asked yet */
 static int  g_type = D_NOT_PRESENT;
@@ -428,27 +471,29 @@ get_passthru(int fd, const char *name, uint32_t unit, char *out_name, uint32_t *
   return bad ? -1 : 0;
 }
 
-/* The pass-through device of cd0. -1 when there is none (a console without a drive). */
+/* The pass-through device of cd0. -1 when there is none (a console without a drive); -2 not asked: a USB drive is being ejected or has just been
+   (nothing is known then, and what was known before stays). */
 static int
 pass_open(pass_t *p) {
   p->fd = -1;
+  if(!cam_enter()) return -2;
   int xpt = open("/dev/xpt0", O_RDWR);
-  if(xpt < 0) return -1;
+  if(xpt < 0) { cam_leave(); return -1; }
   char pass_name[16], dev[64];
   uint32_t unit = 0;
-  if(get_passthru(xpt, "cd", 0, pass_name, &unit, NULL, NULL, NULL) != 0) { close(xpt); return -1; }
+  if(get_passthru(xpt, "cd", 0, pass_name, &unit, NULL, NULL, NULL) != 0) { close(xpt); cam_leave(); return -1; }
   close(xpt);
   snprintf(dev, sizeof dev, "/dev/%s%u", pass_name, unit);
   int fd = open(dev, O_RDWR);
-  if(fd < 0) return -1;
-  if(get_passthru(fd, NULL, 0, NULL, NULL, &p->path, &p->target, &p->lun) != 0) { close(fd); return -1; }
+  if(fd < 0) { cam_leave(); return -1; }
+  if(get_passthru(fd, NULL, 0, NULL, NULL, &p->path, &p->target, &p->lun) != 0) { close(fd); cam_leave(); return -1; }
   p->fd = fd;
   return 0;
 }
 
 static void
 pass_close(pass_t *p) {
-  if(p->fd >= 0) close(p->fd);
+  if(p->fd >= 0) { close(p->fd); cam_leave(); }
   p->fd = -1;
 }
 
@@ -536,13 +581,15 @@ detect_disc(int *drive) {
   pass_t p;
   uint32_t sense = 0;
   uint16_t profile = 0;
-  if(pass_open(&p) != 0) { *drive = 0; return D_ERROR; }
+  const int opened = pass_open(&p);
+  if(opened == -2) return D_ERROR;                               /* a USB drive is being ejected: not asked, *drive stays what the caller knew */
+  if(opened != 0) { *drive = 0; return D_ERROR; }
   *drive = 1;
   if(read_profile(&p, &profile, &sense) != 0) {
     for(int left = 3;; ) {                                       /* spin-up: ask again for a few seconds */
       int sensed = classify_sense(sense);
       if(sensed == D_INCOMPAT || sensed == D_NOT_PRESENT) { pass_close(&p); return sensed; }
-      if(--left < 0) break;
+      if(--left < 0 || ps5tm_usbeject_quiet()) break;            /* an eject began meanwhile: it waits for this question, so it ends here */
       sleep(1);
       if(read_profile(&p, &profile, &sense) == 0) goto ready;
     }
@@ -1026,11 +1073,13 @@ poll_thread(void *arg) {
     if(stop) { g_poll_up = 0; g_poll_stop = 0; pthread_mutex_unlock(&g_lock); return NULL; }
     pthread_mutex_unlock(&g_lock);
     if(busy) { usleep(POLL_US); continue; }
+    /* a USB drive is being ejected, or was within the last minute: the optical drive is not asked, what is shown stays (see cam_enter) */
+    if(ps5tm_usbeject_quiet()) { usleep(POLL_US); continue; }
 
-    int drive = 1;
+    int drive = -2;                                 /* -2: detect_disc did not ask (an eject began meanwhile), what is known stays */
     int type = detect_disc(&drive);
     pthread_mutex_lock(&g_lock);
-    g_drive = drive;
+    if(drive != -2) g_drive = drive;
     pthread_mutex_unlock(&g_lock);
     if(!drive) { usleep(10 * 1000 * 1000); continue; }
     if(type == D_TIMEOUT || type == D_ERROR) { usleep(POLL_US); continue; }
@@ -1460,11 +1509,14 @@ has_drive(void) {
   uint64_t now = ps5tm_mono_ms();
   if(known < 0 || now - asked_ms >= 30000) {
     pass_t p;
-    known = pass_open(&p) == 0;
-    if(known) pass_close(&p);
-    asked_ms = now;
+    const int opened = pass_open(&p);
+    if(opened == 0) pass_close(&p);
+    if(opened != -2) {                               /* -2: a USB drive is being ejected, nothing was asked - what was known stays, asked again next time */
+      known = opened == 0;
+      asked_ms = now;
+    }
   }
-  int r = known;
+  int r = known > 0;                                 /* -1: never asked yet (an eject kept the first question back) */
   pthread_mutex_unlock(&lk);
   return r;
 }

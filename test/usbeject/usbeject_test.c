@@ -94,6 +94,12 @@ int ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n) {
   return g_kr_hold_rc;
 }
 void ps5tm_kraken_scan_release_after(unsigned ms) { if(g_kr_rel_n < 8) g_kr_rel_ms[g_kr_rel_n] = ms; g_kr_rel_n++; }
+static int g_disc_wait, g_disc_waits;             /* what ps5tm_disc_cam_wait returns (0 quiet, -1 a question is still under way), and how often it was asked */
+int ps5tm_disc_cam_wait(unsigned max_ms) { (void)max_ms; g_disc_waits++; return g_disc_wait; }
+static int  g_ntfs_marks;                         /* ps5tm_ntfs_console_ejected: how often, and the source of the last call */
+static char g_ntfs_source[96];
+void ps5tm_ntfs_console_ejected(const char *source) { g_ntfs_marks++; snprintf(g_ntfs_source, sizeof(g_ntfs_source), "%s", source ? source : ""); }
+void ps5tm_drivetemp_stats(unsigned *reads, int *ago_s) { if(reads) *reads = 3; if(ago_s) *ago_s = 42; }
 static int g_temp_wait;                           /* what ps5tm_drivetemp_wait_quiet returns: ms waited, -1 not enough */
 static int g_temp_waits;
 int ps5tm_drivetemp_wait_quiet(unsigned gap_ms, unsigned max_ms, int *ago_s) {
@@ -232,6 +238,8 @@ reset(const char *mount) {
   g_smp_status_mode = 0;
   g_kr_hold_rc = g_kr_holds = g_kr_rel_n = 0;
   g_temp_wait = g_temp_waits = 0;
+  g_disc_wait = g_disc_waits = g_ntfs_marks = 0;
+  g_ntfs_source[0] = 0;
   g_union_mount = 0;
   g_part_mount = g_smp_image = g_drive_gone = g_drive_other = 0;
   g_smp_pid = 1234;                                  /* ShadowMountPlus runs (and can eject: g_smp_can) unless a case says otherwise */
@@ -589,6 +597,23 @@ main(void) {
     CHECK(rc == 202 && strstr(g_codes, "usb_eject_wait_temp") != NULL);
     CHECK(strstr(g_codes, "usb_eject_wait_temp") < strstr(g_codes, "usb_eject_ask"));
     wait_end();
+    usleep(400 * 1000);
+  }
+
+  /* 16b. the watcher of the optical drive (04.12.2026): a question under way that does not end in time is a refusal, SMP not asked; a quiet one is asked
+     once, before the console. And the disk of a drive that was cut off is handed to the search for NTFS drives, the one of a refused eject is not. */
+  {
+    reset("/mnt/usb4");
+    g_disc_wait = -1;
+    int rc = ps5tm_usbeject_start("/mnt/usb4", msg, sizeof(msg));
+    CHECK(rc == 409 && strstr(msg, "Disc-Laufwerk") != NULL);
+    CHECK(g_disc_waits == 1 && g_smp_eject_calls == 0 && !exists() && g_kr_rel_n == 1 && g_kr_rel_ms[0] == 0);
+    CHECK(g_ntfs_marks == 0 && !ps5tm_usbeject_busy());
+    reset("/mnt/usb4");
+    rc = ps5tm_usbeject_start("/mnt/usb4", msg, sizeof(msg));
+    CHECK(rc == 202 && g_disc_waits == 1 && g_smp_eject_calls == 1);
+    wait_end();
+    CHECK(g_ntfs_marks == 1 && !strcmp(g_ntfs_source, "/dev/da0p1"));
     usleep(400 * 1000);
   }
 

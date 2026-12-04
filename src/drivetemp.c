@@ -430,6 +430,7 @@ static struct {
 static int      g_busy;
 static uint64_t g_last_end_ms;
 static int      g_last_hung;
+static unsigned g_reads;                 /* reads that sent commands to a drive since the app started (for the eject's state line) */
 
 static unsigned
 ttl_of(int state) {
@@ -500,6 +501,7 @@ ps5tm_drivetemp_read(const char *mount, int da, uint64_t size, int *temp_c, char
   g_busy = 0;
   g_last_end_ms = ps5tm_mono_ms();
   g_last_hung = hung;
+  g_reads++;
   if(rc == PS5TM_DT_EJECT) {                             /* stopped because a drive is being ejected: nothing to remember (see above) */
     if(ps5tm_usbeject_settling(mount)) {
       g_mem[slot].da = -1;
@@ -549,6 +551,16 @@ ps5tm_drivetemp_wait_quiet(unsigned gap_ms, unsigned max_ms, int *ago_s) {
     if(now - start >= max_ms) return -1;
     usleep(100 * 1000);
   }
+}
+
+/* For the line the eject writes to the log before a drive is cut off: how many reads sent commands to a USB drive since the app started, and how many
+   seconds ago the last one ended (-1: none). After a crash that line says whether the drives were asked at all (04.12.2026). */
+void
+ps5tm_drivetemp_stats(unsigned *reads, int *ago_s) {
+  pthread_mutex_lock(&g_mu);
+  if(reads) *reads = g_reads;
+  if(ago_s) *ago_s = g_last_end_ms ? (int)((ps5tm_mono_ms() - g_last_end_ms) / 1000) : -1;
+  pthread_mutex_unlock(&g_mu);
 }
 
 static pthread_mutex_t g_m2_mu = PTHREAD_MUTEX_INITIALIZER;   /* the M.2 memory below */

@@ -77,7 +77,7 @@ ps5tm_config_smp_version(char *out, size_t n) {
 }
 
 #define PROBE_BITS (PS5TM_PROBE_GAME | PS5TM_PROBE_PAD | PS5TM_PROBE_NETDISP | \
-                    PS5TM_PROBE_RISKY | PS5TM_PROBE_DRIVE | PS5TM_PROBE_FPS)
+                    PS5TM_PROBE_RISKY | PS5TM_PROBE_DRIVE | PS5TM_PROBE_FPS | PS5TM_PROBE_USBTEMP)
 
 
 /* The timed probe session. Lives in memory only, under the config lock: a
@@ -350,7 +350,7 @@ ps5tm_config_clamp(ps5tm_config_t *cfg) {
      probe that does not exist. */
   cfg->probe_mask &= (PS5TM_PROBE_GAME | PS5TM_PROBE_PAD |
                       PS5TM_PROBE_NETDISP | PS5TM_PROBE_RISKY |
-                      PS5TM_PROBE_DRIVE | PS5TM_PROBE_FPS);
+                      PS5TM_PROBE_DRIVE | PS5TM_PROBE_FPS | PS5TM_PROBE_USBTEMP);
 
   cfg->target_temp_c      = clampu(cfg->target_temp_c,
                                    PS5TM_TARGET_MIN_C, PS5TM_TARGET_MAX_C);

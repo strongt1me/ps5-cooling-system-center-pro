@@ -1846,7 +1846,7 @@ class MockSource final : public Source
     // fakelib update)
     std::string system_config_json() const
     {
-        return std::string(std::string(R"({"probe_mask":)") + (demo_drives_ ? "29" : "13") +
+        return std::string(std::string(R"({"probe_mask":)") + (demo_drives_ ? "93" : "13") +
                            R"(,"probe_revert_in_s":0,"probe_revert_mask":0,"smp_version":")") +
                data_.config.smp_version + R"(","smp_update_emulators":)" +
                (smp_update_off_ ? "false" : "true") + "}";

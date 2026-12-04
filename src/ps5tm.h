@@ -132,6 +132,10 @@ int ps5tm_thread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*s
 #define PS5TM_PROBE_RISKY   0x08u   /* optional high-risk sensor extras       */
 #define PS5TM_PROBE_DRIVE   0x10u   /* optional drive telemetry               */
 #define PS5TM_PROBE_FPS     0x20u   /* frame counter of the display engine    */
+#define PS5TM_PROBE_USBTEMP 0x40u   /* commands to USB drives for their temperature (drivetemp.c). A switch of its own since 04.12.2026: from v2.4.0 on they went
+                                       out with PS5TM_PROBE_DRIVE, which a preset, a diagnosis session or an imported profile turns on, and a tester on
+                                       firmware 4.03 has had crashes at the eject of a USB SSD since then. Off after the update; no preset, no diagnosis
+                                       session and no imported profile carries the bit. */
 
 
 /* JSON numbers arrive as doubles, and converting a double that does not fit
@@ -1198,6 +1202,9 @@ int ps5tm_paystore_avatar(const char *owner, char *path, size_t path_len, const 
 struct cJSON *ps5tm_disc_json(void);
 int           ps5tm_disc_action(const struct cJSON *body, char *msg, size_t n);
 int           ps5tm_disc_busy(void);
+/* The eject of a USB drive is claimed: waits until no question to the optical drive (over /dev/xpt0 and its pass-through device) is under way, at most
+   max_ms. 0 none; -1 one is still under way. New ones do not begin while ps5tm_usbeject_quiet() is 1 (disc.c, 04.12.2026). */
+int           ps5tm_disc_cam_wait(unsigned max_ms);
 void          ps5tm_disc_boot(void);
 
 /* ShadowMountPlus's own interface on 127.0.0.1:10101 — see smp.c. */
@@ -1936,6 +1943,8 @@ int           ps5tm_drivetemp_sense_asc(const uint8_t *sense, size_t n);
 /* The M.2 expansion's own temperature, from the control node /dev/m2.ctl (drivetemp.c, 02.12.2026): _OK (*temp_c set), _UNSUPPORTED (no node / refused),
    _FAILED or _PENDING. The parser: the first 16-bit word of the 16 bytes is Kelvin (degrees Celsius; -1 short, -2 zero, -3 not plausible). */
 int           ps5tm_drivetemp_read_m2(int *temp_c, char *why, size_t why_n);
+/* How many reads sent commands to a USB drive since the app started, and how many seconds ago the last one ended (-1: none): for the eject's state line. */
+void          ps5tm_drivetemp_stats(unsigned *reads, int *ago_s);
 int           ps5tm_drivetemp_parse_m2(const uint8_t *buf, size_t n);
 /* For the eject (usbeject.c, 03.12.2026): waits until no command of the drive temperature is under way and the last one ended at least gap_ms ago, at most
    max_ms. Returns the time waited (ms); *ago_s gets how long ago the last command ended when it was within the last minute, else -1. -1 when max_ms was not

@@ -746,7 +746,10 @@
           overheat_slow_min: c.overheat_slow_min,
           safety_temp_c: c.safety_temp_c,
           /* The mask the console returns to, not a temporary diagnosis one. */
-          probe_mask: finiteOrNull(c.probe_revert_mask) ?? c.probe_mask,
+          probe_mask: (() => {                     /* ohne Bit 64 (USB-Laufwerkstemperatur): ein Profil trägt es nicht */
+            const m = finiteOrNull(c.probe_revert_mask) ?? c.probe_mask;
+            return Number.isFinite(m) ? (m & 63) : m;
+          })(),
           curve: normalizeCurvePoints(c.curve)
         },
         browser: {
@@ -3297,7 +3300,10 @@
     "#probe-netdisp": 4,
     "#probe-risky": 8,
     "#probe-drive": 16,
-    "#probe-fps": 32
+    "#probe-fps": 32,
+    /* Befehle an USB-Laufwerke für ihre Temperatur: eigener Schalter seit 04.12.2026, nach dem Update aus. Kein Preset, keine Diagnose und
+       kein Profil trägt das Bit (bis dahin gingen die Befehle mit „Laufwerkstelemetrie“ hinaus, das „Preset Voll“ einschaltet). */
+    "#probe-usbtemp": 64
   };
 
   const PROBE_PRESETS = {
@@ -15051,7 +15057,9 @@
         if (backend.safety_temp_c !== undefined)
           patch.safety_temp_c = clampInt(backend.safety_temp_c, 72, 95, 78);
         if (backend.probe_mask !== undefined)
-          patch.probe_mask = clampInt(backend.probe_mask, 0, 63, 0);
+          /* Bit 64 (USB-Laufwerkstemperatur) kommt nie aus einem Profil: Es bleibt, wie es an dieser Konsole steht. */
+          patch.probe_mask = (clampInt(backend.probe_mask, 0, 127, 0) & 63)
+            | ((state.cfg && Number.isFinite(state.cfg.probe_mask) ? state.cfg.probe_mask : 0) & 64);
         if (Array.isArray(backend.curve))
           patch.curve = normalizeCurvePoints(backend.curve);
 

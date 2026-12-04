@@ -1183,6 +1183,8 @@ static void
 handle_drives(int fd) {
   ps5tm_config_lock();
   int enabled = (g_config.probe_mask & PS5TM_PROBE_DRIVE) != 0;
+  /* Commands to a USB drive go out only with the switch of their own (04.12.2026). Without it this handler sends nothing to any /dev/daN, as before v2.4.0. */
+  int usb_temp = (g_config.probe_mask & PS5TM_PROBE_USBTEMP) != 0;
   ps5tm_config_unlock();
 
   /* Switched off is a state, not a failure: answered with 200 (until 1.75.3 a 409, which every browser printed as
@@ -1203,6 +1205,7 @@ handle_drives(int fd) {
   cJSON_AddBoolToObject(root, "enabled", 1);
   cJSON_AddStringToObject(root, "kind", "drive_telemetry");
   cJSON_AddBoolToObject(root, "m2_present", info.m2_present ? 1 : 0);
+  cJSON_AddBoolToObject(root, "usb_temp", usb_temp);
 
   unsigned raw_da = 0;
   unsigned with_temp = 0;
@@ -1220,6 +1223,10 @@ handle_drives(int fd) {
     if(dev[0] && sscanf(dev, "/dev/da%d", &da) == 1) {
       raw_da++;
       kind = "block_da";
+      if(!usb_temp) {
+        sensor = "usb_temp_off";
+        note = "Die App fragt USB-Laufwerke nur mit der Zusatzabfrage „USB-Laufwerkstemperatur“ nach ihrer Temperatur (ab Werk aus).";
+      } else
       /* The drive's own reading through SCSI LOG SENSE (drivetemp.c): on request, through the drive gate, remembered for a while. */
       switch(ps5tm_drivetemp_read(mnt, da, info.volumes[i].total_bytes, &temp_c, temp_why, sizeof(temp_why))) {
         case PS5TM_DT_OK:

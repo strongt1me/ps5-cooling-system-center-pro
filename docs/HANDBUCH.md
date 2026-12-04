@@ -1227,7 +1227,8 @@ ShadowMountPlus). „Ausführen“ startet sie Schritt für Schritt, „Anhalten
 - **Speicherplatz** mit **Auswerfen** für USB-Laufwerke (unten), **Kühlleistung über die Zeit**.
 - **Zusatzabfragen**, einzeln zuschaltbar: Spielerkennung (nötig für Spielzeit und Profile pro Spiel), Netzwerk und
   Bildschirm, Controller-Akku, Risikotelemetrie (Last aller 16 CPUs, Takt, Stromschienen über riskantere Pfade),
-  Laufwerkstelemetrie (Temperatur der USB-Laufwerke, siehe unten) und Bilder pro Sekunde; dazu die Voreinstellungen Sicher, Monitoring und Voll.
+  Laufwerkstelemetrie (Temperatur der Laufwerke, siehe unten), USB-Laufwerkstemperatur (eigener Schalter für die Befehle an USB-Laufwerke, ab Werk aus)
+  und Bilder pro Sekunde; dazu die Voreinstellungen Sicher, Monitoring und Voll (Voll schaltet alle ein außer der USB-Laufwerkstemperatur).
 - **Hintergründe der Vollbild-App** – nur, wenn die Seite aus der Vollbild-App heraus geöffnet wurde (Options → „Weboberfläche
   im Browser öffnen“); dort lädt man eigene Hintergrundbilder hoch.
 
@@ -1295,6 +1296,14 @@ nach ihrer eigenen Temperatur. Das Ergebnis steht auf der Karte „Laufwerkstele
 `GET /api/v1/drives`). Die Methode (SCSI LOG SENSE, Seite 0x0D) stammt von PS5Upload; die App versucht zusätzlich die
 SMART-Temperatur (ATA PASS-THROUGH), weil mehrere USB-Gehäuse LOG SENSE ablehnen. Beides läuft über die CAM-Schnittstelle der
 Konsole (`/dev/xpt0` → `/dev/passN`; auf `/dev/daN` selbst liefert die Firmware 12.00 einen Fehler).
+
+**USB-Laufwerke** fragt die App nur, wenn zusätzlich die Zusatzabfrage **USB-Laufwerkstemperatur** an ist (seit 04.12.2026; Bit `0x40`
+der Probe-Maske). Sie ist ab Werk aus und auch nach dem Update aus; die Vorgabe „Voll“, die Diagnose-Knöpfe und ein importiertes
+Profil schalten sie nicht ein. Der Grund: Die Befehle gehen direkt an das Laufwerk. Von v2.4.0 bis v2.5.1 gingen sie schon mit
+„Laufwerkstelemetrie“ hinaus, und die schalten „Voll“, „Diagnose 10 Min.“ und ein importiertes Profil mit ein. Auf Firmware 4.03
+wurden seit v2.4.0 Abstürze beim Auswerfen einer USB-SSD gemeldet; ob die Befehle die Ursache sind, ist nicht belegt. Stürzt die
+Konsole beim Auswerfen ab, den Schalter aus lassen. Ohne ihn sendet die App an kein USB-Laufwerk einen Befehl, wie vor v2.4.0;
+auf der Karte steht dann, dass die Abfrage aus ist. Die M.2-Erweiterung ist davon nicht betroffen.
 
 - **Mit Temperatur:** zum Beispiel „45 °C“, dazu steht, welcher Weg sie lieferte (`scsi_log_sense` oder `ata_smart`). An der Slim
   (Firmware 12.00) erprobt: eine USB-SSD meldet sich über SMART, ein 62-GB-Stick meldet keine Temperatur.

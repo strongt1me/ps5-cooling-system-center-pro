@@ -643,6 +643,38 @@ ps5tm_ntfs_eject(const char *name, char *msg, size_t n) {
   return 0;
 }
 
+/* See ntfsvol.h. Called by the eject while it still counts as running (ps5tm_usbeject_active: no new look begins); a look that was under way is waited for
+   (g_scan), so that the marker is in place before the next one. */
+void
+ps5tm_ntfs_console_ejected(const char *source) {
+  int d = -1;
+  if(!source || sscanf(source, "/dev/da%d", &d) != 1 || d < 0) return;
+  char node[NV_NODE];
+  snprintf(node, sizeof(node), "/dev/da%d", d);
+  pthread_mutex_lock(&g_scan);
+  const uint64_t id = node_ident(node);              /* 0: the node is gone already (the bridge left): nothing to keep away from */
+  pthread_mutex_lock(&g_lock);
+  nv_probe_t *p = NULL;
+  for(unsigned i = 0; i < g_nprobe && !p; i++)
+    if(!strcmp(g_probe[i].node, node)) p = &g_probe[i];
+  if(id) {
+    int fresh = 0;
+    if(!p && g_nprobe < NV_PROBED) { p = &g_probe[g_nprobe++]; fresh = 1; }
+    for(unsigned i = 0; i < g_nprobe && !p; i++)     /* all taken: as in ps5tm_ntfs_eject */
+      if(!g_probe[i].ejected && !g_probe[i].rejected) { p = &g_probe[i]; fresh = 1; }
+    for(unsigned i = 0; i < g_nprobe && !p; i++)
+      if(!g_probe[i].ejected) { p = &g_probe[i]; fresh = 1; }
+    if(p && fresh) {
+      memset(p, 0, sizeof(*p));
+      snprintf(p->node, sizeof(p->node), "%s", node);
+    }
+    if(p) { p->ejected = 1; p->ident = id; }
+  }
+  pthread_mutex_unlock(&g_lock);
+  pthread_mutex_unlock(&g_scan);
+  if(id) PS5TM_INFO("ntfs_skip_ejected", "NTFS: %s wurde von der Konsole ausgeworfen; die Suche nach NTFS-Laufwerken öffnet es nicht, bis es abgezogen oder neu angemeldet ist.", node);
+}
+
 static void
 sync_listed(void) {
   ps5tm_ntfsvol_t *list[PS5TM_NTFS_MAX];

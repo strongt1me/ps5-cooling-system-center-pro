@@ -67,6 +67,9 @@ unsigned ps5tm_ntfs_list(ps5tm_ntfsinfo_t *out, unsigned max);
    again until it is plugged in anew.
    0, or an HTTP status with the reason (409 while the file manager uses it, 404 not there, 500 the flush failed). */
 int  ps5tm_ntfs_eject(const char *name, char *msg, size_t n);
+/* The console has ejected a USB drive it had mounted from `source` ("/dev/da1s1"): its disk now has no mount, and the look for NTFS drives would open it.
+   It is left alone like a disk ejected here, until it is unplugged or announces itself anew (04.12.2026). */
+void ps5tm_ntfs_console_ejected(const char *source);
 
 /* The app is asked to end: an upload stops. */
 void ps5tm_ntfs_shutdown_begin(void);

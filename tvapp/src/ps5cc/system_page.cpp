@@ -45,6 +45,7 @@ enum View
 constexpr int kInfo = 1;
 constexpr int kHealthReset = 10;
 constexpr int kProbe = 20;  // + bit index
+constexpr int kProbeCount = 7;
 constexpr int kPreset = 40; // + 0 Sicher, 1 Monitoring, 2 Voll
 constexpr int kTimed = 50;  // + 0 2 min, 1 5 min, 2 10 min
 constexpr int kTimedStop = 59;
@@ -72,6 +73,12 @@ constexpr Probe kProbeList[] = {
     {16, "Laufwerkstelemetrie", "Zusätzliche Angaben zu den eingehängten Laufwerken."},
     {32, "Bilder pro Sekunde",
      "Zählt die Bildwechsel der Bildausgabe; mit einem Spiel im Vordergrund dessen Bildrate."},
+    // commands to USB drives: a switch of its own since 04.12.2026, off after the update; no preset
+    // and no diagnosis session carries the bit
+    {64, "USB-Laufwerkstemperatur",
+     "Fragt USB-Laufwerke selbst nach ihrer Temperatur (SMART). Braucht „Laufwerkstelemetrie“. "
+     "Ab Werk aus: Die Befehle gehen direkt an das Laufwerk. Stürzt die Konsole beim Auswerfen "
+     "ab, ausgeschaltet lassen."},
 };
 
 enum Part
@@ -466,7 +473,7 @@ class SystemPage final : public Page
         case kProbes:
         {
             const int tag = focused_tag();
-            if (tag >= kProbe && tag < kProbe + 6)
+            if (tag >= kProbe && tag < kProbe + kProbeCount)
             {
                 const Probe &p = kProbeList[tag - kProbe];
                 heading(canvas, p.name, card);
@@ -541,7 +548,7 @@ class SystemPage final : public Page
             out[1] = {ui::Button::cross, tag == kSmpVersionRow ? "Wählen" : "Umschalten"};
             return 2;
         }
-        if (tag >= kProbe && tag < kProbe + 6)
+        if (tag >= kProbe && tag < kProbe + kProbeCount)
         {
             out[1] = {ui::Button::cross,
                       (mask_ & kProbeList[tag - kProbe].bit) != 0 ? "Ausschalten" : "Einschalten"};
@@ -580,7 +587,7 @@ class SystemPage final : public Page
         const int tag = focused_tag();
         // a switch flips one bit of the console's mask: before that mask is known it would flip it
         // in 0 and switch every other probe off
-        const bool switches = (tag >= kProbe && tag < kProbe + 6) ||
+        const bool switches = (tag >= kProbe && tag < kProbe + kProbeCount) ||
                               (tag >= kPreset && tag < kPreset + 3) ||
                               (tag >= kTimed && tag < kTimed + 3) || tag == kTimedStop;
         if (switches && !config_loaded_)
@@ -588,7 +595,7 @@ class SystemPage final : public Page
             feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
             return;
         }
-        if (tag >= kProbe && tag < kProbe + 6)
+        if (tag >= kProbe && tag < kProbe + kProbeCount)
         {
             set_mask(mask_ ^ kProbeList[tag - kProbe].bit, 0, feedback);
             return;
@@ -856,7 +863,7 @@ class SystemPage final : public Page
     {
         std::vector<ui::ListItem> out;
         out.push_back(header("ZUSATZABFRAGEN"));
-        for (int i = 0; i < 6; ++i)
+        for (int i = 0; i < kProbeCount; ++i)
         {
             ui::ListItem it = row(kProbeList[i].name,
                                   !config_loaded_                    ? "…"
@@ -870,7 +877,7 @@ class SystemPage final : public Page
         out.push_back(action("Monitoring",
                              "Spielerkennung, Netzwerk und Bildschirm, Risikotelemetrie.",
                              kPreset + 1));
-        out.push_back(action("Voll", "Alle sechs an.", kPreset + 2));
+        out.push_back(action("Voll", "Alle an, außer der USB-Laufwerkstemperatur.", kPreset + 2));
         out.push_back(header("DIAGNOSE AUF ZEIT"));
         if (revert_in_s_ > 0)
         {
