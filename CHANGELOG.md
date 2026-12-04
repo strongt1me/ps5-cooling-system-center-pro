@@ -23,7 +23,7 @@
 - **Was nicht gleich sein kann:** ShadowMountPlus fragt sein eigenes Verzeichnis, welche Titel-Einhängungen und Abbilder seine sind, und hält vor der Anfrage seine eigene Suche an. Ohne ShadowMountPlus gibt es beides nicht. Darum hält jede Einhängung aus dem Laufwerk und jedes Abbild unter `/mnt/shadowmnt` das Auswerfen zurück (strenger als ShadowMountPlus).
 - **Unverändert auf beiden Wegen:** was die App vorher für sich selbst tut (ihre Aufträge, das Laufwerkstor, PS4Mount, Kraken Mount, offene Dateien, `sync()`, Zustandsbericht im Protokoll).
 - Die Ablehnung `rest_mode` von ShadowMountPlus hat jetzt einen eigenen Text („Die Konsole geht gerade in den Ruhemodus oder schaltet ab.“, sechs Sprachen); bisher stand dort der rohe Fehlertext.
-- Host-Test `test/usbeject`: 147 Prüfungen (Ruhemodus beim Verlangen, Ruhemodus zwischen den beiden Prüfrunden, Zustand nicht lesbar, mit ShadowMountPlus keine eigene Abfrage). **Der Weg ohne ShadowMountPlus ist an keiner Konsole erprobt;** der Tester und die eigenen Konsolen werfen über ShadowMountPlus aus.
+- Host-Test `test/usbeject`: 147 Prüfungen (Ruhemodus beim Verlangen, Ruhemodus zwischen den beiden Prüfrunden, Zustand nicht lesbar, mit ShadowMountPlus keine eigene Abfrage). **Rückmeldung des Testers (Firmware 4.03, 04.12.2026 abends, nach der Veröffentlichung):** Das Auswerfen ohne ShadowMountPlus geht, mit einer USB-SSD hinten und einem USB-Stick vorn. An den eigenen Konsolen (Firmware 12.00) ist dieser Weg nicht erprobt.
 
 ## v2.5.2 – 04.12.2026
 

@@ -17,7 +17,7 @@
 ## Notes
 - **Tried by the tester (firmware 4.03, ShadowMountPlus 1.7beta12) with a test build:** Ejecting works again, with a USB stick and a USB SSD, at the front and the rear ports.
 - **Not proven:** that the mount in the game's sandbox is the cause of the crash. One case in one log does not prove it.
-- **Not tried on a console:** the eject without ShadowMountPlus in its new form.
+- **Also tried by the tester (firmware 4.03), reported after the release:** the eject without ShadowMountPlus works, with a USB SSD at the rear and a USB stick at the front. On firmware 12.00 this path has not been tried.
 - **Do not eject a drive while another program still writes to it.** The app refuses when it sees an open file on the drive, and names the program.
 - v2.5.2 was online for a few hours on 04.12.2026 and was withdrawn. Its content is part of this version.
 - Send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that). After that, reload an open web page once.

@@ -17,7 +17,7 @@
 ## Hinweise
 - **Vom Tester erprobt (Firmware 4.03, ShadowMountPlus 1.7beta12) mit einer Testfassung:** Das Auswerfen geht wieder, mit USB-Stick und USB-SSD, an den vorderen und den hinteren Anschlüssen.
 - **Nicht bewiesen:** dass die Einhängung in der Spiel-Sandbox die Ursache des Absturzes ist. Ein Fall in einem Protokoll beweist das nicht.
-- **An keiner Konsole erprobt:** das Auswerfen ohne ShadowMountPlus in seiner neuen Form.
+- **Ebenfalls vom Tester erprobt (Firmware 4.03), nach der Veröffentlichung gemeldet:** Das Auswerfen ohne ShadowMountPlus geht, mit einer USB-SSD hinten und einem USB-Stick vorn. An Firmware 12.00 ist dieser Weg nicht erprobt.
 - **Kein Laufwerk auswerfen, auf das ein anderes Programm noch schreibt.** Die App lehnt ab, wenn sie eine offene Datei auf dem Laufwerk sieht, und nennt das Programm.
 - v2.5.2 stand am 04.12.2026 wenige Stunden online und wurde zurückgezogen. Ihr Inhalt steckt in dieser Version.
 - Die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (dafür muss die Vollbild-App geschlossen sein). Eine offene Webseite danach einmal neu laden.
