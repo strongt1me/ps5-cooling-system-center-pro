@@ -120,7 +120,8 @@ void fm_slow(void) { if(g_slow_ms > 0) usleep((useconds_t)g_slow_ms * 1000); }
 /* filemgr.c asks this for the file system of an upload's folder (-DFM_TEST_FSTYPE, see run.sh): FAT32 while a test says so */
 static int g_fat32;                              /* 1: FAT32; 2: a drive that may not be asked right now (around an eject, fskind.c) */
 const char *fm_fstype(const char *dir) { (void)dir; return g_fat32 == 2 ? PS5TM_FS_UNSURE : g_fat32 ? "msdosfs" : "ufs"; }
-/* filemgr.c asks this where an upload's part file is deleted (-DFM_TEST_GONE, see run.sh): 1 while the test's stick is pulled */
+/* filemgr.c asks this where an upload's part file is deleted (-DFM_TEST_GONE, see run.sh): 1 while the test's stick is pulled, 2 while it is back but
+   read-only */
 static int g_gone;
 int fm_gone(void) { return g_gone; }
 /* an upload of `total` bytes of which only `sent` arrive (the connection ends, or the write fails) */
@@ -626,6 +627,26 @@ main(void) {
     put("/data/src/h.bin.ps5cc-hochladen", "x");
     call("GET", "/api/v1/files/places", NULL);
     CHECK(has("/data/src/h.bin.ps5cc-hochladen"), "... and the path is forgotten with it");
+
+    /* the drive comes back read-only (a drive the console mounts that way, or one with its write protection on): the part file cannot go yet and
+       stays remembered; every later look tries again, and once the drive can be written the file goes. Nothing else on the drive is touched. */
+    g_gone = 1;
+    upload_short("path=%2Fdata%2Fsrc&name=j.bin&conflict=", part, 4096, (size_t)1 << 20);
+    CHECK(has("/data/src/j.bin.ps5cc-hochladen"), "a part file is left on the pulled drive");
+    g_gone = 2;
+    call("GET", "/api/v1/files/places", NULL);
+    callq("/api/v1/files/list", "path=%2Fdata%2Fsrc");
+    CHECK(g_status == 200 && has("/data/src/j.bin.ps5cc-hochladen") && is("/data/src/f.txt", "NEW"), "back but read-only: the part file stays, the folder lists: %d", g_status);
+    call("GET", "/api/v1/files/places", NULL);
+    CHECK(has("/data/src/j.bin.ps5cc-hochladen"), "... and stays on the next look");
+    g_gone = 0;
+    call("GET", "/api/v1/files/places", NULL);
+    CHECK(!has("/data/src/j.bin.ps5cc-hochladen"), "writable again: the part file goes, it was still remembered");
+    put("/data/src/j.bin.ps5cc-hochladen", "MINE");
+    call("GET", "/api/v1/files/places", NULL);
+    CHECK(is("/data/src/j.bin.ps5cc-hochladen", "MINE"), "... and is forgotten after that");
+    snprintf(rp, sizeof(rp), "%s/data/src/j.bin.ps5cc-hochladen", ROOT);
+    unlink(rp);
 
     /* a part file that goes in the ordinary way (the drive is there) is not remembered */
     CHECK(upload_short("path=%2Fdata%2Fsrc&name=i.bin&conflict=", part, 4096, (size_t)1 << 20) == 400 && !has("/data/src/i.bin.ps5cc-hochladen"), "an ordinary break leaves nothing");

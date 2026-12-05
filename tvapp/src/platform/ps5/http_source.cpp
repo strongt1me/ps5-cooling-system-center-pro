@@ -5739,7 +5739,8 @@ void HttpSource::poll_jobs()
             jobs[i] = before[i];
             continue;
         }
-        // Without ShadowMountPlus its route answers 503: the card simply stays empty.
+        // A ShadowMountPlus that does not answer makes its route a 503: the card simply stays empty.
+        // (With none on the console the app answers an idle record since 05.12.2026.)
         if (status != 200)
             continue;
         cJSON *root = cJSON_Parse(body.c_str());

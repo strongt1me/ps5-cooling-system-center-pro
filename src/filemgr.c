@@ -1026,13 +1026,14 @@ static struct { char path[FM_PATH + 96]; uint64_t got; } g_up_left[UP_LEFT_MAX];
 static unsigned g_up_left_n, g_up_left_next;
 
 #ifdef FM_TEST_GONE
-int FM_TEST_GONE(void);                           /* host test only: 1 while the test's drive is pulled (nothing on it can be deleted, it is not mounted) */
+int FM_TEST_GONE(void);                           /* host test only: 1 while the test's drive is pulled (nothing on it can be deleted, it is not mounted),
+                                                     2 while it is there but read-only (mounted, nothing on it can be deleted) */
 #endif
 static int
 part_drive_present(const char *path) {
 #ifdef FM_TEST_GONE
   (void)path;
-  return !FM_TEST_GONE();
+  return FM_TEST_GONE() != 1;
 #else
   return ps5tm_path_drive_present(path);
 #endif
@@ -1040,7 +1041,8 @@ part_drive_present(const char *path) {
 static int
 part_unlink(const char *path) {
 #ifdef FM_TEST_GONE
-  if(FM_TEST_GONE()) { errno = EIO; return -1; }
+  const int gone = FM_TEST_GONE();
+  if(gone) { errno = gone == 2 ? EROFS : EIO; return -1; }
 #endif
   return unlink(path);
 }

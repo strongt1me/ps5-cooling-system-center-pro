@@ -2703,6 +2703,15 @@ handle_storage_status(int fd) {
   char err[256] = "";
   cJSON *job = ps5tm_gamemove_status(err, sizeof(err));
   if(!job) {
+    /* No ShadowMountPlus on this console (its process is not there): then there is no job of its, and that is an answer, not a fault. The
+       full-screen app asks this every 10 s, and each 503 went into the log as a warning: an hour without ShadowMountPlus washed everything else
+       out of it (seen on the Slim, 05.12.2026). The record is the idle one of ShadowMountPlus, cut to the fields the pages read. A
+       ShadowMountPlus that runs and does not answer, and a process table that cannot be read, stay a 503. */
+    if(ps5tm_procmgr_pid_by_name("shadowmountplus.elf") == -1) {
+      ps5tm_http_send_json(fd, 200, "{\"ok\":true,\"smp\":false,\"job_id\":0,\"operation\":\"\",\"state\":\"idle\",\"active\":false,"
+                                    "\"cancellable\":false,\"title_id\":\"\"}");
+      return;
+    }
     ps5tm_http_send_error(fd, 503, "smp_unavailable", err);
     return;
   }
