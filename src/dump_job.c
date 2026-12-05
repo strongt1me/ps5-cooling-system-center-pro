@@ -492,6 +492,10 @@ drive_base(const char *mount, char *base, size_t base_len, char *label, size_t l
   return rc;
 }
 
+#ifdef PS5TM_HOST_TEST
+static const char *g_test_fstype = "";      /* what the host test's drive is formatted with (test/dumpdest) */
+#endif
+
 static int
 drive_space(const char *base, uint64_t *avail, char *fstype, size_t fstype_len) {
   struct statvfs sv;
@@ -502,6 +506,8 @@ drive_space(const char *base, uint64_t *avail, char *fstype, size_t fstype_len) 
 #ifndef PS5TM_HOST_TEST
   struct statfs sf;
   if(statfs(base, &sf) == 0) snprintf(fstype, fstype_len, "%s", ps5tm_fskind_name(&sf));   /* "msdosfs" for FAT32 too, which the console calls "exfatfs" (fskind.c) */
+#else
+  snprintf(fstype, fstype_len, "%s", g_test_fstype);
 #endif
   return 0;
 }
@@ -1653,9 +1659,12 @@ dump_run(void *arg) {
     goto out;
   }
 
-  int rc = mkdir_p(a.dest);
-  if(rc) {
-    job_fail("Der Zielordner ließ sich nicht anlegen: %s", errno_text(rc));
+  /* The folder for the dumps is made only once the dump is measured and has room (below): a dump refused for room, FAT32 or a name in the way, or
+     cancelled while measuring, left it behind empty on the drive (seen at the Slim, 05.12.2026). Everything up to there only reads the place and takes
+     a missing folder as "nothing there". A drive that is gone is still said at once, without a write. */
+  int rc = 0;
+  if(!ps5tm_path_drive_present(a.dest)) {
+    job_fail("Der Zielordner ließ sich nicht anlegen: %s", errno_text(ENXIO));
     goto out;
   }
 
@@ -1852,6 +1861,12 @@ dump_run(void *arg) {
   }
   dlog("Gemessen: %u Dateien, %.2f GB; frei: %.2f GB%s", all.files, (double)all.bytes / 1073741824.0, (double)avail / 1073741824.0,
        a.console ? " (10 GB bleiben frei)" : "");
+
+  rc = mkdir_p(a.dest);                    /* now, and before the old dumps make way: a place that cannot be written costs none of them */
+  if(rc) {
+    job_fail("Der Zielordner ließ sich nicht anlegen: %s", errno_text(rc));
+    goto out;
+  }
 
   /* everything is measured and fits: now the dumps that this one replaces make way. A finished one waits aside when the new one fits beside it, and
      goes only once the new one is whole (it comes back when not); an unfinished one, or one the room is needed of, goes now. */

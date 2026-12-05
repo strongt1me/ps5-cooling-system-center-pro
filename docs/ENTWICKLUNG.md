@@ -329,7 +329,7 @@ laufen sie hier mit.
 ## Host-Tests
 
 Die Prüfungen ohne Konsole liegen unter `test/<Name>/`, je mit einem `run.sh` (Linux/WSL, gcc, die meisten mit ASan/UBSan;
-ohne Konsole und ohne SDK). Welche zur festen Liste gehören, steht in `.github/workflows/tests.yml` (47 Tests);
+ohne Konsole und ohne SDK). Welche zur festen Liste gehören, steht in `.github/workflows/tests.yml` (58 Tests);
 `tools/run-host-tests.sh` arbeitet genau diese Liste ab und danach die Regelkreis-Simulation (`test/sim`). Unter Git Bash
 läuft es in WSL (`HOST_TESTS_WSL_DISTRO`, Vorgabe `Ubuntu-26.04`); `tools/release.sh` ruft es vor jedem Release auf.
 
