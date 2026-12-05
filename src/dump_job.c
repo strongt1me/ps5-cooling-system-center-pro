@@ -1823,6 +1823,10 @@ dump_run(void *arg) {
     job_fail("Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf. Dieses Spiel hat größere.");
     goto out;
   }
+  if(ps5tm_fs_unsure(fstype) && all.largest > DJ_FAT32_MAX) {   /* FAT32 or not is known in a minute at most (fskind.c): not begun on a guess, the write would break off at the limit */
+    job_fail("%s", PS5TM_FS_UNSURE_WORDS);
+    goto out;
+  }
   /* what the dumps to be replaced give back */
   uint64_t freed = 0;
   for(int i = 0; i < n_old && !cancelled(); i++) {

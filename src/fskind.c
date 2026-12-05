@@ -11,9 +11,15 @@
  *
  * The read is a new access to the device, so it keeps the rules of the eject (the eject itself is not touched): it goes through the drive gate as a
  * reader of every drive (ps5tm_drive_enter_any: refused while any drive is being ejected or settles, and an eject that begins waits for it), and it does
- * not begin while ps5tm_usbeject_quiet() or ps5tm_usbeject_blocked() is 1. A drive that could not be asked keeps the name statfs gave: the check then
- * lets the job begin as before, and the write stops at the limit. Nothing here runs on a timer: only a request that asks for a drive's kind reads, and
- * then one read of 4 KiB per drive. */
+ * not begin while ps5tm_usbeject_quiet() or ps5tm_usbeject_blocked() is 1. Nothing here runs on a timer: only a request that asks for a drive's kind
+ * reads, and then one read of 4 KiB per drive.
+ *
+ * A drive that may not be asked right now (a drive is being ejected, or the quiet time after an eject runs: up to a minute) and is not remembered gets
+ * the name PS5TM_FS_UNSURE ("exfatfs?") since 05.12.2026: every check of the limit refuses a file of 4 GiB or more for it with "try again in a
+ * minute" (ps5tm_fs_unsure, PS5TM_FS_UNSURE_WORDS) instead of letting it begin. Before, such a drive kept the name "exfatfs", and a FAT32 stick put in
+ * right after an eject took the start of a big file, which then broke off at the limit (seen on a console, 05.12.2026). A drive whose sector could not
+ * be read, and any drive while the eject is blocked after a crash (that lasts until the user allows it again), keeps the name statfs gave: the job
+ * begins as before, and the write stops at the limit. */
 #include "ps5tm.h"
 
 #include <errno.h>
@@ -127,7 +133,7 @@ ps5tm_fskind_resolve(const char *name, const char *on, const char *from, uint64_
   const int slot = ps5tm_drive_slot(on);
   if(slot < 0 || slot >= FK_SLOTS) return name;                     /* only USB drives: the M.2 drive and the console's own are never FAT */
   if(strncmp(from, "/dev/da", 7) != 0 || strlen(from) >= sizeof(g_mem[0].from)) return name;
-  if(ps5tm_usbeject_settling(on)) return name;                      /* being ejected: not even the node is looked at */
+  if(ps5tm_usbeject_settling(on)) return PS5TM_FS_UNSURE;           /* being ejected: not even the node is looked at */
   const int64_t stamp = node_stamp(from);
   int kind = PS5TM_FSKIND_OTHER;
   if(recall(slot, from, id, blocks, bsize, stamp, &kind)) return kind == PS5TM_FSKIND_FAT ? "msdosfs" : name;
@@ -139,11 +145,14 @@ ps5tm_fskind_resolve(const char *name, const char *on, const char *from, uint64_
   }
   /* counted first, asked second (drivegate.c): an eject that begins now waits for this reader, or this reader sees the eject and does not read */
   const int gate = ps5tm_drive_enter_any();
-  if(gate == 0) { pthread_mutex_unlock(&g_rd); return name; }
-  if(ps5tm_usbeject_quiet() || ps5tm_usbeject_blocked() || ps5tm_usbeject_settling(on)) {
+  if(gate == 0) { pthread_mutex_unlock(&g_rd); return PS5TM_FS_UNSURE; }
+  const int soon = ps5tm_usbeject_quiet() || ps5tm_usbeject_settling(on);
+  if(soon || ps5tm_usbeject_blocked()) {
     ps5tm_drive_leave(gate);
     pthread_mutex_unlock(&g_rd);
-    return name;                                                    /* not remembered: asked again once the drives may be touched */
+    /* not remembered: asked again once the drives may be touched. Around an eject that is soon, and the caller is told to wait; a blocked eject
+       stays blocked until the user allows it again, so there the name stays as statfs gave it */
+    return soon ? PS5TM_FS_UNSURE : name;
   }
   const int n = read_boot(from);
   const int err = errno;

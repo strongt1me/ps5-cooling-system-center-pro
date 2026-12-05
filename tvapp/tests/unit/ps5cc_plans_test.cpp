@@ -48,6 +48,16 @@ constexpr const char *kCopy = R"({"ok":true,"title_id":"PPSA01325","name":"ASTRO
   {"mount":"/mnt/usb1","label":"USB-Stick","fs":"msdosfs","free_bytes":59000000000,"source_here":false,
    "fat32_too_big":true,"enough_space":true}]})";
 
+TEST(Ps5ccPlans, FileSystemNamesAreShownAsThePageShowsThem)
+{
+    EXPECT_EQ(hui::ps5cc::fs_label("exfatfs"), "exFAT");
+    EXPECT_EQ(hui::ps5cc::fs_label("msdosfs"), "FAT32");
+    // a USB drive the app may not ask yet whether it is FAT32 (shortly after an eject)
+    EXPECT_EQ(hui::ps5cc::fs_label("exfatfs?"), "exFAT/FAT32?");
+    EXPECT_EQ(hui::ps5cc::fs_label("nullfs"), "UFS");
+    EXPECT_EQ(hui::ps5cc::fs_label("zfs"), "zfs");
+}
+
 TEST(Ps5ccPlans, CopyPlanIsParsed)
 {
     const Plan p = hui::ps5cc::parse_plan(Tool::copy, reply(Tool::copy, kCopy));

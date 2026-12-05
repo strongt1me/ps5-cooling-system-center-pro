@@ -1934,8 +1934,17 @@ void          ps5tm_drive_counts(int *per_slot, int *any);              /* per_s
 /* FAT32 or exFAT (fskind.c, 05.12.2026): the console mounts a FAT32 stick through its exFAT driver and calls it "exfatfs", so the name alone never told
    that a drive takes no file of 4 GiB or more. name: the kernel's name for a file system, with "msdosfs" for a USB drive whose first sector is a FAT one
    (read once per plugged-in drive, through the drive gate, never while a drive is being ejected or in the quiet time after it). Every check of the 4-GiB
-   limit takes the name from here. resolve: the same from the single fields (the host test); boot: what a first sector says. */
+   limit takes the name from here. resolve: the same from the single fields (the host test); boot: what a first sector says.
+   PS5TM_FS_UNSURE is the name of a USB drive that may not be asked right now (a drive is being ejected, or the quiet time after an eject runs) and is
+   not remembered: FAT32 or exFAT, known in a minute at most. A check of the limit refuses a file of 4 GiB or more for it with PS5TM_FS_UNSURE_WORDS
+   (it let the job begin before, and a FAT32 stick put in right after an eject broke the file off at the limit; 05.12.2026). */
 enum { PS5TM_FSKIND_OTHER = 0, PS5TM_FSKIND_EXFAT, PS5TM_FSKIND_FAT };
+#define PS5TM_FS_UNSURE       "exfatfs?"
+#define PS5TM_FS_UNSURE_WORDS "Ob dieses Laufwerk mit FAT32 formatiert ist (dann nimmt es keine Datei über 4 GB auf), lässt sich gerade nicht prüfen: "                               "Kurz nach dem Auswerfen eines Laufwerks liest die App kein Laufwerk. Bitte in einer Minute noch einmal versuchen."
+static inline int
+ps5tm_fs_unsure(const char *fstype) {
+  return fstype && !__builtin_strcmp(fstype, PS5TM_FS_UNSURE);
+}
 const char   *ps5tm_fskind_name(const struct statfs *sf);
 const char   *ps5tm_fskind_resolve(const char *name, const char *on, const char *from, uint64_t id, uint64_t blocks, uint64_t bsize);
 int           ps5tm_fskind_boot(const uint8_t *b, size_t n);

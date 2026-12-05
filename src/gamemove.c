@@ -719,6 +719,10 @@ gamemove_start_checked(const char *title_id, const char *op, const char *dest_di
              "Datei über 4 GB auf.");
     return 409;
   }
+  if(ps5tm_fs_unsure(dd->fs) && largest > FAT32_MAX_FILE) {      /* FAT32 or not is known in a minute at most (fskind.c): not begun on a guess, the write would break off at the limit */
+    snprintf(err, err_len, "%s", PS5TM_FS_UNSURE_WORDS);
+    return 409;
+  }
   if((unpack || !dd->same_device) && dd->free_bytes < size + SPACE_RESERVE) {
     snprintf(err, err_len, "Auf dem Ziel ist nicht genug Platz.");
     return 409;

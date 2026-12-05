@@ -892,6 +892,11 @@ copy_run(void *arg) {
     free(buf);
     return NULL;
   }
+  if(ps5tm_fs_unsure(fstype) && t.largest > FAT32_MAX_FILE) {    /* FAT32 or not is known in a minute at most (fskind.c): not begun on a guess, the write would break off at the limit */
+    job_fail("%s", PS5TM_FS_UNSURE_WORDS);
+    free(buf);
+    return NULL;
+  }
   if(avail < t.bytes + SPACE_RESERVE) {
     job_fail("Auf dem Ziel ist nicht genug Platz.");
     free(buf);

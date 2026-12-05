@@ -844,6 +844,11 @@ unpack_run(void *arg) {
     finish(IJ_FAILED, "Das Ziel ist FAT32: Dateien über 4 GB passen nicht darauf.");
     goto out;
   }
+  if(ps5tm_fs_unsure(fstype) && cnt.largest > IJ_FAT32_MAX) {    /* FAT32 or not is known in a minute at most (fskind.c): not begun on a guess, the write would break off at the limit */
+    imgr_close(r);
+    finish(IJ_FAILED, PS5TM_FS_UNSURE_WORDS);
+    goto out;
+  }
   if(strlen(tmp) + cnt.max_rel + 1 >= PATH_MAX) {
     imgr_close(r);
     finish(IJ_FAILED, "Ein Pfad im Abbild wäre auf dem Ziel zu lang.");

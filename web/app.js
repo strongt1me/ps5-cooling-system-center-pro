@@ -6516,7 +6516,8 @@
   const cpFiles = (n) => `${num(n)} ${n === 1 ? "Datei" : "Dateien"}`;
   const cpEta = (s) => (!(s > 0) ? "" : s < 60 ? "noch unter 1 Min."
     : `noch etwa ${duration(s)}`);
-  const cpFs = (fs) => ({ exfatfs: "exFAT", msdosfs: "FAT32", ufs: "UFS",
+  /* "exfatfs?": ein USB-Laufwerk, das die App kurz nach einem Auswerfen noch nicht fragen darf, ob es FAT32 ist (fskind.c, 05.12.2026) */
+  const cpFs = (fs) => ({ exfatfs: "exFAT", msdosfs: "FAT32", "exfatfs?": "exFAT/FAT32?", ufs: "UFS",
                           nullfs: "UFS" }[fs] || fs);
 
   /* What the finished job says about its checksum file: where it is and how a

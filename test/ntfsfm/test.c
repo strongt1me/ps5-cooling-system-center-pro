@@ -34,6 +34,8 @@ int ps5tm_title_installed(const char *title_id, char *name, size_t name_len) {
 }
 int ps5tm_drive_enter(const char *path) { (void)path; return -1; }
 void ps5tm_drive_leave(int token) { (void)token; }
+int ps5tm_path_drive_present(const char *path);   /* sysinfo.c in the app: the test's drives are always there */
+int ps5tm_path_drive_present(const char *path) { (void)path; return 1; }
 int ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)self; (void)flags; (void)why; (void)n; return 0; }
 unsigned ps5tm_pkg_drives(ps5tm_pkgdrive_t *out, unsigned max) { (void)out; (void)max; return 0; }
 void ps5tm_powerguard_hold(void) {}

@@ -513,7 +513,7 @@ src/third_party/ntfsb/  NTFS-Treiber aus PS5-NTFS-BROWSER v1.4.0 (abcde6543, GPL
 src/usbeject.c      USB-Laufwerk sicher auswerfen über ShadowMountPlus, oder ohne ShadowMountPlus selbst mit dessen Prüfungen: nur ohne laufenden Auftrag, ohne PS4Mount-Spiel und ohne Abbild von Kraken Mount auf dem Laufwerk
 src/usbipmi.c       das Auswerfen der Konsole über IPMI (SceAutoMounterIpc), Port von ShadowMountPlus src/sm_usb.c (1.7beta12, GPL-3.0); nur, wenn ShadowMountPlus nicht läuft
 src/drivegate.c     Laufwerks-Tor: Lesezugriffe der App melden sich an, ein Auswerfen wartet auf sie (bis 4 s) und lässt keine neuen zu
-src/fskind.c        FAT32 oder exFAT: die Konsole nennt beide `exfatfs`; liest einmal je eingestecktem USB-Laufwerk den ersten Sektor (durch das Laufwerks-Tor, nie rund um ein Auswerfen) und gibt den 4-GiB-Prüfungen den Namen `msdosfs`
+src/fskind.c        FAT32 oder exFAT: die Konsole nennt beide `exfatfs`; liest einmal je eingestecktem USB-Laufwerk den ersten Sektor (durch das Laufwerks-Tor, nie rund um ein Auswerfen) und gibt den 4-GiB-Prüfungen den Namen `msdosfs` (und `exfatfs?` = `PS5TM_FS_UNSURE` für ein Laufwerk, das rund um ein Auswerfen noch nicht gefragt werden darf: jede Prüfung lehnt dann eine Datei ab 4 GiB mit „in einer Minute noch einmal“ ab; in den Plänen steht es als `fs: "exfatfs?"`, die Oberflächen zeigen „exFAT/FAT32?“)
 src/driveholders.c  wer Dateien, Ordner oder sein Arbeitsverzeichnis auf einem Laufwerk offen hat (sysctl kern.proc.filedesc, nur lesend)
 src/ejectmark.c     Marke eines Auswerfens, das nicht zurückkam: danach bleibt das Auswerfen aus, bis es wieder erlaubt wird (rearm)
 src/jobreg.c        die eine Liste der Aufträge, die nicht nebeneinander laufen (ps5tm_jobs_busy_except)

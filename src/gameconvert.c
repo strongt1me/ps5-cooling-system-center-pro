@@ -1559,6 +1559,10 @@ cv_run(void *arg) {
     cv_fail("Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf.");
     goto cleanup;
   }
+  if(ps5tm_fs_unsure(fs) && need_bytes > FAT32_MAX_FILE) {       /* FAT32 or not is known in a minute at most (fskind.c): not begun on a guess, the write would break off at the limit */
+    cv_fail("%s", PS5TM_FS_UNSURE_WORDS);
+    goto cleanup;
+  }
 
   char dir[PATH_MAX];
   snprintf(dir, sizeof(dir), "%s", a.target);
@@ -3058,6 +3062,9 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
         chk_add(arr, "fat32", "error", "Wähle ein Laufwerk mit exFAT.", "Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf. Das Abbild wird %s groß.",
                 size_text(own, b1, sizeof(b1)));
         errors++;
+      } else if(ps5tm_fs_unsure(fs) && (own > FAT32_MAX_FILE || dlc_max + (1ull << 20) > FAT32_MAX_FILE)) {
+        /* around an eject the drive is not asked (fskind.c): said here, the start refuses it for a file of 4 GiB or more until it is known */
+        chk_add(arr, "fat32", "warn", "In einer Minute noch einmal prüfen.", "%s", PS5TM_FS_UNSURE_WORDS);
       }
       /* a DLC package and FAT32, by the rule of the game's package: compressed (a level), a warning; stored (fpkg-raw), it holds the data and
          the package's own blocks, an error (review 30.11.2026); the same limit for both, the package's own blocks counted (1 MiB), so that a DLC just

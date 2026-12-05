@@ -133,27 +133,32 @@ main(void) {
   CHECK(!strcmp(usb1(), "msdosfs") && !strcmp(usb1(), "msdosfs"));
   CHECK(atomic_load(&g_reads) == 1 && atomic_load(&g_logs_info) == 1);
 
-  /* around an eject nothing is read; what was remembered still answers, except for the drive that is going */
+  /* around an eject nothing is read; what was remembered still answers, except for the drive that is going: that one is "not known right now"
+     (PS5TM_FS_UNSURE since 05.12.2026: a check of the 4-GiB limit refuses a big file for it with "try again", it let it through before) */
   atomic_store(&g_quiet, 1);
   CHECK(!strcmp(usb1(), "msdosfs") && atomic_load(&g_reads) == 1);
   atomic_store(&g_quiet, 0);
   atomic_store(&g_settling_usb1, 1);
   int asks = atomic_load(&g_stamp_asks);
-  CHECK(!strcmp(usb1(), "exfatfs") && atomic_load(&g_reads) == 1 && atomic_load(&g_stamp_asks) == asks);   /* not even the node is looked at */
+  CHECK(!strcmp(usb1(), PS5TM_FS_UNSURE) && ps5tm_fs_unsure(usb1()) && atomic_load(&g_reads) == 1 && atomic_load(&g_stamp_asks) == asks);   /* not even the node is looked at */
   atomic_store(&g_settling_usb1, 0);
 
   /* the drive taken out, an exFAT one in its place (same device name, same id and size: only the node is new) */
   sec_exfat(g_disk);
   atomic_store(&g_stamp, 78);
-  atomic_store(&g_quiet, 1);                                    /* ... in the quiet time after an eject: not read, not remembered */
-  CHECK(!strcmp(usb1(), "exfatfs") && atomic_load(&g_reads) == 1);
+  atomic_store(&g_quiet, 1);                                    /* ... in the quiet time after an eject: not read, not remembered, "not known right now" */
+  CHECK(!strcmp(usb1(), PS5TM_FS_UNSURE) && atomic_load(&g_reads) == 1);
   atomic_store(&g_quiet, 0);
-  atomic_store(&g_blocked, 1);                                  /* ... while the eject is blocked: likewise */
-  CHECK(!strcmp(usb1(), "exfatfs") && atomic_load(&g_reads) == 1);
+  atomic_store(&g_blocked, 1);                                  /* ... while the eject is blocked (until the user allows it again): not read, the name stays */
+  CHECK(!strcmp(usb1(), "exfatfs") && !ps5tm_fs_unsure(usb1()) && atomic_load(&g_reads) == 1);
+  atomic_store(&g_quiet, 1);                                    /* ... blocked and in the quiet time: the quiet time ends soon, so "not known right now" */
+  CHECK(!strcmp(usb1(), PS5TM_FS_UNSURE) && atomic_load(&g_reads) == 1);
+  atomic_store(&g_quiet, 0);
   atomic_store(&g_blocked, 0);
-  atomic_store(&g_active, 1);                                   /* ... while another drive is being ejected: the gate refuses */
-  CHECK(!strcmp(usb1(), "exfatfs") && atomic_load(&g_reads) == 1);
+  atomic_store(&g_active, 1);                                   /* ... while another drive is being ejected: the gate refuses, "not known right now" */
+  CHECK(!strcmp(usb1(), PS5TM_FS_UNSURE) && atomic_load(&g_reads) == 1);
   atomic_store(&g_active, 0);
+  CHECK(!ps5tm_fs_unsure("exfatfs") && !ps5tm_fs_unsure("msdosfs") && !ps5tm_fs_unsure("") && !ps5tm_fs_unsure(NULL) && !ps5tm_fs_unsure("ufs"));
   CHECK(!strcmp(usb1(), "exfatfs") && atomic_load(&g_reads) == 2);   /* now it is read */
   CHECK(!strcmp(usb1(), "exfatfs") && atomic_load(&g_reads) == 2);   /* and remembered */
 

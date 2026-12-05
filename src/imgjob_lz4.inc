@@ -728,7 +728,8 @@ lz4_run_pack(const char *id, const char *root, const lz4arg_t *a, int copy) {
   if(!zs) {                                                    /* a FAT32 drive takes no file of 4 GiB or more: smaller pack files (a zstd volume is at most 4 GiB less 64 KiB anyway) */
     char fst[16] = "";
     uint64_t av2 = 0;
-    if(drive_free(space_at, &av2, fst, sizeof(fst)) == 0 && !strcmp(fst, "msdosfs")) {
+    /* a drive that cannot be asked right now (fskind.c) is packed as if it were FAT32: smaller pack files fit both */
+    if(drive_free(space_at, &av2, fst, sizeof(fst)) == 0 && (!strcmp(fst, "msdosfs") || ps5tm_fs_unsure(fst))) {
       for(unsigned g = 0; g < cfg.ngroups; g++)
         if(!cfg.groups[g].max_pack_size || cfg.groups[g].max_pack_size > (3500ull << 20)) cfg.groups[g].max_pack_size = 3500ull << 20;
     }

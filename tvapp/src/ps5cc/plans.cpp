@@ -226,6 +226,9 @@ std::string fs_label(const std::string &fs)
         return "exFAT";
     if (fs == "msdosfs")
         return "FAT32";
+    // a USB drive the app may not ask yet whether it is FAT32 (shortly after an eject)
+    if (fs == "exfatfs?")
+        return "exFAT/FAT32?";
     if (fs == "ufs" || fs == "nullfs")
         return "UFS";
     return fs;

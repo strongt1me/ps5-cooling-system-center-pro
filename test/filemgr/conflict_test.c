@@ -118,8 +118,24 @@ static const char *ROOT = FM_ROOT;
 static int g_slow_ms;
 void fm_slow(void) { if(g_slow_ms > 0) usleep((useconds_t)g_slow_ms * 1000); }
 /* filemgr.c asks this for the file system of an upload's folder (-DFM_TEST_FSTYPE, see run.sh): FAT32 while a test says so */
-static int g_fat32;
-const char *fm_fstype(const char *dir) { (void)dir; return g_fat32 ? "msdosfs" : "ufs"; }
+static int g_fat32;                              /* 1: FAT32; 2: a drive that may not be asked right now (around an eject, fskind.c) */
+const char *fm_fstype(const char *dir) { (void)dir; return g_fat32 == 2 ? PS5TM_FS_UNSURE : g_fat32 ? "msdosfs" : "ufs"; }
+/* filemgr.c asks this where an upload's part file is deleted (-DFM_TEST_GONE, see run.sh): 1 while the test's stick is pulled */
+static int g_gone;
+int fm_gone(void) { return g_gone; }
+/* an upload of `total` bytes of which only `sent` arrive (the connection ends, or the write fails) */
+static int
+upload_short(const char *query, const char *body, size_t sent, size_t total) {
+  int sv[2];
+  if(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) exit(2);
+  if(sent && write(sv[1], body, sent) != (ssize_t)sent) exit(2);
+  close(sv[1]);
+  g_status = 0;
+  g_body[0] = 0;
+  ps5tm_filemgr_receive_upload(sv[0], query, "", 0, total);
+  close(sv[0]);
+  return g_status;
+}
 
 static void
 put(const char *rel, const char *text) {
@@ -531,6 +547,91 @@ main(void) {
           "after a broken connection the reason is told: %d %s", g_status, g_body);
     callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=grow.bin&size=1048576&broke=1");
     CHECK(g_status == 200, "... once: %d %s", g_status, g_body);
+  }
+
+  /* 17e2. a drive that may not be asked whether it is FAT32 (around an eject, up to a minute; 05.12.2026): a file of 4 GiB or more is not let
+          through on a guess, the page is told to wait (files_busy, the code it waits on); smaller files go as ever */
+  fresh();
+  g_fat32 = 2;
+  callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=big.bin&size=4294967296");
+  CHECK(g_status == 409 && strstr(g_body, "\"code\":\"files_busy\"") != NULL && strstr(g_body, "in einer Minute") != NULL, "4 GiB for a drive not asked yet: %d %s", g_status, g_body);
+  callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=big.bin&size=4294967295");
+  CHECK(g_status == 200, "one byte less goes: %d %s", g_status, g_body);
+  CHECK(upload_short("path=%2Fdata%2Fsrc&name=big.bin&conflict=", "", 0, (size_t)5 << 30) == 409 && strstr(g_body, "\"code\":\"files_busy\"") != NULL,
+        "the upload itself says the same: %d %s", g_status, g_body);
+  CHECK(!has("/data/src/big.bin") && !has("/data/src/big.bin.ps5cc-hochladen"), "nothing was made for it");
+  CHECK(upload_once("path=%2Fdata%2Fsrc&name=small.bin&conflict=", "SMALL", 5, 0) == 200, "a small file goes: %d %s", g_status, g_body);
+  g_fat32 = 0;
+  callq("/api/v1/files/upload/ready", "path=%2Fdata%2Fsrc&name=big.bin&size=4294967296");
+  CHECK(g_status == 200, "once the drive is known as exFAT the big file goes: %d %s", g_status, g_body);
+
+  /* 17e3. the stick is pulled while an upload writes to it (tried on a console 05.12.2026): the part file cannot be deleted then, and it lay on the
+          stick afterwards. Now the app remembers it and removes it when the drive is back and the file manager asks for its places or lists a folder:
+          only that very file, not bigger than what was written, not while the drive is away or being ejected. */
+  fresh();
+  {
+    static char part[64 * 1024];
+    memset(part, 'P', sizeof(part));
+    /* a replacing upload of 1 MB breaks off after 64 KB, the drive gone at that moment */
+    g_gone = 1;
+    CHECK(upload_short("path=%2Fdata%2Fsrc&name=f.txt&conflict=replace", part, sizeof(part), (size_t)1 << 20) == 400 &&
+          strstr(g_body, "\"code\":\"upload_incomplete\"") != NULL, "the upload breaks off: %d %s", g_status, g_body);
+    CHECK(is("/data/src/f.txt", "NEW") && has("/data/src/f.txt.ps5cc-hochladen"), "the old file is whole, the part file could not go");
+    call("GET", "/api/v1/files/places", NULL);
+    callq("/api/v1/files/list", "path=%2Fdata%2Fsrc");
+    CHECK(has("/data/src/f.txt.ps5cc-hochladen"), "while the drive is away nothing is tried");
+    g_gone = 0;
+    /* back, but that drive is being ejected: not through the gate */
+    static char mount[600];
+    snprintf(mount, sizeof(mount), "%s/data/src", ROOT);
+    g_eject_mount = mount;
+    call("GET", "/api/v1/files/places", NULL);
+    CHECK(has("/data/src/f.txt.ps5cc-hochladen"), "a drive that is being ejected is left alone");
+    g_eject_mount = NULL;
+    callq("/api/v1/files/list", "path=%2Fdata%2Fsrc");
+    CHECK(g_status == 200 && !has("/data/src/f.txt.ps5cc-hochladen") && strstr(g_body, "ps5cc-hochladen") == NULL && is("/data/src/f.txt", "NEW"),
+          "the drive is back: the part file is gone before the folder is listed: %d %s", g_status, g_body);
+    put("/data/src/f.txt.ps5cc-hochladen", "MINE");
+    call("GET", "/api/v1/files/places", NULL);
+    CHECK(is("/data/src/f.txt.ps5cc-hochladen", "MINE"), "it is forgotten then: a file of that name made later stays");
+    char rp[700];
+    snprintf(rp, sizeof(rp), "%s/data/src/f.txt.ps5cc-hochladen", ROOT);
+    unlink(rp);
+
+    /* what lies there is bigger than what the upload wrote: not the upload's, never touched, and forgotten */
+    g_gone = 1;
+    upload_short("path=%2Fdata%2Fsrc&name=g.bin&conflict=", part, 4096, (size_t)1 << 20);
+    g_gone = 0;
+    snprintf(rp, sizeof(rp), "%s/data/src/g.bin.ps5cc-hochladen", ROOT);
+    FILE *f = fopen(rp, "w");
+    fwrite(part, 1, 8192, f);
+    fclose(f);
+    call("GET", "/api/v1/files/places", NULL);
+    struct stat st;
+    CHECK(lstat(rp, &st) == 0 && st.st_size == 8192, "a bigger file of that name stays");
+    f = fopen(rp, "w");
+    fwrite(part, 1, 100, f);
+    fclose(f);
+    call("GET", "/api/v1/files/places", NULL);
+    CHECK(lstat(rp, &st) == 0, "... and stays when it shrinks later: the path was forgotten");
+    unlink(rp);
+
+    /* the same name is uploaded again before the file manager looked: the upload removes the leftover itself, and its own part file is not swept */
+    g_gone = 1;
+    upload_short("path=%2Fdata%2Fsrc&name=h.bin&conflict=", part, 4096, (size_t)1 << 20);
+    g_gone = 0;
+    CHECK(has("/data/src/h.bin.ps5cc-hochladen"), "a third part file is left");
+    CHECK(upload_once("path=%2Fdata%2Fsrc&name=h.bin&conflict=", "WHOLE", 5, 0) == 200 && is("/data/src/h.bin", "WHOLE") && !has("/data/src/h.bin.ps5cc-hochladen"),
+          "the next upload of the name goes through: %d %s", g_status, g_body);
+    put("/data/src/h.bin.ps5cc-hochladen", "x");
+    call("GET", "/api/v1/files/places", NULL);
+    CHECK(has("/data/src/h.bin.ps5cc-hochladen"), "... and the path is forgotten with it");
+
+    /* a part file that goes in the ordinary way (the drive is there) is not remembered */
+    CHECK(upload_short("path=%2Fdata%2Fsrc&name=i.bin&conflict=", part, 4096, (size_t)1 << 20) == 400 && !has("/data/src/i.bin.ps5cc-hochladen"), "an ordinary break leaves nothing");
+    put("/data/src/i.bin.ps5cc-hochladen", "x");
+    call("GET", "/api/v1/files/places", NULL);
+    CHECK(has("/data/src/i.bin.ps5cc-hochladen"), "... and nothing is swept for it");
   }
 
   /* 17f. a move that copies (a folder merged into one that is there, as between two drives) and a source dated ahead of the clock (written at a PC

@@ -1091,6 +1091,14 @@ Konsole: `usb0`, `usb1` …
   weitere dazulegt; oben Gesamtfortschritt, Tempo und Restzeit. **Entfernen** (wartende Einträge, löscht nichts), **Abbrechen**
   (der laufende; fertige Dateien bleiben, die angefangene wird nicht gespeichert), **Alle abbrechen**. Ein gescheiterter Eintrag
   hält die übrigen nicht auf. Die Seite muss offen bleiben; solange etwas hochlädt, fragt der Browser vor dem Schließen.
+- **Laufwerk beim Hochladen abgezogen** (seit 05.12.2026): Die alte Datei bleibt ganz (geschrieben wird in `<Name>.ps5cc-hochladen` daneben,
+  erst am Ende umbenannt). Die Teil-Datei kann die Konsole dann nicht löschen; die App merkt sie sich (Protokoll `files_upload_part_left`)
+  und entfernt sie, sobald das Laufwerk wieder da ist und der Dateimanager seine Orte abfragt oder einen Ordner listet
+  (`files_upload_leftover`): nur genau diese Datei, nicht größer als das Geschriebene, nie während eines Auswerfens oder eines Hochladens.
+- **Datei ab 4 GiB kurz nach einem Auswerfen** (seit 05.12.2026): Ob ein USB-Laufwerk FAT32 ist, liest die App aus dessen erstem Sektor,
+  und rund um ein Auswerfen (bis etwa eine Minute) liest sie kein Laufwerk. Für ein Laufwerk, das sie in dieser Zeit noch nicht kennt, wartet
+  das Hochladen einer Datei ab 4 GiB (die Seite fragt alle 3 s nach), statt sie durchzulassen und an der Grenze abzubrechen; Kopieren,
+  Verschieben, Konvertieren, Entpacken, Dumpen und „Original danach“ lehnen den Start so lange mit „in einer Minute noch einmal“ ab.
 - **Gesperrt** („Nur ansehen“) zum Schutz vor Unfällen: `/` selbst, `/mnt`, `/dev`, `/proc`; Verknüpfungen (nie verfolgt, liegt
   eine auf dem Weg, ist der ganze Pfad gesperrt); jeder Ordner direkt unter `/` und `/mnt` (auch ein leeres `/mnt/usb2`) und
   Ordner, unter denen etwas eingehängt ist; alles auf Gerätedateisystemen. Kopieren und Löschen gehen nie auf ein anderes

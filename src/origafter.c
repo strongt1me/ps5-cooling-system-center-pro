@@ -303,13 +303,18 @@ check_dest(const char *path, const char *dest_in, uint64_t size, oa_dest_t *d, c
   if(!d->rename) {
     char fst[16];
     oa_fstype(d->mount, fst, sizeof(fst));
-    if(!strcmp(fst, "msdosfs")) {
+    if(!strcmp(fst, "msdosfs") || ps5tm_fs_unsure(fst)) {
       struct stat ps;
       uint64_t bytes = 0, largest = 0;
       if(OA_LSTAT(path, &ps) == 0 && S_ISREG(ps.st_mode)) largest = (uint64_t)ps.st_size;
       else (void)ps5tm_gamecopy_measure(path, &bytes, &largest);
       if(ps5tm_orig_fat32_refuses(fst, largest)) {
         snprintf(why, wn, "Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf. Dieses Spiel hat größere.");
+        return -1;
+      }
+      /* FAT32 or not is known in a minute at most (fskind.c): the original is not sent off on a guess */
+      if(ps5tm_fs_unsure(fst) && largest > PS5TM_ORIG_FAT32_MAX_FILE) {
+        snprintf(why, wn, "%s", PS5TM_FS_UNSURE_WORDS);
         return -1;
       }
     }

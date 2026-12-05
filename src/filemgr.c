@@ -131,6 +131,7 @@ static void fmn_handle_mkdir(int fd, const char *dir, const char *name);
    ("upload_busy"). */
 typedef struct { int status; cJSON *obj; char code[24]; char msg[500]; } up_reply_t;
 static void up_err(up_reply_t *r, int status, const char *code, const char *msg);
+static void up_left_sweep(void);
 static void mkdir_taken(int fd, const char *path, int is_dir);
 static int fmn_upload_check(const char *dir, const char *name_in, const char *conflict, uint64_t total, int *status, const char **code,
                             char *msg, size_t mn);
@@ -413,7 +414,9 @@ space_free(const char *dir, uint64_t *avail) {
    Measured on a console the same evening (firmware 12.00, a FAT32 stick beside an exFAT one): the console mounts FAT32 through its exFAT driver and
    calls it "exfatfs" too, f_type and every other statfs field are alike, and pathconf has no _PC_FILESIZEBITS there. So the name alone never answered
    1 on a console; since 05.12.2026 the name comes from fskind.c, which reads the drive's first sector once per plugged-in drive (through the drive
-   gate, never around an eject). A drive it could not ask keeps the name "exfatfs": the write then fails at the limit, as before. */
+   gate, never around an eject). A drive whose first sector could not be read keeps the name "exfatfs": the write then fails at the limit, as before.
+   A drive that may not be asked right now (around an eject, up to a minute; PS5TM_FS_UNSURE) answers 2: the upload is told to wait (files_busy, the
+   code the page waits on), not let through to break off at the limit (05.12.2026). */
 #define FM_FAT32_MAX     0xFFFFFFFFull
 #ifdef FM_TEST_FSTYPE
 const char *FM_TEST_FSTYPE(const char *dir);      /* host test only: the file system the folder is said to lie on */
@@ -422,11 +425,14 @@ static int
 fat32_too_big(const char *dir, uint64_t total) {
   if(total <= FM_FAT32_MAX) return 0;
 #ifdef FM_TEST_FSTYPE
-  return !strcmp(FM_TEST_FSTYPE(dir), "msdosfs");
+  const char *fs = FM_TEST_FSTYPE(dir);
+  return !strcmp(fs, "msdosfs") ? 1 : ps5tm_fs_unsure(fs) ? 2 : 0;
 #elif !defined(PS5TM_HOST_TEST)
   char real[FM_PATH + 64];
   struct statfs sf;
-  return real_path(dir, real, sizeof(real)) == 0 && statfs(real, &sf) == 0 && !strcmp(ps5tm_fskind_name(&sf), "msdosfs");
+  if(real_path(dir, real, sizeof(real)) != 0 || statfs(real, &sf) != 0) return 0;
+  const char *fs = ps5tm_fskind_name(&sf);
+  return !strcmp(fs, "msdosfs") ? 1 : ps5tm_fs_unsure(fs) ? 2 : 0;
 #else
   (void)dir;
   return 0;
@@ -537,6 +543,7 @@ add_place(cJSON *arr, const char *label, const char *path, int writable_here) {
 
 static cJSON *
 places_json(void) {
+  up_left_sweep();                                    /* a part file left on a drive that was pulled goes once the drive is back */
   cJSON *o = cJSON_CreateObject();
   cJSON_AddBoolToObject(o, "ok", 1);
   cJSON_AddBoolToObject(o, "eject_blocked", ps5tm_usbeject_blocked());     /* the last eject did not come back: no drive is offered for ejecting until it is allowed again */
@@ -581,6 +588,7 @@ handle_list(int fd, const ps5tm_request_t *req) {
     return;
   }
   if(ps5tm_ntfs_path(p)) { fmn_handle_list(fd, p); return; }
+  up_left_sweep();                                    /* before the folder is read: the list does not show what goes anyway */
   DIR *d = opendir(real);
   if(!d) {
     int e = errno;
@@ -955,8 +963,13 @@ upload_room(const up_ask_t *a, uint64_t total, up_reply_t *rep) {
       return -1;
     }
   }
-  if(fat32_too_big(a->dir, total)) {
+  const int big = fat32_too_big(a->dir, total);
+  if(big == 1) {
     up_err(rep, 409, "too_big", FM_FAT32_WORDS);
+    return -1;
+  }
+  if(big == 2) {                                              /* known in a minute at most: the page waits on files_busy and asks again */
+    up_err(rep, 409, "files_busy", PS5TM_FS_UNSURE_WORDS);
     return -1;
   }
   uint64_t fr = 0;
@@ -1001,6 +1014,94 @@ up_failed_take(const char *dir, const char *name, uint64_t size, up_reply_t *rep
   return hit;
 }
 
+/* Part files the console could not remove (05.12.2026). When a stick is pulled while an upload writes to it, the write fails and the part file cannot
+   be deleted: the drive is gone. Tried on a console: the old file stayed whole, but `<name>.ps5cc-hochladen` (79 MB there) lay on the stick when it
+   was put in again, until the same name was uploaded once more. So the path is remembered here with the bytes the upload had written (the file on
+   the drive is never bigger), and the next time the file manager asks for its places or lists a folder, the part file goes: only when the drive it
+   lies on is there again, through the drive gate (refused while that drive is being ejected or settles, and an eject that begins waits for it), only
+   a plain file of that very path and not bigger than what was written, and never while an upload runs (its part file may have the same name). Kept
+   until the app ends; eight paths, the oldest gives way. Guarded by g_lock. */
+#define UP_LEFT_MAX 8
+static struct { char path[FM_PATH + 96]; uint64_t got; } g_up_left[UP_LEFT_MAX];
+static unsigned g_up_left_n, g_up_left_next;
+
+#ifdef FM_TEST_GONE
+int FM_TEST_GONE(void);                           /* host test only: 1 while the test's drive is pulled (nothing on it can be deleted, it is not mounted) */
+#endif
+static int
+part_drive_present(const char *path) {
+#ifdef FM_TEST_GONE
+  (void)path;
+  return !FM_TEST_GONE();
+#else
+  return ps5tm_path_drive_present(path);
+#endif
+}
+static int
+part_unlink(const char *path) {
+#ifdef FM_TEST_GONE
+  if(FM_TEST_GONE()) { errno = EIO; return -1; }
+#endif
+  return unlink(path);
+}
+
+static void
+up_left_forget(const char *path) {
+  pthread_mutex_lock(&g_lock);
+  for(int i = 0; i < UP_LEFT_MAX; i++)
+    if(g_up_left[i].path[0] && !strcmp(g_up_left[i].path, path)) { g_up_left[i].path[0] = 0; g_up_left_n--; }
+  pthread_mutex_unlock(&g_lock);
+}
+
+/* An upload's part file goes; one that cannot be deleted because its drive is gone is remembered for up_left_sweep. */
+static void
+part_drop(const char *tmp, uint64_t got) {
+  if(part_unlink(tmp) == 0) return;
+  const int e = errno;
+  if(e == ENOENT && part_drive_present(tmp)) return;       /* not there, on a drive that is: nothing to remember */
+  pthread_mutex_lock(&g_lock);
+  int at = -1;
+  for(int i = 0; i < UP_LEFT_MAX && at < 0; i++) if(!strcmp(g_up_left[i].path, tmp)) at = i;
+  for(int i = 0; i < UP_LEFT_MAX && at < 0; i++) if(!g_up_left[i].path[0]) at = i;
+  if(at < 0) at = (int)(g_up_left_next++ % UP_LEFT_MAX);
+  if(!g_up_left[at].path[0]) g_up_left_n++;
+  snprintf(g_up_left[at].path, sizeof(g_up_left[at].path), "%s", tmp);
+  g_up_left[at].got = got;
+  pthread_mutex_unlock(&g_lock);
+  PS5TM_WARN("files_upload_part_left", "Dateien: Die Teil-Datei %.150s ließ sich nicht entfernen (%s). Die App entfernt sie, sobald das Laufwerk wieder da ist.", tmp,
+             io_words(e));
+}
+
+static void
+up_left_sweep(void) {
+  pthread_mutex_lock(&g_lock);
+  const unsigned n = g_up_left_n;
+  pthread_mutex_unlock(&g_lock);
+  if(!n) return;                                            /* the usual case: one look */
+  if(pthread_mutex_trylock(&g_upload_lock) != 0) return;    /* an upload runs: next time */
+  for(int i = 0; i < UP_LEFT_MAX; i++) {
+    char path[FM_PATH + 96];
+    pthread_mutex_lock(&g_lock);
+    snprintf(path, sizeof(path), "%s", g_up_left[i].path);
+    const uint64_t got = g_up_left[i].got;
+    pthread_mutex_unlock(&g_lock);
+    if(!path[0]) continue;
+    const int gate = ps5tm_drive_enter(path);
+    if(gate == 0) continue;                                 /* that drive is being ejected or settles */
+    int done = 0, removed = 0;
+    if(part_drive_present(path)) {
+      struct stat st;
+      if(lstat(path, &st) != 0) done = errno == ENOENT || errno == ENOTDIR;                 /* gone by itself (or with its folder) */
+      else if(!S_ISREG(st.st_mode) || (uint64_t)st.st_size > got) done = 1;                 /* not what the upload left: never touched */
+      else done = removed = part_unlink(path) == 0;                                         /* a drive that came back read-only: tried again later */
+    }
+    ps5tm_drive_leave(gate);
+    if(done) up_left_forget(path);
+    if(removed) PS5TM_INFO("files_upload_leftover", "Dateien: eine übrig gebliebene Teil-Datei vom Hochladen entfernt: %.150s", path);
+  }
+  pthread_mutex_unlock(&g_upload_lock);
+}
+
 /* The part file an upload is written to: `<name>.ps5cc-hochladen` beside the target, and for a name too long for that ending (240 bytes and more
    failed with "name too long", though the name itself fits; review 04.12.2026) `.ps5cc-hochladen-1` in the same folder. A leftover of a crashed or
    killed upload under such a name (audit 11.11.2026, F-14) goes first: only one upload runs at a time (g_upload_lock is held here), so a plain file
@@ -1023,6 +1124,7 @@ upload_part_open(const char *real, char *tmp, size_t tn) {
         out = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0777);
       } else errno = EEXIST;
     }
+    if(out >= 0) up_left_forget(tmp);                       /* this name is the running upload's now, not a leftover to sweep */
     if(out >= 0 || errno != ENAMETOOLONG) return out;
   }
   return -1;
@@ -1081,7 +1183,7 @@ receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len,
   if(close(out) != 0 && !werr) werr = errno ? errno : EIO;
   ps5tm_powerguard_release();
   if(werr || got != total) {
-    unlink(tmp);
+    part_drop(tmp, (uint64_t)got);
     char msg[500];
     if(werr) snprintf(msg, sizeof(msg), "Schreiben ging nicht: %s", io_words(werr));
     else if(too_slow) snprintf(msg, sizeof(msg), "Die Übertragung war zu langsam und wurde nach %zu von %zu Bytes beendet. Nichts wurde gespeichert.", got, total);
@@ -1097,12 +1199,12 @@ receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len,
   int late_exists = lstat(a.real, &lst) == 0;
   if(late_exists && !strcmp(a.conflict, "replace")) {
     if(S_ISDIR(lst.st_mode)) {
-      unlink(tmp);
+      part_drop(tmp, (uint64_t)got);
       up_err(rep, 409, "refused", FM_DIR_WORDS);
       return;
     }
     if(rename(tmp, a.real) != 0) {
-      unlink(tmp);
+      part_drop(tmp, (uint64_t)got);
       char msg[300];
       snprintf(msg, sizeof(msg), "Ersetzen ging nicht: %s", io_words(errno));
       up_err(rep, 500, "rename_failed", msg);
@@ -1111,12 +1213,12 @@ receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len,
   } else if(late_exists && !strcmp(a.conflict, "keep")) {
     char t2[FM_PATH], rt2[FM_PATH + 64];
     if(keep_both_name(a.dir, a.name, 0, t2, sizeof(t2), rt2, sizeof(rt2)) != 0) {
-      unlink(tmp);
+      part_drop(tmp, (uint64_t)got);
       up_err(rep, 500, "name_failed", "Für diese Datei ließ sich im Ziel kein freier Name finden.");
       return;
     }
     if(rename(tmp, rt2) != 0) {
-      unlink(tmp);
+      part_drop(tmp, (uint64_t)got);
       char msg[300];
       snprintf(msg, sizeof(msg), "Speichern ging nicht: %s", io_words(errno));
       up_err(rep, 500, "rename_failed", msg);
@@ -1124,11 +1226,11 @@ receive_upload(int fd, const char *query, const char *prefix, size_t prefix_len,
     }
     snprintf(a.t, sizeof(a.t), "%s", t2);
   } else if(late_exists) {
-    unlink(tmp);
+    part_drop(tmp, (uint64_t)got);
     up_err(rep, 409, "exists", "Eine Datei dieses Namens ist inzwischen entstanden; nichts wurde überschrieben.");
     return;
   } else if(rename(tmp, a.real) != 0) {
-    unlink(tmp);
+    part_drop(tmp, (uint64_t)got);
     char msg[300];
     snprintf(msg, sizeof(msg), "Speichern ging nicht: %s", io_words(errno));
     up_err(rep, 500, "rename_failed", msg);
