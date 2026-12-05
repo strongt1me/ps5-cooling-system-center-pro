@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.6.0 – 05.12.2026
 
 ### Abbilder: AMPR EMU (NG) und AMPR-Index auch bei `.ffpkg`, `.ffpfs`, `.ffpfsc` und vollen `.exfat`; Index gleich nach dem Einbau (05.12.2026, Aufträge des Users)
 
