@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.5.4 – 05.12.2026
 
 ### Profilvorschläge: Schwellen geprüft, sie bleiben bei 20 % und 20 Sprüngen pro Stunde (05.12.2026, Auftrag des Users)
 
