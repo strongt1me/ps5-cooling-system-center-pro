@@ -1,13 +1,34 @@
 /* Host test of ps5tm_payload_copy in src/payloads.c (05.12.2026): a payload on a USB drive goes into the internal folder; a file
    of that name there stays unless the request says "replace", and then the new one takes its place in one step (written beside
-   it, renamed over it). What is not a regular file is never replaced, and what is not a payload replaces nothing.
+   it, renamed over it). What is not a regular file is never replaced, and what is not a payload replaces nothing. A copy that
+   breaks off in the middle (the stick goes away while it is read, the stick gives fewer bytes than the file has, the write fails)
+   leaves the old file whole and nothing beside it.
    run.sh names the folder "usb0" beside the test as the only USB drive (PS5TM_TEST_USB) and an empty data folder. */
+#include <errno.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+/* The stick that goes away in the middle of a copy: once g_read_break_at is set, a read at or past that place of a file fails as the
+   console's does then ("Device not configured"), or ends as if the file were over (g_read_break_eof). Sockets have no place and pass. */
+static long g_read_break_at = -1;
+static int  g_read_break_eof, g_read_broke;
+static ssize_t
+test_read(int fd, void *buf, size_t n) {
+  if(g_read_break_at >= 0 && lseek(fd, 0, SEEK_CUR) >= g_read_break_at) {
+    g_read_broke++;
+    if(g_read_break_eof) return 0;
+    errno = ENXIO;
+    return -1;
+  }
+  return read(fd, buf, n);
+}
+#define read test_read
 
 #include "payloads.c"                                   /* the unit itself */
 
@@ -21,13 +42,19 @@ ps5tm_mono_ms(void) {
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
-static int copied_logged, replaced_logged, gate_open = 1;
+static int copied_logged, replaced_logged, fail_reason, gate_open = 1;
 void
 ps5tm_log(const char *level, const char *code, const char *fmt, ...) {
   (void)level;
-  (void)fmt;
   if(!strcmp(code, "payload_copied")) copied_logged++;
   if(!strcmp(code, "payload_replaced")) replaced_logged++;
+  if(!strcmp(code, "payload_copy_failed")) {            /* its arguments: the name, then the reason (1 read, 2 write, 3 short, 4 too slow) */
+    va_list ap;
+    va_start(ap, fmt);
+    (void)va_arg(ap, const char *);
+    fail_reason = va_arg(ap, int);
+    va_end(ap);
+  }
 }
 int ps5tm_drive_enter(const char *path) { (void)path; return gate_open ? -1 : 0; }
 void ps5tm_drive_leave(int gate) { (void)gate; }
@@ -154,7 +181,51 @@ main(void) {
   st = ps5tm_payload_copy("usb0", "", "../tool.elf", 1, &r);
   CHECK(st == 400 && !strcmp(r.code, "invalid_name"), "a path as the name: 400 (st %d, %s)", st, r.code);
 
-  /* 10. The list shows the replaced file with its new size. */
+  /* 10. A copy that breaks off in the middle of replacing: the old file stays whole, nothing is left beside it, and the next try works. */
+  put_elf("usb0/big.elf", 200000, 0x91);
+  st = ps5tm_payload_copy("usb0", "", "big.elf", 0, &r);
+  CHECK(st == 200 && r.bytes == 200000, "big.elf: first version copied (st %d, %s)", st, r.code);
+  put_elf("usb0/big.elf", 300000, 0x92);
+  const int replaced_before = replaced_logged;
+
+  g_read_break_at = 2 * 64 * 1024;                      /* two blocks arrive, then the stick is gone */
+  g_read_break_eof = 0;
+  g_read_broke = 0;
+  st = ps5tm_payload_copy("usb0", "", "big.elf", 1, &r);
+  g_read_break_at = -1;
+  CHECK(st == 503 && !strcmp(r.code, "copy_failed") && g_read_broke == 1 && fail_reason == 1, "stick gone while reading: 503 copy_failed, reason 1 (st %d, %s, %d, %d)", st, r.code, g_read_broke, fail_reason);
+  CHECK(look(IN("big.elf"), &fill) == 200000 && fill == 0x91, "stick gone while reading: the old file is whole (%ld, %02x)", look(IN("big.elf"), &fill), fill);
+  CHECK(!there(IN(".big.elf.part")), "stick gone while reading: no part file left");
+
+  g_read_break_at = 2 * 64 * 1024;                      /* the stick gives fewer bytes than the file has */
+  g_read_break_eof = 1;
+  g_read_broke = 0;
+  st = ps5tm_payload_copy("usb0", "", "big.elf", 1, &r);
+  g_read_break_at = -1;
+  g_read_break_eof = 0;
+  CHECK(st == 503 && !strcmp(r.code, "copy_failed") && g_read_broke == 1 && fail_reason == 3, "file ends early: 503 copy_failed, reason 3 (st %d, %s, %d, %d)", st, r.code, g_read_broke, fail_reason);
+  CHECK(look(IN("big.elf"), &fill) == 200000 && fill == 0x91, "file ends early: the old file is whole");
+  CHECK(!there(IN(".big.elf.part")), "file ends early: no part file left");
+
+  struct rlimit was, low;                               /* the write fails after 100000 bytes (EFBIG, as a full or failing target would) */
+  getrlimit(RLIMIT_FSIZE, &was);
+  low = was;
+  low.rlim_cur = 100000;
+  signal(SIGXFSZ, SIG_IGN);
+  setrlimit(RLIMIT_FSIZE, &low);
+  st = ps5tm_payload_copy("usb0", "", "big.elf", 1, &r);
+  setrlimit(RLIMIT_FSIZE, &was);
+  CHECK(st == 503 && !strcmp(r.code, "copy_failed") && fail_reason == 2, "write fails in the middle: 503 copy_failed, reason 2 (st %d, %s, %d)", st, r.code, fail_reason);
+  CHECK(look(IN("big.elf"), &fill) == 200000 && fill == 0x91, "write fails in the middle: the old file is whole");
+  CHECK(!there(IN(".big.elf.part")), "write fails in the middle: no part file left");
+  CHECK(replaced_logged == replaced_before, "none of the broken copies is logged as replaced (%d, %d)", replaced_logged, replaced_before);
+
+  st = ps5tm_payload_copy("usb0", "", "big.elf", 1, &r);
+  CHECK(st == 200 && r.bytes == 300000 && r.replaced, "the next try replaces (st %d, %llu, %d, %s)", st, (unsigned long long)r.bytes, r.replaced, r.code);
+  CHECK(look(IN("big.elf"), &fill) == 300000 && fill == 0x92, "the next try: the new content is there");
+  CHECK(!there(IN(".big.elf.part")), "the next try: no part file left");
+
+  /* 11. The list shows the replaced file with its new size. */
   char *txt = ps5tm_payload_list();
   CHECK(txt && strstr(txt, "\"name\":\"tool.elf\"") && strstr(txt, "\"size\":9000"), "the list names tool.elf with 9000 bytes");
   free(txt);
