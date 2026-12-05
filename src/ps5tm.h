@@ -982,6 +982,10 @@ int           ps5tm_amprlib_place(const char *lib, const char *title_id, const c
    0 on success (note holds what else is worth knowing), else an errno with the reason in why. */
 int           ps5tm_amprlib_run(const char *lib, const char *op, const char *title_id, const char *root, const char *store_name,
                                 char *note, size_t note_len, char *why, size_t why_len);
+/* The same straight into a .ffpkg or .ffpfs image (imgedit.c, 05.12.2026): nothing may have the image mounted. *untouched (may be NULL) is 1 when
+   the image is as it was (every failure before the end, and a failed write that was put back from the journal). */
+int           ps5tm_amprlib_run_image(const char *lib, const char *op, const char *title_id, const char *image, const char *store_name,
+                                      char *note, size_t note_len, char *why, size_t why_len, int *untouched);
 /* For the check of LZ4 packs: does the APR-EMU the game gets read packs? 0 yes; 1 no (with repair the built-in test-pack is
    in now); 2 a fakelib2 without the reader wins (left alone, why says so); -1 with why. warn: ShadowMountPlus would replace
    it at the start from its emulator folder by one that reads no packs. root: the game folder. */

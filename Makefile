@@ -82,6 +82,7 @@ SRCS += src/filemgr.c
 SRCS += src/ntfsvol.c
 SRCS += src/assets.c
 SRCS += src/imgread.c
+SRCS += src/imgedit.c
 SRCS += src/smp.c
 SRCS += src/gameconvert.c
 SRCS += src/conv_exfat.c

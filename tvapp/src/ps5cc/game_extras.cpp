@@ -337,10 +337,17 @@ void GameExtras::build_main()
                       play_date(static_cast<std::int64_t>(num(j.root, "mtime")), tz_)
                 : "fehlt";
         form_.add_value(kStatus, "Zustand", state);
+        // an image that is full, read-only (.ffpkg) or compressed (.ffpfsc) gets its index in the
+        // backport folder, which ShadowMountPlus lays over the image (05.12.2026)
+        const bool in_bp = str(j.root, "index_place") == "backport";
+        if (in_bp)
+            form_.add_value(kStatus, "Ablage", "Backport-Ordner");
         ui::FormRow &r = form_.add_action(kAmpr, has ? "Neu bauen" : "Index bauen");
-        r.description = "Der Index sagt APR-EMU, wo jede Datei des Spiels im Abbild liegt; ohne "
-                        "ihn lädt ein gepacktes "
-                        "oder per APR-EMU gestartetes Spiel langsam.";
+        r.description = in_bp ? "Der Index kommt in den Backport-Ordner neben dem Abbild. "
+                                "ShadowMountPlus legt ihn beim Spielstart über das Abbild."
+                              : "Der Index sagt APR-EMU, wo jede Datei des Spiels im Abbild liegt; ohne "
+                                "ihn lädt ein gepacktes "
+                                "oder per APR-EMU gestartetes Spiel langsam.";
         if (!yes(j.root, "can_build"))
         {
             r.disabled = true;
@@ -1191,6 +1198,12 @@ std::string GameExtras::job_line(float *fraction) const
     }
     if (mine_a && str(a.root, "state") == "done" && !str(a.root, "warn").empty())
         return str(a.root, "warn");
+    // the index the app builds right after an APR-EMU file went in (05.12.2026)
+    if (mine_a && str(a.root, "state") == "done" && str(a.root, "index_after") == "built")
+        return "Eingebaut · AMPR-Index neu gebaut (" +
+               std::to_string(static_cast<long long>(num(a.root, "files"))) + " Dateien)";
+    if (mine_a && str(a.root, "state") == "done" && str(a.root, "index_after") == "skipped")
+        return "Eingebaut · AMPR-Index nicht neu gebaut: " + str(a.root, "index_why");
     return {};
 }
 
@@ -1205,7 +1218,8 @@ std::string GameExtras::side_text() const
                      "wird sie sofort eingebaut; das Original bleibt gesichert."
                    : "APR-EMU im Spiel: die Fassung von libSceAmpr, die das Spiel lädt. Ein "
                      "LZ4-gepacktes Spiel braucht eine LZ4-Fassung (test-pack), ein zstd-gepacktes "
-                     "AMPR EMU NG. Neue NG-Fassungen holt die App mit dem Knopf unten; andere "
+                     "AMPR EMU NG. Nach dem Einbau baut die App den AMPR-Index gleich neu. Neue "
+                     "NG-Fassungen holt die App mit dem Knopf unten; andere "
                      "Dateien kommen über die Browser-App.";
     case kLz4:
         if (zstd_)

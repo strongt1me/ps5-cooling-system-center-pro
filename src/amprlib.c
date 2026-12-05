@@ -45,6 +45,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "imgedit.h"
 #include "imgread.h"
 #include "ps5tm.h"
 #include "smpcfg.h"
@@ -827,14 +828,17 @@ probe_game(const al_kind_t *k, const char *id, const char *prefer, al_probe_t *p
   /* The two places a change can go (19.11.2026: the person may choose for an image; before, the backport folder was used only for a
      compressed .ffpfsc and where one was there already). A game folder is changed in place. */
   const int compressed = !strcmp(p->li.format, "ffpfsc");
-  p->forced = p->bp_exists || compressed;
+  /* a backport folder decides only when it has a fakelib (or fakelib2): without one ShadowMountPlus reads the game's own (README 1.7beta12),
+     and since 05.12.2026 a folder may hold only the AMPR index of an image (amprindex.c) */
+  const int bp_libs = p->bp_exists && (p->bp_fakelib || p->bp_fakelib2);
+  p->forced = bp_libs || compressed;
   if(p->folder) snprintf(p->why_backport, sizeof(p->why_backport), "Ein Spielordner wird direkt geändert, ein Backport-Ordner ist dafür nicht nötig.");
   else if(p->bp_exists && p->bp_fakelib2) snprintf(p->why_backport, sizeof(p->why_backport), "Im Backport-Ordner liegt ein fakelib2: ShadowMountPlus liest nur dieses, eine Datei in fakelib bliebe ungenutzt. Zuerst fakelib2 entfernen.");
   else if(!p->bp_exists && p->fakelib2) snprintf(p->why_backport, sizeof(p->why_backport), "Das Abbild enthält ein fakelib2; ein Backport-Ordner würde es verdecken. Zuerst entpacken.");
   else if(!p->forced && !p->li.smp) snprintf(p->why_backport, sizeof(p->why_backport), "Nur für Abbilder, die ShadowMountPlus verwaltet.");
   p->opt_backport = !p->why_backport[0];
   if(compressed) snprintf(p->why_game, sizeof(p->why_game), "Ein komprimiertes Abbild (.ffpfsc) lässt sich nicht beschreiben.");
-  else if(p->bp_exists) snprintf(p->why_game, sizeof(p->why_game), "Im Backport-Ordner liegt schon eine fakelib: ShadowMountPlus liest zuerst diese, eine Datei im Abbild bliebe ungenutzt.");
+  else if(bp_libs) snprintf(p->why_game, sizeof(p->why_game), "Im Backport-Ordner liegt schon eine fakelib: ShadowMountPlus liest zuerst diese, eine Datei im Abbild bliebe ungenutzt.");
   else if(!p->folder && !p->li.smp) snprintf(p->why_game, sizeof(p->why_game), "Nur für Abbilder, die ShadowMountPlus verwaltet.");
   else if(!p->folder && !ps5tm_smp_available(NULL, 0)) snprintf(p->why_game, sizeof(p->why_game), "ShadowMountPlus antwortet gerade nicht.");
   p->opt_game = !p->why_game[0];
@@ -1237,6 +1241,29 @@ ps5tm_amprlib_place(const char *lib, const char *id, const char *prefer, char *p
   return rc;
 }
 
+/* The version's file out of the store folder (a built-in one is put there first), checked against its SHA-256. 0, or an errno with why. */
+static int
+load_store(const al_kind_t *k, const char *store_name, al_ver_t *ver, uint8_t **data, size_t *dn, char *why, size_t why_len) {
+  const ps5tm_emu_blob_t *blob = store_name ? find_blob(k, store_name) : NULL;
+  if(blob) {
+    int rc1 = materialize(k, blob, why, why_len);              /* it then also stands in the store folder */
+    if(rc1) return rc1;
+  }
+  if(!store_name || !read_version(k, store_name, ver) || !ver->valid) {
+    say(why, why_len, k == &K_AMPR ? "Diese Version gibt es nicht im Speicher, oder sie ist keine APR-EMU-Datei."
+                                   : "Diese Version gibt es nicht im Speicher, oder sie ist keine PlayGo-Datei.");
+    return ENOENT;
+  }
+  char path[PATH_MAX];
+  snprintf(path, sizeof(path), "%s/%s", k->dir, store_name);
+  int rc0 = slurp(path, data, dn, AL_MAX_BYTES);
+  if(rc0) { say(why, why_len, "Die Datei der Version ist nicht lesbar: %s", strerror(rc0)); return rc0; }
+  char sha[65];
+  sha_of(*data, *dn, sha);
+  if(strcmp(sha, ver->sha)) { free(*data); *data = NULL; say(why, why_len, "Die Datei der Version hat sich beim Lesen verändert."); return EIO; }
+  return 0;
+}
+
 /* op: "apply" (store_name), "restore" (the .orig back) or "remove" (the .orig back when there is one, else the file goes).
    root: the game's root (a folder, or an image mounted read-write) for the place "game"; NULL for the place "backport".
    0 on success (note says what else is worth knowing); an errno with why otherwise. */
@@ -1254,23 +1281,8 @@ ps5tm_amprlib_run(const char *lib, const char *op, const char *id, const char *r
   size_t dn = 0;
   memset(&ver, 0, sizeof(ver));
   if(apply) {
-    const ps5tm_emu_blob_t *blob = store_name ? find_blob(k, store_name) : NULL;
-    if(blob) {
-      int rc1 = materialize(k, blob, why, why_len);              /* it then also stands in the store folder */
-      if(rc1) return rc1;
-    }
-    if(!store_name || !read_version(k, store_name, &ver) || !ver.valid) {
-      say(why, why_len, k == &K_AMPR ? "Diese Version gibt es nicht im Speicher, oder sie ist keine APR-EMU-Datei."
-                                     : "Diese Version gibt es nicht im Speicher, oder sie ist keine PlayGo-Datei.");
-      return ENOENT;
-    }
-    char path[PATH_MAX];
-    snprintf(path, sizeof(path), "%s/%s", k->dir, store_name);
-    int rc0 = slurp(path, &data, &dn, AL_MAX_BYTES);
-    if(rc0) { say(why, why_len, "Die Datei der Version ist nicht lesbar: %s", strerror(rc0)); return rc0; }
-    char sha[65];
-    sha_of(data, dn, sha);
-    if(strcmp(sha, ver.sha)) { free(data); say(why, why_len, "Die Datei der Version hat sich beim Lesen verändert."); return EIO; }
+    int rc0 = load_store(k, store_name, &ver, &data, &dn, why, why_len);
+    if(rc0) return rc0;
   }
   int rc = 0;
   char fakelib[PATH_MAX];
@@ -1297,8 +1309,9 @@ ps5tm_amprlib_run(const char *lib, const char *op, const char *id, const char *r
     snprintf(bp_dir, sizeof(bp_dir), "%s", p->bp_dir);
     packed = p->packed;
     packed_zstd = p->packed_zstd;
-    if(apply && !((packed && !ver.pack) || (packed_zstd && !ver.ng)) && !p->bp_exists) {
-      /* a new backport hides the game's own fakelib: it gets a copy of what is there first */
+    if(apply && !((packed && !ver.pack) || (packed_zstd && !ver.ng)) && !p->bp_fakelib) {
+      /* a new backport fakelib hides the game's own: it gets a copy of what is there first (also in a backport folder that held no fakelib yet,
+         e.g. only the AMPR index of the image, 05.12.2026) */
       rc = mkdir_p(fakelib);
       if(rc) { say(why, why_len, "Der Backport-Ordner ließ sich nicht anlegen: %s", strerror(rc)); goto out; }
       al_img_t *m = calloc(1, sizeof(*m));
@@ -1367,6 +1380,170 @@ out:
   free(data);
   free(own);
   free(p);
+  return rc;
+}
+
+/* ---------------------------------------------------------------- straight into a .ffpkg / .ffpfs (imgedit.c, 05.12.2026) */
+
+typedef struct {
+  const al_kind_t *k;
+  const char *image;
+  int      fakelib_dir, fakelib2, packed, packed_zstd;
+  int      cur_there, orig_there;
+  uint8_t *cur, *orig;
+  size_t   cur_len, orig_len;
+  int      rc;
+  char     why[240];
+} al_direct_t;
+
+/* what the image holds now (read before anything is changed) */
+static void *
+direct_read_thread(void *arg) {
+  al_direct_t *d = arg;
+  imgr_t *r = imgr_open(d->image, NULL, 0);
+  if(!r) { d->rc = EIO; say(d->why, sizeof(d->why), "Das Abbild lässt sich nicht lesen."); return NULL; }
+  uint8_t probe[1];
+  d->fakelib_dir = imgr_list(r, "/fakelib", NULL, NULL) == 0;
+  d->fakelib2 = imgr_list(r, "/fakelib2", NULL, NULL) == 0;
+  d->packed = d->k == &K_AMPR && imgr_pread(r, "/ampr_assets.index", 0, probe, 1) >= 0;
+  d->packed_zstd = d->k == &K_AMPR && imgr_pread(r, "/ampr_zstd.index", 0, probe, 1) >= 0;
+  char ip[160];
+  snprintf(ip, sizeof(ip), "/fakelib/%s", d->k->lib);
+  if(imgr_pread(r, ip, 0, probe, 1) >= 0) {
+    d->cur_there = 1;
+    d->cur = img_read_all(r, ip, &d->cur_len);
+    if(!d->cur) { d->rc = EIO; say(d->why, sizeof(d->why), "Die vorhandene Datei des Spiels ließ sich nicht lesen. Sie wird nicht ersetzt, solange es keine Sicherung gibt."); }
+  }
+  snprintf(ip, sizeof(ip), "/fakelib/%s" AL_ORIG, d->k->lib);
+  if(!d->rc && imgr_pread(r, ip, 0, probe, 1) >= 0) {
+    d->orig_there = 1;
+    d->orig = img_read_all(r, ip, &d->orig_len);
+    if(!d->orig) { d->rc = EIO; say(d->why, sizeof(d->why), "Das gesicherte Original im Abbild ist nicht lesbar."); }
+  }
+  imgr_close(r);
+  return NULL;
+}
+
+/* what the image holds afterwards: the SHA-256 of the file */
+typedef struct { const char *image; char path[160]; char sha[65]; int there; } al_verify_t;
+
+static void *
+direct_verify_thread(void *arg) {
+  al_verify_t *v = arg;
+  imgr_t *r = imgr_open(v->image, NULL, 0);
+  if(!r) return NULL;
+  size_t n = 0;
+  uint8_t *d = img_read_all(r, v->path, &n);
+  if(d) { v->there = 1; sha_of(d, n, v->sha); free(d); }
+  imgr_close(r);
+  return NULL;
+}
+
+int
+ps5tm_amprlib_run_image(const char *lib, const char *op, const char *id, const char *image, const char *store_name, char *note, size_t note_len,
+                        char *why, size_t why_len, int *untouched) {
+  (void)id;
+  int dummy;
+  if(!untouched) untouched = &dummy;
+  *untouched = 1;
+  if(note && note_len) note[0] = 0;
+  if(why && why_len) why[0] = 0;
+  const al_kind_t *k = kind_of(lib);
+  if(!k) { say(why, why_len, "Unbekannte Bibliothek."); return EINVAL; }
+  int apply = !strcmp(op, "apply"), restore = !strcmp(op, "restore"), remove_ = !strcmp(op, "remove");
+  if(!apply && !restore && !remove_) { say(why, why_len, "Unbekannter Vorgang."); return EINVAL; }
+  al_ver_t ver;
+  memset(&ver, 0, sizeof(ver));
+  uint8_t *data = NULL;
+  size_t dn = 0;
+  if(apply) {
+    int rc0 = load_store(k, store_name, &ver, &data, &dn, why, why_len);
+    if(rc0) return rc0;
+  }
+  al_direct_t *d = calloc(1, sizeof(*d));
+  if(!d) { free(data); say(why, why_len, "Kein Speicher."); return ENOMEM; }
+  d->k = k;
+  d->image = image;
+  int rc = 0, err = 0, changes = 1;
+  imged_t *e = NULL;
+  char ew[400] = "", target[128], orig[136];
+  const uint8_t *put = NULL;
+  size_t put_len = 0;
+  snprintf(target, sizeof(target), "fakelib/%s", k->lib);
+  snprintf(orig, sizeof(orig), "fakelib/%s" AL_ORIG, k->lib);
+  if(run_big(direct_read_thread, d) != 0) { d->rc = EIO; say(d->why, sizeof(d->why), "Das Abbild lässt sich gerade nicht lesen."); }
+  if(d->rc) { rc = d->rc; say(why, why_len, "%s", d->why); goto out; }
+  if(d->fakelib2) add_note(note, note_len, "Im Abbild liegt auch ein fakelib2: ShadowMountPlus ab 1.7beta1 liest dann nur dieses, die Datei in fakelib bliebe ungenutzt.");
+  if(d->packed && !(apply && ver.pack)) {
+    rc = EPERM;
+    say(why, why_len, apply ? "Das Spiel liegt in LZ4-Paketen: nur eine Version mit Paketunterstützung (pack) kann sie lesen."
+                            : "Das Spiel liegt in LZ4-Paketen: die APR-EMU-Datei lässt sich erst ändern, wenn es wieder entpackt ist.");
+    goto out;
+  }
+  if(d->packed_zstd && !(apply && ver.ng)) {
+    rc = EPERM;
+    say(why, why_len, apply ? "Das Spiel liegt in zstd-Paketen: nur AMPR EMU NG kann sie lesen."
+                            : "Das Spiel liegt in zstd-Paketen: die APR-EMU-Datei lässt sich erst ändern, wenn es wieder entpackt ist.");
+    goto out;
+  }
+  e = imged_open(image, &err, ew, sizeof(ew));
+  if(!e) { rc = err ? err : EIO; say(why, why_len, "%s", ew[0] ? ew : "Das Abbild lässt sich nicht zum Schreiben öffnen."); goto out; }
+  if(ew[0]) add_note(note, note_len, ew);                       /* a broken-off run of before was put back */
+  if(apply) {
+    if(!d->fakelib_dir) rc = imged_mkdir(e, "fakelib");
+    if(!rc && !d->orig_there && d->cur_there && !is_replacement(d->cur, d->cur_len)) {
+      rc = imged_put(e, orig, d->cur, d->cur_len);
+      if(!rc) add_note(note, note_len, "Die Datei des Spiels ist als libSceAmpr.sprx.orig gesichert.");
+    }
+    put = data;
+    put_len = dn;
+    if(!rc) rc = imged_put(e, target, put, put_len);
+  } else if(d->orig_there) {
+    put = d->orig;
+    put_len = d->orig_len;
+    rc = imged_put(e, target, put, put_len);
+    if(!rc) rc = imged_remove(e, orig);
+  } else if(restore) {
+    rc = ENOENT;
+    say(why, why_len, "Es ist kein Original gesichert.");
+    goto out;
+  } else if(d->cur_there) {
+    rc = imged_remove(e, target);
+  } else changes = 0;                                            /* nothing there to remove */
+  if(!rc && changes) rc = imged_commit(e);
+  if(rc) {
+    *untouched = !imged_damaged(e);
+    say(why, why_len, "%s", imged_why(e)[0] ? imged_why(e) : strerror(rc));
+    goto out;
+  }
+  imged_close(e);
+  e = NULL;
+  if(put) {
+    /* read back through the image's own file system, as the game will see it */
+    al_verify_t *v = calloc(1, sizeof(*v));
+    char want[65];
+    sha_of(put, put_len, want);
+    int ok = 0;
+    if(v) {
+      v->image = image;
+      snprintf(v->path, sizeof(v->path), "/%s", target);
+      ok = run_big(direct_verify_thread, v) == 0 && v->there && !strcmp(v->sha, want);
+      free(v);
+    }
+    if(!ok) {
+      *untouched = 0;
+      rc = EIO;
+      say(why, why_len, "Die geschriebene Datei weicht im Abbild ab. Ist das Laufwerk in Ordnung?");
+      goto out;
+    }
+  }
+  if(apply) note_emus(k, note, note_len);
+out:
+  if(e) imged_close(e);
+  free(d->cur);
+  free(d->orig);
+  free(d);
+  free(data);
   return rc;
 }
 

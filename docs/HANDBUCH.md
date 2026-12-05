@@ -496,11 +496,21 @@ Dump-Ordnern), die Optimierung per Mitschnitt und bei Abbildern Prüfen, Entpack
 Der **AMPR-Index** (`ampr_emu.index`) ist die Liste aller Dateien des Spiels, die APR-EMU zum Finden braucht. Das Fenster
 zeigt, ob es einen gibt und wie viele Dateien er kennt.
 
-- **Bauen / Neu bauen**: bei einem Dump-Ordner direkt, bei einem Abbild hängt ShadowMountPlus es kurz zum Schreiben ein. Ein
-  alter Index bleibt als `ampr_emu.index.bak`. Ein laufendes Spiel oder ein anderer Vorgang sperrt das Bauen, ebenso ein
-  gepacktes Spiel.
+- **Bauen / Neu bauen**: bei einem Dump-Ordner direkt. In ein `.ffpkg` oder `.ffpfs` **schreibt die App selbst** (nach dem
+  Vorbild von „Abbild bearbeiten“ im PC-Programm PS5 Dump & Image Converter): Hat ShadowMountPlus das Abbild eingehängt, gibt
+  es das Abbild dafür kurz frei und hängt es danach wieder ein. Die alten Bytes jeder geänderten Stelle liegen währenddessen
+  in `<Abbild>.undo`; bricht der Vorgang ab (Absturz, Strom weg), setzt die App das Abbild beim nächsten Schreiben damit
+  zurück. Ein `.ffpkg` wächst nie (nur freie Blöcke), ein `.ffpfs` um die neue Datei. Ein `.exfat` hängt ShadowMountPlus kurz
+  zum Schreiben ein. Geht das nicht (Kraken Mount hält das Abbild, das Abbild ist voll oder anders aufgebaut) oder ist das
+  Abbild komprimiert (`.ffpfsc`), kommt der Index in den Backport-Ordner `<Suchpfad>/backports/<Titel-ID>/` daneben;
+  ShadowMountPlus legt ihn beim Spielstart über das Abbild, das Abbild bleibt unberührt. Liegt dort schon ein Index, wird er
+  dort erneuert. Ein alter Index bleibt als `ampr_emu.index.bak`. Ein laufendes Spiel oder ein anderer Vorgang sperrt das
+  Bauen, ebenso ein gepacktes Spiel.
+- **Nach dem Einbauen** einer APR-EMU-Fassung (AMPR EMU oder AMPR EMU NG) baut die App den Index im selben Vorgang neu: Die
+  neue Datei hat eine andere Größe, als ein alter Index nennt. Ein Spiel in LZ4- oder zstd-Paketen behält seinen Index. Lässt
+  sich der Index nicht bauen, bleibt die eingebaute Datei, und die Meldung nennt den Grund.
 - Beim Konvertieren eines Dump-Ordners kommt der Index mit **AMPR-Index vorher bauen** ins Abbild (bei Spielen mit APR-EMU
-  angehakt); bei `.ffpfsc` ist das der einzige Weg.
+  angehakt); bei `.ffpfsc` ist das der einzige Weg in das Abbild selbst, nachträglich kommt er in den Backport-Ordner.
 - Aufbau nach `build_ampr_index.py` aus [ampr_emu](https://github.com/drakmor/ampr_emu) (drakmor, GPL-3.0-or-later), Byte für Byte
   verglichen: Kennung `AMPRIDX3`, Pfade klein geschrieben, sortiert, mit FNV-1a-Tabelle.
 
@@ -532,10 +542,12 @@ erkennen**), festlegen lässt es sich dort mit **Ab 1.7beta12** oder **Vor 1.7be
 
 **Wohin die Datei kommt** (Suchreihenfolge von ShadowMountPlus, siehe „Die Seite Spiele“):
 
-- **Spielordner, `.exfat`, `.ffpkg`:** `fakelib/libSceAmpr.sprx` im Spiel (ein Abbild wird kurz zum Schreiben eingehängt).
-  Ein `fakelib2` daneben würde gewinnen; davor warnt das Fenster. Bei `.exfat`/`.ffpkg` steht unter „Wohin kommt die Datei?“
-  **Im Abbild** (Vorgabe) oder **Im Backport-Ordner** neben dem Abbild (`<Ordner des Abbilds>/backports/<Titel-ID>/fakelib`;
-  lässt das Abbild unberührt). Ist das Abbild voll, nimmt die App von selbst den Backport-Ordner.
+- **Spielordner, `.exfat`, `.ffpkg`, `.ffpfs`:** `fakelib/libSceAmpr.sprx` im Spiel (ein `.exfat` wird kurz zum Schreiben
+  eingehängt, in ein `.ffpkg` oder `.ffpfs` schreibt die App selbst, wie beim AMPR-Index). Ein `fakelib2` daneben würde
+  gewinnen; davor warnt das Fenster. Bei einem Abbild steht unter „Wohin kommt die
+  Datei?“ **Im Abbild** (Vorgabe) oder **Im Backport-Ordner** neben dem Abbild (`<Ordner des Abbilds>/backports/<Titel-ID>/fakelib`;
+  lässt das Abbild unberührt). Ist das Abbild voll oder hängt ShadowMountPlus es nur zum Lesen ein (`.ffpkg`, `.ffpfs`), nimmt
+  die App von selbst den Backport-Ordner.
 - **`.ffpfsc`:** nicht beschreibbar, also immer ein Backport-Ordner; die übrigen Dateien der `fakelib` des Spiels werden
   hineinkopiert, weil der Ordner sie verdeckt. Ein vorhandener Backport-Ordner gilt für jedes Format.
 - Die Datei des Spiels wird einmal als `libSceAmpr.sprx.orig` gesichert und nie überschrieben (ein früherer APR-EMU oder
@@ -559,7 +571,9 @@ die DLC-Module nur, wenn eine `dlc_emu.ini` im Spielordner liegt. Fehlt einer Bi
 
 ### Abbild prüfen, entpacken, reparieren
 
-Für `.exfat`, `.ffpkg` und `.ffpfsc`; die App liest das Abbild selbst, ohne es einzuhängen.
+Für `.exfat`, `.ffpkg`, `.ffpfs` und `.ffpfsc`; die App liest das Abbild selbst, ohne es einzuhängen. Ein `.ffpfs` ist ein
+PFS-Abbild mit dem Spiel darin (wie MkPFS mit `pack folder --raw` es baut, Dateien auch einzeln PFSC-gepackt); signierte oder
+verschlüsselte PFS-Abbilder liest die App nicht.
 
 - **Abbild prüfen:** Bei `.ffpfsc` zuerst der ganze Container (Kopf, Blocktabelle, jeder Block entpackt und gegen seine
   Prüfsumme), dann ob die Dateien dort liegen, wo das Dateisystem es sagt; bei `.exfat` und `.ffpkg` wird jede Datei ganz

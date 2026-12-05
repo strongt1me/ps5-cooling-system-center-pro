@@ -44,6 +44,7 @@ typedef struct {
   uint64_t h1;                   /* the reader's own handle (first cluster, inode), for the calls below */
   uint32_t h2;
   uint64_t h3;                   /* the reader's own too: the length of an exFAT folder (size stays 0 for a folder) */
+  int64_t  mtime;                /* seconds of the last change of a file: UFS2 and a plain PFS (.ffpkg, .ffpfs); 0 for the others */
 } imgr_entry_t;
 
 /* Calls cb for every file and folder, depth first, parents first (cb gets the entry for the length of the call only);

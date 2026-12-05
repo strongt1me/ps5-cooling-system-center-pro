@@ -33,6 +33,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "imgedit.h"
 #include "imgread.h"
 #include "indexlimit.h"
 #include "ioerr.h"
@@ -51,6 +52,7 @@ typedef struct {
   uint64_t size;
   int64_t  mtime;
   size_t   seq;                        /* visiting order: of two equal keys the first one stays */
+  int      upper;                      /* found in the backport folder, which ShadowMountPlus lays over the image */
 } ai_row_t;
 
 typedef struct {
@@ -58,6 +60,7 @@ typedef struct {
   size_t    n, cap;
   size_t    collisions;
   size_t    skipped;
+  int       upper;                     /* the walk is in the backport folder now */
   int       err;
   char      why[256];
   const int *cancel;
@@ -135,6 +138,40 @@ list_sorted(const char *dir, size_t *count) {
 
 static void free_list(char **v, size_t n) { for(size_t i = 0; i < n; i++) free(v[i]); free(v); }
 
+/* The names APR-EMU's script leaves out at the top of the game: the index itself and the two files APR-EMU writes there. */
+static int
+top_skipped(const char *name) {
+  char *k = make_key(name);
+  int skip = k && (!strcmp(k, AI_NAME) || !strcmp(k, AI_NAME ".tmp") || !strcmp(k, AI_NAME ".bak") ||
+                   !strcmp(k, "ampr_commands.bin") || !strcmp(k, "apr_emu.log"));
+  free(k);
+  return skip;
+}
+
+/* One file of the index ("/app0/..."); 1 when the walk has to stop (w->err set). */
+static int
+add_row(ai_walk_t *w, const char *app0, uint64_t size, int64_t mtime) {
+  if(strpbrk(app0, "\t\r\n")) { w->skipped++; return 0; }
+  if(w->n >= AI_MAX_FILES) { w->err = EFBIG; snprintf(w->why, sizeof(w->why), "Mehr als %u Dateien.", AI_MAX_FILES); return 1; }
+  if(w->n == w->cap) {
+    size_t nc = w->cap ? w->cap * 2 : 4096;
+    ai_row_t *nr = realloc(w->rows, nc * sizeof(*nr));
+    if(!nr) { w->err = ENOMEM; return 1; }
+    w->rows = nr;
+    w->cap = nc;
+  }
+  ai_row_t *r = &w->rows[w->n];
+  r->path = strdup(app0);
+  r->key = make_key(app0);
+  if(!r->path || !r->key) { free(r->path); free(r->key); w->err = ENOMEM; return 1; }
+  r->size = size;
+  r->mtime = mtime;
+  r->seq = w->n;
+  r->upper = w->upper;
+  w->n++;
+  return 0;
+}
+
 static void
 walk(ai_walk_t *w, const char *root, const char *rel, int depth) {
   if(w->err) return;
@@ -176,30 +213,8 @@ walk(ai_walk_t *w, const char *root, const char *rel, int depth) {
       char app0[AI_PATH + 8];
       snprintf(app0, sizeof(app0), "/app0%s", sub);
       /* the index itself and the two files APR-EMU writes at the top */
-      if(depth == 0) {
-        char *k = make_key(names[i]);
-        int skip = k && (!strcmp(k, AI_NAME) || !strcmp(k, AI_NAME ".tmp") || !strcmp(k, AI_NAME ".bak") ||
-                         !strcmp(k, "ampr_commands.bin") || !strcmp(k, "apr_emu.log"));
-        free(k);
-        if(skip) continue;
-      }
-      if(strpbrk(app0, "\t\r\n")) { w->skipped++; continue; }
-      if(w->n >= AI_MAX_FILES) { w->err = EFBIG; snprintf(w->why, sizeof(w->why), "Mehr als %u Dateien.", AI_MAX_FILES); break; }
-      if(w->n == w->cap) {
-        size_t nc = w->cap ? w->cap * 2 : 4096;
-        ai_row_t *nr = realloc(w->rows, nc * sizeof(*nr));
-        if(!nr) { w->err = ENOMEM; break; }
-        w->rows = nr;
-        w->cap = nc;
-      }
-      ai_row_t *r = &w->rows[w->n];
-      r->path = strdup(app0);
-      r->key = make_key(app0);
-      if(!r->path || !r->key) { free(r->path); free(r->key); w->err = ENOMEM; break; }
-      r->size = (uint64_t)st.st_size;
-      r->mtime = (int64_t)st.st_mtime;
-      r->seq = w->n;
-      w->n++;
+      if(depth == 0 && top_skipped(names[i])) continue;
+      if(add_row(w, app0, (uint64_t)st.st_size, (int64_t)st.st_mtime)) break;
     }
   }
   free_list(names, n);
@@ -229,21 +244,11 @@ write_all(int fd, const void *buf, size_t n) {
   return 0;
 }
 
-/* Builds the index of the tree at root into root/ampr_emu.index. 0, the number of files in *files; else an errno and
-   the reason in why. The old index is kept as ampr_emu.index.bak. */
-int
-ps5tm_ampr_build_dir(const char *root, unsigned *files, unsigned *collisions, const int *cancel, char *why, size_t why_len) {
-  if(why && why_len) why[0] = 0;
-  ai_walk_t w;
-  memset(&w, 0, sizeof(w));
-  w.cancel = cancel;
-  walk(&w, root, "", 0);
-  if(w.err) {
-    if(why && why_len) snprintf(why, why_len, "%s", w.why[0] ? w.why : strerror(w.err));
-    int e = w.err;
-    free_rows(&w);
-    return e;
-  }
+/* The rows of a walk as the bytes of an index (*out, the caller frees). The rows are freed. 0, or an errno with why. */
+static int
+encode_index(ai_walk_t *wp, uint8_t **out, uint64_t *out_len, unsigned *files, unsigned *collisions, char *why, size_t why_len) {
+  ai_walk_t w = *wp;
+  memset(wp, 0, sizeof(*wp));
   if(w.n == 0) {                       /* drakmor's script refuses an empty tree too (no table without entries) */
     free_rows(&w);
     if(why && why_len) snprintf(why, why_len, "Im Spielordner liegen keine Dateien.");
@@ -251,17 +256,17 @@ ps5tm_ampr_build_dir(const char *root, unsigned *files, unsigned *collisions, co
   }
   qsort(w.rows, w.n, sizeof(*w.rows), cmp_key);
   /* paths that differ only in case: after sorting they are neighbours, the first visited one first (seq) – it stays */
-  size_t out = 0;
+  size_t kept = 0;
   for(size_t i = 0; i < w.n; i++) {
-    if(out && !strcmp(w.rows[out - 1].key, w.rows[i].key)) {
-      w.collisions++;
+    if(kept && !strcmp(w.rows[kept - 1].key, w.rows[i].key)) {
+      if(w.rows[kept - 1].upper == w.rows[i].upper) w.collisions++;   /* a file of the backport folder over one of the image is no collision */
       free(w.rows[i].path);
       free(w.rows[i].key);
       continue;
     }
-    w.rows[out++] = w.rows[i];
+    w.rows[kept++] = w.rows[i];
   }
-  w.n = out;
+  w.n = kept;
 
   /* the blob and the records */
   uint64_t blob = 0;
@@ -318,19 +323,25 @@ ps5tm_ampr_build_dir(const char *root, unsigned *files, unsigned *collisions, co
     put32(s + 8, (uint32_t)(i + 1));
     put32(s + 12, dup ? 1 : 0);
   }
-  unsigned nfiles = (unsigned)w.n, ncoll = (unsigned)w.collisions;
+  if(files) *files = (unsigned)w.n;
+  if(collisions) *collisions = (unsigned)w.collisions;
   free_rows(&w);
+  *out = img;
+  *out_len = total;
+  return 0;
+}
 
-  /* written beside it, on the disk, the old one kept as .bak, then put in place */
+/* The index bytes as out_dir/ampr_emu.index: written beside it, on the disk, the old one kept as .bak, then put in place. */
+static int
+write_index_file(const char *out_dir, const uint8_t *img, uint64_t total, char *why, size_t why_len) {
   char tmp[AI_PATH], dst[AI_PATH], bak[AI_PATH];
-  snprintf(tmp, sizeof(tmp), "%s/%s.tmp", root, AI_NAME);
-  snprintf(dst, sizeof(dst), "%s/%s", root, AI_NAME);
-  snprintf(bak, sizeof(bak), "%s/%s.bak", root, AI_NAME);
+  snprintf(tmp, sizeof(tmp), "%s/%s.tmp", out_dir, AI_NAME);
+  snprintf(dst, sizeof(dst), "%s/%s", out_dir, AI_NAME);
+  snprintf(bak, sizeof(bak), "%s/%s.bak", out_dir, AI_NAME);
   unlink(tmp);                                                     /* a leftover (or a link put there) is removed, never followed */
   int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0777);   /* game files are 0777 (see LZP_FILE_MODE in lz4pack.h) */
   if(fd < 0) {
     int e = errno;
-    free(img);
     if(why && why_len) snprintf(why, why_len, "Die Datei ließ sich nicht anlegen: %s", strerror(e));
     return e;
   }
@@ -338,7 +349,6 @@ ps5tm_ampr_build_dir(const char *root, unsigned *files, unsigned *collisions, co
   int rc = write_all(fd, img, (size_t)total);
   if(!rc && fsync(fd) != 0) rc = errno ? errno : EIO;
   if(close(fd) != 0 && !rc) rc = errno ? errno : EIO;
-  free(img);
   if(rc) {
     unlink(tmp);
     if(why && why_len) snprintf(why, why_len, "Schreiben fehlgeschlagen: %s", strerror(rc));
@@ -361,9 +371,102 @@ ps5tm_ampr_build_dir(const char *root, unsigned *files, unsigned *collisions, co
     if(why && why_len) snprintf(why, why_len, "Das Verzeichnis ließ sich nicht einsetzen: %s", strerror(rc));
     return rc;
   }
-  if(files) *files = nfiles;
-  if(collisions) *collisions = ncoll;
   return 0;
+}
+
+/* Builds the index of what the game sees as /app0 into out/ampr_emu.index. The game is the tree at root; upper (may be NULL) is
+   its backport folder, which ShadowMountPlus lays over the mounted image as a unionfs layer (sm_filesystem.c mount_backport_overlay,
+   1.7beta12): a file there hides the image's file of the same name, so the upper tree is walked first and wins. 0, the number of files
+   in *files; else an errno and the reason in why. The old index is kept as ampr_emu.index.bak. */
+static int
+build_index(const char *root, const char *upper, const char *out_dir, unsigned *files, unsigned *collisions, const int *cancel, char *why, size_t why_len) {
+  if(why && why_len) why[0] = 0;
+  ai_walk_t w;
+  memset(&w, 0, sizeof(w));
+  w.cancel = cancel;
+  struct stat ust;
+  if(upper && stat(upper, &ust) == 0 && S_ISDIR(ust.st_mode)) {
+    w.upper = 1;
+    walk(&w, upper, "", 0);
+    w.upper = 0;
+  }
+  if(!w.err) walk(&w, root, "", 0);
+  if(w.err) {
+    if(why && why_len) snprintf(why, why_len, "%s", w.why[0] ? w.why : strerror(w.err));
+    int e = w.err;
+    free_rows(&w);
+    return e;
+  }
+  uint8_t *img = NULL;
+  uint64_t total = 0;
+  int rc = encode_index(&w, &img, &total, files, collisions, why, why_len);
+  if(rc) return rc;
+  rc = write_index_file(out_dir, img, total, why, why_len);
+  free(img);
+  return rc;
+}
+
+/* Builds the index of the tree at root into root/ampr_emu.index (a dump folder, or an image mounted for writing). */
+int
+ps5tm_ampr_build_dir(const char *root, unsigned *files, unsigned *collisions, const int *cancel, char *why, size_t why_len) {
+  return build_index(root, NULL, root, files, collisions, cancel, why, why_len);
+}
+
+/* ------------------------------------------------------------------ the backport folder of an image */
+
+/* The backport folder ShadowMountPlus lays over an image (amprlib.c probe_backport picks it the same way): the one beside the image
+   (<folder of the image>/backports/<TITLE_ID>[ suffix]), else the fallback /data/homebrew/backports/... 1 when one is there; else 0 and
+   the folder a new one gets: beside the image, where the APR-EMU file goes too. */
+#ifndef AI_BP_FALLBACK                                /* the host test points it at a folder of its own */
+#define AI_BP_FALLBACK "/data/homebrew"
+#endif
+static int
+bp_dir_of(const char *image, const char *id, char *out, size_t n) {
+  char scan[AI_PATH];
+  snprintf(scan, sizeof(scan), "%s", image);
+  char *sl = strrchr(scan, '/');
+  if(sl && sl != scan) *sl = 0;
+  if(ps5tm_backport_dir(scan, id, out, n) || ps5tm_backport_dir(AI_BP_FALLBACK, id, out, n)) return 1;
+  snprintf(out, n, "%s/backports/%s", scan, id);
+  return 0;
+}
+
+/* A folder ShadowMountPlus's unionfs accepts as the upper layer: it wants 0777 (debug.log 01.10.2026: a folder made 0755 was refused
+   with "Operation not permitted"), and mkdir's mode is cut by the umask. */
+static int
+mkdir_777(const char *path) {
+  char tmp[AI_PATH];
+  snprintf(tmp, sizeof(tmp), "%s", path);
+  for(char *p = tmp + 1;; p++) {
+    if(*p && *p != '/') continue;
+    const char c = *p;
+    *p = 0;
+    struct stat st;
+    if(stat(tmp, &st) != 0) {
+      if(mkdir(tmp, 0777) != 0 && errno != EEXIST) return errno ? errno : EIO;
+      (void)chmod(tmp, 0777);
+    } else if(!S_ISDIR(st.st_mode)) return ENOTDIR;
+    if(!c) break;
+    *p = c;
+  }
+  return 0;
+}
+
+static int header_count(const uint8_t *h, size_t n, uint64_t *count);
+
+/* Whether the backport folder holds an index (ShadowMountPlus then shows that one to the game, over the image's). */
+static int
+bp_has_index(const char *bp, uint64_t *count, long *mtime) {
+  char p[AI_PATH];
+  snprintf(p, sizeof(p), "%s/%s", bp, AI_NAME);
+  int fd = open(p, O_RDONLY | O_NONBLOCK);
+  if(fd < 0) return 0;
+  uint8_t h[48];
+  struct stat st;
+  int ok = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && pread(fd, h, sizeof(h), 0) == (ssize_t)sizeof(h) && header_count(h, sizeof(h), count) == 0;
+  if(ok && mtime) *mtime = (long)st.st_mtime;
+  close(fd);
+  return ok;
 }
 
 /* ------------------------------------------------------------------ reading what is there */
@@ -393,11 +496,13 @@ static struct {
   char     name[128];
   char     phase[160];
   char     error[400];
-  char     note[400];
+  char     note[800];                  /* emu apply: also what became of the index built after it */
   char     warn[300];                  /* emu apply of ampr-emu-ng: what ShadowMountPlus needs (update_emulators=0) */
   int      warn_level;                 /* 2 something to do, 1 only to know, 0 none */
   char     warn_key[24];               /* the line of ShadowMountPlus's config.ini the warning names (update_emulators / update_enabled) */
   unsigned files, collisions;
+  int      idx_after;                  /* emu apply of APR-EMU: the index built after it (1), not built (2), not tried (0) */
+  char     idx_why[400];
   uint64_t started_ms, finished_ms;
 } g_job;
 static int g_cancel;
@@ -458,10 +563,10 @@ is_image_format(const char *f) {
 typedef struct { char id[16]; int emu; char lib[8]; char op[10]; char store[96]; char prefer[10]; } ai_args_t;
 
 static int
-smp_mount(const char *id, const char *route, int rw, char *err, size_t n) {
+smp_mount(const char *id, const char *route, const char *mode, char *err, size_t n) {
   cJSON *b = cJSON_CreateObject();
   cJSON_AddStringToObject(b, "title_id", id);
-  if(rw) cJSON_AddStringToObject(b, "mode", "rw");
+  if(mode) cJSON_AddStringToObject(b, "mode", mode);           /* "rw" or "ro" (ShadowMountPlus 1.7beta12 docs/api.md) */
   cJSON *a = ps5tm_smp_call(route, b, 90000, err, n);
   cJSON_Delete(b);
   if(!a) return -1;
@@ -469,12 +574,30 @@ smp_mount(const char *id, const char *route, int rw, char *err, size_t n) {
   return 0;
 }
 
+/* Mounting right after the image was let go (the job before, a few seconds earlier) is refused by ShadowMountPlus 1.7beta12 with
+   "Input/output error" (console test 05.12.2026: APR-EMU file, then the index, of the same .exfat and .ffpkg); a few seconds later it
+   works. Three tries 4 s apart were not enough for the index right after an APR-EMU file (console test 05.12.2026 evening, .ffpfs:
+   still refused after 8 s): seven tries, 5 s apart (30 s at most, waited only when it is refused). */
+static int
+smp_mount_tries(const char *id, const char *mode, char *err, size_t n) {
+  for(int i = 0;; i++) {
+    if(smp_mount(id, "/games/mount", mode, err, n) == 0) return 0;
+    if(i == 6) return -1;
+    usleep(5000 * 1000);
+    ps5tm_smp_forget();
+  }
+}
+
 /* What is done in the root of a game: the index is built there, or the APR-EMU file is changed there. */
 typedef struct {
   const ai_args_t *a;
   unsigned         files, coll;
   char             why[400];
-  char             note[400];
+  char             note[800];
+  char             bp[AI_PATH];        /* index: the backport folder it goes to ("" = into the game itself) */
+  char             upper[AI_PATH];     /* index into an image: its backport folder, whose files the game sees over the image too ("" = none) */
+  int              idx_after;          /* emu apply: the index built after it (1), not built (2), not tried (0) */
+  char             idx_why[400];       /* ... and why not (2) */
 } ai_ctx_t;
 
 static int
@@ -486,22 +609,248 @@ root_job(const char *root, void *vctx) {
                                      : (pg ? "Die PlayGo-Datei wird zurückgesetzt" : "Die APR-EMU-Datei wird zurückgesetzt"));
     return ps5tm_amprlib_run(c->a->lib, c->a->op, c->a->id, root, c->a->store, c->note, sizeof(c->note), c->why, sizeof(c->why));
   }
-  phase("Die Dateien des Spiels werden gelesen");
+  phase(c->bp[0] ? "Die Dateien des Spiels werden gelesen (der Index kommt in den Backport-Ordner)" : "Die Dateien des Spiels werden gelesen");
+  if(c->bp[0]) return build_index(root, c->bp, c->bp, &c->files, &c->coll, &g_cancel, c->why, sizeof(c->why));
+  /* an APR-EMU file in the backport folder (and the image itself written): the index names it as the game sees it */
+  if(c->upper[0]) return build_index(root, c->upper, root, &c->files, &c->coll, &g_cancel, c->why, sizeof(c->why));
   return ps5tm_ampr_build_dir(root, &c->files, &c->coll, &g_cancel, c->why, sizeof(c->why));
 }
 
+/* The index of an image in its backport folder (05.12.2026, wish of the user: at the Slim the index of a full .exfat failed with "No space left
+   on device", a .ffpfsc was refused, and ShadowMountPlus mounts a .ffpkg read-only): ShadowMountPlus lays that folder over the mounted image, so
+   the game finds it as /app0/ampr_emu.index. The folder is made when it is not there (0777); one made here and left empty goes again. */
+static int
+index_into_backport(const char *root, ai_ctx_t *c, const char *bp, int bp_existed) {
+  int rc = mkdir_777(bp);
+  if(rc) { snprintf(c->why, sizeof(c->why), "Der Backport-Ordner ließ sich nicht anlegen: %s", strerror(rc)); return rc; }
+  snprintf(c->bp, sizeof(c->bp), "%s", bp);
+  c->why[0] = 0;
+  rc = root_job(root, c);
+  if(rc && !bp_existed && rmdir(bp) == 0) {
+    char up[AI_PATH];
+    snprintf(up, sizeof(up), "%s", bp);
+    char *sl = strrchr(up, '/');
+    if(sl && sl != up) { *sl = 0; (void)rmdir(up); }          /* "backports", when nothing else is in it */
+  }
+  return rc;
+}
+
+/* ------------------------------------------------------------------ straight into a .ffpkg / .ffpfs (imgedit.c, 05.12.2026) */
+
+/* ShadowMountPlus mounts a .ffpkg and a .ffpfs read-only, so until now the APR-EMU file and the index of such a game went into its backport
+   folder. Now (wish of the user, after the way of the PC program "PS5 Dump & Image Converter") they are written into the image file itself,
+   while nothing has it mounted: imgedit.c plans the change, keeps the old bytes in <image>.undo and writes; an image that was mounted by
+   ShadowMountPlus is let go first and mounted again afterwards. What cannot go this way (Kraken Mount holds the image, ShadowMountPlus does not
+   let it go, the image is full, an unknown layout) takes the way through ShadowMountPlus as before, which ends in the backport folder. */
+
+typedef struct {
+  const char *image;
+  const char *upper;                   /* the backport folder whose files the game sees over the image ("" none) */
+  int         rc;
+  char        why[300];
+  int         packs;                   /* 2 zstd, 1 LZ4 */
+  uint8_t    *idx, *old;
+  uint64_t    idx_len;
+  size_t      old_len;
+  unsigned    files, coll;
+  ai_walk_t   w;
+} ai_direct_t;
+
+static int
+img_row_cb(const imgr_entry_t *e, void *ctx) {
+  ai_walk_t *w = ctx;
+  if(w->cancel && __atomic_load_n(w->cancel, __ATOMIC_ACQUIRE)) { w->err = ECANCELED; return 1; }
+  if(e->is_dir) {
+    /* a folder that cannot be read would leave its files out of the index, and APR-EMU would miss them while the game runs */
+    if(e->damaged) { w->err = EIO; snprintf(w->why, sizeof(w->why), "Ein Ordner im Abbild ist nicht lesbar: %.180s", e->path); return 1; }
+    return 0;
+  }
+  if(!strchr(e->path + 1, '/') && top_skipped(e->path + 1)) return 0;
+  char app0[IMGR_PATH_MAX + 8];
+  snprintf(app0, sizeof(app0), "/app0%s", e->path);
+  return add_row(w, app0, e->size, e->mtime);
+}
+
+/* the reading half, on a stack of its own (imgread.c) */
 static void *
-ai_thread(void *arg) {
-  ai_args_t *a = arg;
-  ps5tm_powerguard_hold();
-  ps5tm_libdel_t li;
+ai_direct_thread(void *arg) {
+  ai_direct_t *x = arg;
+  x->w.cancel = &g_cancel;
+  struct stat ust;
+  if(x->upper[0] && stat(x->upper, &ust) == 0 && S_ISDIR(ust.st_mode)) {
+    x->w.upper = 1;
+    walk(&x->w, x->upper, "", 0);
+    x->w.upper = 0;
+  }
+  if(x->w.err) { x->rc = x->w.err; snprintf(x->why, sizeof(x->why), "%s", x->w.why[0] ? x->w.why : strerror(x->w.err)); return NULL; }
+  imgr_t *r = imgr_open(x->image, NULL, 0);
+  if(!r) { x->rc = EIO; snprintf(x->why, sizeof(x->why), "Das Abbild lässt sich nicht lesen."); return NULL; }
+  uint8_t probe[1];
+  if(imgr_pread(r, "/ampr_zstd.index", 0, probe, 1) >= 0) x->packs = 2;
+  else if(imgr_pread(r, "/ampr_assets.index", 0, probe, 1) >= 0) x->packs = 1;
+  if(!x->packs) {
+    /* the index there now: kept as ampr_emu.index.bak, as in a folder */
+    if(imgr_pread(r, "/" AI_NAME, 0, probe, 1) >= 0) {
+      size_t cap = 1u << 20;
+      x->old = malloc(cap);
+      for(;;) {
+        if(!x->old) break;
+        if(x->old_len == cap) {
+          if(cap >= (512u << 20)) { free(x->old); x->old = NULL; break; }
+          uint8_t *nb = realloc(x->old, cap *= 2);
+          if(!nb) { free(x->old); x->old = NULL; break; }
+          x->old = nb;
+        }
+        long got = imgr_pread(r, "/" AI_NAME, x->old_len, x->old + x->old_len, cap - x->old_len);
+        if(got < 0) { free(x->old); x->old = NULL; break; }
+        if(got == 0) break;
+        x->old_len += (size_t)got;
+      }
+      if(!x->old) x->old_len = 0;                       /* not readable: the new one goes in without a .bak */
+    }
+    uint64_t skipped = 0;
+    int wr = imgr_walk2(r, img_row_cb, &x->w, &skipped);
+    if(x->w.err) { x->rc = x->w.err; snprintf(x->why, sizeof(x->why), "%s", x->w.why[0] ? x->w.why : strerror(x->w.err)); }
+    else if(wr < 0) { x->rc = EIO; snprintf(x->why, sizeof(x->why), "Die Dateien des Abbilds ließen sich nicht lesen."); }
+    else x->rc = encode_index(&x->w, &x->idx, &x->idx_len, &x->files, &x->coll, x->why, sizeof(x->why));
+  }
+  free_rows(&x->w);
+  imgr_close(r);
+  return NULL;
+}
+
+static int
+run_on_stack(void *(*fn)(void *), void *arg, size_t stack) {
+  pthread_t th;
+  pthread_attr_t at;
+  pthread_attr_init(&at);
+  pthread_attr_setstacksize(&at, stack);
+  int rc = pthread_create(&th, &at, fn, arg);
+  pthread_attr_destroy(&at);
+  if(rc != 0) return -1;
+  pthread_join(th, NULL);
+  return 0;
+}
+
+/* The index of the image, built from what the image holds and written into it. 0, or an errno with the reason in c->why; *untouched says
+   whether the image is as it was. */
+static int
+index_into_image(const char *image, const char *upper, ai_ctx_t *c, int *untouched) {
+  *untouched = 1;
+  ai_direct_t *x = calloc(1, sizeof(*x));
+  if(!x) { snprintf(c->why, sizeof(c->why), "Kein Speicher."); return ENOMEM; }
+  x->image = image;
+  x->upper = upper ? upper : "";
+  int rc;
+  if(run_on_stack(ai_direct_thread, x, 1024 * 1024) != 0) { rc = EAGAIN; snprintf(c->why, sizeof(c->why), "Der Vorgang ließ sich nicht starten."); goto out; }
+  if(x->packs) { rc = EPERM; snprintf(c->why, sizeof(c->why), "%s", x->packs == 2 ? AI_WHY_IMG_ZSTD : AI_WHY_IMG_LZ4); goto out; }
+  if(x->rc) { rc = x->rc; snprintf(c->why, sizeof(c->why), "%s", x->why); goto out; }
+  phase("Der Index wird ins Abbild geschrieben");
+  char ew[400] = "";
+  int err = 0;
+  imged_t *e = imged_open(image, &err, ew, sizeof(ew));
+  if(!e) { rc = err ? err : EIO; snprintf(c->why, sizeof(c->why), "%s", ew[0] ? ew : "Das Abbild lässt sich nicht zum Schreiben öffnen."); goto out; }
+  if(ew[0]) snprintf(c->note, sizeof(c->note), "%s", ew);           /* a broken-off run of before was put back */
+  rc = 0;
+  if(x->old) rc = imged_put(e, AI_NAME ".bak", x->old, x->old_len);
+  if(!rc) rc = imged_put(e, AI_NAME, x->idx, (size_t)x->idx_len);
+  if(!rc) rc = imged_commit(e);
+  if(rc) {
+    *untouched = !imged_damaged(e);
+    snprintf(c->why, sizeof(c->why), "%s", imged_why(e)[0] ? imged_why(e) : strerror(rc));
+  } else {
+    c->files = x->files;
+    c->coll = x->coll;
+  }
+  imged_close(e);
+out:
+  free(x->idx);
+  free(x->old);
+  free(x);
+  return rc;
+}
+
+/* ShadowMountPlus has let the image go: up to 15 s for its list to say so. */
+static int
+smp_wait_unmounted(const char *id) {
+  for(int i = 0; i < 60; i++) {
+    ps5tm_smp_forget();
+    ps5tm_smp_game_t g;
+    if(ps5tm_smp_find(id, &g) == 0 && !g.mounted) return 1;
+    usleep(250 * 1000);
+  }
+  return 0;
+}
+
+/* The job straight in the image file. 0 done; -1 not this way (dwhy says why): the caller takes the way through ShadowMountPlus, the image
+   is as it was; > 0 an errno with the reason in c->why, and nothing else is to be tried (the game lies in packs, or the image could not be put
+   back after a failed write). */
+static int
+direct_job(const ai_args_t *a, ai_ctx_t *c, const ps5tm_libdel_t *li, const ps5tm_smp_game_t *s0, const char *upper, char *dwhy, size_t dn) {
+  dwhy[0] = 0;
+  if(ps5tm_kraken_image_held(li->path)) { snprintf(dwhy, dn, "Kraken Mount hat das Abbild eingehängt."); return -1; }
+  const int was_mounted = s0->mounted;
+  const int was_held = ps5tm_smphold_is_held(a->id);
+  char err[300] = "";
+  if(was_mounted) {
+    phase("ShadowMountPlus gibt das Abbild zum Schreiben frei");
+    if(smp_mount(a->id, "/games/unmount", NULL, err, sizeof(err)) != 0 || !smp_wait_unmounted(a->id)) {
+      snprintf(dwhy, dn, "ShadowMountPlus hat das Abbild nicht freigegeben (%s).", err[0] ? err : "ohne Angabe");
+      ps5tm_smp_forget();
+      ps5tm_smp_game_t g;
+      if(ps5tm_smp_find(a->id, &g) == 0 && !g.mounted && smp_mount_tries(a->id, NULL, err, sizeof(err)) == 0 && !was_held) ps5tm_smphold_note(a->id, 0);
+      return -1;
+    }
+  }
+  int rc, untouched = 1;
+  if(a->emu) {
+    const int pg = !strcmp(a->lib, "playgo");
+    phase(!strcmp(a->op, "apply") ? (pg ? "Die PlayGo-Datei wird ins Abbild geschrieben" : "Die APR-EMU-Datei wird ins Abbild geschrieben")
+                                  : (pg ? "Die PlayGo-Datei im Abbild wird zurückgesetzt" : "Die APR-EMU-Datei im Abbild wird zurückgesetzt"));
+    rc = ps5tm_amprlib_run_image(a->lib, a->op, a->id, li->path, a->store, c->note, sizeof(c->note), c->why, sizeof(c->why), &untouched);
+  } else {
+    phase("Die Dateien des Abbilds werden gelesen");
+    rc = index_into_image(li->path, upper, c, &untouched);
+  }
+  /* ShadowMountPlus may have mounted it on its own meanwhile (its scanner): that view is of before. Let go, then as before the job. */
+  ps5tm_smp_forget();
+  ps5tm_smp_game_t g;
+  if(ps5tm_smp_find(a->id, &g) == 0 && g.mounted) {
+    if(smp_mount(a->id, "/games/unmount", NULL, err, sizeof(err)) == 0) (void)smp_wait_unmounted(a->id);
+    else PS5TM_WARN("ampr_unmount_failed", "Das Abbild von %s ließ sich nicht wieder freigeben: %s", a->id, err);
+  }
+  if(was_mounted) {
+    phase("ShadowMountPlus hängt das Abbild wieder ein");
+    if(smp_mount_tries(a->id, NULL, err, sizeof(err)) == 0) {
+      if(!was_held) ps5tm_smphold_note(a->id, 0);           /* the mount went through ps5tm_smp_call, which wrote it down as the app's */
+    } else {
+      PS5TM_WARN("ampr_remount_failed", "ShadowMountPlus hängt das Abbild von %s nicht wieder ein: %s", a->id, err);
+      char t[sizeof(c->note)];
+      snprintf(t, sizeof(t), "%s%sShadowMountPlus hat das Abbild danach nicht wieder eingehängt (%s).", c->note, c->note[0] ? " " : "", err[0] ? err : "ohne Angabe");
+      snprintf(c->note, sizeof(c->note), "%s", t);
+    }
+  }
+  ps5tm_smp_forget();
+  if(!rc) return 0;
+  if(!untouched || rc == EPERM || rc == ECANCELED) return rc;
+  snprintf(dwhy, dn, "%s", c->why[0] ? c->why : strerror(rc));
+  c->why[0] = 0;
+  c->note[0] = 0;
+  return -1;
+}
+
+/* One step of a job (the APR-EMU/PlayGo file, or the index) on one game: 0, or -1 with the reason in fail. */
+static int
+ai_run(const ai_args_t *a, ai_ctx_t *c, char *fail, size_t fail_len) {
   ai_ctx_t ctx;
   memset(&ctx, 0, sizeof(ctx));
   ctx.a = a;
-  if(ps5tm_library_delete_info(a->id, &li) != 0) { finish(AI_FAILED, "Das Spiel ist nicht mehr in der Liste."); goto out; }
+  char direct_why[400] = "";                 /* why the job did not go straight into the image (then the way through ShadowMountPlus) */
+  ps5tm_libdel_t li;
+  if(ps5tm_library_delete_info(a->id, &li) != 0) { snprintf(fail, fail_len, "Das Spiel ist nicht mehr in der Liste."); return -1; }
   int rc;
   char place[10] = "game", pwhy[200] = "";
-  if(a->emu && ps5tm_amprlib_place(a->lib, a->id, a->prefer, place, sizeof(place), pwhy, sizeof(pwhy)) != 0) { finish(AI_FAILED, "Das Spiel ist nicht mehr in der Liste."); goto out; }
+  if(a->emu && ps5tm_amprlib_place(a->lib, a->id, a->prefer, place, sizeof(place), pwhy, sizeof(pwhy)) != 0) { snprintf(fail, fail_len, "Das Spiel ist nicht mehr in der Liste."); return -1; }
   if(a->emu && !strcmp(place, "backport")) {
     /* a compressed .ffpfsc, an existing backport folder or the person's choice: nothing is mounted, the game stays untouched */
     rc = root_job(NULL, &ctx);
@@ -509,16 +858,54 @@ ai_thread(void *arg) {
     rc = root_job(li.path, &ctx);
   } else {
     ps5tm_smp_game_t s;
-    if(ps5tm_smp_find(a->id, &s) != 0) { finish(AI_FAILED, "ShadowMountPlus kennt das Spiel gerade nicht."); goto out; }
+    if(ps5tm_smp_find(a->id, &s) != 0) { snprintf(fail, fail_len, "ShadowMountPlus kennt das Spiel gerade nicht."); return -1; }
+    /* the index: into the backport folder from the start when the image cannot be written (.ffpfsc) or when that folder holds an index already
+       (it would hide one in the image); else into the image, and into the backport folder when the image turns out full or read-only */
+    char bp[AI_PATH] = "";
+    const int bp_existed = !a->emu ? bp_dir_of(li.path, a->id, bp, sizeof(bp)) : 0;
+    uint64_t bp_count = 0;
+    int to_bp = !a->emu && (!strcmp(li.format, "ffpfsc") || (bp_existed && bp_has_index(bp, &bp_count, NULL)));
+    /* the image and its backport folder lie on one drive: the job is a reader of it for an eject (drivegate.c) */
+    const int gate = ps5tm_drive_enter(li.path);
+    if(gate == 0) { snprintf(fail, fail_len, "Das Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal."); return -1; }
+    if((!strcmp(li.format, "ffpkg") || !strcmp(li.format, "ffpfs")) && !to_bp) {
+      const int dr = direct_job(a, &ctx, &li, &s, bp_existed ? bp : NULL, direct_why, sizeof(direct_why));
+      if(dr == 0) {
+        ps5tm_drive_leave(gate);
+        PS5TM_INFO("ampr_direct", "%s von %s direkt ins Abbild geschrieben.", a->emu ? (!strcmp(a->lib, "playgo") ? "PlayGo-Datei" : "APR-EMU-Datei") : "AMPR-Index", a->id);
+        *c = ctx;
+        return 0;
+      }
+      if(dr > 0) {
+        ps5tm_drive_leave(gate);
+        snprintf(fail, fail_len, "%s", ctx.why[0] ? ctx.why : strerror(dr));
+        return -1;
+      }
+      PS5TM_INFO("ampr_direct_fallback", "Direkt ins Abbild von %s geht nicht (%s): der Weg über ShadowMountPlus.", a->id, direct_why);
+      ps5tm_smp_forget();
+      if(ps5tm_smp_find(a->id, &s) != 0) { ps5tm_drive_leave(gate); snprintf(fail, fail_len, "ShadowMountPlus kennt das Spiel gerade nicht."); return -1; }
+    }
     int was_mounted = s.mounted;
     const int was_held = ps5tm_smphold_is_held(a->id);       /* the app held it already (button "Einhängen"): it stays held */
     char err[300] = "";
-    phase("ShadowMountPlus hängt das Abbild zum Schreiben ein");
-    if(smp_mount(a->id, "/games/mount", 1, err, sizeof(err)) != 0) {
+    phase(to_bp ? "ShadowMountPlus hängt das Abbild zum Lesen ein" : "ShadowMountPlus hängt das Abbild zum Schreiben ein");
+    int mounted = smp_mount_tries(a->id, to_bp ? "ro" : "rw", err, sizeof(err)) == 0;
+    int rw_refused = 0;
+    if(!mounted && !to_bp && !a->emu) {
+      /* not for writing: read-only, and the index goes to the backport folder (the image stays as it was) */
+      PS5TM_INFO("ampr_index_backport_fallback", "ShadowMountPlus hängt das Abbild von %s nicht zum Schreiben ein (%s): der AMPR-Index kommt in den Backport-Ordner %s.",
+                 a->id, err[0] ? err : "ohne Angabe", bp);
+      phase("ShadowMountPlus hängt das Abbild zum Lesen ein");
+      mounted = smp_mount_tries(a->id, "ro", err, sizeof(err)) == 0;
+      to_bp = rw_refused = 1;
+    }
+    if(!mounted) {
       char e[400];
-      snprintf(e, sizeof(e), "ShadowMountPlus hat das Abbild nicht zum Schreiben eingehängt (%s).", err[0] ? err : "ohne Angabe");
-      finish(AI_FAILED, e);
-      goto out;
+      snprintf(e, sizeof(e), to_bp ? "ShadowMountPlus hat das Abbild nicht eingehängt (%s)." : "ShadowMountPlus hat das Abbild nicht zum Schreiben eingehängt (%s).",
+               err[0] ? err : "ohne Angabe");
+      ps5tm_drive_leave(gate);
+      snprintf(fail, fail_len, "%s", e);
+      return -1;
     }
     /* where it is mounted: up to 15 s for the mount point */
     char where[256] = "";
@@ -539,17 +926,34 @@ ai_thread(void *arg) {
     if(!where[0]) snprintf(ctx.why, sizeof(ctx.why), "Das eingehängte Abbild war nicht zu finden.");
     else if(packed) {
       snprintf(ctx.why, sizeof(ctx.why), "%s", packed == 2 ? AI_WHY_IMG_ZSTD : AI_WHY_IMG_LZ4);
+    } else if(to_bp) {
+      rc = index_into_backport(where, &ctx, bp, bp_existed);
+      if(!rc) snprintf(ctx.note, sizeof(ctx.note), "%s",
+                       !strcmp(li.format, "ffpfsc") ? "Ein komprimiertes Abbild lässt sich nicht beschreiben, deshalb liegt der Index im Backport-Ordner. ShadowMountPlus legt ihn beim Spielstart über das Abbild."
+                       : rw_refused ? "ShadowMountPlus hat das Abbild nicht zum Schreiben eingehängt, deshalb liegt der Index im Backport-Ordner. Es legt ihn beim Spielstart über das Abbild."
+                                    : "Im Backport-Ordner lag schon ein Index; er ist erneuert. ShadowMountPlus legt ihn beim Spielstart über das Abbild.");
     } else {
+      if(!a->emu && bp_existed) snprintf(ctx.upper, sizeof(ctx.upper), "%s", bp);
       rc = root_job(where, &ctx);
-      if(rc == EROFS || rc == EACCES || rc == EPERM) {
-        if(a->emu) snprintf(ctx.why, sizeof(ctx.why), !strcmp(a->lib, "playgo") ? "ShadowMountPlus hat das Abbild nur zum Lesen eingehängt. Die PlayGo-Datei lässt sich so nicht ändern."
-                                                                                  : "ShadowMountPlus hat das Abbild nur zum Lesen eingehängt. Die APR-EMU-Datei lässt sich so nicht ändern.");
-        else snprintf(ctx.why, sizeof(ctx.why), "ShadowMountPlus hat das Abbild nur zum Lesen eingehängt. Der Index entsteht dann beim Konvertieren aus dem Ordner.");
+      ctx.upper[0] = 0;
+      const int ro = rc == EROFS || rc == EACCES || rc == EPERM;
+      if(!a->emu && (rc == ENOSPC || ro)) {
+        /* nothing was put in place (the index is written beside it and renamed at the end): it goes to the backport folder, the image stays as it was */
+        phase(rc == ENOSPC ? "Das Abbild ist voll: Der Index kommt in den Backport-Ordner" : "Das Abbild ist nur lesbar: Der Index kommt in den Backport-Ordner");
+        PS5TM_INFO("ampr_index_backport_fallback", "Das Abbild von %s %s: der AMPR-Index kommt in den Backport-Ordner %s.", a->id,
+                   rc == ENOSPC ? "hat keinen freien Platz" : "ist nur zum Lesen eingehängt", bp);
+        const int full = rc == ENOSPC;
+        rc = index_into_backport(where, &ctx, bp, bp_existed);
+        if(!rc) snprintf(ctx.note, sizeof(ctx.note), "%s", full ? "Das Abbild hat keinen freien Platz mehr, deshalb liegt der Index im Backport-Ordner. ShadowMountPlus legt ihn beim Spielstart über das Abbild."
+                                                                : "ShadowMountPlus hängt dieses Abbild nur zum Lesen ein, deshalb liegt der Index im Backport-Ordner. Es legt ihn beim Spielstart über das Abbild.");
+      } else if(ro && a->emu) {
+        snprintf(ctx.why, sizeof(ctx.why), !strcmp(a->lib, "playgo") ? "ShadowMountPlus hat das Abbild nur zum Lesen eingehängt. Die PlayGo-Datei lässt sich so nicht ändern."
+                                                                      : "ShadowMountPlus hat das Abbild nur zum Lesen eingehängt. Die APR-EMU-Datei lässt sich so nicht ändern.");
       }
     }
     if(!was_mounted) {
       phase("Das Abbild wird wieder freigegeben");
-      if(smp_mount(a->id, "/games/unmount", 0, err, sizeof(err)) != 0)
+      if(smp_mount(a->id, "/games/unmount", NULL, err, sizeof(err)) != 0)
         PS5TM_WARN("ampr_unmount_failed", "Das Abbild von %s ließ sich nicht wieder freigeben: %s", a->id, err);
     } else {
       /* It was mounted before the job and stays so: the mount above went through ps5tm_smp_call, which wrote it down as one the app
@@ -557,28 +961,104 @@ ai_thread(void *arg) {
       if(!was_held) ps5tm_smphold_note(a->id, 0);
     }
     ps5tm_smp_forget();
-    /* The image has no room left (images are made as big as their content): the file goes to the backport folder instead, next to the image,
-       which leaves the image alone. Not when the person chose "in the image" on purpose, and only when nothing was written (ENOSPC at the first step, or a file that did not fit). */
-    if(rc == ENOSPC && a->emu && !strcmp(a->op, "apply") && strcmp(a->prefer, "game")) {
+    /* The image has no room left (images are made as big as their content) or ShadowMountPlus mounts it read-only (a .ffpkg, console test
+       05.12.2026): the file goes to the backport folder instead, next to the image, which leaves the image alone. Not when the person chose
+       "in the image" on purpose, and only when nothing was written (ENOSPC at the first step, or a file that did not fit). EPERM stays out:
+       amprlib.c answers it for a game in packs, which the backport folder would refuse as well. */
+    const int emu_ro = rc == EROFS || rc == EACCES;
+    if((rc == ENOSPC || emu_ro) && a->emu && !strcmp(a->op, "apply") && strcmp(a->prefer, "game")) {
       char pl[10] = "", pw[240] = "";
       if(ps5tm_amprlib_place(a->lib, a->id, "backport", pl, sizeof(pl), pw, sizeof(pw)) == 0 && !strcmp(pl, "backport") && !pw[0]) {
-        phase("Das Abbild ist voll: Die Datei kommt in den Backport-Ordner");
-        PS5TM_INFO("ampr_emu_backport_fallback", "Das Abbild von %s hat keinen freien Platz: %s-Datei kommt in den Backport-Ordner.", a->id, !strcmp(a->lib, "playgo") ? "PlayGo" : "APR-EMU");
+        phase(emu_ro ? "Das Abbild ist nur lesbar: Die Datei kommt in den Backport-Ordner" : "Das Abbild ist voll: Die Datei kommt in den Backport-Ordner");
+        PS5TM_INFO("ampr_emu_backport_fallback", "Das Abbild von %s %s: %s-Datei kommt in den Backport-Ordner.", a->id,
+                   emu_ro ? "ist nur zum Lesen eingehängt" : "hat keinen freien Platz", !strcmp(a->lib, "playgo") ? "PlayGo" : "APR-EMU");
         ctx.why[0] = 0;
         ctx.note[0] = 0;
         rc = root_job(NULL, &ctx);
         if(rc == 0) {
-          char t[400];
-          snprintf(t, sizeof(t), "Das Abbild hat keinen freien Platz mehr, deshalb liegt die Datei im Backport-Ordner. %s", ctx.note);
+          char t[sizeof(ctx.note)];
+          /* amprlib.c's note says already that the file lies in the backport folder */
+          snprintf(t, sizeof(t), "%s %s", emu_ro ? "ShadowMountPlus hängt dieses Abbild nur zum Lesen ein." : "Das Abbild hat keinen freien Platz mehr.",
+                   ctx.note[0] ? ctx.note : "Die Datei liegt im Backport-Ordner.");
           snprintf(ctx.note, sizeof(ctx.note), "%s", t);
         }
       }
     }
+    ps5tm_drive_leave(gate);
   }
-  if(rc) { finish(AI_FAILED, ctx.why[0] ? ctx.why : (a->emu ? (!strcmp(a->lib, "playgo") ? "Die PlayGo-Datei ließ sich nicht ändern." : "Die APR-EMU-Datei ließ sich nicht ändern.") : "Das Verzeichnis ließ sich nicht bauen.")); goto out; }
+  if(rc) {
+    snprintf(fail, fail_len, "%s", ctx.why[0] ? ctx.why : (a->emu ? (!strcmp(a->lib, "playgo") ? "Die PlayGo-Datei ließ sich nicht ändern." : "Die APR-EMU-Datei ließ sich nicht ändern.") : "Das Verzeichnis ließ sich nicht bauen."));
+    return -1;
+  }
+  if(direct_why[0]) {
+    char t[sizeof(ctx.note)];
+    snprintf(t, sizeof(t), "Direkt ins Abbild ging es nicht (%s).%s%s", direct_why, ctx.note[0] ? " " : "", ctx.note);
+    snprintf(ctx.note, sizeof(ctx.note), "%s", t);
+  }
+  *c = ctx;
+  return 0;
+}
+
+/* After an APR-EMU file went in, the index of the game is built again in the same job (05.12.2026, wish of the user: one step instead of
+   two). Always anew: the new file has another size than the one an old index names. A game in packs keeps its index (it belongs to the
+   packs), and an index that cannot be built leaves the file in place; the note says so. */
+static void
+index_after_emu(const ai_args_t *a, ai_ctx_t *ctx) {
+  int http = 200;
+  cJSON *info = ps5tm_ampr_info(a->id, &http);
+  char why[300] = "";
+  int can = 0;
+  if(info) {
+    can = cJSON_IsTrue(cJSON_GetObjectItem(info, "can_build"));
+    const cJSON *w = cJSON_GetObjectItem(info, "why");
+    if(cJSON_IsString(w)) snprintf(why, sizeof(why), "%s", w->valuestring);
+    cJSON_Delete(info);
+  }
+  char add[500];
+  ai_ctx_t ic;
+  memset(&ic, 0, sizeof(ic));
+  if(!can) {
+    snprintf(ctx->idx_why, sizeof(ctx->idx_why), "%s", why[0] ? why : "Für dieses Spiel geht das nicht.");
+    ctx->idx_after = 2;
+    snprintf(add, sizeof(add), "Der AMPR-Index wurde nicht neu gebaut: %s", ctx->idx_why);
+  } else {
+    ai_args_t ia;
+    memset(&ia, 0, sizeof(ia));
+    snprintf(ia.id, sizeof(ia.id), "%s", a->id);
+    phase("Der AMPR-Index wird neu gebaut");
+    char fail[400] = "";
+    if(ai_run(&ia, &ic, fail, sizeof(fail)) == 0) {
+      snprintf(add, sizeof(add), "Der AMPR-Index ist neu gebaut (%u Dateien).%s%s", ic.files, ic.note[0] ? " " : "", ic.note);
+      PS5TM_INFO("ampr_index_built", "AMPR-Index für %s nach dem Einbau gebaut: %u Dateien.", a->id, ic.files);
+      ctx->files = ic.files;
+      ctx->coll = ic.coll;
+      ctx->idx_after = 1;
+    } else {
+      snprintf(ctx->idx_why, sizeof(ctx->idx_why), "%s", fail);
+      ctx->idx_after = 2;
+      snprintf(add, sizeof(add), "Der AMPR-Index ließ sich nicht neu bauen: %s", fail);
+      PS5TM_WARN("ampr_index_failed", "AMPR-Index von %s nach dem Einbau nicht gebaut: %s", a->id, fail);
+    }
+  }
+  char t[sizeof(ctx->note)];
+  snprintf(t, sizeof(t), "%s%s%s", ctx->note, ctx->note[0] ? " " : "", add);
+  snprintf(ctx->note, sizeof(ctx->note), "%s", t);
+}
+
+static void *
+ai_thread(void *arg) {
+  ai_args_t *a = arg;
+  ps5tm_powerguard_hold();
+  ai_ctx_t ctx;
+  memset(&ctx, 0, sizeof(ctx));
+  char fail[400] = "";
+  if(ai_run(a, &ctx, fail, sizeof(fail)) != 0) { finish(AI_FAILED, fail); goto out; }
+  if(a->emu && !strcmp(a->op, "apply") && !strcmp(a->lib, "ampr") && !__atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE)) index_after_emu(a, &ctx);
   pthread_mutex_lock(&g_lock);
   g_job.files = ctx.files;
   g_job.collisions = ctx.coll;
+  g_job.idx_after = ctx.idx_after;
+  snprintf(g_job.idx_why, sizeof(g_job.idx_why), "%s", ctx.idx_why);
   snprintf(g_job.note, sizeof(g_job.note), "%s", ctx.note);
   if(a->emu && !strcmp(a->op, "apply") && !strcmp(a->lib, "ampr"))
     g_job.warn_level = ps5tm_amprlib_ng_warning(a->store, g_job.warn, sizeof(g_job.warn));
@@ -750,8 +1230,20 @@ ps5tm_ampr_info(const char *id, int *http) {
     }
   } else if(is_image_format(li.format) || !strcmp(li.format, "ffpfsc")) {
     int packs = 0;
-    if(ai_img_header(li.path, &count, &packs) == 0) have = 1;
-    if(!strcmp(li.format, "ffpfsc")) why = "Ein komprimiertes Abbild (ffpfsc) lässt sich nicht beschreiben. Der Index entsteht beim Konvertieren aus dem Ordner.";
+    /* the index the game sees: the one in the backport folder when it has one (ShadowMountPlus lays that folder over the image), else the image's */
+    char bp[AI_PATH] = "";
+    uint64_t img_count = 0;
+    const int gate = ps5tm_drive_enter(li.path);          /* -1 not a removable drive, 0 being ejected: nothing is read then */
+    const int bp_there = gate != 0 && bp_dir_of(li.path, id, bp, sizeof(bp));
+    const int in_bp = bp_there && bp_has_index(bp, &count, &mtime);
+    const int in_img = gate != 0 && ai_img_header(li.path, &img_count, &packs) == 0;
+    ps5tm_drive_leave(gate);
+    if(in_bp) have = 1;
+    else if(in_img) { have = 1; count = img_count; }
+    const int compressed = !strcmp(li.format, "ffpfsc");
+    cJSON_AddStringToObject(o, "index_place", in_bp || compressed ? "backport" : "image");
+    if(bp[0] && (bp_there || compressed)) cJSON_AddStringToObject(o, "backport_dir", bp);
+    if(gate == 0) why = "Das Laufwerk wird gerade ausgeworfen.";
     /* packs in the image (console test 01.12.2026: the plan said "can be built", and the job refused after mounting the image for writing) */
     else if(packs) why = packs == 2 ? AI_WHY_IMG_ZSTD : AI_WHY_IMG_LZ4;
     else if(!li.smp) why = "Nur für Abbilder, die ShadowMountPlus verwaltet.";
@@ -890,6 +1382,10 @@ ps5tm_ampr_status(void) {
   if(g_job.error[0]) cJSON_AddStringToObject(o, "error", g_job.error);
   cJSON_AddNumberToObject(o, "files", g_job.files);
   cJSON_AddNumberToObject(o, "collisions", g_job.collisions);
+  if(g_job.idx_after) {
+    cJSON_AddStringToObject(o, "index_after", g_job.idx_after == 1 ? "built" : "skipped");
+    if(g_job.idx_why[0]) cJSON_AddStringToObject(o, "index_why", g_job.idx_why);
+  }
   uint64_t end = g_job.state == AI_RUNNING ? ps5tm_mono_ms() : g_job.finished_ms;
   if(g_job.started_ms) cJSON_AddNumberToObject(o, "elapsed_s", (double)((end - g_job.started_ms) / 1000));
   pthread_mutex_unlock(&g_lock);

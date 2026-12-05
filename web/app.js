@@ -10027,7 +10027,7 @@
     return `<div class="apr-row"><div><b>${pg ? "PlayGo im Spiel" : "APR-EMU im Spiel"}</b>
         <small>${pg
           ? `Welche PlayGo-Datei (<code>fakelib/libScePlayGo.sprx</code>) dieses Spiel lädt: den PlayGo-Stub einbauen, das Original zurückholen oder die Datei entfernen. Hilft bei Spielen, die PlayGo-Inhalte als fehlend behandeln.`
-          : `Welche APR-EMU-Datei (<code>fakelib/libSceAmpr.sprx</code>) dieses Spiel lädt: eine Version wählen und einbauen, das Original zurückholen oder die Datei entfernen.`}</small>${chip}
+          : `Welche APR-EMU-Datei (<code>fakelib/libSceAmpr.sprx</code>) dieses Spiel lädt: eine Version wählen und einbauen, das Original zurückholen oder die Datei entfernen. Nach dem Einbau baut die App den AMPR-Index des Spiels gleich neu.`}</small>${chip}
         ${notes.map((n) => `<small>${n}</small>`).join("")}${working}${result}${!em.can_change && em.why ? `<small class="cp-why">${esc(em.why)}</small>` : ""}</div>
         <button type="button" class="btn" data-apr-emu data-lib="${lib}" ${why ? "disabled" : ""} ${why ? `title="${esc(why)}"` : ""}>${emuJob && j.active ? "Läuft …" : "Version wählen …"}</button></div>`;
   };
@@ -10091,7 +10091,7 @@
       ? `<span class="apr-state ok">vorhanden · ${num(i.files)} Dateien${i.mtime ? ` · ${esc(new Date(i.mtime * 1000).toLocaleDateString(LOCALE))}` : ""}</span>`
       : `<span class="apr-state no">noch keiner</span>`;
     const lastAmpr = j && !j.active && j.id === apr.id && j.state !== "idle" && j.kind !== "emu"
-      ? (j.state === "done" ? `<p class="cp-ok">✓ Gebaut: ${num(j.files)} Dateien${j.collisions ? ` (${num(j.collisions)} Namen, die sich nur in Groß-/Kleinschreibung unterscheiden, einmal genommen)` : ""}.</p>`
+      ? (j.state === "done" ? `<p class="cp-ok">✓ Gebaut: ${num(j.files)} Dateien${j.collisions ? ` (${num(j.collisions)} Namen, die sich nur in Groß-/Kleinschreibung unterscheiden, einmal genommen)` : ""}.</p>${j.note ? `<small>${esc(j.note)}</small>` : ""}`
                             : `<p class="cp-err">✗ ${esc(j.error || "Fehlgeschlagen.")}</p>`) : "";
     const ampr = `<div class="apr-row"><div><b>AMPR-Index</b>
         <small>Die Liste aller Dateien des Spiels, die APR-EMU zum Finden braucht (<code>ampr_emu.index</code>).
@@ -10100,7 +10100,10 @@
         <button type="button" class="btn${i.can_build ? " primary" : ""}" data-apr-build ${i.can_build && !anyRunning ? "" : "disabled"}
           ${i.why ? `title="${esc(i.why)}"` : ""}>${idxRunning ? "Wird gebaut …" : i.has_index ? "Neu bauen" : "Bauen"}</button></div>
       ${i.why ? `<p class="muted apr-note">${esc(i.why)}</p>` : `<p class="muted apr-note">Ein alter Index bleibt als
-        <code>ampr_emu.index.bak</code> liegen. ${i.format === "folder" ? "" : "Das Abbild wird dafür von ShadowMountPlus kurz zum Schreiben eingehängt und danach wieder freigegeben."}</p>`}`;
+        <code>ampr_emu.index.bak</code> liegen. ${i.format === "folder" ? ""
+          : i.index_place === "backport"
+            ? `Der Index kommt in den Backport-Ordner <code>${esc(i.backport_dir || "")}</code>; ShadowMountPlus legt ihn beim Spielstart über das Abbild. Das Abbild wird dafür nur zum Lesen eingehängt.`
+            : "Das Abbild wird dafür von ShadowMountPlus kurz zum Schreiben eingehängt und danach wieder freigegeben. Ist es voll oder nur lesbar, kommt der Index in den Backport-Ordner daneben."}</p>`}`;
 
     /* APR-EMU und PlayGo im Spiel: welche libSceAmpr.sprx und libScePlayGo.sprx das Spiel lädt */
     const emuRow = aprLibRow("ampr", apr.emu, j, anyRunning) + aprLibRow("playgo", apr.pgo, j, anyRunning);

@@ -92,6 +92,7 @@ file_open(const char *path, char *err, size_t err_len) {
 typedef struct {
   bs_t      b;
   bs_t     *under;
+  int       borrowed;            /* under belongs to someone else (a PFSC file inside a PFS with the game in it): not closed here */
   uint64_t  base, blocks, lbs;
   uint64_t  tb_first, tb_n;      /* the window of the offset table that is in tb */
   uint8_t  *tb, *comp, *raw;
@@ -153,23 +154,34 @@ pfsc_rd(bs_t *s, uint64_t off, void *buf, size_t n) {
 static void
 pfsc_cl(bs_t *s) {
   pfsc_bs_t *p = (pfsc_bs_t *)s;
-  if(p->under) p->under->cl(p->under);
+  if(p->under && !p->borrowed) p->under->cl(p->under);
   if(p->d) libdeflate_free_decompressor(p->d);
   free(p->tb); free(p->comp); free(p->raw);
   free(p);
 }
 
+static bs_t *pfsc_at(bs_t *under, uint64_t base, int borrowed);
+
 /* Takes over under. NULL (under is closed) when it is not a PFS container of this layout. */
 static bs_t *
 pfsc_open(bs_t *under) {
   uint8_t h[4 * PFS_INODE];                 /* header (0x40) and the first four inodes; not a whole block: this runs on small thread stacks */
-  pfsc_bs_t *p = NULL;
   if(under->rd(under, 0, h, 0x40) != 0 || rd64(h) != 2 || rd64(h + 8) != 20130315 || rd32(h + 0x20) != PFS_BS) goto bad;
   if(under->rd(under, PFS_BS, h, 4 * PFS_INODE) != 0) goto bad;
   const uint8_t *fi = h + 3 * PFS_INODE;
   uint64_t first_block = rd32(fi + 0x64);
   if(!(rd32(fi + 0x04) & 0x1) || first_block == 0 || first_block > (under->size / PFS_BS)) goto bad;     /* compressed flag */
-  uint64_t base = first_block * PFS_BS;
+  return pfsc_at(under, first_block * PFS_BS, 0);
+bad:
+  under->cl(under);
+  return NULL;
+}
+
+/* The unpacked view of the PFSC stream that starts at base. borrowed: under stays open when the view closes (and when this fails);
+   otherwise the view takes it over and closes it on failure. */
+static bs_t *
+pfsc_at(bs_t *under, uint64_t base, int borrowed) {
+  pfsc_bs_t *p = NULL;
   uint8_t ph[0x30];
   if(under->rd(under, base, ph, sizeof(ph)) != 0 || rd32(ph) != 0x43534650 || rd32(ph + 8) != 6) goto bad;
   uint64_t lbs = rd32(ph + 0x0C), raw_size = rd64(ph + 0x28), tbl_off = rd64(ph + 0x18);
@@ -179,6 +191,7 @@ pfsc_open(bs_t *under) {
   p = calloc(1, sizeof(*p));
   if(!p) goto bad;
   p->under = under;
+  p->borrowed = borrowed;
   p->base = base; p->blocks = blocks; p->lbs = lbs;
   p->tb = malloc((size_t)PFSC_TB_BATCH * 8);
   p->comp = malloc((size_t)lbs);
@@ -192,7 +205,7 @@ pfsc_open(bs_t *under) {
   return &p->b;
 bad:
   if(p) { p->under = NULL; pfsc_cl(&p->b); }
-  under->cl(under);
+  if(!borrowed) under->cl(under);
   return NULL;
 }
 
@@ -632,7 +645,7 @@ typedef struct {
   uint64_t fpg;
 } ufs_t;
 
-typedef struct { uint16_t mode; uint64_t size; int64_t direct[12], indirect[3]; } ufs_ino_t;
+typedef struct { uint16_t mode; uint64_t size; int64_t direct[12], indirect[3]; int64_t mtime; } ufs_ino_t;
 
 static int
 ufs_inode(ufs_t *u, uint32_t ino, ufs_ino_t *out) {
@@ -644,6 +657,7 @@ ufs_inode(ufs_t *u, uint32_t ino, ufs_ino_t *out) {
   if(u->f.b->rd(u->f.b, pos, b, sizeof(b)) != 0) return -1;
   out->mode = rd16(b);
   out->size = rd64(b + 0x10);
+  out->mtime = (int64_t)rd64(b + 0x28);
   for(int i = 0; i < 12; i++) out->direct[i] = (int64_t)rd64(b + 0x70 + i * 8);
   for(int i = 0; i < 3; i++) out->indirect[i] = (int64_t)rd64(b + 0xD0 + i * 8);
   return 0;
@@ -800,6 +814,7 @@ ufs_kids_cb(const char *name, uint32_t ino, int is_dir, void *ctx) {
     ufs_ino_t in;
     if(ufs_inode(k->u, ino, &in) != 0 || (in.mode & 0xF000) != 0x8000) return 0;       /* a link or a device: not a file of the game */
     e.size = in.size;
+    e.mtime = in.mtime;
   }
   return k->cb(name, &e, k->ctx);
 }
@@ -863,6 +878,270 @@ ufs_open(bs_t *b) {
 }
 
 
+/* ---- PFS with the game in it (.ffpfs as ShadowMountPlus reads it and MkPFS "pack folder --raw" makes it, 05.12.2026: the app
+   knew only the container layout above, so a real .ffpfs "could not be read" and no APR-EMU file went into it). Layout as MkPFS
+   1.1.0 reads it (pfs.py, GPL-3.0, like this project): block 0 the header (block size at 0x20, inode count at 0x30, blocks of the
+   inode table at 0x40, mode at 0x1C), the inode table from block 1 (0xA8 bytes each), inode 0 the super-root whose entry "uroot"
+   is the game's root folder. A folder is a run of entries (inode, type 2 file / 3 folder / 4 "." / 5 "..", name length, entry
+   length, name), ended by a zero one. The bytes of a file lie in one piece from its first block (db[0], inode 0x64); a file with
+   flag 0x1 holds a PFSC stream there (pfsc_at). Signed, encrypted and 64-bit-inode images are not read. */
+
+#define PFSN_MODE_UNREAD 0x7u          /* signed (0x1), 64-bit inodes (0x2), encrypted (0x4) */
+
+typedef struct {
+  fsx_t    f;
+  uint32_t bs;
+  uint64_t ninodes, iblocks;
+  uint32_t uroot;
+} pfsn_t;
+
+typedef struct { uint16_t mode; uint32_t flags; uint64_t size, csize, blocks, db0; int64_t mtime; } pfsn_ino_t;
+
+static int
+pfsn_inode(pfsn_t *p, uint64_t ino, pfsn_ino_t *o) {
+  if(ino >= p->ninodes) return -1;
+  const uint64_t per = p->bs / PFS_INODE;
+  const uint64_t pos = (1 + ino / per) * p->bs + (ino % per) * PFS_INODE;
+  uint8_t b[PFS_INODE];
+  if(p->f.b->rd(p->f.b, pos, b, sizeof(b)) != 0) return -1;
+  o->mode = rd16(b);
+  o->flags = rd32(b + 0x04);
+  o->size = rd64(b + 0x08);
+  o->csize = rd64(b + 0x10);
+  o->mtime = (int64_t)rd64(b + 0x20);                 /* the second of the four times at 0x18 (MkPFS writes the same into all four) */
+  o->blocks = rd32(b + 0x60);
+  o->db0 = rd32(b + 0x64);
+  return 0;
+}
+
+/* The bytes the file holds for the game (a PFSC stream counts its unpacked bytes: MkPFS writes them to size_compressed, other
+   tools to size, so the larger of the two). */
+static uint64_t
+pfsn_len(const pfsn_ino_t *in) {
+  return (in->flags & 0x1) ? (in->size > in->csize ? in->size : in->csize) : in->size;
+}
+
+/* Where the file's stored bytes are, checked against the image. 0, or -1 when they do not fit. */
+static int
+pfsn_span(const pfsn_t *p, const pfsn_ino_t *in, uint64_t *base, uint64_t *len) {
+  const uint64_t img = p->f.b->size;
+  /* stored: the plain bytes, or the PFSC stream (its own table says how long; its blocks are checked as they are read) */
+  const uint64_t stored = (in->flags & 0x1) ? (in->size < in->csize ? in->size : in->csize) : in->size;
+  *base = in->db0 * p->bs;
+  *len = stored;
+  if(stored == 0) return 0;
+  if(in->db0 == 0 || *base > img || stored > img - *base) return -1;
+  return 0;
+}
+
+static int
+pfsn_read(pfsn_t *p, const pfsn_ino_t *in, uint64_t off, void *buf, size_t n) {
+  uint64_t base, len;
+  if(pfsn_span(p, in, &base, &len) != 0) return -1;
+  if(!(in->flags & 0x1)) return off > len || n > len - off ? -1 : p->f.b->rd(p->f.b, base + off, buf, n);
+  bs_t *v = pfsc_at(p->f.b, base, 1);
+  if(!v) return -1;
+  const int rc = v->rd(v, off, buf, n);
+  v->cl(v);
+  return rc;
+}
+
+static int
+pfsn_each(pfsn_t *p, const pfsn_ino_t *dir, int (*cb)(const char *, uint32_t, int, void *), void *ctx) {
+  if((dir->mode & 0x4000) == 0 || (dir->flags & 0x1)) return -1;
+  uint64_t base, len;
+  if(pfsn_span(p, dir, &base, &len) != 0) return -1;
+  if(len > (uint64_t)dir->blocks * p->bs && dir->blocks) len = (uint64_t)dir->blocks * p->bs;
+  if(len == 0 || len > MAX_DIR_BYTES) return -1;
+  uint8_t *buf = malloc((size_t)len);
+  if(!buf || p->f.b->rd(p->f.b, base, buf, (size_t)len) != 0) { free(buf); return -1; }
+  size_t pos = 0;
+  while(pos + 16 <= len) {
+    const uint32_t ino = rd32(buf + pos), type = rd32(buf + pos + 4), nlen = rd32(buf + pos + 8), elen = rd32(buf + pos + 12);
+    if(!ino && !type && !nlen && !elen) break;
+    if(elen < 17 || elen % 8 || nlen > elen - 16 || pos + elen > len) break;
+    if((type == 2 || type == 3) && nlen && nlen < 256) {
+      char name[256];
+      memcpy(name, buf + pos + 16, nlen);
+      name[nlen] = 0;
+      if(strcmp(name, ".") && strcmp(name, "..") && cb(name, ino, type == 3, ctx)) { free(buf); return 0; }
+    }
+    pos += elen;
+  }
+  free(buf);
+  return 0;
+}
+
+typedef struct { const char *want; uint32_t ino; int is_dir, hit; } pfsn_find_t;
+
+static int
+pfsn_find_cb(const char *name, uint32_t ino, int is_dir, void *ctx) {
+  pfsn_find_t *f = ctx;
+  if(strcasecmp(name, f->want) != 0) return 0;
+  f->ino = ino; f->is_dir = is_dir; f->hit = 1;
+  return 1;
+}
+
+static int
+pfsn_lookup(pfsn_t *p, const char *path, pfsn_ino_t *out) {
+  char parts[MAX_PATH_PARTS][256];
+  int n = split_path(path, parts, MAX_PATH_PARTS);
+  if(n < 0) return -1;
+  pfsn_ino_t cur;
+  if(pfsn_inode(p, p->uroot, &cur) != 0) return -1;
+  for(int i = 0; i < n; i++) {
+    pfsn_find_t f = { parts[i], 0, 0, 0 };
+    if(pfsn_each(p, &cur, pfsn_find_cb, &f) != 0 || !f.hit || pfsn_inode(p, f.ino, &cur) != 0) return -1;
+  }
+  *out = cur;
+  return 0;
+}
+
+static long
+pfsn_read_ino(pfsn_t *p, const pfsn_ino_t *in, uint64_t off, void *buf, size_t n) {
+  if((in->mode & 0x8000) == 0) return -1;
+  const uint64_t size = pfsn_len(in);
+  if(off >= size) return 0;
+  if(n > size - off) n = (size_t)(size - off);
+  if(n == 0) return 0;
+  return pfsn_read(p, in, off, buf, n) == 0 ? (long)n : -1;
+}
+
+static long
+pfsn_pread(fsx_t *f, const char *path, uint64_t off, void *buf, size_t n) {
+  pfsn_t *p = (pfsn_t *)f;
+  pfsn_ino_t in;
+  if(pfsn_lookup(p, path, &in) != 0) return -1;
+  return pfsn_read_ino(p, &in, off, buf, n);
+}
+
+typedef struct { int (*cb)(const char *, int, void *); void *ctx; } pfsn_list_t;
+
+static int
+pfsn_list_cb(const char *name, uint32_t ino, int is_dir, void *ctx) {
+  (void)ino;
+  pfsn_list_t *l = ctx;
+  return l->cb ? l->cb(name, is_dir, l->ctx) : 0;
+}
+
+static int
+pfsn_list(fsx_t *f, const char *path, int (*cb)(const char *, int, void *), void *ctx) {
+  pfsn_t *p = (pfsn_t *)f;
+  pfsn_ino_t in;
+  if(pfsn_lookup(p, path, &in) != 0) return -1;
+  pfsn_list_t l = { cb, ctx };
+  return pfsn_each(p, &in, pfsn_list_cb, &l);
+}
+
+static void
+pfsn_cl(fsx_t *f) {
+  f->b->cl(f->b);
+  free(f);
+}
+
+/* the whole-tree side: h1 is the inode number */
+static int
+pfsn_root(fsx_t *f, imgr_entry_t *e) {
+  memset(e, 0, sizeof(*e));
+  e->is_dir = 1;
+  e->h1 = ((pfsn_t *)f)->uroot;
+  return 0;
+}
+
+typedef struct { pfsn_t *p; int (*cb)(const char *, const imgr_entry_t *, void *); void *ctx; } pfsn_kids_t;
+
+static int
+pfsn_kids_cb(const char *name, uint32_t ino, int is_dir, void *ctx) {
+  pfsn_kids_t *k = ctx;
+  imgr_entry_t e;
+  memset(&e, 0, sizeof(e));
+  e.h1 = ino;
+  e.is_dir = is_dir;
+  if(!is_dir) {
+    pfsn_ino_t in;
+    if(pfsn_inode(k->p, ino, &in) != 0 || (in.mode & 0x8000) == 0) return 0;
+    e.size = pfsn_len(&in);
+    e.mtime = in.mtime;
+  }
+  return k->cb(name, &e, k->ctx);
+}
+
+static int
+pfsn_children(fsx_t *f, const imgr_entry_t *dir, int (*cb)(const char *, const imgr_entry_t *, void *), void *ctx) {
+  pfsn_t *p = (pfsn_t *)f;
+  pfsn_ino_t in;
+  if(pfsn_inode(p, dir->h1, &in) != 0) return -1;
+  pfsn_kids_t k = { p, cb, ctx };
+  return pfsn_each(p, &in, pfsn_kids_cb, &k);
+}
+
+static long
+pfsn_read_entry(fsx_t *f, const imgr_entry_t *e, uint64_t off, void *buf, size_t n) {
+  pfsn_t *p = (pfsn_t *)f;
+  pfsn_ino_t in;
+  if(e->is_dir || pfsn_inode(p, e->h1, &in) != 0) return -1;
+  return pfsn_read_ino(p, &in, off, buf, n);
+}
+
+static int
+pfsn_chain_ok(fsx_t *f, const imgr_entry_t *e, uint64_t *bad_off) {
+  pfsn_t *p = (pfsn_t *)f;
+  pfsn_ino_t in;
+  uint64_t base, len;
+  *bad_off = 0;
+  if(pfsn_inode(p, e->h1, &in) != 0 || pfsn_span(p, &in, &base, &len) != 0) return -1;
+  if(in.flags & 0x1) {
+    /* the PFSC stream: its header and table must be there, and it must unpack to at least the file's size */
+    bs_t *v = pfsc_at(p->f.b, base, 1);
+    if(!v) return -1;
+    const int short_ = v->size < pfsn_len(&in);
+    v->cl(v);
+    if(short_) { *bad_off = pfsn_len(&in); return -1; }
+  }
+  return 0;
+}
+
+typedef struct { uint32_t ino; int hit; } pfsn_uroot_t;
+
+static int
+pfsn_uroot_cb(const char *name, uint32_t ino, int is_dir, void *ctx) {
+  pfsn_uroot_t *u = ctx;
+  if(!is_dir || strcmp(name, "uroot")) return 0;
+  u->ino = ino;
+  u->hit = 1;
+  return 1;
+}
+
+/* Takes over b only when it returns a file system. */
+static fsx_t *
+pfsn_open(bs_t *b) {
+  uint8_t h[0x48];
+  if(b->rd(b, 0, h, sizeof(h)) != 0 || (rd64(h) != 1 && rd64(h) != 2) || rd64(h + 8) != 20130315) return NULL;
+  const uint32_t mode = rd16(h + 0x1C), bs = rd32(h + 0x20);
+  const uint64_t ninodes = rd64(h + 0x30), iblocks = rd64(h + 0x40);
+  if(mode & PFSN_MODE_UNREAD) return NULL;
+  if(bs < 4096 || bs > (1u << 20) || ninodes == 0 || iblocks == 0 || iblocks > b->size / bs ||
+     ninodes > iblocks * (bs / PFS_INODE) || (1 + iblocks) * (uint64_t)bs > b->size) return NULL;
+  pfsn_t *p = calloc(1, sizeof(*p));
+  if(!p) return NULL;
+  p->bs = bs; p->ninodes = ninodes; p->iblocks = iblocks;
+  p->f.kind = "ffpfs";
+  p->f.pread = pfsn_pread;
+  p->f.list = pfsn_list;
+  p->f.cl = pfsn_cl;
+  p->f.root = pfsn_root;
+  p->f.children = pfsn_children;
+  p->f.read_entry = pfsn_read_entry;
+  p->f.chain_ok = pfsn_chain_ok;
+  p->f.b = b;
+  pfsn_ino_t sr;
+  pfsn_uroot_t u = { 0, 0 };
+  if(pfsn_inode(p, 0, &sr) != 0 || pfsn_each(p, &sr, pfsn_uroot_cb, &u) != 0 || !u.hit || u.ino >= ninodes) { free(p); return NULL; }
+  p->uroot = u.ino;
+  return &p->f;
+}
+
+
 /* ------------------------------------------------------------------ the public side */
 
 imgr_t *
@@ -886,6 +1165,16 @@ imgr_open(const char *image_path, char *err, size_t err_len) {
       if(!fs) fs = ufs_open(inner);
       if(!fs) inner->cl(inner);
       name = compressed ? "ffpfsc" : "ffpfs";
+    }
+    if(!fs) {
+      /* not a container of one exFAT/UFS image: a PFS with the game itself in it (the container is tried first, its one file
+         would otherwise be taken for the game) */
+      bs_t *again = file_open(image_path, err, err_len);
+      if(again) {
+        fs = pfsn_open(again);
+        if(fs) name = "ffpfs";
+        else again->cl(again);
+      }
     }
   } else {
     fs = exf_open(b);
