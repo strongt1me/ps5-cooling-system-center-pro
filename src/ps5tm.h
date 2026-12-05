@@ -1622,6 +1622,12 @@ typedef struct {
   int64_t          last;                 /* end of the newest session, for the order                         */
 } ps5tm_cs_game_t;
 
+/* The two thresholds (PS5TM_CS_OVER_PCT, PS5TM_CS_JUMPS_H) were tried on 05.12.2026. The sessions two consoles had measured
+   said nothing: 34 of them, and in every one 0 s above the target and 0 jumps (the games stay 8 to 15 K under targets of
+   85 and 91, the fan at its minimum speed). So on simulated ones: tools/cooling_thresholds_sim.py, 192 games in each
+   profile. No value from 10 to 30 does clearly better there than 20: a lower one adds a few suggestions that help, a higher
+   one drops some, and the suggestions of "cool" that do not help (a target the fan cannot reach) are the same at every
+   threshold. Both stay. */
 #define PS5TM_CS_MIN_SESSIONS  3
 #define PS5TM_CS_MIN_AFTER     2
 #define PS5TM_CS_MIN_PLAY_S    600

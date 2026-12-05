@@ -4,7 +4,9 @@
 #   tools/deploy.sh <IP|94|52> [--elf <file>] [--tiles <dir>] [--nur-elf | --nur-kacheln] [--dry-run]
 #
 # Order (the two kinds of transfer are separate steps, as the virus scanner wants them):
-#   1. ELF to port 9021 (tools/lib/send_elf.ps1, own process), wait ~12 s, poll http://<IP>:8086/api/v1/system for app_version;
+#   1. ELF to port 9021 (tools/lib/send_elf.ps1, own process), wait ~12 s, then poll http://<IP>:8086/api/v1/status until another
+#      process answers than before the send (the old app goes on answering until the new one has taken over, up to ~25 s seen), and
+#      read app_version from /api/v1/system;
 #      before it: not while the app works on a job, and not while a title starts at the console (kernel log, waits up to 90 s)
 #   2. tiles by curl over FTP (port 2121) to /data/homebrew/<tile>/, eboot.bin last
 #   3. size of every eboot.bin locally and on the console (Content-Length of the FTP file)
@@ -19,6 +21,7 @@ FTP_PORT=2121
 API_PORT=8086
 WAIT_AFTER_ELF=12      # seconds to wait after sending the ELF
 WAIT_API_MAX=90        # seconds to wait for the API in total after that
+WAIT_PID_MAX=60        # seconds of those in which the app from before the send may still answer, before that counts as "not started"
 
 usage() {
   cat <<'USAGE'
@@ -212,6 +215,7 @@ if [ "$DO_ELF" = 1 ]; then
     size="?"; [ -f "$ELF" ] && size="$(file_size "$ELF")"
     dry "würde $ELF ($size Bytes) an $IP:$LOADER_PORT senden (tools/lib/send_elf.ps1)"
     dry "würde $WAIT_AFTER_ELF s warten und dann bis zu $WAIT_API_MAX s auf http://$IP:$API_PORT/api/v1/system warten"
+    dry "würde dabei bis zu $WAIT_PID_MAX s warten, bis eine andere Prozessnummer antwortet als vor dem Senden (/api/v1/status)"
     dry "würde app_version lesen${EXPECT_VER:+ und mit $EXPECT_VER vergleichen}"
     dry "würde vorher fragen, ob die App gerade arbeitet (jobs/active, orig/status); dann nicht senden, außer mit --trotzdem"
     dry "würde vorher im Kernel-Log nachsehen, ob an der Konsole gerade ein Titel startet, und bis zu $START_WAIT_MAX s warten; startet es so lange immer wieder, nicht senden, außer mit --trotzdem"
@@ -229,22 +233,32 @@ if [ "$DO_ELF" = 1 ]; then
     else
       say "Warte $WAIT_AFTER_ELF s, bis die App neu gestartet ist ..."
       sleep "$WAIT_AFTER_ELF"
-      waited=0
-      while [ "$waited" -le "$WAIT_API_MAX" ]; do
-        RUNNING_VER="$(api_version)"
-        [ -n "$RUNNING_VER" ] && break
-        sleep 3; waited=$((waited + 3))
+      # The app from before the send goes on answering until the new one has taken over the port (about 25 s on the Slim on
+      # 05.12.2026; a single look after 12 s called two good starts failed). So: ask in steps of 3 s until another process answers
+      # than before the send. Without a number to compare (no app before, or one without "pid") the first answer counts, as before.
+      NEW_PID=""; SAME_PID=0; told=0
+      t0=$SECONDS
+      while [ $((SECONDS - t0)) -le "$WAIT_API_MAX" ]; do
+        NEW_PID="$(api_pid)"                  # the process first, the version after it: then the version is the new app's
+        [ -z "$NEW_PID" ] && [ -n "$OLD_PID" ] && NEW_PID="$(api_pid)"   # one lost answer must not pass the old app off as the new
+        if [ -n "$OLD_PID" ] && [ "$NEW_PID" = "$OLD_PID" ]; then
+          if [ $((SECONDS - t0)) -ge "$WAIT_PID_MAX" ]; then SAME_PID=1; break; fi
+          if [ "$told" = 0 ]; then say "Die App von vorher (Prozess $OLD_PID) antwortet noch - warte, bis die neue sie ablöst (höchstens $WAIT_PID_MAX s) ..."; told=1; fi
+        else
+          RUNNING_VER="$(api_version)"
+          [ -n "$RUNNING_VER" ] && break
+        fi
+        sleep 3
       done
-      if [ -z "$RUNNING_VER" ]; then
+      if [ "$SAME_PID" = 1 ]; then
+        RUNNING_VER="$(api_version)"
+        err "Die App läuft auch $((WAIT_AFTER_ELF + WAIT_PID_MAX)) s nach dem Senden noch mit derselben Prozessnummer ($NEW_PID) wie davor: Die neue ELF ist nicht angekommen oder nicht gestartet."
+      elif [ -z "$RUNNING_VER" ]; then
         err "http://$IP:$API_PORT/api/v1/system antwortet nicht (oder enthält keine app_version) - App nicht gestartet?"
       else
-        say "App läuft, Version $RUNNING_VER"
+        say "App läuft, Version $RUNNING_VER${NEW_PID:+ (Prozess $NEW_PID${OLD_PID:+, vorher $OLD_PID})}"
         if [ -n "$EXPECT_VER" ] && [ "$RUNNING_VER" != "$EXPECT_VER" ]; then
           err "Es läuft Version $RUNNING_VER, gesendet wurde $EXPECT_VER (die alte App läuft noch?)"
-        fi
-        NEW_PID="$(api_pid)"
-        if [ -n "$OLD_PID" ] && [ -n "$NEW_PID" ] && [ "$OLD_PID" = "$NEW_PID" ]; then
-          err "Die App läuft noch mit derselben Prozessnummer ($NEW_PID) wie vor dem Senden: Die neue ELF ist nicht angekommen oder nicht gestartet."
         fi
       fi
     fi

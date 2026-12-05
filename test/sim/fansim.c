@@ -156,19 +156,51 @@ static int g_in_game_prev = -1;
 static double g_gscale = 1.0;
 static double G_of(double duty) { return (0.81 + 3.74 * duty / 100.0) * g_gscale; }
 
+/* The power of a game and of its quiet stretches. Only the generated scenarios change them (SIMPG, SIMPL: the study of the
+   thresholds of the profile suggestions, tools/cooling_thresholds_sim.py); every scenario of the list runs at 100 / 62. */
+static double g_pg = 100, g_pl = 62;
+
+/* A game of scenes (load kind 8): every 20 to 150 s another load between g_pl and g_pg. An own generator, so that the
+   sensor noise (rand()) of a run is the same with and without it. */
+#define SCENES_MAX 512
+static double g_scene_p[SCENES_MAX];
+static int    g_scene_t[SCENES_MAX + 1], g_scene_n = 0;
+static void
+scenes_init(unsigned seed, int from, int dur) {
+  unsigned x = seed * 2654435761u + 1u;
+  int t = from;
+  g_scene_n = 0;
+  while(t < dur && g_scene_n < SCENES_MAX) {
+    x = x * 1103515245u + 12345u; double u = ((x >> 8) & 0xffff) / 65535.0;
+    x = x * 1103515245u + 12345u; int len = 20 + (int)(((x >> 8) & 0xffff) % 131);
+    g_scene_t[g_scene_n] = t; g_scene_p[g_scene_n++] = g_pl + (g_pg - g_pl) * u;
+    t += len;
+  }
+  g_scene_t[g_scene_n] = 1 << 30;
+}
+
 static double
 power_at(int t) {
   switch(S.load_kind) {
     case 0: return 32;
-    case 1: return t < S.t1 ? 32 : 100;
+    case 1: return t < S.t1 ? 32 : g_pg;
     case 2: return t < S.t1 ? 100 : 32;
     case 3: return t < S.t1 ? 32 : t >= S.t2 ? 100 : 32 + 68.0 * (t - S.t1) / (S.t2 - S.t1);
     case 4: return (t / S.t1) % 2 ? 100 : 32;
-    case 6: return t < S.t1 ? 32 : ((t - S.t1) % 90 < 25 ? 100 : 62);   /* a game with spikes (16.11.2026) */
+    case 6: return t < S.t1 ? 32 : ((t - S.t1) % 90 < 25 ? g_pg : g_pl);   /* a game with spikes (16.11.2026) */
+    case 7: return t < S.t1 ? 32 : (g_pg + g_pl) / 2 + (g_pg - g_pl) / 2 * sin((t - S.t1) * 6.2831853 / 300.0);   /* a load that swells and ebbs, five minutes a wave */
+    case 8: {
+      if(t < S.t1 || !g_scene_n) return 32;
+      int i = 0;
+      while(g_scene_t[i + 1] <= t) i++;
+      return g_scene_p[i];
+    }
     default: return 100;
   }
 }
-static int in_game_at(int t) { return S.load_kind == 6 ? t >= S.t1 : power_at(t) > 60; }
+/* A generated game is in front from t1 on, whatever its power (a light one stays under the 60 W the list goes by). */
+static int g_gen = 0;
+static int in_game_at(int t) { return S.load_kind >= 6 || (g_gen && S.load_kind == 1) ? t >= S.t1 : power_at(t) > 60; }
 
 static double
 fw_duty(double t_cpu, int thr, int game) {
@@ -278,6 +310,7 @@ sim_hang(uint64_t until_ms) {
 #define MAXT 4000
 static int  m_wish[MAXT];
 static int  m_avg10[MAXT], m_thr[MAXT], m_duty[MAXT], m_cpu[MAXT], m_safety[MAXT], m_guard[MAXT], m_safelim[MAXT];
+static int  m_warn[MAXT], m_etgt[MAXT];
 static int  m_n = 0;
 static int  fan_writes_in_hold = 0, fan_writes = 0, guard_writes = 0;
 static int  ev_deadman = -1, ev_deadman_left = -1, ev_hot = -1, ev_hot_left = -1, ev_safety = -1;
@@ -298,6 +331,8 @@ advance(void) {
     m_duty[m_n]   = (int)lround(g_duty);
     m_cpu[m_n]    = (int)lround(g_td);
     m_safety[m_n] = g_snapshot.safety_active;
+    m_warn[m_n]   = g_snapshot.warning_active;
+    m_etgt[m_n]   = g_snapshot.effective_target_c;
     m_guard[m_n]  = ps5tm_fanguard_state();
     m_safelim[m_n]= g_config.safety_temp_c > (unsigned)(g_snapshot.effective_target_c + 4)
                       ? (int)g_config.safety_temp_c : g_snapshot.effective_target_c + 4;
@@ -410,8 +445,10 @@ report(void) {
   if(getenv("SIMTRACE")) {
     FILE *f = fopen(getenv("SIMTRACE"), "w");
     if(f) {
-      fprintf(f, "t,avg,cpu,thr,duty,safety,guard,wish\n");
-      for(int i = 0; i < n; i++) fprintf(f, "%d,%.1f,%d,%d,%d,%d,%d,%d\n", i, m_avg10[i] / 10.0, m_cpu[i], m_thr[i], m_duty[i], m_safety[i], m_guard[i], m_wish[i]);
+      fprintf(f, "t,avg,cpu,thr,duty,safety,guard,wish,warn,etgt\n");
+      for(int i = 0; i < n; i++)
+        fprintf(f, "%d,%.1f,%d,%d,%d,%d,%d,%d,%d,%d\n", i, m_avg10[i] / 10.0, m_cpu[i], m_thr[i], m_duty[i], m_safety[i], m_guard[i],
+                m_wish[i], m_warn[i], m_etgt[i]);
       fclose(f);
     }
   }
@@ -534,14 +571,21 @@ main(int argc, char **argv) {
   int found = 0, seed = 12345, safety_by_hand = 0;
   for(unsigned i = 0; i < sizeof(SCEN) / sizeof(SCEN[0]); i++)
     if(!strcmp(SCEN[i].name, argv[1])) { S = SCEN[i]; found = 1; }
-  /* generated: gen:<spiky|step|pulses>:<target>:<c|b|k>:<seed>:<safety>  (16.11.2026: many runs for a fair comparison of a change) */
+  /* generated: gen:<spiky|step|pulses|wavy|scenes>:<target>:<c|b|k>:<seed>:<safety>[:<p|s>]  (16.11.2026: many runs for a fair
+     comparison of a change). From the environment, for these only: SIMPG the game's power in watts (100), SIMPL that of its
+     quiet stretches (62 % of it), SIMDUR the length in seconds (1200, at most MAXT). */
   if(!found && !strncmp(argv[1], "gen:", 4)) {
     char kind[16] = "", pr = 'c', model = 'p';
     int target = 68, sd = 1, saf = 0;
     if(sscanf(argv[1] + 4, "%15[a-z]:%d:%c:%d:%d:%c", kind, &target, &pr, &sd, &saf, &model) >= 4) {
       S = (scen_t){ .name = argv[1], .target = target, .fw_gain = 1, .lag_mul = 1, .tau_mul = 1, .noise = 1.5, .dur = 1200, .t1 = 60,
                     .profile = pr == 'k' ? PS5TM_PROFILE_COOL : pr == 'b' ? PS5TM_PROFILE_BALANCED : PS5TM_PROFILE_COMFORT };
-      S.load_kind = !strcmp(kind, "spiky") ? 6 : !strcmp(kind, "pulses") ? 4 : 1;
+      S.load_kind = !strcmp(kind, "spiky") ? 6 : !strcmp(kind, "pulses") ? 4 : !strcmp(kind, "wavy") ? 7 : !strcmp(kind, "scenes") ? 8 : 1;
+      g_gen = 1;
+      if(getenv("SIMPG") && atof(getenv("SIMPG")) > 0) g_pg = atof(getenv("SIMPG"));
+      g_pl = getenv("SIMPL") && atof(getenv("SIMPL")) > 0 ? atof(getenv("SIMPL")) : 0.62 * g_pg;
+      if(getenv("SIMDUR") && atoi(getenv("SIMDUR")) > S.t1 && atoi(getenv("SIMDUR")) <= MAXT) S.dur = atoi(getenv("SIMDUR"));
+      if(S.load_kind == 8) scenes_init((unsigned)sd, S.t1, S.dur);
       if(model == 's') { S.floor_idle = 13; S.floor_game = 23; }   /* the Slim of 16.11.2026: idle 13 %, in a game 23 % */
       seed = 1000 + sd;
       safety_by_hand = saf;

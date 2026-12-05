@@ -20,11 +20,19 @@ MAX_AGE_S = 120 * 86400
 F_WARN, F_SAFETY, F_RULE, F_MIXED = 2, 1, 8, 16
 OVER_CHOICES = (10, 15, 20, 25, 30)
 JUMP_CHOICES = (10, 15, 20, 30)
+PROFILE_NAMES = ("comfort", "balanced", "cool")          # PS5TM_PROFILE_* in src/ps5tm.h: a session carries the number
 
 
 def get(base, path):
     with urllib.request.urlopen(base + path, timeout=15) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+def profile_name(p):
+    """The profile of a session as /api/v1/status names the one in force (the play-time list gives its number)."""
+    if isinstance(p, int) and not isinstance(p, bool):
+        return PROFILE_NAMES[p] if 0 <= p < len(PROFILE_NAMES) else str(p)
+    return p
 
 
 def usable(s, now):
@@ -67,7 +75,7 @@ def report(host):
     rows = []
     for gid in dict.fromkeys(s["id"] for s in measured):
         win = [s for s in measured if s["id"] == gid and usable(s, now) and not s.get("flags", 0) & F_RULE
-               and s.get("profile") == profile][:WINDOW]
+               and profile_name(s.get("profile")) == profile][:WINDOW]
         if not win:
             continue
         auto = sum(s["auto_s"] for s in win)
@@ -76,7 +84,8 @@ def report(host):
         warned = any(s.get("flags", 0) & (F_WARN | F_SAFETY) for s in win)
         rows.append((gid, names.get(gid, gid), len(win), auto / 60.0, over_pct, jumps_h, warned))
     if not rows:
-        print("   Noch keine zählende Sitzung: erst spielen (3 Sitzungen ab 10 Minuten je Spiel, in der Automatik).")
+        print("   Noch keine zählende Sitzung unter dem geltenden Profil: erst spielen (3 Sitzungen ab 10 Minuten je Spiel, in der"
+              " Automatik).")
         return
     print("   %-28s %3s %7s %8s %8s %5s  %-8s" % ("Spiel", "n", "Min.", "über %", "Spr./h", "Warn", "Vorschlag"))
     for gid, name, n, minutes, over_pct, jumps_h, warned in sorted(rows, key=lambda r: -r[4]):
