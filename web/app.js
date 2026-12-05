@@ -1704,8 +1704,10 @@
     /* Die Spieleseite markiert das laufende Spiel; neu gezeichnet wird sie
        nur, wenn es wechselt, nicht mit jeder Abfrage. */
     if (state.page === "games" && gm.loaded &&
-        (gmRunningId() !== gm.running || gmLiveId() !== gm.live))
-      renderGames();
+        (gmRunningId() !== gm.running || gmLiveId() !== gm.live)) {
+      renderGames();                              /* zeichnet auch die Liste des Reiters Disc neu (gm.discRender) */
+      if (gm.liveChanged) gm.liveChanged();       /* und holt gleich die Bibliothek neu: Sie sagt, ob ein Disc-Spiel läuft */
+    }
 
     /* Reaktor-Ringe + Lüfterrotor */
     renderReactor(s);
@@ -8074,6 +8076,10 @@
     if (!grid) return;
     gm.running = gmRunningId();
     gm.live = gmLiveId();
+    /* Die Liste des Reiters Disc ist ein Ausschnitt dieser Liste und hängt am laufenden Spiel („Dumpen starten“ nur, solange keines läuft).
+       Sie wurde bisher nur neu gezeichnet, wenn der Stand des Dumpens kam, und der kommt ohne laufenden Dump nicht mehr: Startete oder
+       endete ein Spiel, oder kam die Bibliothek neu, blieb dort der alte Stand stehen (gefunden beim Test an der Slim, 05.12.2026). */
+    if (gm.discRender) gm.discRender();
     gmHoldRender();
 
     if (!gm.loaded) {
@@ -13125,6 +13131,19 @@
         <span class="p4m-state ${run ? "ok" : ""}">${run ? "läuft" : "läuft nicht"}</span>
         <div class="p4m-btns">${act}</div></div>`;
     }).join("") : `<p class="muted">${gm.loaded ? "Auf der Konsole ist kein Spiel von Disc installiert. Eine Disc muss erst installiert sein; die Konsole kopiert sie beim Einlegen." : "wird gelesen …"}</p>`);
+  };
+  gm.discRender = dgRender;                     /* renderGames ruft es: bei neuer Bibliothek und wenn das laufende Spiel wechselt */
+  /* Das laufende Spiel hat gewechselt (renderStatus). Ob ein Disc-Spiel läuft („läuft“, Knopf „Dumpen“), sagt die Bibliothek (dump_mounted)
+     und der Stand des Dumpens (title.mounted); beide wurden dafür nicht neu geholt, die Zeile blieb bis zu einer Minute oder bis zum nächsten
+     Öffnen des Reiters stehen. Ein paar Sekunden gewartet, weil das System den Bereich des Spiels erst nach dem Ende wegräumt. */
+  let dgLiveTimer = 0;
+  gm.liveChanged = () => {
+    clearTimeout(dgLiveTimer);
+    dgLiveTimer = setTimeout(async () => {
+      if (state.page !== "games") return;
+      await loadGames(true);
+      if (pt.tab === "disc") { await dmLoad(); dmSync(); }
+    }, 4000);
   };
   /* Start und Dump in einem Zug (src/dump_queue.c, „queue_launch“); sagt die Konsole nein (zum Beispiel: kein Disc-Spiel, Platz fehlt), startet das Spiel wie sonst. */
   const dgLaunchDump = async (id, btn) => {

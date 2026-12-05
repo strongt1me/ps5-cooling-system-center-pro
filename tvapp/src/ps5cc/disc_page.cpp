@@ -534,8 +534,16 @@ class DiscPage final : public Page
         const bool other_runs =
             (!running_id_.empty() && running_id_ != g.id) ||
             std::any_of(games_.begin(), games_.end(), [](const Game &x) { return x.dump_mounted; });
+        // A free queue: empty, or the list of a run that is through (done, failed, skipped). The
+        // app replaces such a list by the new title (dump_queue.c, queue_add), and the browser
+        // counts only titles that still wait. Before 05.12.2026 any title in the list counted here:
+        // after one finished dump the next disc game got "Starten" and no dump until the list was
+        // emptied.
+        const auto &q = dump_.queue.items;
+        const bool queue_free = q.empty() || q.front().state == "done" ||
+                                q.front().state == "failed" || q.front().state == "skipped";
         return g.dump != "done" && !other_runs && dump_.settings.valid &&
-               !dump_.settings.target.empty() && !dump_busy() && dump_.queue.items.empty();
+               !dump_.settings.target.empty() && !dump_busy() && queue_free;
     }
 
     // ---------------------------------------------------------------- the buttons of a row
