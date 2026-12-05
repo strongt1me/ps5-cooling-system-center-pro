@@ -102,7 +102,7 @@ list_dests(const char *source, dest_t *out, int max) {
     char fs[16] = "";
 #ifndef PS5TM_HOST_TEST
     struct statfs sf;
-    if(statfs(base, &sf) == 0) snprintf(fs, sizeof(fs), "%s", sf.f_fstypename);
+    if(statfs(base, &sf) == 0) snprintf(fs, sizeof(fs), "%s", ps5tm_fskind_name(&sf));   /* "msdosfs" for FAT32 too, which the console calls "exfatfs" (fskind.c) */
 #endif
     /* Judged by the path, not by device numbers. On a USB or M.2 drive the
        scan roots are plain folders of one filesystem: a move between them is

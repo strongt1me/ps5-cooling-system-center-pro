@@ -1930,6 +1930,15 @@ void          ps5tm_drive_leave(int token);
 int           ps5tm_drive_wait_idle(const char *mount, int ms);
 void          ps5tm_drive_counts(int *per_slot, int *any);              /* per_slot: 9 entries */
 
+/* FAT32 or exFAT (fskind.c, 05.12.2026): the console mounts a FAT32 stick through its exFAT driver and calls it "exfatfs", so the name alone never told
+   that a drive takes no file of 4 GiB or more. name: the kernel's name for a file system, with "msdosfs" for a USB drive whose first sector is a FAT one
+   (read once per plugged-in drive, through the drive gate, never while a drive is being ejected or in the quiet time after it). Every check of the 4-GiB
+   limit takes the name from here. resolve: the same from the single fields (the host test); boot: what a first sector says. */
+enum { PS5TM_FSKIND_OTHER = 0, PS5TM_FSKIND_EXFAT, PS5TM_FSKIND_FAT };
+const char   *ps5tm_fskind_name(const struct statfs *sf);
+const char   *ps5tm_fskind_resolve(const char *name, const char *on, const char *from, uint64_t id, uint64_t blocks, uint64_t bsize);
+int           ps5tm_fskind_boot(const uint8_t *b, size_t n);
+
 /* The temperature of a USB drive through SCSI LOG SENSE page 0x0D (drivetemp.c, 02.12.2026), the method PS5Upload uses. On request only, through the drive gate,
    remembered for a while, one command at a time. `mount` is /mnt/usbN or /mnt/ext0, `da` the number of its /dev/daN, `size` the size of its file system (with
    the slot and `da` the key of what is remembered: another drive that gets the same mount and the same da gets no answer of the one before, audit 03.12.2026).

@@ -198,7 +198,7 @@ oa_fstype(const char *mount, char *out, size_t n) {
 #else
   struct statfs sf;
   char b[700];
-  if(statfs(oa_fs(b, sizeof(b), mount), &sf) == 0) snprintf(out, n, "%s", sf.f_fstypename);
+  if(statfs(oa_fs(b, sizeof(b), mount), &sf) == 0) snprintf(out, n, "%s", ps5tm_fskind_name(&sf));   /* fskind.c: FAT32 behind the console's exFAT driver */
 #endif
 }
 

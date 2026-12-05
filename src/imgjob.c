@@ -695,7 +695,7 @@ drive_free(const char *base, uint64_t *avail, char *fstype, size_t fstype_len) {
   fstype[0] = 0;
 #ifndef PS5TM_HOST_TEST
   struct statfs sf;
-  if(statfs(base, &sf) == 0) snprintf(fstype, fstype_len, "%s", sf.f_fstypename);
+  if(statfs(base, &sf) == 0) snprintf(fstype, fstype_len, "%s", ps5tm_fskind_name(&sf));   /* "msdosfs" for FAT32 too, which the console calls "exfatfs" (fskind.c) */
 #endif
   return 0;
 }

@@ -409,7 +409,11 @@ space_free(const char *dir, uint64_t *avail) {
 
 /* A FAT32 drive ("msdosfs" is the kernel's name for it) takes no file of 4 GiB or more (gamecopy.c's FAT32_MAX_FILE). The upload asks this
    before it reads a byte: the write itself fails only at 4 GiB, with most of the file still on its way, and the page then saw a broken connection
-   instead of the reason (04.12.2026). One statfs of the folder the free room is asked of right after, nothing new for the drive. */
+   instead of the reason (04.12.2026). One statfs of the folder the free room is asked of right after, nothing new for the drive.
+   Measured on a console the same evening (firmware 12.00, a FAT32 stick beside an exFAT one): the console mounts FAT32 through its exFAT driver and
+   calls it "exfatfs" too, f_type and every other statfs field are alike, and pathconf has no _PC_FILESIZEBITS there. So the name alone never answered
+   1 on a console; since 05.12.2026 the name comes from fskind.c, which reads the drive's first sector once per plugged-in drive (through the drive
+   gate, never around an eject). A drive it could not ask keeps the name "exfatfs": the write then fails at the limit, as before. */
 #define FM_FAT32_MAX     0xFFFFFFFFull
 #ifdef FM_TEST_FSTYPE
 const char *FM_TEST_FSTYPE(const char *dir);      /* host test only: the file system the folder is said to lie on */
@@ -422,7 +426,7 @@ fat32_too_big(const char *dir, uint64_t total) {
 #elif !defined(PS5TM_HOST_TEST)
   char real[FM_PATH + 64];
   struct statfs sf;
-  return real_path(dir, real, sizeof(real)) == 0 && statfs(real, &sf) == 0 && !strcmp(sf.f_fstypename, "msdosfs");
+  return real_path(dir, real, sizeof(real)) == 0 && statfs(real, &sf) == 0 && !strcmp(ps5tm_fskind_name(&sf), "msdosfs");
 #else
   (void)dir;
   return 0;

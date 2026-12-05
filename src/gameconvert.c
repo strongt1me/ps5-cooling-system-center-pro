@@ -449,7 +449,7 @@ drive_space(const char *base, uint64_t *avail, char *fs, size_t fs_len) {
   fs[0] = 0;
 #ifndef PS5TM_HOST_TEST
   struct statfs sf;
-  if(statfs(base, &sf) == 0) snprintf(fs, fs_len, "%s", sf.f_fstypename);
+  if(statfs(base, &sf) == 0) snprintf(fs, fs_len, "%s", ps5tm_fskind_name(&sf));   /* "msdosfs" for FAT32 too, which the console calls "exfatfs" (fskind.c) */
 #endif
   return 0;
 }

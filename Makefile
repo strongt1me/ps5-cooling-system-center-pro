@@ -106,6 +106,7 @@ SRCS += src/backdrops.c
 SRCS += src/usbeject.c
 SRCS += src/usbipmi.c
 SRCS += src/drivegate.c
+SRCS += src/fskind.c
 SRCS += src/drivetemp.c
 SRCS += src/driveholders.c
 SRCS += src/ejectmark.c
