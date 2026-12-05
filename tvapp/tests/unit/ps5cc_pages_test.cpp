@@ -212,6 +212,46 @@ TEST(PayloadsPage, ASecondSaveBuildsOnTheFirst)
     EXPECT_EQ(rig.spy.last("save_payload_profiles"), "save_payload_profiles|2|");
 }
 
+// A USB file whose name the internal folder already has (05.12.2026): the Square button asks first,
+// "Abbrechen" (which has the focus) sends nothing, "Ersetzen" copies with `replace`. A USB file
+// with a new name is copied at once, as before.
+TEST(PayloadsPage, AUsbFileReplacesTheInternalOneOnlyAfterTheQuestion)
+{
+    Rig rig(make_payloads_page());
+    rig.spy.hold = {"copy_payload_file"};
+    rig.open();
+    ASSERT_TRUE(rig.down_to("Intern ersetzen"));
+    rig.press(Action::west);
+    ASSERT_TRUE(rig.page->modal());
+    rig.press(Action::confirm); // "Abbrechen"
+    EXPECT_FALSE(rig.page->modal());
+    EXPECT_EQ(rig.spy.count("copy_payload_file"), 0);
+    rig.press(Action::west);
+    ASSERT_TRUE(rig.page->modal());
+    rig.press(Action::back);
+    EXPECT_FALSE(rig.page->modal());
+    EXPECT_EQ(rig.spy.count("copy_payload_file"), 0);
+    rig.press(Action::west);
+    rig.nav(Direction::right);
+    rig.press(Action::confirm); // "Ersetzen"
+    EXPECT_FALSE(rig.page->modal());
+    ASSERT_EQ(rig.spy.count("copy_payload_file"), 1);
+    EXPECT_EQ(rig.spy.last("copy_payload_file"), "copy_payload_file|usb:nanodns_v0.4.elf|replace");
+}
+
+// A USB file with a name of its own goes in at once, without `replace`.
+TEST(PayloadsPage, AUsbFileWithANewNameIsCopiedAtOnce)
+{
+    Rig rig(make_payloads_page());
+    rig.spy.hold = {"copy_payload_file"};
+    rig.open();
+    ASSERT_TRUE(rig.down_to("Intern kopieren"));
+    rig.press(Action::west);
+    EXPECT_FALSE(rig.page->modal());
+    ASSERT_EQ(rig.spy.count("copy_payload_file"), 1);
+    EXPECT_EQ(rig.spy.last("copy_payload_file"), "copy_payload_file|usb:ps4mount_v0.7.0.elf");
+}
+
 // A backdrop the console refused or never got: the row showed the choice for ever. After 8 s it
 // shows what holds, and the X button asks for the same again (audit 04.12.2026).
 TEST(StoragePage, ABackdropChoiceWithoutAnswerIsGivenUp)

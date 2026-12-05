@@ -34,11 +34,14 @@ class DeleteAsk
 
     // The question: a title ("Datei löschen?"), what goes (names with their kind or size) and
     // notes below (where they lie, what stays). `lead` is the sentence above the names; `warn` the
-    // last line, "" for none (a delete that is backed up first is not "unwiderruflich").
+    // last line, "" for none (a delete that is backed up first is not "unwiderruflich"). `yes`
+    // names the second button: a file that is replaced by a newer one asks the same way
+    // ("Ersetzen").
     void open(const std::string &title, const std::vector<std::string> &names,
               const std::vector<std::string> &notes, ui::Feedback &feedback,
               const std::string &lead = "Das wird endgültig gelöscht:",
-              const std::string &warn = "Das lässt sich nicht rückgängig machen.")
+              const std::string &warn = "Das lässt sich nicht rückgängig machen.",
+              const std::string &yes = "Löschen")
     {
         std::string body = lead;
         if (!names.empty())
@@ -55,7 +58,7 @@ class DeleteAsk
         content.icon = ui::StatusKind::danger;
         content.title = title;
         content.body = body;
-        content.buttons = {{"Abbrechen"}, {"Löschen", ui::ButtonKind::primary, true}};
+        content.buttons = {{"Abbrechen"}, {yes, ui::ButtonKind::primary, true}};
         dialog_.open(content, feedback);
     }
 
@@ -64,7 +67,7 @@ class DeleteAsk
         return dialog_.is_open();
     }
 
-    // True in the frame "Löschen" (the second button) is chosen. Back, "Abbrechen" and anything
+    // True in the frame the second button ("Löschen") is chosen. Back, "Abbrechen" and anything
     // else leave everything as it was.
     bool handle(const InputFrame &input, ui::Feedback &feedback)
     {

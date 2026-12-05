@@ -312,9 +312,9 @@ class PayloadsPage final : public Page
     {
         if (ask_.is_open())
         {
-            // only "Löschen" in the question deletes (06.11.2026)
+            // only "Löschen" in the question deletes (06.11.2026), only "Ersetzen" replaces
             if (ask_.handle(input, feedback))
-                delete_confirmed();
+                ask_confirmed();
             return;
         }
         if (menu_.is_open())
@@ -409,21 +409,31 @@ class PayloadsPage final : public Page
             if (view_ == kFiles && item.file != nullptr)
             {
                 // an internal file goes after a question (06.11.2026) that names it, a USB file is
-                // copied in at once (never over one of the same name)
+                // copied in at once - unless the internal folder has one of the same name: then
+                // the page asks first, and the USB file takes its place (05.12.2026)
                 if (item.file->source == "internal")
                 {
                     feedback.play(audio::Cue::select);
                     delete_file_ = *item.file;
                     delete_profile_.clear();
+                    replace_file_ = PayloadFile{};
                     ask_.open("Datei löschen?", {DeleteAsk::line(item.file->name)},
                               {"Ordner: /data/PS5-Cooling-Center/payloads"}, feedback);
                 }
                 else if (internal_has(item.file->name))
-                    feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+                {
+                    if (!item.file->valid) // what cannot be started replaces nothing
+                    {
+                        feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+                        return;
+                    }
+                    feedback.play(audio::Cue::select);
+                    ask_replace(*item.file, feedback);
+                }
                 else
                 {
                     feedback.play(audio::Cue::select);
-                    source().copy_payload_file(*item.file);
+                    source().copy_payload_file(*item.file, false);
                 }
                 return;
             }
@@ -515,7 +525,10 @@ class PayloadsPage final : public Page
             if (item.file->source == "internal")
                 text += " Die Quadrat-Taste löscht die Datei nach einer Rückfrage.";
             else if (internal_has(item.file->name))
-                text += " Im internen Ordner gibt es sie schon.";
+                text += item.file->valid
+                            ? " Die Quadrat-Taste ersetzt damit die Fassung im internen "
+                              "Ordner, nach einer Rückfrage."
+                            : " Im internen Ordner gibt es sie schon.";
             else
                 text += " Die Quadrat-Taste kopiert sie in den internen Ordner.";
         }
@@ -648,6 +661,8 @@ class PayloadsPage final : public Page
                 out[n++] = {ui::Button::square, "Löschen"};
             else if (!internal_has(item.file->name))
                 out[n++] = {ui::Button::square, "Intern kopieren"};
+            else if (item.file->valid)
+                out[n++] = {ui::Button::square, "Intern ersetzen"};
             return n;
         }
         if (view_ == kFiles && item.file != nullptr && item.file->valid)
@@ -1107,6 +1122,21 @@ class PayloadsPage final : public Page
         return i < store_.size() && payload_file_loaded(store_[i].installed_file, folder, running);
     }
 
+    // The same for a file by its name (the question before a file is replaced says so).
+    bool file_loaded(const std::string &name) const
+    {
+        std::vector<RunningRef> running;
+        for (const RunningPayload &r : running_)
+        {
+            if (!r.self)
+                running.push_back({r.name, r.file});
+        }
+        std::vector<std::string> folder;
+        for (const PayloadFile &f : files_)
+            folder.push_back(f.name);
+        return payload_file_loaded(name, folder, running);
+    }
+
     // ---- profiles ----
 
     static ui::MenuItem menu_item(const char *label, int tag)
@@ -1336,6 +1366,7 @@ class PayloadsPage final : public Page
             // asks first (06.11.2026): the profile's name and how many entries it has
             delete_profile_ = it->id;
             delete_file_ = PayloadFile{};
+            replace_file_ = PayloadFile{};
             const std::size_t n = it->items.size();
             ask_.open("Profil löschen?",
                       {DeleteAsk::line(it->name,
@@ -1344,10 +1375,56 @@ class PayloadsPage final : public Page
         }
     }
 
-    // "Löschen" was chosen in the question: the file or the profile it was opened for goes.
-    void delete_confirmed()
+    // A USB file whose name the internal folder already has: the question names both versions (size
+    // and date), says that the profiles naming the payload start the new one from then on, and that
+    // a running one keeps running as it is. Every line short enough not to wrap (delete_ask.hpp).
+    void ask_replace(const PayloadFile &usb, ui::Feedback &feedback)
     {
-        if (!delete_profile_.empty())
+        const auto lower = [](std::string s)
+        {
+            for (char &c : s)
+                c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+            return s;
+        };
+        std::vector<std::string> notes;
+        for (const PayloadFile &f : files_)
+        {
+            if (f.source == "internal" && f.name == usb.name)
+                notes.push_back("Vorhanden: " + format_bytes(f.size) + " · " +
+                                format_date(f.mtime));
+        }
+        notes.push_back("Neu von " + (usb.where.empty() ? usb.mount : usb.where) + ": " +
+                        format_bytes(usb.size) + " · " + format_date(usb.mtime));
+        const std::string name = lower(usb.name);
+        const bool used = std::any_of(profiles_.begin(), profiles_.end(),
+                                      [&](const PayloadProfile &p)
+                                      {
+                                          return std::any_of(p.items.begin(), p.items.end(),
+                                                             [&](const std::string &it)
+                                                             { return lower(it) == name; });
+                                      });
+        if (used)
+            notes.push_back("Profile mit diesem Payload starten danach die neue Fassung.");
+        if (file_loaded(usb.name))
+            notes.push_back("Der Payload läuft gerade; er läuft unverändert weiter.");
+        replace_file_ = usb;
+        delete_file_ = PayloadFile{};
+        delete_profile_.clear();
+        ask_.open("Payload ersetzen?", {DeleteAsk::line(usb.name)}, notes, feedback,
+                  "Die vorhandene Datei wird überschrieben:",
+                  "Das lässt sich nicht rückgängig machen.", "Ersetzen");
+    }
+
+    // The second button of the question was chosen: the USB file replaces the internal one, or the
+    // file or the profile the question was opened for goes.
+    void ask_confirmed()
+    {
+        if (!replace_file_.name.empty())
+        {
+            source().copy_payload_file(replace_file_, true);
+            replace_file_ = PayloadFile{};
+        }
+        else if (!delete_profile_.empty())
         {
             std::vector<PayloadProfile> all = profiles_;
             const std::string gone = delete_profile_;
@@ -1401,6 +1478,7 @@ class PayloadsPage final : public Page
     ui::Menu menu_;
     DeleteAsk ask_;              // asked before a file or a profile is deleted
     PayloadFile delete_file_;    // what the question is about (a file) ...
+    PayloadFile replace_file_;   // ... or a USB file that replaces the internal one of its name ...
     std::string delete_profile_; // ... or a profile's id
     ui::Keyboard keys_;
     bool naming_ = false;

@@ -1049,13 +1049,14 @@ handle_payload_files_op(int fd, const ps5tm_request_t *req, int op) {
   const char *mount  = json_text(root, "mount");
   const char *dir    = json_text(root, "dir");
   const char *name   = json_text(root, "name");
+  int replace = cJSON_IsTrue(cJSON_GetObjectItem(root, "replace"));   /* copy: take the place of a file of that name (05.12.2026) */
 
   ps5tm_payload_result_t res;
   int st;
   if(op == PLOP_START)
     st = ps5tm_payload_start(source, mount, dir ? dir : "", name ? name : "", &res);
   else if(op == PLOP_COPY)
-    st = ps5tm_payload_copy(mount, dir ? dir : "", name ? name : "", &res);
+    st = ps5tm_payload_copy(mount, dir ? dir : "", name ? name : "", replace, &res);
   else
     st = ps5tm_payload_delete(name ? name : "", &res);
   cJSON_Delete(root);                           /* the strings above lived in it */
@@ -1068,6 +1069,7 @@ handle_payload_files_op(int fd, const ps5tm_request_t *req, int op) {
   cJSON *out = cJSON_CreateObject();
   cJSON_AddBoolToObject(out, "ok", 1);
   cJSON_AddNumberToObject(out, "bytes", (double)res.bytes);
+  if(op == PLOP_COPY) cJSON_AddBoolToObject(out, "replaced", res.replaced != 0);
   if(res.reply[0]) cJSON_AddStringToObject(out, "output", res.reply);
   char *txt = cJSON_PrintUnformatted(out);
   cJSON_Delete(out);

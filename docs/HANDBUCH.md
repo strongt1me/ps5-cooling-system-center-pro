@@ -1188,7 +1188,7 @@ ShadowMountPlus). „Ausführen“ startet sie Schritt für Schritt, „Anhalten
   warten will, setzt mit „Pause einfügen“ eine Pause an den Anfang des Profils). Höchstens eines. Wurde der letzte Ablauf nicht beendet (ein Payload hat App oder Konsole neu gestartet), läuft das Startprofil diesmal
   **nicht**, und das Protokoll sagt es.
 - **Bearbeiten:** Name, Einträge, Pausen (1 ms bis 10 Minuten), Reihenfolge; höchstens 24 Profile mit je 64 Einträgen.
-  „Vom PC importieren“ lädt `.elf`-Dateien in den Ordner (nie überschreibend); „Profile sichern“/„Profile laden“ als Datei.
+  „Vom PC importieren“ lädt `.elf`-Dateien in den Ordner (gibt es den Namen schon, fragt die Seite „Payload ersetzen?“ und überschreibt nur nach „Ersetzen“), ebenso beim Kopieren von einem USB-Stick: Knopf „Im internen Speicher ersetzen“, in der Vollbild-App die Quadrat-Taste „Intern ersetzen“; „Profile sichern“/„Profile laden“ als Datei.
 - Gespeichert in `/data/PS5-Cooling-Center/payload-profiles.json`. Die Idee stammt vom ps5-payload-manager von itsPLK
   (GPL-3.0), neu gebaut ohne dessen Code.
 

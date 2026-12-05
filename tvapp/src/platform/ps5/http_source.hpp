@@ -41,7 +41,7 @@ class HttpSource final : public Source
     void selftest(bool start) override;
     void power(const std::string &action) override;
     void start_payload(const PayloadFile &file) override;
-    void copy_payload_file(const PayloadFile &file) override;
+    void copy_payload_file(const PayloadFile &file, bool replace) override;
     void delete_payload_file(const PayloadFile &file) override;
     void save_payload_profiles(const std::vector<PayloadProfile> &profiles,
                                const std::string &startup) override;

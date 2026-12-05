@@ -665,14 +665,22 @@ class MockSource final : public Source
                "An den ELF-Loader gesendet.");
     }
 
-    void copy_payload_file(const PayloadFile &file) override
+    void copy_payload_file(const PayloadFile &file, bool replace) override
     {
-        for (const PayloadFile &f : data_.payload_files)
+        for (PayloadFile &f : data_.payload_files)
         {
             if (f.source == "internal" && f.name == file.name)
             {
-                notice(Notice::Kind::error, "Kopieren nicht möglich",
-                       "Im internen Ordner gibt es diese Datei schon.");
+                if (!replace)
+                {
+                    notice(Notice::Kind::error, "Kopieren nicht möglich",
+                           "Im internen Speicher liegt schon eine Datei mit diesem Namen.");
+                    return;
+                }
+                f.size = file.size;
+                f.mtime = file.mtime;
+                notice(Notice::Kind::success, "„" + file.name + "“ ersetzt");
+                changed();
                 return;
             }
         }
@@ -3991,6 +3999,8 @@ class MockSource final : public Source
             {"internal", "", "Intern", "nanodns_v0.4.elf", 0.13, true},
             {"internal", "", "Intern", "kaputt.elf", 0.0, false},
             {"usb", "/mnt/usb0", "usb0", "ps4mount_v0.7.0.elf", 1.1, true},
+            // the same name as an internal one: the page offers to replace it
+            {"usb", "/mnt/usb0", "usb0", "nanodns_v0.4.elf", 0.14, true},
         };
         for (const File &f : kFiles)
         {

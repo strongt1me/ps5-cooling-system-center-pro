@@ -1518,9 +1518,10 @@ class Source
     // POST /api/v1/power: "standby", "reboot", "off" or "safemode".
     virtual void power(const std::string &action) = 0;
     virtual void start_payload(const PayloadFile &file) = 0;
-    // POST /api/v1/payload-files/copy (a USB file into the internal folder, never overwriting) and
-    // /delete (an internal file).
-    virtual void copy_payload_file(const PayloadFile &file) = 0;
+    // POST /api/v1/payload-files/copy (a USB file into the internal folder; over a file of the same
+    // name only with `replace`, which the page sets after its question) and /delete (an internal
+    // file).
+    virtual void copy_payload_file(const PayloadFile &file, bool replace) = 0;
     virtual void delete_payload_file(const PayloadFile &file) = 0;
     // POST /api/v1/payload-profiles: the whole document; /run and /stop.
     virtual void save_payload_profiles(const std::vector<PayloadProfile> &profiles,

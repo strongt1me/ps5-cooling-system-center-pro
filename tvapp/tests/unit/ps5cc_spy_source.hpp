@@ -223,12 +223,13 @@ class SpySource final : public Source
             return;
         inner_.start_payload(file);
     }
-    void copy_payload_file(const PayloadFile &file) override
+    void copy_payload_file(const PayloadFile &file, bool replace) override
     {
-        calls.push_back(std::string("copy_payload_file") + "|" + note(file));
+        calls.push_back(std::string("copy_payload_file") + "|" + note(file) +
+                        (replace ? "|replace" : ""));
         if (held("copy_payload_file"))
             return;
-        inner_.copy_payload_file(file);
+        inner_.copy_payload_file(file, replace);
     }
     void delete_payload_file(const PayloadFile &file) override
     {
@@ -622,6 +623,11 @@ class SpySource final : public Source
     static std::string note(bool v)
     {
         return v ? "1" : "0";
+    }
+    // a payload file by where it lies and its name: "usb:nanodns_v0.4.elf"
+    static std::string note(const PayloadFile &v)
+    {
+        return v.source + ":" + v.name;
     }
     static std::string note(const std::vector<std::string> &v)
     {

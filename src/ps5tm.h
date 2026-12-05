@@ -1736,6 +1736,7 @@ typedef struct {
   char     msg[256];
   char     reply[600];
   uint64_t bytes;
+  int      replaced;                             /* copy: a file of that name was there and has been replaced */
 } ps5tm_payload_result_t;
 
 /* Creates the payloads folder when it is missing; leaves an existing one
@@ -1753,7 +1754,7 @@ int   ps5tm_payload_start_step(const char *name, ps5tm_payload_result_t *r);   /
 int   ps5tm_payload_file_of(const char *proc_name, long long proc_start_s, char *file, size_t n);
 int   ps5tm_payload_start(const char *source, const char *mount, const char *dir,
                           const char *name, ps5tm_payload_result_t *r);
-int   ps5tm_payload_copy(const char *mount, const char *dir, const char *name,
+int   ps5tm_payload_copy(const char *mount, const char *dir, const char *name, int replace,   /* replace: over a file of that name */
                          ps5tm_payload_result_t *r);
 int   ps5tm_payload_delete(const char *name, ps5tm_payload_result_t *r);
 int   ps5tm_loader_inject_mem(const unsigned char *data, unsigned long len, const char **why);

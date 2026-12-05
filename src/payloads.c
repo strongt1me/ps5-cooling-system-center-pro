@@ -988,8 +988,11 @@ start_impl(const char *source, const char *mount, const char *dir, const char *n
 
 /* ------------------------------------------------------ copy and delete */
 
+/* A USB file into the internal folder. A file of that name there stays unless `replace` is set (05.12.2026: a newer version of a
+   payload takes the place of the old one, and the profiles that name it start the new one). The new file is written beside the
+   old one and renamed over it, so the old one is whole until the new one is complete. */
 int
-ps5tm_payload_copy(const char *mount, const char *dir, const char *name,
+ps5tm_payload_copy(const char *mount, const char *dir, const char *name, int replace,
                    ps5tm_payload_result_t *r) {
   memset(r, 0, sizeof(*r));
   char src[PL_PATH_MAX];
@@ -1014,12 +1017,18 @@ ps5tm_payload_copy(const char *mount, const char *dir, const char *name,
   }
 
   struct stat est;
-  if(lstat(dst, &est) == 0) {
+  int had = (lstat(dst, &est) == 0);
+  if(had && !replace) {
     close(in);
     pthread_mutex_unlock(&g_op_lock);
     return fail(r, 409, "exists",
-                "Im internen Speicher liegt schon eine Datei mit diesem Namen. "
-                "Zuerst dort löschen, wenn sie ersetzt werden soll.");
+                "Im internen Speicher liegt schon eine Datei mit diesem Namen.");
+  }
+  if(had && !S_ISREG(est.st_mode)) {            /* a folder or a link of that name is never replaced */
+    close(in);
+    pthread_mutex_unlock(&g_op_lock);
+    return fail(r, 400, "not_a_file",
+                "Unter diesem Namen liegt im internen Speicher keine gewöhnliche Datei.");
   }
 
   struct statvfs sv;
@@ -1079,12 +1088,18 @@ ps5tm_payload_copy(const char *mount, const char *dir, const char *name,
   }
 
   r->bytes = copied;
+  r->replaced = had;
   pthread_mutex_unlock(&g_op_lock);
   cache_drop();
   char shown[PL_NAME_MAX];
-  PS5TM_INFO("payload_copied",
-             "Payload „%s“ in den internen Speicher kopiert (%llu Bytes).",
-             log_name(name, shown, sizeof(shown)), (unsigned long long)copied);
+  if(had)
+    PS5TM_INFO("payload_replaced",
+               "Payload „%s“ im internen Speicher durch die Fassung vom USB-Speicher ersetzt (%llu Bytes, vorher %llu).",
+               log_name(name, shown, sizeof(shown)), (unsigned long long)copied, (unsigned long long)est.st_size);
+  else
+    PS5TM_INFO("payload_copied",
+               "Payload „%s“ in den internen Speicher kopiert (%llu Bytes).",
+               log_name(name, shown, sizeof(shown)), (unsigned long long)copied);
   return 200;
 }
 

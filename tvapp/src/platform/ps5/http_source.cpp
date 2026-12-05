@@ -738,13 +738,15 @@ void HttpSource::start_payload(const PayloadFile &file)
     cJSON_free(text);
     cJSON_Delete(root);
 }
-void HttpSource::copy_payload_file(const PayloadFile &file)
+void HttpSource::copy_payload_file(const PayloadFile &file, bool replace)
 {
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "source", "usb");
     cJSON_AddStringToObject(o, "mount", file.mount.c_str());
     cJSON_AddStringToObject(o, "dir", file.dir.c_str());
     cJSON_AddStringToObject(o, "name", file.name.c_str());
+    if (replace)
+        cJSON_AddTrueToObject(o, "replace");
     char *text = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     if (text == nullptr)
@@ -2139,18 +2141,21 @@ void HttpSource::handle(const Request &request)
                                             "Profile nicht gespeichert", "Profil nicht gestartet",
                                             "Anhalten nicht möglich"};
         const int v = std::clamp(request.value, 0, 4);
+        // a copy that takes the place of a file of the same name (the page asked first)
+        const bool replace = v == 0 && request.text.find("\"replace\":true") != std::string::npos;
         // copying waits for the drive: the app allows itself up to two minutes for it
         if (exchange("POST", kRoute[v], request.text, &status, &body, v == 0 ? 130 : 10) ==
                 Net::ok &&
             status < 300)
         {
             if (v <= 1)
-                notice(Notice::Kind::success, "„" + request.id + "“ " + kDone[v]);
+                notice(Notice::Kind::success,
+                       "„" + request.id + "“ " + (replace ? "ersetzt" : kDone[v]));
             else
                 notice(v == 4 ? Notice::Kind::info : Notice::Kind::success, kDone[v]);
         }
         else
-            notice(Notice::Kind::error, kFail[v],
+            notice(Notice::Kind::error, replace ? "Ersetzen nicht möglich" : kFail[v],
                    message_of(body, "Die App hat nicht geantwortet."));
         if (v <= 1)
             poll_payloads();

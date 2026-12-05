@@ -1254,19 +1254,20 @@
 
   /* Eine Frage mit „Ja“ und „Abbrechen“ (06.11.2026, AMPR EMU NG fragt, ob ShadowMountPlus umgestellt werden soll).
      Liefert true bei „Ja“, sonst false („Abbrechen“, ×, Klick daneben, Escape): dann geht nichts weiter.
-       paras  Absätze (der Reihe nach)        yes / no  Beschriftung der beiden Knöpfe */
-  const askYesNo = ({ title, paras = [], yes = "Ja", no = "Abbrechen" }) => new Promise((resolve) => {
+       paras  Absätze (der Reihe nach)        yes / no  Beschriftung der beiden Knöpfe
+       danger „Ja“ überschreibt etwas: der Knopf ist rot, und der Fokus liegt auf dem anderen (05.12.2026, Payload ersetzen) */
+  const askYesNo = ({ title, paras = [], yes = "Ja", no = "Abbrechen", danger = false }) => new Promise((resolve) => {
     const o = adShell();
     if (adDone) adDone(false);
     txt("#ad-title", title);
     $("#ad-body").innerHTML = `${paras.map((p) => `<p>${esc(p)}</p>`).join("")}
       <div class="cp-actions">
         <button type="button" class="btn" data-ad="no">${esc(no)}</button>
-        <button type="button" class="btn primary" data-ad="yes">${esc(yes)}</button>
+        <button type="button" class="btn ${danger ? "danger" : "primary"}" data-ad="yes">${esc(yes)}</button>
       </div>`;
     adDone = (v) => { adDone = null; o.hidden = true; resolve(!!v); };
     o.hidden = false;
-    const y = o.querySelector('.btn[data-ad="yes"]');
+    const y = o.querySelector(danger ? '.btn[data-ad="no"]' : '.btn[data-ad="yes"]');
     if (y) y.focus();
   });
 
@@ -2664,6 +2665,12 @@
         const where = `${u.mount}/${f.dir ? `${f.dir}/` : ""}${f.name}`;
         const mine = have.get(f.name.toLowerCase());
         const attrs = `data-src="usb" data-mount="${esc(u.mount)}" data-dir="${esc(f.dir)}" data-name="${esc(f.name)}"`;
+        /* Derselbe Name liegt schon intern: Der Knopf ersetzt ihn nach einer Rückfrage (05.12.2026). Nur anders geschrieben
+           („Tool.elf“ gegen „tool.elf“) wäre es an der Konsole eine zweite Datei, die Profile nicht auseinanderhalten: gesperrt. */
+        const same = !!mine && mine.name === f.name;
+        const copyTitle = same ? "Ersetzt die Fassung im internen Speicher nach einer Rückfrage; das Original bleibt auf dem Stick."
+          : "Kopiert die Datei in den internen Speicher; das Original bleibt auf dem Stick.";
+        const copyLabel = same ? "Im internen Speicher ersetzen" : mine ? "Schon im internen Speicher" : "In den internen Speicher kopieren";
         return plCard({
           cls: "pl-wide",
           icon: PL_SVG.usb, title: plTitle(f.name), ver: plVersion(f.name), loaded: plFileLoaded(f.name),
@@ -2671,9 +2678,9 @@
           line: plFileLine(where, f),
           actions:
             `<button class="btn primary pl-act" data-pl-start ${attrs}${f.valid ? "" : " disabled"}>${PL_SVG.play}Starten</button>`
-            + `<button class="btn pl-act pl-copy" data-pl-copy ${attrs}${f.valid && !mine ? "" : " disabled"}`
-            + ` title="Kopiert die Datei in den internen Speicher; das Original bleibt auf dem Stick.">${PL_SVG.copy}`
-            + `${mine ? "Schon im internen Speicher" : "In den internen Speicher kopieren"}</button>`
+            + `<button class="btn pl-act pl-copy" data-pl-copy ${attrs}${f.valid && (!mine || same) ? "" : " disabled"}`
+            + `${same ? ` data-replace="1" data-size="${Number(f.size) || 0}" data-mtime="${Number(f.mtime) || 0}" data-label="${esc(u.label)}"` : ""}`
+            + ` title="${copyTitle}">${PL_SVG.copy}${copyLabel}</button>`
         });
       }).join("");
       return `<h4 class="pl-drive">${PL_SVG.usb}<span>${esc(u.label)}</span><code>${esc(u.mount)}</code></h4>`
@@ -2907,11 +2914,18 @@
 
   const plCopy = async (b) => {
     const label = b.innerHTML;
+    /* Den Namen gibt es intern schon: erst fragen (Größe und Datum beider Fassungen, Profile, läuft gerade), dann mit „replace“ kopieren. */
+    const replace = b.dataset.replace === "1";
+    if (replace && !(await plAskReplace({ name: b.dataset.name, size: Number(b.dataset.size) || 0, lastModified: (Number(b.dataset.mtime) || 0) * 1000 },
+                                        b.dataset.label || b.dataset.mount))) return;
     b.disabled = true;
-    b.textContent = "Wird kopiert …";
+    b.textContent = replace ? "Wird ersetzt …" : "Wird kopiert …";
     try {
-      const r = await plPost("copy", plBody(b), 130000);
-      toast(`„${b.dataset.name}“ liegt jetzt im internen Speicher (${plSize(r.bytes)}).`);
+      const body = plBody(b);
+      if (replace) body.replace = true;
+      const r = await plPost("copy", body, 130000);
+      toast(r.replaced ? `„${b.dataset.name}“ im internen Speicher ersetzt (${plSize(r.bytes)}).`
+        : `„${b.dataset.name}“ liegt jetzt im internen Speicher (${plSize(r.bytes)}).`);
       await loadPayloadFiles(true);
     } catch (e) {
       toast(e.message, "error");
@@ -3045,8 +3059,9 @@
       </div>`;
   };
 
-  /* Eine Datei in den Ordner der Konsole laden (derselbe Weg wie auf der Seite „Dateien“). */
-  const plUpload = (file, dir) => new Promise((resolve, reject) => {
+  /* Eine Datei in den Ordner der Konsole laden (derselbe Weg wie auf der Seite „Dateien“). conflict "replace": über die vorhandene
+     schreiben (die Konsole schreibt daneben und benennt um: die alte Datei bleibt ganz, bis die neue vollständig da ist). */
+  const plUpload = (file, dir, conflict) => new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.onload = () => {
       let d = null;
@@ -3056,9 +3071,60 @@
       else reject(new Error((d && d.message) || `HTTP ${x.status}`));
     };
     x.onerror = () => reject(new Error("Die Verbindung brach ab."));
-    x.open("POST", `/api/v1/files/upload?path=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}`);
+    x.open("POST", `/api/v1/files/upload?path=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}${conflict ? `&conflict=${conflict}` : ""}`);
     x.send(file);
   });
+
+  /* Gibt es den Namen im Ordner schon? Die Konsole sagt es, bevor etwas gesendet wird (upload/ready). Eine andere Ablehnung (kein Platz,
+     ein Ordner dieses Namens, die Konsole schreibt gerade) wirft; ohne Antwort zeigt es erst das Hochladen selbst. */
+  const plNameTaken = async (file, dir) => {
+    try {
+      await api(`/api/v1/files/upload/ready?path=${encodeURIComponent(dir)}&name=${encodeURIComponent(file.name)}&size=${file.size || 0}`, { timeoutMs: 15000 });
+      return false;
+    } catch (e) {
+      if (e.code === "exists" && !(e.data && e.data.is_dir)) return true;
+      if (e.code) throw e;
+      return false;
+    }
+  };
+
+  /* Ob die Datei ein ELF ist, das ein Lader dieser Konsole starten kann: "" oder der Grund. Dieselbe Prüfung wie die der Konsole
+     (payloads.c, check_header). Gefragt wird sie nur vor dem Ersetzen: Ein kaputter Download soll keinen Payload überschreiben, der läuft. */
+  const plElfWhy = (file) => new Promise((resolve) => {
+    const rd = new FileReader();
+    rd.onerror = () => resolve("nicht lesbar");
+    rd.onload = () => {
+      const h = new Uint8Array(rd.result);
+      if (h.length < 64) { resolve("zu klein für ein ELF"); return; }
+      if (h[0] !== 0x7f || h[1] !== 0x45 || h[2] !== 0x4c || h[3] !== 0x46) { resolve("kein ELF (falscher Anfang)"); return; }
+      if (h[4] !== 2 || h[5] !== 1) { resolve("kein 64-Bit-ELF für die PS5"); return; }
+      if ((h[18] | (h[19] << 8)) !== 62) { resolve("für einen anderen Prozessor gebaut"); return; }
+      const type = h[16] | (h[17] << 8);
+      resolve(type === 2 || type === 3 ? "" : "kein ausführbares ELF");
+    };
+    rd.readAsArrayBuffer(file.slice(0, 64));
+  });
+
+  /* „Payload ersetzen?“ (05.12.2026, Wunsch des Users): Eine neuere Fassung eines Payloads ließ sich nicht importieren, weil der Name
+     vergeben war; man musste sie über den Dateimanager in den Ordner legen. Die Frage nennt beide Dateien und sagt, was an der alten hängt. */
+  /* file: { name, size, lastModified (ms) } – eine Datei vom PC oder eine von einem USB-Laufwerk (dann nennt `from` das Laufwerk). */
+  const plAskReplace = (file, from) => {
+    const low = file.name.toLowerCase();
+    const old = plInternal.find((f) => String(f.name || "").toLowerCase() === low);
+    const when = (ms) => (ms > 0 ? new Date(ms).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" }) : "");
+    /* auf eine Stelle genau: zwei Fassungen eines Payloads sind oft fast gleich groß */
+    const mb = (b) => (b >= 1048576 ? `${(b / 1048576).toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+    const line = (size, ms) => [mb(size || 0), when(ms)].filter(Boolean).join(" · ");
+    const used = (plProf.profiles || []).filter((p) => (p.items || []).some((it) => !plIsDelay(it) && it.toLowerCase() === low))
+      .map((p) => `„${p.name || p.id}“`).join(", ");
+    const paras = [`„${file.name}“ gibt es im Payload-Ordner schon.`];
+    if (old) paras.push(`Vorhanden: ${line(old.size, old.mtime * 1000)}`);
+    paras.push(from ? `Neu von ${from}: ${line(file.size, file.lastModified)}` : `Neu: ${line(file.size, file.lastModified)}`);
+    if (used) paras.push(`Profile mit diesem Payload (${used}) starten danach die neue Fassung.`);
+    if (plFileLoaded(file.name)) paras.push("Der Payload läuft gerade. Er läuft unverändert weiter; die neue Fassung gilt ab seinem nächsten Start.");
+    paras.push("Die vorhandene Datei wird überschrieben. Das lässt sich nicht rückgängig machen.");
+    return askYesNo({ title: "Payload ersetzen?", paras, yes: "Ersetzen", no: "Vorhandene behalten", danger: true });
+  };
 
   const plImport = async (files) => {
     const dir = ($("#pl-dir") && $("#pl-dir").textContent) || "/data/PS5-Cooling-Center/payloads";
@@ -3066,9 +3132,21 @@
     for (const f of files) {
       if (!/\.elf$/i.test(f.name)) { toast(`„${f.name}“ ist keine .elf-Datei.`, "error"); continue; }
       try {
-        const r = await plUpload(f, dir);
-        toast(r === "neu" ? `„${f.name}“ importiert.` : `„${f.name}“ gab es schon; die vorhandene Datei bleibt.`);
-        added.push(f.name);
+        let taken = await plNameTaken(f, dir);          /* erst fragen, dann senden */
+        for (;;) {
+          let conflict = "";
+          if (taken) {
+            const why = await plElfWhy(f);
+            if (why) { toast(`„${f.name}“ ist kein startbarer Payload: ${why}. Die vorhandene Datei bleibt.`, "error"); added.push(f.name); break; }
+            if (!(await plAskReplace(f))) { toast(`„${f.name}“ gab es schon; die vorhandene Datei bleibt.`); added.push(f.name); break; }
+            conflict = "replace";
+          }
+          const r = await plUpload(f, dir, conflict);
+          if (r === "vorhanden") { taken = true; continue; }     /* der Name wurde vergeben, während die Datei unterwegs war */
+          toast(conflict ? `„${f.name}“ ersetzt.` : `„${f.name}“ importiert.`);
+          added.push(f.name);
+          break;
+        }
       } catch (e) { toast(`„${f.name}“: ${e.message}`, "error"); }
     }
     await loadPayloadFiles(true);
