@@ -2,6 +2,23 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Fremdbaustein: AMPR EMU NG v0.5.2 (quer3q, 05.12.2026; Hinweis des Users, 05.12.2026)
+
+- **Eingebettet sind jetzt 0.5.2 und 0.5.1** (je mit und ohne Protokoll; Regel „die zwei neuesten“), 0.5.0 ist entfernt. SHA-256 mit der `SHA256SUMS` der Veröffentlichung verglichen, SELF-Kopf und Kennung `ampr-emu-ng 0.5.2` geprüft; `NG_VERSION` 0.5.2 (die Reparatur bei zstd-Paketen nimmt 0.5.2, wenn im Ordner nichts Neueres liegt).
+- **Neu in 0.5.2 laut Veröffentlichung:** Marvel's Wolverine zeigte ohne Pakete einen Fehler bei den Benutzereinstellungen, Spielstände schlugen fehl oder ließen sich manchmal nicht laden (#116). Das Spiel darf nur 266 Dateien zugleich offen haben, die Laufzeit hielt bis zu 45 davon für sich; ohne Pakete hält sie jetzt höchstens 12, und weist das System eine Öffnung des Spiels mit „zu viele offene Dateien“ ab, schließt sie ihre unbenutzten und versucht es einmal neu. FPKG bleibt laut Veröffentlichung experimentell.
+- **Index-Rechner:** gilt unverändert auch für 0.5.2 (am Quelltext geprüft: `rt/index_view.rs` und `rt/index_memory.rs` nicht geändert; geändert sind nur der Zwischenspeicher offener Dateien und das Öffnen); die Zeile „Passt der Index in AMPR EMU NG?“ nennt 0.5.2.
+- Danksagung (Browser, sechs Wörterbücher), READMEs ×7, Handbuch ×7 und `docs/HANDBUCH.md` (Versionsliste), `third_party/ampr_emu/ORIGIN.md`, `THIRD_PARTY_NOTICES.md`, `tools/upstream.json`, Probe-Daten der Vollbild-App. Am Auswerfen ist nichts geändert.
+
+### Fremdbaustein: Dump Forge v0.6.2 (quer3q, 05.12.2026; Hinweis des Users, 05.12.2026)
+
+- **Eingebettet ist jetzt 0.6.2** statt 0.6.1 (Prüfsumme aus der `SHA256SUMS` der Veröffentlichung in `tools/fetch-dumpforge.sh`, Rahmen `third_party/dump_forge/ps5-dump-forge-0.6.2-ps5.elf.zst`, 8,4 MiB; die ELF der App wächst um rund 0,2 MiB).
+- **Für die App wichtig:** DLC nur mit Lizenz bei Spielen mit Symbolbild baut 0.6.2 selbst richtig (#86). Den Hilfsordner nimmt die App nur noch, wenn ein selbst gestartetes Dump Forge 0.6.1 oder älter läuft (`dlc_df_old()`, Schwelle „älter als 0.6.2“, schon so gesetzt). Ein gebautes FPKG hat jetzt so viele PlayGo-Chunks wie das Spiel (#87: Spiele wie Demon's Souls warteten sonst ewig auf „Warten auf Download“) und folgt den Paketregeln von sdk-fpkg279-fix15 (#90). Nach dem Ruhemodus antwortet Dump Forge wieder (#85).
+- **Schnittstelle geprüft (Quelltext v0.6.1 gegen v0.6.2):** Die Auftragsfelder sind nur ergänzt (`check`, `compare`, `leave_out`, `patch_base`, `strip_dlc_emu`, `preview`, `only`; alle ab Werk aus). Die Stufen und der Fortschritt sind unverändert. Neu ist der Standard der Kraken-Stufe auf der PS5 („fast“); die App schickt die Stufe ohnehin immer mit. Neue Werkzeuge (Werkbank, Patch anwenden, Sprachen weglassen) nutzt die App nicht.
+- **Ohne Herstellernamen:** Die Werkbank „Restore metadata“ und der Hinweis zur Stufe „Smallest“ nennen den Namen in allen 11 Sprachen. `tools/patch_dumpforge.py` kennt die neuen Wendungen (→ „offiziell“), zwei neue Textstücke der Kommandozeile und benennt zwei Namen im Code auf Seite und Programm gleich um (`onSony` → `onSrvr`, JSON-Feld `sony` → `srvr`). `--check` findet außer dem Zertifikat keine Stelle mehr, auch nicht in der Selbstkopie, deren Summe erneuert ist.
+- Handbuch ×7 und `docs/HANDBUCH.md` (Fassung, DLC-Satz), `third_party/dump_forge/ORIGIN.md`, `THIRD_PARTY_NOTICES.md`, `tools/upstream.json`, Probe-Daten der Vollbild-App. **An der Konsole noch nicht erprobt** (FPKG-Auftrag mit kleinem Spiel, Selbstkopie im Protokoll `/data/dumpforge/serve-*.txt`).
+
 ## v2.5.4 – 05.12.2026
 
 ### Profilvorschläge: Schwellen geprüft, sie bleiben bei 20 % und 20 Sprüngen pro Stunde (05.12.2026, Auftrag des Users)

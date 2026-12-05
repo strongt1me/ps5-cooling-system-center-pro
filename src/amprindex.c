@@ -663,12 +663,12 @@ index_check_json(cJSON *o, const char *key, const char *kind, const char *ng, ui
   cJSON_AddStringToObject(c, "state", ps5tm_need_state(nd));
 }
 
-/* The packs of a game folder against the index memory of AMPR EMU NG (indexlimit.c, 14.11.2026, 0.4.1 on 15.11.2026, 0.5.0 on 20.11.2026): NG serves no packed file when
+/* The packs of a game folder against the index memory of AMPR EMU NG (indexlimit.c, 14.11.2026, 0.4.1 on 15.11.2026, 0.5.0 on 20.11.2026, 0.5.2 on 05.12.2026): NG serves no packed file when
    the tables of the pack index do not fit the memory it sets aside for them (v0.4.0: Final Fantasy XVI 49 MiB, Demon's Souls 62 MiB; ampr-emu-ng
    issues #67, #61, #53: the game then does not start). The numbers come from the 128-byte header of ampr_zstd.index (or ampr_assets.index, the LZ4 pack;
    NG takes the zstd one when both exist) and from ampr_emu.index, all read anyway. `ids` is the AMPRIDX3 count when the game has one, else 0;
-   `ampr_bytes` the size of ampr_emu.index. Adds "index_check" (the newest version the app ships, 0.5.1 since 24.11.2026, 0.5.0 before: the view of all files and the pack tables
-   in the 80 MiB of index memory) to o (the second version the app ships, 0.5.0, has the same layout; 0.5.1 changed only the debug pool's cache; nothing when the
+   `ampr_bytes` the size of ampr_emu.index. Adds "index_check" (the newest version the app ships, 0.5.2 since 05.12.2026, 0.5.1 from 24.11.2026, 0.5.0 before: the view of all files and the pack tables
+   in the 80 MiB of index memory) to o (the second version the app ships, 0.5.1, has the same layout; 0.5.1 changed only the debug pool's cache, 0.5.2 only how many fds it keeps; nothing when the
    game has no pack. The 0.4.0 formulas are checked with the maintainers of ampr-emu-ng; the 0.4.1 ones are read from its source and hold for 0.5.0 (same
    80 MiB, same 32-byte file rows, dir_of still transient: rt/index_view.rs of v0.5.0) (what is
    estimated is named in indexlimit.c). Both are an estimate in the margins ("state": ok, tight, over). */
@@ -709,7 +709,7 @@ pack_check(const char *dir, uint64_t ids, long long ampr_bytes, cJSON *o) {
     }
   }
   if(!kind) return;
-  index_check_json(o, "index_check", kind, "0.5.1", files, chunks, volumes, ids, &nd41, PS5TM_NG041_INDEX_MEMORY);
+  index_check_json(o, "index_check", kind, "0.5.2", files, chunks, volumes, ids, &nd41, PS5TM_NG041_INDEX_MEMORY);
 }
 
 /* What the page shows for a game: where its data lies, whether it has an index, and whether one can be built. */

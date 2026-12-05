@@ -1,14 +1,14 @@
 # Dump Forge
 
-**Version:** v0.6.1 (29.11.2026)
+**Version:** v0.6.2 (05.12.2026; davor v0.6.1 vom 29.11.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.6.1`, Commit `11467f4f64f2dd4fba4d700137d6c3ef4d8b9e4f`)
+**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.6.2`, Commit `288c51c77cfb8a67698d0d59d23e9ef04dc35b13`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext im Quellprojekt)
-**Datei:** `ps5-dump-forge-0.6.1-ps5.elf` (PS5-ELF, 18 975 936 Bytes), aus der Veröffentlichung, **in seinen Texten geändert: der Name des Konsolenherstellers
+**Datei:** `ps5-dump-forge-0.6.2-ps5.elf` (PS5-ELF, 19 418 304 Bytes), aus der Veröffentlichung, **in seinen Texten geändert: der Name des Konsolenherstellers
 steht nicht mehr darin** (seit 03.12.2026, siehe „Änderung an der Kopie“ unten; gleiche Länge, jede andere Stelle bleibt, `tools/patch_dumpforge.py`). Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
-`ps5-dump-forge-0.6.1-ps5.elf.zst` (Stufe 19, 8 585 841 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
-**SHA-256:** der **geänderten** entpackten ELF `5442c752cf3e3aabdf75e372e955fc7d0061ce7211277de463b7b1d726f846f7` (steht in `ps5-dump-forge-0.6.1-ps5.elf.sha256`; die App vergleicht das entpackte Programm und
-Dateien in ihren Ordnern damit); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): `58de06dfbdc47d31b5b920431fb81505a25776acb35f6276cd3f2b43a5385bac`
+`ps5-dump-forge-0.6.2-ps5.elf.zst` (Stufe 19, 8 777 896 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
+**SHA-256:** der **geänderten** entpackten ELF `a8fff4cc7085cc91b14b0a2e87eaefaaa9fff159b960b4682a919e810f0e66c4` (steht in `ps5-dump-forge-0.6.2-ps5.elf.sha256`; die App vergleicht das entpackte Programm und
+Dateien in ihren Ordnern damit); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): `8923c555485134a77d1c860e998a279432a41d7ed39d29dcd0bd2f79caa152ec`
 
 ## Verwendung
 
@@ -17,7 +17,7 @@ schreibt (Kompressionsstufen `fast`, `balanced`, `smallest`, `stored`). Die App 
 (Debug-.pkg)“ (Browser-App und Vollbild-App):
 
 - **In der App eingebettet (seit 21.11.2026, Wunsch des Users: wer nur die ELF benutzt, soll nichts laden müssen):** `tools/pack-dumpforge.sh` lädt die Datei über
-  `tools/fetch-dumpforge.sh` (feste SHA-256), packt sie mit `zstd -19` (0.6.1: 18,1 MiB auf 8,2 MiB; zlib hätte bei 0.5.6 10,2 statt 8,0 MiB ergeben) und prüft den Rahmen durch Entpacken gegen die SHA-256;
+  `tools/fetch-dumpforge.sh` (feste SHA-256), packt sie mit `zstd -19` (0.6.2: 18,5 MiB auf 8,4 MiB; 0.6.1: 18,1 MiB auf 8,2 MiB; zlib hätte bei 0.5.6 10,2 statt 8,0 MiB ergeben) und prüft den Rahmen durch Entpacken gegen die SHA-256;
   `tools/gen_zstd_blob.py` legt den Rahmen unverändert in `gen/dumpforge_blob.c` (`Makefile`, `DF_ZST`), die ELF der App wächst um rund 8 MiB. Die App entpackt ihn bei
   jedem Auftrag im Speicher (`ZSTD_decompress`), vergleicht Größe, ELF-Kennung und SHA-256 und sendet die Datei von dort an den ELF-Lader (`src/dumpforge.c`, `unpack_built_in`);
   auf die Konsole wird nichts geschrieben. Die Kacheln tragen keine eigene Kopie mehr (`tools/make_starter.sh`); ihr Ordner `dumpforge/` wird nur noch gelesen, falls ein älterer
@@ -60,12 +60,17 @@ Spiels kommen vom offiziellen Update-Server), und zwar in der Weboberfläche (11
   darum trägt der Patch die Summe der geänderten Kopie ein (die Größen bleiben). **Warum nicht in Ruhe lassen:** Die Wörterbücher stehen im Rahmen als rohe Blöcke (zstd kopiert, was es nicht verkleinern kann), mit einem 3-Byte-Kopf alle 128 KB dazwischen; die gzip-Ströme
   darin sehen darum wie eine zweite, „beschädigte“ Kopie der Wörterbücher aus (Prüfsumme falsch, nichts zeigt darauf). Die erste Fassung des Werkzeugs hielt sie dafür und ersetzte sie an Ort und Stelle; das zerstörte
   den Rahmen: Dump Forge meldete beim ersten Start an der Slim `self copy …: failed: decompressing: Destination buffer is too small` (03.12.2026; der Auftrag selbst lief). Behoben im Werkzeug. Mit dem reparierten Rahmen, aber noch der alten Summe, meldete der zweite Start `self copy …: failed: SHA-256 mismatch`; auch das ist behoben (Summe erneuert, `--check` prüft sie).
-- **Kommandozeile (10 Stellen):** Hilfetext und Meldungen sind Rust-Textstücke fester Länge; jedes wird durch einen gleich langen Text ersetzt (der Name mit Genitiv → „online“ und Ähnliches).
+- **Kommandozeile (10 Stellen, ab 0.6.2 12):** Hilfetext und Meldungen sind Rust-Textstücke fester Länge; jedes wird durch einen gleich langen Text ersetzt (der Name mit Genitiv → „online“ und Ähnliches).
+- **Neu mit 0.6.2 (05.12.2026):** Die Werkbank „Restore metadata“ (Vergleich der `sce_sys`-Dateien eines Spiels mit den offiziellen) und der Hinweis zur Stufe „Smallest“ nennen den
+  Namen in allen 11 Sprachen, je rund zehnmal; die Regeln in `tools/patch_dumpforge.py` ersetzen ihn durch „offiziell“ in der Sprache. Dazu zwei Namen im Code: der Schlüssel `onSony`
+  eines Wörterbucheintrags und das Feld `sony` einer Metadaten-Datei im JSON, das das Programm an seine Seite schickt. Beide werden überall gleich umbenannt (`onSrvr`, `srvr`): in
+  jedem gzip-Strom (Seite und Wörterbücher) und das Feld auch im Programm, ein gleich langes Textstück der Serde-Feldnamen (`\0sony\0` → `\0srvr\0`), damit Seite und Programm
+  weiter zusammenpassen. Die Selbstkopie liegt bei 0.6.2 bei Offset 13 986 313.
 - **Nicht geändert:** der Name im Zertifikat des Vertrauensankers („Sony Computer Entertainment Inc.“ im DER-Wurzelzertifikat, gegen das Dump Forge den offiziellen Update-Server prüft; kein Text,
   eine Änderung bräche die Prüfung). `tools/patch_dumpforge.py --check` listet jede andere Stelle des Wortes und endet mit Fehler, wenn eine bleibt; derselbe Aufruf läuft in der Prüfung
   der Schritte (`.github/workflows/tests.yml`) gegen den eingebetteten Rahmen.
 - **Folgen:** `tools/pack-dumpforge.sh` lädt die Veröffentlichung weiter über die festgelegte Prüfsumme, ändert sie und legt die geänderte Datei in den Rahmen; deren Summe steht in der `.sha256`.
-  Eine Datei `ps5-dump-forge-0.6.1-ps5.elf` aus der Veröffentlichung in einem Ordner der App oder einer Kachel hat eine andere Summe als das eingebettete Programm und wird mit einer Zeile
+  Eine Datei `ps5-dump-forge-0.6.2-ps5.elf` aus der Veröffentlichung in einem Ordner der App oder einer Kachel hat eine andere Summe als das eingebettete Programm und wird mit einer Zeile
   im Protokoll (`dumpforge_file`) nicht benutzt; es gilt das eingebettete. Eine **neuere** Fassung („Neue Fassung von GitHub laden“) bleibt unverändert, ihre Weboberfläche nennt den Namen
   wieder; bei einer neuen Fassung, die die App einbetten soll, `tools/patch_dumpforge.py` prüfen (stoppt mit dem Text, wenn eine Wendung fehlt).
 

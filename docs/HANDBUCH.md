@@ -440,7 +440,7 @@ entpacken) und wenn sich das nicht prüfen lässt; für **ffpfsc** gibt es die W
 ### Debug-FPKG mit Dump Forge
 
 Das Format **FPKG (Debug-.pkg)** schreibt **Dump Forge** (quer3q, GPL-3.0-or-later), ein eigenes PS5-Programm, das in der App steckt
-(Fassung 0.6.1, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
+(Fassung 0.6.2, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
 prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schritte und beendet es danach.
 
 - **Stufen:** **Schnell** (Kraken, empfohlen), **Ausgewogen** und **Kleinste** (rund 2,6 % kleiner, aber etwa 6- bzw.
@@ -462,7 +462,7 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
   gedacht zum Installieren über „Pakete“. Ein gescheitertes DLC-Paket ändert nichts am fertigen Paket des Spiels. Nicht bei
   Spielen mit AMPR-Packs (Dump Forge packt in diesem Auftrag nicht aus). Ein DLC nur mit Lizenz eines Spiels mit Symbolbild
   (`sce_sys/icon0.png` oder `.dds`) baut Dump Forge 0.6.1 aus dem Spielordner nicht: Es packt das Symbolbild mit ein und verwirft das
-  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86). Solange Dump Forge 0.6.1
+  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten in 0.6.2, das die App seit dem 05.12.2026 mitbringt). Solange ein selbst gestartetes Dump Forge 0.6.1
   oder älter läuft, baut die App ein solches DLC in einem zweiten Auftrag aus einem Hilfsordner
   `/data/PS5-Cooling-Center/dlc-licence/<Titel-ID>/`, der nur die `dlc_emu.ini` und `sce_sys/param.json` des Spiels enthält (aus dem
   Ordner oder dem Abbild kopiert), und entfernt ihn danach; am PC mit der CLI von 0.6.1 geprüft: aus dem Spielordner „unexpected:
@@ -511,7 +511,7 @@ Datei entfernen. Die Versionen liegen in `/data/PS5-Cooling-Center/AMPR_EMU` (Na
 `libSceAmpr.sprx-0.4.2.1-test-pack`). Mitgeliefert sind sieben Fassungen; sie stehen in der Auswahl, auch wenn sie noch nicht
 im Ordner liegen:
 
-- **AMPR EMU NG @quer3q** (liest LZ4- und zstd-Packs, Marke „NG“): NG 0.5.1, NG 0.5.1 debug, NG 0.5.0, NG 0.5.0 debug;
+- **AMPR EMU NG @quer3q** (liest LZ4- und zstd-Packs, Marke „NG“): NG 0.5.2, NG 0.5.2 debug, NG 0.5.1, NG 0.5.1 debug;
 - **AMPR EMU @Drakmor**: 0.4.2.1 (ohne Paketunterstützung, `test-nopack`);
 - **LZ4 Asset Pack Version**: `0.4.2.1 test-pack` und `test-debug-pack`.
 

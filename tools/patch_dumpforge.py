@@ -4,7 +4,7 @@
 usage: patch_dumpforge.py <ps5-dump-forge.elf> <out.elf>
        patch_dumpforge.py --check <ps5-dump-forge.elf>
 
-Dump Forge 0.6.1 names the maker in its "Restore metadata online" texts (the metadata of a game comes from the official update server): in the
+Dump Forge 0.6.1 names the maker in its "Restore metadata online" texts (0.6.2 also in its Workbench "Restore metadata" and the note of the level Smallest, and in two names of its code) (the metadata of a game comes from the official update server): in the
 dictionaries of its web page and in its command line help and messages. Only these places are changed, the length of the file stays the same:
 
 1. The web page ships one gzip dictionary per language (11 languages). Each is unpacked, the phrase is replaced by "official" in the language
@@ -47,40 +47,99 @@ RULES = {
     "en": [("from Sony's update server", "from the official update server"),
            ("Puts Sony's metadata", "Puts the official metadata"),
            ("Apply Sony's metadata?", "Apply the official metadata?"),
-           ("Sony's metadata", "The official metadata")],
+           ("Sony's metadata", "The official metadata"),
+           # 0.6.2: Workbench "Restore metadata" and the note of the level Smallest
+           ("Closest to Sony's level 7.", "Closest to the official level 7."),
+           ("from Sony's server", "from the official server"),
+           ("The game's files and Sony's", "The game's files and the official ones"),
+           ("Sony's files for this version", "The official files for this version"),
+           ("On Sony's server", "On the official server"),
+           ("Downloads Sony's sce_sys files", "Downloads the official sce_sys files"),
+           ("The game's files match Sony's:", "The game's files match the official ones:"),
+           ("Compare with Sony's files", "Compare with the official files")],
     "de": [("von Sonys Update-Server", "vom offiziellen Update-Server"),
            ("Legt Sonys Metadaten", "Legt die offiziellen Metadaten"),
            ("Sonys Metadaten anwenden?", "Die offiziellen Metadaten anwenden?"),
-           ("Sonys Metadaten", "Die offiziellen Metadaten")],
+           ("Sonys Metadaten", "Die offiziellen Metadaten"),
+           ("Am nächsten an Sonys Stufe 7.", "Am nächsten an der offiziellen Stufe 7."),
+           ("vom Server von Sony", "vom offiziellen Server"),
+           ("Die Dateien des Spiels und die von Sony", "Die Dateien des Spiels und die offiziellen"),
+           ("Die Dateien von Sony für diese Version", "Die offiziellen Dateien für diese Version"),
+           ("Auf dem Server von Sony", "Auf dem offiziellen Server"),
+           ("Lädt die sce_sys-Dateien von Sony für", "Lädt die offiziellen sce_sys-Dateien für"),
+           ("stimmen mit denen von Sony überein", "stimmen mit den offiziellen überein"),
+           ("Mit den Dateien von Sony vergleichen", "Mit den offiziellen Dateien vergleichen")],
     "es": [("servidor de actualizaciones de Sony", "servidor oficial de actualizaciones"),
-           ("metadatos de Sony", "metadatos oficiales")],
+           ("metadatos de Sony", "metadatos oficiales"),
+           ("nivel 7 de Sony", "nivel 7 oficial"),
+           ("servidor de Sony", "servidor oficial"),
+           ("archivos de Sony", "archivos oficiales"),
+           ("sce_sys de Sony", "sce_sys oficiales"),
+           ("los de Sony", "los oficiales")],
     "fr": [("serveur de mises à jour de Sony", "serveur officiel de mises à jour"),
-           ("métadonnées de Sony", "métadonnées officielles")],
+           ("métadonnées de Sony", "métadonnées officielles"),
+           ("niveau 7 de Sony", "niveau 7 officiel"),
+           ("serveur de Sony", "serveur officiel"),
+           ("fichiers de Sony", "fichiers officiels"),
+           ("sce_sys de Sony", "sce_sys officiels"),
+           ("et ceux de Sony", "et les officiels"),
+           ("à ceux de Sony", "aux officiels")],
     "it": [("server degli aggiornamenti di Sony", "server ufficiale degli aggiornamenti"),
-           ("metadati di Sony", "metadati ufficiali")],
+           ("metadati di Sony", "metadati ufficiali"),
+           ("livello 7 di Sony", "livello 7 ufficiale"),
+           ("server di Sony", "server ufficiale"),
+           ("file di Sony", "file ufficiali"),
+           ("sce_sys di Sony", "sce_sys ufficiali"),
+           ("quelli di Sony", "quelli ufficiali")],
     "pt": [("servidor de atualizações da Sony", "servidor oficial de atualizações"),
-           ("metadados da Sony", "metadados oficiais")],
+           ("metadados da Sony", "metadados oficiais"),
+           ("nível 7 da Sony", "nível 7 oficial"),
+           ("servidor da Sony", "servidor oficial"),
+           ("arquivos da Sony", "arquivos oficiais"),
+           ("sce_sys da Sony", "sce_sys oficiais"),
+           ("os da Sony", "os oficiais")],
     "ru": [("с сервера обновлений Sony", "с официального сервера обновлений"),
            ("сервера обновлений Sony", "официального сервера обновлений"),
            ("Метаданные Sony", "Официальные метаданные"),
-           ("метаданные Sony", "официальные метаданные")],
+           ("метаданные Sony", "официальные метаданные"),
+           ("к уровню 7 у Sony", "к официальному уровню 7"),
+           ("с сервера Sony", "с официального сервера"),
+           ("На сервере Sony", "На официальном сервере"),
+           ("Файлы игры и файлы Sony", "Файлы игры и официальные файлы"),
+           ("Файлы Sony для этой версии", "Официальные файлы для этой версии"),
+           ("файлы sce_sys Sony", "официальные файлы sce_sys"),
+           ("с файлами Sony", "с официальными файлами")],
     "ja": [(" Sony のアップデートサーバー", "公式のアップデートサーバー"),
            ("Sony のアップデートサーバー", "公式のアップデートサーバー"),
            (" Sony のメタデータ", "公式のメタデータ"),
-           ("Sony のメタデータ", "公式のメタデータ")],
+           ("Sony のメタデータ", "公式のメタデータ"),
+           (" Sony の", "公式の"),
+           ("Sony の", "公式の")],
     "ko": [("Sony 업데이트 서버", "공식 업데이트 서버"),
-           ("Sony 메타데이터", "공식 메타데이터")],
+           ("Sony 메타데이터", "공식 메타데이터"),
+           ("Sony의 ", "공식 "),
+           ("Sony ", "공식 ")],
     "zh": [(" Sony 的更新服务器", "官方更新服务器"),
            ("Sony 的更新服务器", "官方更新服务器"),
            (" Sony 的元数据", "官方元数据"),
            ("Sony 的元数据", "官方元数据"),
            (" Sony 元数据", "官方元数据"),
-           ("Sony 元数据", "官方元数据")],
+           ("Sony 元数据", "官方元数据"),
+           (" Sony ", "官方"),
+           ("Sony ", "官方")],
     # the page calls ${a(`Sony`)} (a helper that sets the name): "the update server of Sony" -> "the official update server",
     # "the metadata from Sony" -> "the official metadata"
     "ar": [("خادم تحديثات ${a(`Sony`)}", "خادم التحديثات الرسمي"),
-           ("من ${a(`Sony`)}", "الرسمية")],
+           ("من ${a(`Sony`)}", "الرسمية"),
+           ("المستوى 7 في ${a(`Sony`)}", "المستوى الرسمي 7"),
+           ("خادم Sony", "الخادم الرسمي"),
+           ("ملفات Sony", "الملفات الرسمية"),
+           ("من Sony", "الرسمية")],
 }
+
+# names in the code of the page and in its dictionaries, renamed in every gzip stream before RULES (0.6.2: the dictionary key onSony and the
+# field sony of a metadata file, which the program names in its JSON: see "\x00sony\x00" in PLAIN; the same length is not needed here)
+IDENTS = [(re.compile(r"\bonSony\b"), "onSrvr"), (re.compile(r"\.sony\b"), ".srvr")]
 
 # strings of the program (command line help, messages): the same length, the text in front of and behind is kept
 PLAIN = [
@@ -94,6 +153,10 @@ PLAIN = [
     ("Sony's version XML offers ", "Online version XML offers "),
     ("the game's files match Sony's", "the game's files are official"),
     ("the languages of Sony's playgo-chunk.dat", "the languages of online playgo-chunk.dat"),
+    # 0.6.2
+    ("metadata: Sony's copy differs in ", "metadata: online copy differs in "),
+    ("closest to Sony's level 7", "closest to retail level 7"),
+    ("\x00sony\x00", "\x00srvr\x00"),       # the name of the field of a metadata file in the JSON for the page (serde, a pooled string)
 ]
 
 GZ_MAGIC = re.compile(rb"\x1f\x8b\x08[\x00\x08]\x00\x00\x00\x00\x02\xff")   # as Dump Forge writes it (and as this tool writes it back)
@@ -247,17 +310,19 @@ def patch_image(data, skip=()):
     n_gz = 0
     done = {}                                                                     # original text -> new text
     for off, used, raw, ok in streams(data, skip):
-        if b"Sony" not in raw:
+        if not re.search(rb"(?i)sony", raw):
             continue
         if not ok:
             sys.exit("patch_dumpforge: the gzip stream at %d has a wrong CRC and is not in a compressed copy: unknown layout" % off)
         if raw not in done:
             text = raw.decode("utf-8")
             lang = language(text)
+            for pat, new in IDENTS:
+                text = pat.sub(new, text)
             for old, new in RULES[lang]:
                 text = text.replace(old, new)
-            if "Sony" in text:
-                k = text.find("Sony")
+            if re.search("(?i)sony", text):
+                k = re.search("(?i)sony", text).start()
                 sys.exit("patch_dumpforge: %s dictionary at %d: a place of the word is left: %r" % (lang, off, text[max(0, k - 60):k + 60]))
             done[raw] = text.encode("utf-8")
         d[off:off + used] = pack(done[raw], used)

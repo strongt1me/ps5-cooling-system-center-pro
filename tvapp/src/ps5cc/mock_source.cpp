@@ -1045,8 +1045,8 @@ class MockSource final : public Source
         {
             if (data_.dumpforge.installed)
                 add("engine", "ok",
-                    packing ? "Dump Forge 0.6.1 schreibt das Abbild"
-                            : "Dump Forge 0.6.1 schreibt das Paket");
+                    packing ? "Dump Forge 0.6.2 schreibt das Abbild"
+                            : "Dump Forge 0.6.2 schreibt das Paket");
             else
                 add("engine", "error",
                     packing ? "Dump Forge, das die Abbilder packt, ist noch nicht da."
@@ -1617,7 +1617,7 @@ class MockSource final : public Source
         data_.dumpforge.fetching = false;
         data_.dumpforge.version = "0.6.1";
         ++data_.dumpforge.epoch;
-        notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.6.1 ist geladen.");
+        notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.6.2 ist geladen.");
         changed();
     }
 
@@ -1793,10 +1793,10 @@ class MockSource final : public Source
                       (smp_update_off_ ? "false" : "true") +
                       R"(,"key":"update_emulators","format":"flat","warning":"","smp_version":")" +
                       data_.config.smp_version +
-                      R"("},"ng_release":{"version":"0.5.1","missing":0,"busy":false},"versions":[{"name":"libSceAmpr.sprx-0.5.1-ng","label":"NG 0.5.1","ng":true,"pack":true,)"
-                      R"("valid":true,"bundled":true,"sha256":"n3"},{"name":"libSceAmpr.sprx-0.5.1-ng-debug","label":"NG 0.5.1 debug","ng":true,"pack":true,)"
-                      R"("debug":true,"valid":true,"bundled":true,"sha256":"n4"},{"name":"libSceAmpr.sprx-0.5.0-ng","label":"NG 0.5.0","ng":true,"pack":true,)"
-                      R"("valid":true,"bundled":true,"sha256":"n1"},{"name":"libSceAmpr.sprx-0.5.0-ng-debug","label":"NG 0.5.0 debug","ng":true,"pack":true,)"
+                      R"("},"ng_release":{"version":"0.5.2","missing":0,"busy":false},"versions":[{"name":"libSceAmpr.sprx-0.5.2-ng","label":"NG 0.5.2","ng":true,"pack":true,)"
+                      R"("valid":true,"bundled":true,"sha256":"n3"},{"name":"libSceAmpr.sprx-0.5.2-ng-debug","label":"NG 0.5.2 debug","ng":true,"pack":true,)"
+                      R"("debug":true,"valid":true,"bundled":true,"sha256":"n4"},{"name":"libSceAmpr.sprx-0.5.1-ng","label":"NG 0.5.1","ng":true,"pack":true,)"
+                      R"("valid":true,"bundled":true,"sha256":"n1"},{"name":"libSceAmpr.sprx-0.5.1-ng-debug","label":"NG 0.5.1 debug","ng":true,"pack":true,)"
                       R"("debug":true,"valid":true,"bundled":true,"sha256":"n2"},{"name":"libSceAmpr.sprx-0.4.2.1-test-debug-pack","label":"0.4.2.1 test-debug-pack",)"
                       R"("pack":true,"debug":true,"valid":true,"bundled":true,"sha256":"a2"},{"name":"libSceAmpr.sprx-0.4.2.1-test-nopack","label":"0.4.2.1",)"
                       R"("valid":true,"bundled":true,"sha256":"a3"},{"name":"libSceAmpr.sprx-0.4.2.1-test-pack","label":"0.4.2.1 test-pack","pack":true,)"

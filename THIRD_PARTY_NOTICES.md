@@ -35,10 +35,10 @@ ihrer Beiträge gibt es in der [README](README.de.md#credits-und-danksagung).
   kommen nur auf Wunsch in den Ordner `/data/PS5-Cooling-Center/AMPR_EMU` oder in ein Spiel
   (`src/amprlib.c`). Quelltext der Programme: das Projekt unten. Bauarten (`test-pack`,
   `test-nopack`, `test-debug-pack`) nach <https://github.com/drakmor/ampr_emu>.
-- **AMPR EMU NG** (quer3q, GPL-3.0-or-later, Projekt `ampr-emu-ng`): Je zwei Bauten der zwei neuesten Veröffentlichungen, 0.5.1 (vom 23.11.2026) und
-  0.5.0 (vom 20.11.2026) (`libSceAmpr.sprx`, `libSceAmpr-debug.sprx`, SHA-256 aus der `SHA256SUMS` der Veröffentlichung,
-  siehe `third_party/ampr_emu/ORIGIN.md`) sind wie die anderen gepackt eingebettet, als `libSceAmpr.sprx-0.5.1-ng`,
-  `libSceAmpr.sprx-0.5.0-ng` und je `-ng-debug`. Die App erkennt die Bauten dieser Weiterentwicklung von ampr_emu an ihrer Kennung und lädt auf Wunsch
+- **AMPR EMU NG** (quer3q, GPL-3.0-or-later, Projekt `ampr-emu-ng`): Je zwei Bauten der zwei neuesten Veröffentlichungen, 0.5.2 (vom 05.12.2026) und
+  0.5.1 (vom 23.11.2026) (`libSceAmpr.sprx`, `libSceAmpr-debug.sprx`, SHA-256 aus der `SHA256SUMS` der Veröffentlichung,
+  siehe `third_party/ampr_emu/ORIGIN.md`) sind wie die anderen gepackt eingebettet, als `libSceAmpr.sprx-0.5.2-ng`,
+  `libSceAmpr.sprx-0.5.1-ng` und je `-ng-debug`. Die App erkennt die Bauten dieser Weiterentwicklung von ampr_emu an ihrer Kennung und lädt auf Wunsch
   die Dateien einer neueren Veröffentlichung von <https://github.com/quer3q/ampr-emu-ng> in den Ordner
   `/data/PS5-Cooling-Center/AMPR_EMU` (`src/amprng.c`). Quelltext: das Projekt.
 - **pgo_stub** (drakmor, GPL-3.0): Zwei Bauten des PlayGo-Stubs (`libScePlayGo.sprx`, Fassung 0.6, mit und ohne
@@ -80,11 +80,11 @@ ihrer Beiträge gibt es in der [README](README.de.md#credits-und-danksagung).
   pgo_stub 0.6 von drakmor (dlc_emu GPL-3.0-or-later, pgo_stub GPL-3.0; Quelltext: <https://github.com/drakmor/dlc_emu/tree/0.3>, <https://github.com/drakmor/pgo_stub/tree/0.6>)
   sowie die Fremdbausteine, die Kraken Mount in seiner Datei `THIRD_PARTY_NOTICES` nennt (unter anderem SQLite, gemeinfrei, und ab v0.4.2 die Abbild-Leser aus Dump Forge). Eine neuere Veröffentlichung lädt die
   App nur auf Knopfdruck von dort (HTTPS, Prüfsumme aus `SHA256SUMS`).
-- **Dump Forge** (quer3q, GPL-3.0-or-later, Version 0.6.1, <https://github.com/quer3q/ps5-dump-forge>, Tag `v0.6.1`): Motor des
-  Konvertierformats „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren in exFAT/ffpkg. Das PS5-Programm `ps5-dump-forge-0.6.1-ps5.elf` (18 975 936 Bytes, SHA-256
-  `58de06dfbdc47d31b5b920431fb81505a25776acb35f6276cd3f2b43a5385bac`, gleich der `SHA256SUMS` der Veröffentlichung) ist seit dem 21.11.2026 in der App
+- **Dump Forge** (quer3q, GPL-3.0-or-later, Version 0.6.2, <https://github.com/quer3q/ps5-dump-forge>, Tag `v0.6.2`): Motor des
+  Konvertierformats „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren in exFAT/ffpkg. Das PS5-Programm `ps5-dump-forge-0.6.2-ps5.elf` (19 418 304 Bytes, SHA-256
+  `8923c555485134a77d1c860e998a279432a41d7ed39d29dcd0bd2f79caa152ec`, gleich der `SHA256SUMS` der Veröffentlichung) ist seit dem 21.11.2026 in der App
   eingebettet, seit dem 03.12.2026 **mit geänderten Texten** (der Name des Konsolenherstellers steht in keinem Text der Weboberfläche und der Kommandozeile mehr, gleiche Länge,
-  `tools/patch_dumpforge.py`; SHA-256 der geänderten Datei `5442c752cf3e3aabdf75e372e955fc7d0061ce7211277de463b7b1d726f846f7`), als zstd-Rahmen (Stufe 19, 8 585 841 Bytes: `third_party/dump_forge/ps5-dump-forge-0.6.1-ps5.elf.zst`, `tools/gen_zstd_blob.py`,
+  `tools/patch_dumpforge.py`; SHA-256 der geänderten Datei `a8fff4cc7085cc91b14b0a2e87eaefaaa9fff159b960b4682a919e810f0e66c4`), als zstd-Rahmen (Stufe 19, 8 777 896 Bytes: `third_party/dump_forge/ps5-dump-forge-0.6.2-ps5.elf.zst`, `tools/gen_zstd_blob.py`,
   `tools/pack-dumpforge.sh`). Die App entpackt es für jeden Auftrag im Speicher, vergleicht Größe und SHA-256, startet es über den ELF-Lader und gibt ihm die
   Aufträge über seine Schnittstelle (Port 8095; `src/dumpforge.c`, `src/gameconvert.c`); eine neuere Datei im Ordner `/data/PS5-Cooling-Center/dumpforge/` (auf
   Knopfdruck von der Veröffentlichung auf GitHub geladen, HTTPS, Prüfsumme aus `SHA256SUMS`) hat Vorrang. Aus seinem Quelltext (Rust) ist nichts übernommen:
