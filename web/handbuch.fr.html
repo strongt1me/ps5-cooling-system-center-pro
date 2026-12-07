@@ -498,6 +498,15 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>Supprimer</b> retire les sauvegardes d’un titre après une confirmation qui le nomme. L’app les copie d’abord sur le lecteur choisi ; s’il n’y en a pas, un avertissement indique que la suppression se fera sans copie de sécurité.</li>
 </ul>
 <div class='warn'>La copie, la restauration, la suppression, la lecture et l’importation ne fonctionnent que si <b>aucun jeu ne tourne – même pas en pause</b>. Sinon, fermez le jeu (« Fermer le jeu » sur sa carte).</div>
+<h3>Copie de sécurité automatique</h3>
+<p>Une fois activée, l’app copie d’elle-même les données sauvegardées d’un jeu dès qu’il se termine – mais seulement si elles ont changé. Elle attend 20 secondes après la fin pour que le jeu finisse d’enregistrer. C’est la même copie que celle faite à la main (chiffrée, relue et vérifiée) ; dans la liste, elle porte la marque « automatique » et se restaure de la même façon. Par défaut, elle est désactivée.</p>
+<ul>
+<li><b>Destination :</b> l’un des lecteurs sur lesquels vous copiez aussi à la main (SSD interne compris). S’il est absent à la fin du jeu, rien n’est copié ; l’historique l’indique.</li>
+<li><b>À garder par jeu :</b> sur la destination, l’app ne garde que les copies automatiques les plus récentes d’un jeu et supprime d’elle-même les plus anciennes (0 = tout garder). Les copies faites à la main et l’état avant la restauration restent toujours.</li>
+<li><b>App plein écran :</b> la ligne « Copier à la fin du jeu » se trouve au-dessus des copies. La touche croix l’active ou la désactive, la touche carré ouvre la destination et « Par jeu ».</li>
+</ul>
+<h3>Données sauvegardées de ProsperoEden</h3>
+<p>Si l’émulateur ProsperoEden est sur la console, ses données sauvegardées apparaissent comme une entrée à part, « ProsperoEden », dans le groupe « Jeux ProsperoEden ». La copie, la vérification, la restauration et la copie automatique fonctionnent comme pour les autres jeux. Ce sont des fichiers ordinaires : supprimer, « En ZIP » et importer ne sont pas proposés pour elles – cela se fait dans le gestionnaire de fichiers.</p>
 <h3>Transférer vers une autre console</h3>
 <ol class='steps'>
 <li><b>Lire :</b> appuyez sur <b>En ZIP</b> pour le titre. La console lit la sauvegarde en clair avec ses propres moyens, l’app place les fichiers dans un fichier ZIP (un par sauvegarde si un jeu en a plusieurs). La sauvegarde sur la console reste inchangée. Le fichier est prêt à télécharger sous « Transférer vers une autre console ».</li>

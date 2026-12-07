@@ -512,6 +512,15 @@ Dina <b>spelsparningar finns alltid kvar</b>. Ett spel som körs tas aldrig bort
 </ul>
 <div class='warn'>
 Säkerhetskopiering, återställning, borttagning, avläsning och import fungerar bara när <b>inget spel körs – inte heller ett pausat</b>. Avsluta annars spelet (”Avsluta spel” på dess kort).</div>
+<h3>Automatisk säkerhetskopiering</h3>
+<p>När den är på säkerhetskopierar appen själv ett spels spelsparningar så snart spelet avslutas – men bara om de har ändrats. Den väntar 20 sekunder efter slutet så att spelet hinner spara klart. Det är samma säkerhetskopia som en som görs för hand (krypterad, återläst och kontrollerad); i listan har den märket ”automatisk” och kan återställas på samma sätt. Från början är den av.</p>
+<ul>
+<li><b>Mål:</b> en av enheterna du också säkerhetskopierar till för hand (den interna SSD:n inräknad). Finns den inte när spelet avslutas säkerhetskopieras inget; historiken säger det.</li>
+<li><b>Behåll per spel:</b> på målet behåller appen bara de nyaste automatiska säkerhetskopiorna av ett spel och tar själv bort äldre (0 = behåll alla). Säkerhetskopior som gjorts för hand och statusen före återställning finns alltid kvar.</li>
+<li><b>Helskärmsappen:</b> raden ”Säkerhetskopiera när spelet avslutas” står ovanför säkerhetskopiorna. X-knappen slår på eller av den, Fyrkantsknappen öppnar målet och ”Per spel”.</li>
+</ul>
+<h3>ProsperoEden-spelsparningar</h3>
+<p>Finns emulatorn ProsperoEden på konsolen visas dess spelsparningar som en egen post, ”ProsperoEden”, i gruppen ”ProsperoEden-spel”. Säkerhetskopiering, kontroll, återställning och den automatiska säkerhetskopieringen fungerar som för de andra spelen. Det är vanliga filer: ta bort, ”Som ZIP” och importera finns inte för dem – det görs i filhanteraren.</p>
 <h3>Överföra till en annan konsol</h3>
 <ol class='steps'>
 <li><b>Läs av:</b> Tryck på <b>Som ZIP</b> vid titeln. Konsolen läser av spelsparningen i klartext med sina egna medel, och appen packar filerna i en ZIP-fil (vid flera spelsparningar för ett spel en fil per sparning). Spelsparningen på konsolen förblir oförändrad. Filen finns att ladda ner under ”Överför till en annan konsol”.</li>

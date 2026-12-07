@@ -586,8 +586,10 @@ struct SaveTitle
     std::string uid;
     std::string id;
     std::string name;
-    std::string platform; // PS5, PS4
+    std::string platform; // PS5, PS4, ProsperoEden
     bool installed = true;
+    bool emulator = false; // ProsperoEden's plain files: backed up and put back only (07.12.2026)
+    int files = 0;
     std::uint64_t bytes = 0;
     std::int64_t mtime = 0;
     std::vector<SaveSlot> slots; // what "Als ZIP auslesen" can take (PS5 and PS4 titles)
@@ -597,6 +599,7 @@ struct SaveUser
 {
     std::string uid;
     std::string name;
+    bool emulator = false; // the made-up user of ProsperoEden's saves
     std::uint64_t bytes = 0;
     std::vector<SaveTitle> titles;
 };
@@ -613,7 +616,7 @@ struct SaveBackup
     std::int64_t created = 0;
     std::string path;
     std::string label; // the drive
-    std::string kind;  // backup, undo (the state before a restore)
+    std::string kind;  // backup, auto (after a game ended), undo (the state before a restore)
     std::uint64_t bytes = 0;
     bool this_console = true;
     std::vector<std::string> user_names;
@@ -678,6 +681,22 @@ struct SaveJob
     int finished_ago_s = -1;
 };
 
+// The automatic backup after a game ends (GET /api/v1/saves → "auto", 07.12.2026).
+struct SaveAuto
+{
+    bool known = false; // the app sent it (an older app does not)
+    bool enabled = false;
+    std::string target = "/user";
+    int keep = 10; // the newest automatic backups of a game that stay; 0 = all
+    int keep_max = 100;
+    std::string watching;             // the game running now, backed up when it ends
+    std::vector<std::string> pending; // ended, waiting for their backup
+    std::int64_t last_when = 0;
+    std::string last_id;
+    std::string last_result; // done, unchanged, failed, cancelled
+    std::string last_text;
+};
+
 struct Saves
 {
     bool loaded = false;
@@ -691,6 +710,7 @@ struct Saves
     std::vector<SaveZip> zips;       // newest first, every drive
     SaveImportPlan plan;             // the last answer; kept across polls
     SaveJob job;
+    SaveAuto automatic;
 };
 
 // A game backup of the app (GET /api/v1/library/backups, folder PS5-Sicherung/Spiele).

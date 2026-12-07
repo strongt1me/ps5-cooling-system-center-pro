@@ -6600,6 +6600,26 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     return;
   }
 
+  /* the automatic backup after a game (07.12.2026): GET its setting and state, POST {"enabled":bool,"target":"/user"|"/mnt/...","keep":0..100} (each optional) */
+  if(!strcmp(req->path, "/api/v1/saves/auto")) {
+    if(is_get) { send_cjson(fd, 200, ps5tm_saves_auto_json()); return; }
+    if(!is_post) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur GET oder POST erlaubt."); return; }
+    cJSON *body = req->body ? cJSON_Parse(req->body) : NULL;
+    if(!cJSON_IsObject(body)) { cJSON_Delete(body); ps5tm_http_send_error(fd, 400, "bad_request", "Erwartet wird ein JSON-Objekt."); return; }
+    const cJSON *je = cJSON_GetObjectItem(body, "enabled"), *jt = cJSON_GetObjectItem(body, "target"), *jk = cJSON_GetObjectItem(body, "keep");
+    if((je && !cJSON_IsBool(je)) || (jt && !cJSON_IsString(jt)) || (jk && (!cJSON_IsNumber(jk) || jk->valuedouble < 0 || jk->valuedouble > 1000 || jk->valuedouble != (double)(int)jk->valuedouble))) {
+      cJSON_Delete(body);
+      ps5tm_http_send_error(fd, 400, "bad_request", "enabled ist ja/nein, target ein Laufwerk, keep eine ganze Zahl ab 0.");
+      return;
+    }
+    char err[300] = "";
+    const int st = ps5tm_saves_auto_set(je ? cJSON_IsTrue(je) : -1, jt ? jt->valuestring : NULL, jk ? (int)jk->valuedouble : -1, err, sizeof(err));
+    cJSON_Delete(body);
+    if(st != 200) { ps5tm_http_send_error(fd, st, st == 400 ? "bad_request" : "save_failed", err); return; }
+    send_cjson(fd, 200, ps5tm_saves_auto_json());
+    return;
+  }
+
   if(!strcmp(req->path, "/api/v1/saves/export/download")) {
     if(!is_get) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur GET erlaubt."); return; }
     handle_saves_export_download(fd, req);

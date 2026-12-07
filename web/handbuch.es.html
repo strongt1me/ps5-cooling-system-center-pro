@@ -498,6 +498,15 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>Eliminar</b> borra las partidas guardadas de un título tras una confirmación que lo nombra. Antes, la app las copia a la unidad elegida; si no hay ninguna, un aviso indica que se borrará sin copia de seguridad.</li>
 </ul>
 <div class='warn'>Hacer copias de seguridad, restaurar, eliminar, leer como ZIP e importar solo funcionan cuando <b>no hay ningún juego en marcha, ni siquiera en pausa</b>. Si no, cierra el juego («Cerrar juego» en su tarjeta).</div>
+<h3>Copia de seguridad automática</h3>
+<p>Activada, la app hace por sí sola una copia de los datos guardados de un juego en cuanto este termina, pero solo si han cambiado. Espera 20 segundos tras el final para que el juego termine de guardar. Es la misma copia que la hecha a mano (cifrada, releída y verificada); en la lista lleva la marca «automático» y se restaura igual. De fábrica está desactivada.</p>
+<ul>
+<li><b>Destino:</b> una de las unidades en las que también se copia a mano (incluido el SSD interno). Si no está al terminar el juego, no se copia nada; el historial lo indica.</li>
+<li><b>Conservar por juego:</b> en el destino, la app conserva solo las copias automáticas más recientes de un juego y borra por sí sola las más antiguas (0 = conservar todas). Las copias hechas a mano y el estado previo a la restauración se conservan siempre.</li>
+<li><b>App a pantalla completa:</b> la fila «Copiar al terminar el juego» está encima de las copias. El botón X la activa o desactiva; el botón cuadrado abre el destino y «Por juego».</li>
+</ul>
+<h3>Datos guardados de ProsperoEden</h3>
+<p>Si el emulador ProsperoEden está en la consola, sus datos guardados aparecen como una entrada propia, «ProsperoEden», en el grupo «Juegos de ProsperoEden». Copiar, verificar, restaurar y la copia automática funcionan como con los demás juegos. Son archivos normales: borrar, «Como ZIP» e importar no se ofrecen para ellos; eso se hace en el gestor de archivos.</p>
 <h3>Transferir a otra consola</h3>
 <ol class='steps'>
 <li><b>Leer:</b> pulsa <b>Como ZIP</b> en el título. La consola lee la partida guardada en claro con sus propios medios y la app empaqueta los archivos en un archivo ZIP (con varias partidas de un juego, uno por cada una). La partida guardada de la consola no cambia. El archivo queda listo para descargar en «Transferir a otra consola».</li>

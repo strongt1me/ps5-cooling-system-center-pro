@@ -490,6 +490,15 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>Elimina</b> rimuove i salvataggi di un titolo dopo una domanda che lo nomina. Prima l’app li salva sull’unità scelta; se non ce n’è nessuna, un avviso dice che si elimina senza backup.</li>
 </ul>
 <div class='warn'>Backup, ripristino, eliminazione, lettura e importazione funzionano solo se <b>nessun gioco è in esecuzione, nemmeno in pausa</b>. Altrimenti chiudi il gioco («Chiudi il gioco» sulla sua scheda).</div>
+<h3>Backup automatico</h3>
+<p>Se attivo, l’app esegue da sola il backup dei dati salvati di un gioco appena questo termina, ma solo se sono cambiati. Attende 20 secondi dopo la fine, così il gioco può finire di salvare. È lo stesso backup di quello fatto a mano (cifrato, riletto e verificato); nell’elenco porta il segno «automatico» e si ripristina allo stesso modo. Di fabbrica è disattivato.</p>
+<ul>
+<li><b>Destinazione:</b> una delle unità su cui si fa il backup anche a mano (SSD interna compresa). Se non c’è alla fine del gioco, non viene copiato nulla; la cronologia lo indica.</li>
+<li><b>Da conservare per gioco:</b> sulla destinazione l’app conserva solo i backup automatici più recenti di un gioco ed elimina da sola quelli più vecchi (0 = conserva tutti). I backup creati a mano e lo stato prima del ripristino restano sempre.</li>
+<li><b>App a schermo intero:</b> la riga «Backup alla fine del gioco» si trova sopra i backup. Il tasto croce la attiva o disattiva, il tasto quadrato apre la destinazione e «Per gioco».</li>
+</ul>
+<h3>Dati salvati di ProsperoEden</h3>
+<p>Se sulla console c’è l’emulatore ProsperoEden, i suoi dati salvati compaiono come voce a sé, «ProsperoEden», nel gruppo «Giochi ProsperoEden». Backup, verifica, ripristino e backup automatico funzionano come per gli altri giochi. Sono file normali: eliminare, «Come ZIP» e importare non sono disponibili per loro; questo si fa in Gestione file.</p>
 <h3>Trasferire su un’altra console</h3>
 <ol class='steps'>
 <li><b>Lettura:</b> premi <b>Come ZIP</b> accanto al titolo. La console legge il salvataggio in chiaro con i propri mezzi e l’app impacchetta i file in un file ZIP (con più salvataggi di un gioco, uno per ciascuno). Il salvataggio sulla console resta invariato. Il file è pronto per il download in «Trasferisci su un’altra console».</li>

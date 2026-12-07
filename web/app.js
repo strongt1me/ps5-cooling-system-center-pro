@@ -9586,7 +9586,7 @@
     install: ["⬇", "Paket installiert"], ampr_index: ["🗜", "AMPR-Index gebaut"], dump: ["📦", "Spiel gedumpt"], disc: ["💿", "Disc-Abbild erstellt"],
     files_copy: ["📁", "Dateimanager: kopiert"], files_move: ["📁", "Dateimanager: verschoben"], files_delete: ["📁", "Dateimanager: gelöscht"],
     saves_backup: ["💾", "Spielstände gesichert"], saves_restore: ["💾", "Spielstände zurückgespielt"],
-    saves_verify: ["💾", "Spielstände geprüft"], saves_delete: ["💾", "Spielstände gelöscht"], saves_export: ["💾", "Spielstand als ZIP ausgelesen"], saves_import: ["💾", "Spielstand eingespielt"],
+    saves_auto: ["💾", "Spielstände automatisch gesichert"], saves_verify: ["💾", "Spielstände geprüft"], saves_delete: ["💾", "Spielstände gelöscht"], saves_export: ["💾", "Spielstand als ZIP ausgelesen"], saves_import: ["💾", "Spielstand eingespielt"],
     img_lz4pack: ["🗜", "LZ4 gepackt"], img_lz4copy: ["🗜", "LZ4-Kopie gemacht"], img_lz4verify: ["🔍", "LZ4-Pakete geprüft"], img_lz4unpack: ["📂", "LZ4 entpackt"], ampr_emu: ["🧩", "APR-EMU geändert"], playgo: ["🧩", "PlayGo geändert"], img_check: ["🔍", "Abbild geprüft"], img_unpack: ["📂", "Abbild entpackt"], img_repair: ["🛠", "Abbild repariert"]
   };
   const HV_RES = { done: ["ok", "Fertig"], failed: ["bad", "Fehler"], cancelled: ["stop", "Abgebrochen"], partial: ["stop", "Teilweise"] };
@@ -12537,9 +12537,9 @@
     : "—");
   const svName = (t) => t.name || t.id;
   const svActive = () => !!(sv.job && sv.job.active);
-  const SV_KIND = { backup: "Sicherung", verify: "Prüfung", restore: "Zurückspielen", delete: "Löschen", export: "Auslesen", import: "Einspielen" };
+  const SV_KIND = { backup: "Sicherung", auto: "Automatische Sicherung", verify: "Prüfung", restore: "Zurückspielen", delete: "Löschen", export: "Auslesen", import: "Einspielen" };
   /* PS5 und PS4 getrennt, Spiele und Apps getrennt (YouTube & Co. sind keine Spiele). */
-  const SV_GROUPS = [["PS5", "game", "PS5-Spiele"], ["PS4", "game", "PS4-Spiele"]];   /* apps are never listed (the app leaves them alone) */
+  const SV_GROUPS = [["PS5", "game", "PS5-Spiele"], ["PS4", "game", "PS4-Spiele"], ["ProsperoEden", "game", "ProsperoEden-Spiele"]];   /* apps are never listed (the app leaves them alone) */
 
   const svSyncSelection = () => {
     const keys = new Set();
@@ -12573,8 +12573,8 @@
     }
     host.innerHTML = d.users.map((u) => `<div class="sv-user">
       <label class="sv-user-head"><input type="checkbox" data-sv-user="${esc(u.uid)}">
-        <span class="sv-avatar" aria-hidden="true">${esc((u.name || "?").trim().charAt(0).toUpperCase())}<img src="/api/v1/saves/avatar?uid=${esc(u.uid)}" alt="" loading="lazy"></span>
-        <span class="sv-user-name"><b>${esc(u.name)}</b><span class="muted">Benutzer</span></span>
+        <span class="sv-avatar" aria-hidden="true">${esc((u.name || "?").trim().charAt(0).toUpperCase())}${u.emulator ? "" : `<img src="/api/v1/saves/avatar?uid=${esc(u.uid)}" alt="" loading="lazy">`}</span>
+        <span class="sv-user-name"><b>${esc(u.name)}</b><span class="muted">${u.emulator ? "Emulator" : "Benutzer"}</span></span>
         <span class="muted sv-user-sum">${esc(String(u.titles.length))} Titel · ${esc(bytes(u.bytes))}</span></label>
       ${SV_GROUPS.map(([plat, kind, label]) => {
         const list = u.titles.filter((t) => t.platform === plat && (t.kind === "app" ? "app" : "game") === kind);
@@ -12586,6 +12586,12 @@
             const slots = Array.isArray(t.slots) ? t.slots : [];
             const zips = slots.length ? `<button type="button" class="btn ghost sv-zip" data-sv-export="${esc(k)}" data-name="${esc(svName(t))}"
               aria-label="${esc(svName(t))} als ZIP-Datei auslesen">Als ZIP</button>` : "";
+            /* ProsperoEden keeps plain files: backed up and put back here, deleted or moved to another console in the file manager (the console refuses the rest) */
+            if (t.emulator) return `<div class="sv-title-row"><label class="sv-title"><input type="checkbox" data-sv-title="${esc(k)}"${sv.sel.has(k) ? " checked" : ""}>
+          <span class="sv-t-name"><b>${esc(svName(t))}</b>
+            <small>${esc(t.id)} · Emulator · ${esc(String(t.files || 0))} Dateien${t.installed ? "" : " · nicht installiert"}</small></span>
+          <span class="sv-t-size">${esc(bytes(t.bytes))}<small>${t.mtime ? esc(svWhen(t.mtime)) : ""}</small></span></label>
+          <span class="muted sv-pe-note">Gewöhnliche Dateien: löschen oder übertragen im Dateimanager</span></div>`;
             return `<div class="sv-title-row"><label class="sv-title"><input type="checkbox" data-sv-title="${esc(k)}"${sv.sel.has(k) ? " checked" : ""}>
           <span class="sv-t-name"><b>${esc(svName(t))}</b>
             <small>${esc(t.id)} · ${esc(t.platform)}${t.kind === "app" ? " · App" : ""}${t.installed ? "" : " · nicht installiert"}</small></span>
@@ -12630,6 +12636,58 @@
       + `${bytes(d.users.reduce((n, u) => n + u.bytes, 0))} auf der Konsole`);
   };
 
+  /* ── Automatisch sichern (07.12.2026): nach dem Ende eines Spiels, nur bei geänderten Spielständen; „behalten“ räumt nur die automatischen
+     Sicherungen desselben Spiels auf demselben Laufwerk auf. Jede Änderung gilt sofort (/api/v1/saves/auto). */
+  const svTitleName = (id) => {
+    for (const u of (sv.data && sv.data.users) || []) {
+      const t = u.titles.find((x) => x.id === id || (id === "PPSA99016" && x.id === "PPSA99008"));
+      if (t) return svName(t);
+    }
+    return id;
+  };
+  const svRenderAuto = () => {
+    const a = sv.data && sv.data.auto;
+    const on = $("#sv-auto-on"), sel = $("#sv-auto-target"), keep = $("#sv-auto-keep");
+    $("#sv-auto-card").hidden = !a;
+    if (!a) return;
+    on.checked = !!a.enabled;
+    const drives = sv.data.drives || [];
+    const opts = drives.map((x) => [x.mount, `${x.label} · ${bytes(x.free_bytes)} frei`]);
+    if (a.target && !drives.some((x) => x.mount === a.target)) opts.push([a.target, `${a.target === "/user" ? "Interner Speicher" : a.target} (nicht da)`]);
+    const html = opts.map(([v, l]) => `<option value="${esc(v)}"${v === a.target ? " selected" : ""}>${esc(l)}</option>`).join("");
+    if (sel.innerHTML !== html && document.activeElement !== sel) sel.innerHTML = html;
+    if (document.activeElement !== keep) keep.value = String(a.keep);
+    keep.max = String(a.keep_max || 100);
+    const tgt = opts.find(([v]) => v === a.target);
+    txt("#sv-auto-sub", a.enabled
+      ? `an · ${tgt ? tgt[1].split(" · ")[0] : a.target} · ${a.keep ? `die neuesten ${a.keep} je Spiel` : "alle behalten"}`
+      : "aus");
+    const parts = [];
+    if (a.enabled && a.watching) parts.push(`Läuft gerade: ${svTitleName(a.watching)}. Nach dem Ende wird gesichert, wenn sich etwas geändert hat.`);
+    if (a.enabled && Array.isArray(a.pending) && a.pending.length) parts.push(`Wartet auf die Sicherung: ${a.pending.map(svTitleName).join(", ")}.`);
+    if (a.last && a.last.when) parts.push(`Zuletzt (${svWhen(a.last.when)}, ${svTitleName(a.last.id)}): ${a.last.text}`);
+    const st = $("#sv-auto-state");
+    st.textContent = parts.join(" ");
+    st.classList.toggle("cp-err", !!(a.last && a.last.result === "failed" && !a.watching && !(a.pending || []).length));
+  };
+  const svAutoSet = async (body) => {
+    try {
+      const r = await api("/api/v1/saves/auto", { method: "POST", body: JSON.stringify(body) });
+      if (sv.data) { sv.data.auto = r; svRenderAuto(); }
+    } catch (e) {
+      toast(e.message, "error");
+      svRenderAuto();
+    }
+  };
+  $("#sv-auto-on").addEventListener("change", (e) => svAutoSet({ enabled: e.target.checked }));
+  $("#sv-auto-target").addEventListener("change", (e) => svAutoSet({ target: e.target.value }));
+  $("#sv-auto-keep").addEventListener("change", (e) => {
+    const n = Math.floor(Number(e.target.value));
+    const max = (sv.data && sv.data.auto && sv.data.auto.keep_max) || 100;
+    if (!Number.isFinite(n) || n < 0 || n > max) { toast(`Bitte eine Zahl von 0 bis ${max}.`, "error"); svRenderAuto(); return; }
+    svAutoSet({ keep: n });
+  });
+
   /* the games of a backup, for its heading: the first three, then "+N" (the list said only when, not which game) */
   const svBkGames = (b) => {
     const names = (b.titles || []).map((t) => svName(t));
@@ -12652,6 +12710,7 @@
         <div class="sv-bk-head">
           <div class="sv-bk-main"><b>${esc(svBkGames(b) || svWhen(b.created))}</b>
             ${b.kind === "undo" ? `<span class="badge quiet" title="So war der Stand, bevor ein Titel zurückgespielt wurde.">Stand vor dem Zurückspielen</span>` : ""}
+            ${b.kind === "auto" ? `<span class="badge quiet" title="Nach dem Ende des Spiels von selbst angelegt.">automatisch</span>` : ""}
             ${b.this_console ? "" : `<span class="badge warn" title="Diese Sicherung stammt von einer anderen Konsole und lässt sich hier nicht zurückspielen.">andere Konsole</span>`}
             <small>${esc(svWhen(b.created))} · ${esc(b.label)} · ${esc(String((b.titles || []).length))} Titel · ${esc(bytes(b.bytes))}
               · ${esc(String(b.users.length))} Benutzer</small></div>
@@ -12814,9 +12873,10 @@
       if (j.state === "done") {
         txt("#sv-job-title", `${kind} fertig`);
         txt("#sv-job-sub", "");
-        if (j.kind === "backup")
+        if (j.kind === "backup" || j.kind === "auto")
           body = `<p class="cp-ok">${esc(String(j.ok_files))} Dateien gesichert, zurückgelesen und geprüft.</p>
-            <p class="sv-job-path muted">Ordner: <code>${esc(j.path)}</code></p>`;
+            <p class="sv-job-path muted">Ordner: <code>${esc(j.path)}</code></p>
+            ${j.note ? `<p class="muted">${esc(j.note)}</p>` : ""}`;
         else if (j.kind === "verify")
           body = `<p class="cp-ok">Alle ${esc(String(j.ok_files))} Dateien stimmen mit der Sicherung überein.</p>`;
         else if (j.kind === "export")
@@ -12859,7 +12919,9 @@
     if (!sv.data) {
       txt("#sv-sub", "nicht verfügbar");
       $("#sv-users").innerHTML = `<p class="pt-empty">Die Spielstände ließen sich nicht lesen: ${esc(sv.error)}</p>`;
-      ["#sv-drives", "#sv-backups", "#sv-exports"].forEach((s) => { $(s).innerHTML = ""; });
+      ["#sv-drives", "#sv-backups", "#sv-exports", "#sv-auto-target"].forEach((s) => { $(s).innerHTML = ""; });
+      txt("#sv-auto-sub", "");
+      txt("#sv-auto-state", "");
       txt("#sv-tr-sub", "");
       txt("#sv-bk-sub", "");
       txt("#sv-hint", "");
@@ -12877,6 +12939,7 @@
     svRenderUsers();
     svRenderDrives();
     svRenderStart();
+    svRenderAuto();
     svRenderBackups();
     svRenderExports();
     svImRender();

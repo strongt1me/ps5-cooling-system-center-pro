@@ -1685,6 +1685,12 @@ int  ps5tm_saves_export_path(const char *name, char *out, size_t out_len);
 int  ps5tm_saves_export_delete(const char *name, const char *mount, char *err, size_t err_len);
 void ps5tm_saves_cancel(void);
 int  ps5tm_saves_busy(void);                    /* 1 while a job with the saved games is under way */
+/* Automatic backup after a game ended (savebackup.c, 07.12.2026): the watcher thread, its setting and state. set: enabled/keep < 0 and
+   target NULL leave a value as it is; 200, else 400/500 with the reason in err. */
+void ps5tm_saves_auto_init(void);
+void ps5tm_saves_auto_tick(uint64_t now_ms);
+struct cJSON *ps5tm_saves_auto_json(void);
+int  ps5tm_saves_auto_set(int enabled, const char *target, int keep, char *err, size_t err_len);
 
 /* ------------------------------------------------------ running payloads */
 

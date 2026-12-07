@@ -1,0 +1,416 @@
+/* Host test of the automatic backup after a game ends, of "keep only the newest N" and of the saves of ProsperoEden (src/savebackup.c, 07.12.2026).
+   The console's folders are redirected into the work folder (see run.sh); the checksums are the real ones of src/checkfile.c. The watcher is not
+   started: the test calls ps5tm_saves_auto_tick with times of its own. */
+#include <dirent.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "cJSON.h"
+#include "ps5tm.h"
+
+#undef pthread_create
+
+static int g_fail, g_n;
+#define CHECK(c) do { g_n++; if(!(c)) { g_fail++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while(0)
+
+static char ROOT[300], HOME_[330], INT_[330], PE[330], PESAVE[500], BK[400];
+static const char *UID = "18161531";
+static const uint64_t ACC = 0x1122334455667788ull;
+
+/* ------------------------------------------------------------------ what the app expects of the rest of the program */
+static volatile int g_game;
+static char g_game_id[16] = "PPSA04242";
+static char g_vol[40] = "/user";
+static int g_hist_auto;
+
+int ps5tm_thread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *x) { return pthread_create(t, a, f, x); }
+void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (void)level; (void)code; (void)fmt; }
+uint64_t ps5tm_mono_ms(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000; }
+void ps5tm_powerguard_hold(void) {}
+int ps5tm_drive_enter(const char *path) { (void)path; return -1; }
+int ps5tm_path_drive_present(const char *path) { (void)path; return 1; }
+void ps5tm_drive_leave(int token) { (void)token; }
+void ps5tm_powerguard_release(void) {}
+int ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)self; (void)flags; (void)why; (void)n; return 0; }
+int ps5tm_procmgr_appinfo_ready(void) { return 0; }
+int ps5tm_procmgr_game_title(uint32_t id, char *out, size_t n) { (void)id; (void)out; (void)n; return -1; }
+void ps5tm_gamestate_get(ps5tm_gamestate_t *o) { memset(o, 0, sizeof(*o)); if(g_game) snprintf(o->title_id, sizeof(o->title_id), "%s", g_game_id); }
+struct cJSON *ps5tm_library_json(void) { return NULL; }
+void ps5tm_sysinfo_get(ps5tm_sysinfo_t *o) {
+  memset(o, 0, sizeof(*o));
+  snprintf(o->model, sizeof(o->model), "CFI-TEST");
+  snprintf(o->serial_masked, sizeof(o->serial_masked), "••••0001");
+  snprintf(o->volumes[0].path, sizeof(o->volumes[0].path), "%s", g_vol);
+  snprintf(o->volumes[0].label, sizeof(o->volumes[0].label), "Interner Speicher");
+  o->volumes[0].free_bytes = 1ull << 34;
+  o->volume_count = 1;
+}
+int ps5tm_account_list(ps5tm_account_entry_t *out, int max) {
+  if(max < 1) return 0;
+  memset(&out[0], 0, sizeof(out[0]));
+  out[0].slot = 1;
+  snprintf(out[0].name, sizeof(out[0].name), "Tester");
+  out[0].id = ACC;
+  return 1;
+}
+void ps5tm_hist_add(const char *kind, const char *title, const char *detail, const char *result, const char *error, uint64_t bytes, uint64_t ms) {
+  (void)title; (void)detail; (void)result; (void)error; (void)bytes; (void)ms;
+  if(!strcmp(kind, "saves_auto")) g_hist_auto++;
+}
+
+/* ------------------------------------------------------------------ files */
+static void
+mkdirs(const char *path) {
+  char t[800];
+  snprintf(t, sizeof(t), "%s", path);
+  for(char *p = t + 1; *p; p++) if(*p == '/') { *p = 0; mkdir(t, 0755); *p = '/'; }
+  mkdir(t, 0755);
+}
+
+static void
+rmtree(const char *path) {
+  char cmd[900];
+  snprintf(cmd, sizeof(cmd), "rm -rf '%s'", path);
+  if(system(cmd)) {}
+}
+
+static void
+wfile(const char *path, const char *text) {
+  char dir[800];
+  snprintf(dir, sizeof(dir), "%s", path);
+  char *s = strrchr(dir, '/');
+  if(s) { *s = 0; mkdirs(dir); }
+  FILE *f = fopen(path, "wb");
+  if(f) { fputs(text, f); fclose(f); }
+}
+
+static int
+rfile_is(const char *path, const char *text) {
+  char b[256] = {0};
+  FILE *f = fopen(path, "rb");
+  if(!f) return 0;
+  const size_t n = fread(b, 1, sizeof(b) - 1, f);
+  fclose(f);
+  return n == strlen(text) && !memcmp(b, text, n);
+}
+
+static int
+exists(const char *p) { struct stat st; return stat(p, &st) == 0; }
+
+/* the backup folders whose name holds `part` */
+static unsigned
+count_dirs(const char *part) {
+  DIR *d = opendir(BK);
+  if(!d) return 0;
+  unsigned n = 0;
+  struct dirent *e;
+  while((e = readdir(d)) != NULL) if(e->d_name[0] != '.' && strstr(e->d_name, part)) n++;
+  closedir(d);
+  return n;
+}
+
+static void
+wait_job(char *state, size_t sn, char *path, size_t pn) {
+  for(int i = 0; i < 4000 && ps5tm_saves_busy(); i++) usleep(5000);
+  cJSON *j = ps5tm_saves_job_json();
+  const cJSON *s = cJSON_GetObjectItem(j, "state"), *p = cJSON_GetObjectItem(j, "path");
+  snprintf(state, sn, "%s", cJSON_IsString(s) ? s->valuestring : "?");
+  if(path) snprintf(path, pn, "%s", cJSON_IsString(p) ? p->valuestring : "");
+  cJSON_Delete(j);
+  usleep(20000);
+}
+
+/* last.result of the automatic backup ("" when there is none) */
+static void
+auto_last(char *out, size_t n) {
+  out[0] = 0;
+  cJSON *j = ps5tm_saves_auto_json();
+  const cJSON *l = cJSON_GetObjectItem(j, "last"), *r = l ? cJSON_GetObjectItem(l, "result") : NULL;
+  if(cJSON_IsString(r)) snprintf(out, n, "%s", r->valuestring);
+  cJSON_Delete(j);
+}
+
+static int
+auto_pending(void) {
+  cJSON *j = ps5tm_saves_auto_json();
+  const int n = cJSON_GetArraySize(cJSON_GetObjectItem(j, "pending"));
+  cJSON_Delete(j);
+  return n;
+}
+
+static uint64_t g_t = 100000;                                     /* the watcher's clock */
+
+/* a game runs from one look to the next, then ends; after the time to settle the backup starts */
+static void
+play(const char *id, void (*during)(void)) {
+  snprintf(g_game_id, sizeof(g_game_id), "%s", id);
+  g_game = 1;
+  ps5tm_saves_auto_tick(g_t += 4000);
+  if(during) during();
+  ps5tm_saves_auto_tick(g_t += 4000);
+  g_game = 0;
+  ps5tm_saves_auto_tick(g_t += 4000);                             /* ended: waits */
+  CHECK(!ps5tm_saves_busy());
+  ps5tm_saves_auto_tick(g_t += 25000);                            /* settled */
+}
+
+static char G1[600], G1META[600];
+static int g_rev;
+static void
+change_game(void) {
+  char p[700], t[64];
+  snprintf(p, sizeof(p), "%s/sdimg_SLOT0", G1);
+  g_rev++;
+  snprintf(t, sizeof(t), "stand %d %.*s", g_rev, g_rev, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+  wfile(p, t);
+}
+static void
+change_pe(void) {
+  char p[700];
+  snprintf(p, sizeof(p), "%s/0100ABCD00000000/1/save.bin", PESAVE);
+  wfile(p, "zweiter Stand, laenger");
+}
+
+int
+main(int argc, char **argv) {
+  snprintf(ROOT, sizeof(ROOT), "%s", argc > 1 ? argv[1] : "/tmp/ps5tm-saveauto");
+  snprintf(HOME_, sizeof(HOME_), "%s/home", ROOT);
+  snprintf(INT_, sizeof(INT_), "%s/int", ROOT);
+  snprintf(PE, sizeof(PE), "%s/pe", ROOT);
+  snprintf(PESAVE, sizeof(PESAVE), "%s/user/nand/user/save/0000000000000000", PE);
+  snprintf(BK, sizeof(BK), "%s/PS5-Sicherung/Spielstaende", INT_);
+  rmtree(ROOT);
+  char p[800], err[800], state[24], path[700], res[24];
+
+  /* a user with the saves of one PS5 game (raw files as the console keeps them) */
+  snprintf(p, sizeof(p), "%s/%s/username.dat", HOME_, UID);
+  wfile(p, "Tester");
+  snprintf(G1, sizeof(G1), "%s/%s/savedata_prospero/PPSA04242", HOME_, UID);
+  snprintf(G1META, sizeof(G1META), "%s/%s/savedata_prospero_meta/user/PPSA04242", HOME_, UID);
+  snprintf(p, sizeof(p), "%s/sdimg_SLOT0", G1); wfile(p, "stand 0");
+  snprintf(p, sizeof(p), "%s/SLOT0/param.sfo", G1META); wfile(p, "sfo");
+  mkdirs(INT_);
+  snprintf(p, sizeof(p), "%s/data", ROOT); mkdirs(p);                 /* the app's own folder: made at its start */
+
+  /* ---- the setting: off by default, bad values refused, kept in its own file */
+  {
+    cJSON *j = ps5tm_saves_auto_json();
+    CHECK(j && cJSON_IsFalse(cJSON_GetObjectItem(j, "enabled")));
+    CHECK(j && !strcmp(cJSON_GetObjectItem(j, "target")->valuestring, "/user"));
+    CHECK(j && cJSON_GetObjectItem(j, "keep")->valueint == 10);
+    cJSON_Delete(j);
+    CHECK(ps5tm_saves_auto_set(-1, "/data/x", -1, err, sizeof(err)) == 400);
+    CHECK(ps5tm_saves_auto_set(-1, "/mnt/../etc", -1, err, sizeof(err)) == 400);
+    CHECK(ps5tm_saves_auto_set(-1, NULL, 101, err, sizeof(err)) == 400);
+  }
+
+  /* ---- off: a game that ends leaves nothing */
+  play("PPSA04242", change_game);
+  CHECK(count_dirs("_auto_") == 0);
+  CHECK(auto_pending() == 0);
+
+  /* ---- on, while the game already runs: not watched from its start, so it is backed up when it ends even without a change seen */
+  snprintf(g_game_id, sizeof(g_game_id), "PPSA04242");
+  g_game = 1;
+  ps5tm_saves_auto_tick(g_t += 4000);
+  CHECK(ps5tm_saves_auto_set(1, "/user", 2, err, sizeof(err)) == 200);
+  snprintf(p, sizeof(p), "%s/data/saves-auto.json", ROOT);
+  CHECK(exists(p));
+  ps5tm_saves_auto_tick(g_t += 4000);
+  {
+    cJSON *j = ps5tm_saves_auto_json();
+    CHECK(j && !strcmp(cJSON_GetObjectItem(j, "watching")->valuestring, "PPSA04242"));
+    cJSON_Delete(j);
+  }
+  g_game = 0;
+  ps5tm_saves_auto_tick(g_t += 4000);
+  CHECK(auto_pending() == 1);
+  ps5tm_saves_auto_tick(g_t += 5000);                              /* not settled yet */
+  CHECK(!ps5tm_saves_busy() && count_dirs("_auto_") == 0);
+  ps5tm_saves_auto_tick(g_t += 20000);
+  wait_job(state, sizeof(state), path, sizeof(path));
+  CHECK(!strcmp(state, "done"));
+  CHECK(count_dirs("_auto_PPSA04242") == 1);
+  auto_last(res, sizeof(res));
+  CHECK(!strcmp(res, "done"));
+  CHECK(auto_pending() == 0);
+  snprintf(p, sizeof(p), "%s/manifest.json", path);
+  {
+    FILE *f = fopen(p, "rb");
+    char b[8192] = {0};
+    size_t n = f ? fread(b, 1, sizeof(b) - 1, f) : 0;
+    if(f) fclose(f);
+    cJSON *m = cJSON_Parse(b);
+    const cJSON *k = cJSON_GetObjectItem(m, "kind");
+    CHECK(n > 0 && cJSON_IsString(k) && !strcmp(k->valuestring, "auto"));
+    cJSON_Delete(m);
+    CHECK(strstr(b, "PPSA04242") != NULL);
+  }
+  snprintf(p, sizeof(p), "%s/pruefsummen.sha256", path);
+  CHECK(exists(p));
+  CHECK(ps5tm_saves_verify_start(path, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+
+  /* ---- played without a change: nothing new */
+  play("PPSA04242", NULL);
+  wait_job(state, sizeof(state), NULL, 0);
+  auto_last(res, sizeof(res));
+  CHECK(!strcmp(res, "unchanged"));
+  CHECK(count_dirs("_auto_PPSA04242") == 1);
+
+  /* ---- a manual backup is never pruned; with keep 2 the two newest automatic ones stay */
+  {
+    const char *t1[] = { "18161531/PPSA04242" };
+    const char *u1[] = { UID };
+    const int rc = ps5tm_saves_backup_start("/user", u1, 1, t1, 1, err, sizeof(err));
+    if(rc != 200) printf("backup_start: %d %s\n", rc, err);
+    CHECK(rc == 200);
+    wait_job(state, sizeof(state), NULL, 0);
+    CHECK(!strcmp(state, "done"));
+  }
+  unsigned all_before = count_dirs("20");
+  for(int i = 0; i < 3; i++) {
+    sleep(1);                                                     /* their "created" differs: the order is the time */
+    play("PPSA04242", change_game);
+    wait_job(state, sizeof(state), path, sizeof(path));
+    CHECK(!strcmp(state, "done"));
+  }
+  CHECK(count_dirs("_auto_PPSA04242") == 2);
+  CHECK(count_dirs("20") == all_before + 3 - 2);                  /* the manual one is still there */
+  {
+    char newest[700];
+    snprintf(newest, sizeof(newest), "%s", path);
+    CHECK(exists(newest));                                        /* the one just made is one of the two */
+    snprintf(p, sizeof(p), "%s/d/sdimg_SLOT0", newest);
+  }
+
+  /* ---- keep 0: everything stays */
+  CHECK(ps5tm_saves_auto_set(-1, NULL, 0, err, sizeof(err)) == 200);
+  sleep(1);
+  play("PPSA04242", change_game);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(count_dirs("_auto_PPSA04242") == 3);
+  CHECK(ps5tm_saves_auto_set(-1, NULL, 1, err, sizeof(err)) == 200);
+
+  /* ---- the target is not there: nothing written, the result says so, a line in the history */
+  CHECK(ps5tm_saves_auto_set(-1, "/mnt/usb7", -1, err, sizeof(err)) == 200);
+  g_hist_auto = 0;
+  play("PPSA04242", change_game);
+  wait_job(state, sizeof(state), NULL, 0);
+  auto_last(res, sizeof(res));
+  CHECK(!strcmp(res, "failed"));
+  CHECK(g_hist_auto == 1);
+  CHECK(count_dirs("_auto_PPSA04242") == 3);
+  CHECK(ps5tm_saves_auto_set(-1, "/user", -1, err, sizeof(err)) == 200);
+
+  /* ---- an app is never watched (its saves would be the app's, e.g. a video app's settings) */
+  snprintf(p, sizeof(p), "%s/appmeta/PPSA01650/param.json", ROOT); wfile(p, "{\"applicationCategoryType\":65536}");
+  snprintf(p, sizeof(p), "%s/%s/savedata_prospero/PPSA01650/sdimg_SET", HOME_, UID); wfile(p, "app");
+  play("PPSA01650", NULL);
+  CHECK(auto_pending() == 0);
+
+  /* ---- ProsperoEden: not there, no user of its own */
+  {
+    cJSON *j = ps5tm_saves_json();
+    char *s = cJSON_PrintUnformatted(j);
+    CHECK(s && !strstr(s, "\"uid\":\"00000000\""));
+    free(s);
+    cJSON_Delete(j);
+  }
+  /* there: its saves are plain files several folders deep */
+  snprintf(p, sizeof(p), "%s/0100ABCD00000000/1/save.bin", PESAVE); wfile(p, "erster Stand");
+  snprintf(p, sizeof(p), "%s/0100ABCD00000000/1/sub/extra.dat", PESAVE); wfile(p, "extra");
+  snprintf(p, sizeof(p), "%s/0100EEEE00000000/1/x.sav", PESAVE); wfile(p, "zweites Spiel");
+  {
+    cJSON *j = ps5tm_saves_json();
+    char *s = cJSON_PrintUnformatted(j);
+    CHECK(s && strstr(s, "\"uid\":\"00000000\""));
+    CHECK(s && strstr(s, "\"id\":\"PPSA99008\""));
+    CHECK(s && strstr(s, "\"emulator\":true"));
+    CHECK(s && strstr(s, "\"auto\":{"));
+    free(s);
+    /* the newest change comes from the files folders deep (none lie at the top: 0 there was the fault of 08.12.2026) */
+    double pe_mtime = 0;
+    cJSON *u;
+    cJSON_ArrayForEach(u, cJSON_GetObjectItem(j, "users")) {
+      cJSON *uid = cJSON_GetObjectItem(u, "uid"), *t0 = cJSON_GetArrayItem(cJSON_GetObjectItem(u, "titles"), 0);
+      if(cJSON_IsString(uid) && !strcmp(uid->valuestring, "00000000") && t0) pe_mtime = cJSON_GetNumberValue(cJSON_GetObjectItem(t0, "mtime"));
+    }
+    CHECK(pe_mtime > 1000000000.0);
+    cJSON_Delete(j);
+  }
+  /* delete, read-out and put-in are not for the emulator */
+  CHECK(ps5tm_saves_delete_start("00000000", "PPSA99008", "/user", 0, err, sizeof(err)) == 403);
+  CHECK(ps5tm_saves_export_start("00000000", "PPSA99008", NULL, NULL, err, sizeof(err)) == 403);
+  CHECK(ps5tm_saves_import_start("x.zip", NULL, "00000000", NULL, 0, err, sizeof(err)) == 403);
+
+  /* the mirror's title ends with a change: an automatic backup of the emulator's saves */
+  play("PPSA99016", change_pe);
+  wait_job(state, sizeof(state), path, sizeof(path));
+  CHECK(!strcmp(state, "done"));
+  CHECK(count_dirs("_auto_PPSA99016") == 1);
+  snprintf(p, sizeof(p), "%s/manifest.json", path);
+  {
+    FILE *f = fopen(p, "rb");
+    char b[8192] = {0};
+    size_t n = f ? fread(b, 1, sizeof(b) - 1, f) : 0;
+    if(f) fclose(f);
+    CHECK(n > 0 && strstr(b, "PPSA99008") && strstr(b, "ProsperoEden"));
+    CHECK(!strstr(b, "PPSA04242"));
+  }
+  char pe_bk[700];
+  snprintf(pe_bk, sizeof(pe_bk), "%s", path);
+
+  /* later the saves change, a file is added, a game's folder goes: putting the backup back gives the state of the backup */
+  snprintf(p, sizeof(p), "%s/0100ABCD00000000/1/save.bin", PESAVE); wfile(p, "kaputt");
+  snprintf(p, sizeof(p), "%s/0100ABCD00000000/1/neu.tmp", PESAVE); wfile(p, "neu");
+  snprintf(p, sizeof(p), "%s/0100EEEE00000000", PESAVE); rmtree(p);
+  g_game = 1;
+  CHECK(ps5tm_saves_restore_start(pe_bk, "00000000", "PPSA99008", err, sizeof(err)) == 409);   /* a game runs */
+  g_game = 0;
+  CHECK(ps5tm_saves_restore_start(pe_bk, "00000000", "PPSA99008", err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+  snprintf(p, sizeof(p), "%s/0100ABCD00000000/1/save.bin", PESAVE);
+  CHECK(rfile_is(p, "zweiter Stand, laenger"));
+  snprintf(p, sizeof(p), "%s/0100ABCD00000000/1/sub/extra.dat", PESAVE);
+  CHECK(rfile_is(p, "extra"));
+  snprintf(p, sizeof(p), "%s/0100EEEE00000000/1/x.sav", PESAVE);
+  CHECK(rfile_is(p, "zweites Spiel"));
+  {
+    /* a copy of the state before was made first */
+    cJSON *j = ps5tm_saves_json();
+    int undo = 0;
+    const cJSON *b;
+    cJSON_ArrayForEach(b, cJSON_GetObjectItem(j, "backups")) {
+      const cJSON *k = cJSON_GetObjectItem(b, "kind");
+      if(cJSON_IsString(k) && !strcmp(k->valuestring, "undo")) undo++;
+    }
+    CHECK(undo == 1);
+    cJSON_Delete(j);
+  }
+  /* the PS5 game's saves were not touched */
+  snprintf(p, sizeof(p), "%s/SLOT0/param.sfo", G1META);
+  CHECK(rfile_is(p, "sfo"));
+
+  /* a path outside the emulator's folder is not taken from a backup: the user 00000000 only has PPSA99008 */
+  CHECK(ps5tm_saves_restore_start(pe_bk, "00000000", "PPSA04242", err, sizeof(err)) != 200);
+
+  /* ---- off again: no watching */
+  CHECK(ps5tm_saves_auto_set(0, NULL, -1, err, sizeof(err)) == 200);
+  play("PPSA04242", change_game);
+  CHECK(auto_pending() == 0);
+  CHECK(!ps5tm_saves_busy());
+
+  rmtree(ROOT);
+  printf("%d checks, %d failed\n", g_n, g_fail);
+  return g_fail ? 1 : 0;
+}

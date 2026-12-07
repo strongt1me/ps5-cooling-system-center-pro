@@ -2263,6 +2263,21 @@ class MockSource final : public Source
 
     void saves_post(const std::string &route, const std::string &json) override
     {
+        if (route == "auto")
+        {
+            // as the app: each field that is sent changes, the rest stays
+            SaveAuto &a = data_.saves.automatic;
+            if (json.find("\"enabled\":true") != std::string::npos)
+                a.enabled = true;
+            if (json.find("\"enabled\":false") != std::string::npos)
+                a.enabled = false;
+            if (const std::size_t t = json.find("\"target\":\""); t != std::string::npos)
+                a.target = json.substr(t + 10, json.find('"', t + 10) - t - 10);
+            if (const std::size_t k = json.find("\"keep\":"); k != std::string::npos)
+                a.keep = std::atoi(json.c_str() + k + 7);
+            changed();
+            return;
+        }
         if (route == "export/delete")
         {
             // as the app: only the file of that name on that drive (the mount is part of the
@@ -3721,6 +3736,33 @@ class MockSource final : public Source
             }
             s.users.push_back(u);
         }
+        {
+            // ProsperoEden's saves: plain files, one title of a made-up user (07.12.2026)
+            SaveUser pe;
+            pe.uid = "00000000";
+            pe.name = "ProsperoEden";
+            pe.emulator = true;
+            SaveTitle st;
+            st.uid = pe.uid;
+            st.id = "PPSA99008";
+            st.name = "ProsperoEden";
+            st.platform = "ProsperoEden";
+            st.emulator = true;
+            st.files = 37;
+            st.bytes = 4718592;
+            st.mtime = p.now - 7200;
+            pe.bytes = st.bytes;
+            pe.titles.push_back(st);
+            s.users.push_back(pe);
+        }
+        s.automatic.known = true;
+        s.automatic.enabled = true;
+        s.automatic.target = "/mnt/usb0";
+        s.automatic.keep = 10;
+        s.automatic.last_when = p.now - 1800;
+        s.automatic.last_id = "PPSA04311";
+        s.automatic.last_result = "done";
+        s.automatic.last_text = "Gesichert: 3 Datei(en), 12 MB.";
         SaveDrive usb;
         usb.mount = "/mnt/usb0";
         usb.label = "usb0";
@@ -3749,6 +3791,14 @@ class MockSource final : public Source
             st.bytes = static_cast<std::uint64_t>(x.mb * 1e6);
             b.titles.push_back(st);
         }
+        SaveBackup au = b;
+        au.created = p.now - 1800;
+        au.path = "/mnt/usb0/PS5-Sicherung/Spielstaende/2026-10-29_1800_auto_PPSA04311";
+        au.kind = "auto";
+        au.titles.erase(au.titles.begin());
+        au.titles.resize(1);
+        au.bytes = au.titles[0].bytes;
+        s.backups.push_back(au);
         s.backups.push_back(b);
         SaveBackup undo = b;
         undo.created = p.now - 9 * 86400;

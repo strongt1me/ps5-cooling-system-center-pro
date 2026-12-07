@@ -1793,6 +1793,9 @@ html.i18n-wait body { visibility: hidden; }
 .sv-title-row .btn ~ .btn { margin-left: 0; }
 .sv-del { flex: none; }
 .sv-zip { flex: none; }
+.sv-pe-note { flex: 0 1 220px; margin-left: auto; padding-right: 14px; font-size: 12.5px; line-height: 1.35; text-align: right; }
+#sv-auto-card .dm-two { margin-top: 12px; }
+#sv-auto-state { margin-top: 12px; }
 .sv-ex-row { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--hairline); }
 .sv-ex-row:first-child { border-top: 0; }
 .sv-ex-row .sv-t-name { flex: 1; min-width: 0; }

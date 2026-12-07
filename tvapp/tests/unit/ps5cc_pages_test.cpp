@@ -463,6 +463,56 @@ TEST(SavesPage, AnAnswerFromAnEarlierVisitOpensNoMenu)
     EXPECT_EQ(rig.spy.count("saves_post"), 2);
 }
 
+// The automatic backup after a game ends (07.12.2026): X on its row switches it at once (nothing is
+// confirmed twice), Square sets how many of a game's automatic backups stay, and "all" sends 0.
+TEST(SavesPage, TheAutomaticBackupSwitchesAtOnceAndSetsWhatStays)
+{
+    Rig rig(make_saves_page());
+    ASSERT_TRUE(rig.data.saves.automatic.known);
+    ASSERT_TRUE(rig.data.saves.automatic.enabled);
+    rig.data.saves.job = SaveJob();
+    rig.open();
+    ASSERT_TRUE(rig.down_to("Ausschalten"));
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.count("saves_post"), 1);
+    EXPECT_EQ(rig.spy.last("saves_post"), "saves_post|auto|{\"enabled\":false}");
+    EXPECT_FALSE(rig.page->modal());
+    // Square: on/off, the drive, how many stay; the last of the counts keeps them all
+    rig.press(Action::west);
+    ASSERT_TRUE(rig.page->modal());
+    rig.nav(Direction::down);
+    rig.nav(Direction::down);
+    rig.press(Action::confirm);
+    ASSERT_TRUE(rig.page->modal());
+    for (int i = 0; i < 12; ++i)
+        rig.nav(Direction::down, 0.1f);
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.count("saves_post"), 2);
+    EXPECT_EQ(rig.spy.last("saves_post"), "saves_post|auto|{\"keep\":0}");
+}
+
+// ProsperoEden's saves are plain files: they can be picked for a backup, and nothing else is
+// offered here (deleting them or a ZIP of them is the file manager's).
+TEST(SavesPage, TheEmulatorsSavesHaveNoDeleteAndNoZip)
+{
+    Rig rig(make_saves_page());
+    rig.data.saves.job = SaveJob();
+    rig.open();
+    bool found = false;
+    for (int i = 0; i < 40 && !found; ++i)
+    {
+        found = rig.offers("Auswählen") && !rig.offers("Aktionen");
+        if (!found)
+            rig.nav(Direction::down, 0.1f);
+    }
+    ASSERT_TRUE(found);
+    rig.press(Action::west);
+    EXPECT_FALSE(rig.page->modal());
+    EXPECT_EQ(rig.spy.count("saves_post"), 0);
+    rig.press(Action::confirm);
+    EXPECT_TRUE(rig.offers("Abwählen"));
+}
+
 // A game that lies on a drive twice (as a folder and as an image) has two rows with one title id.
 // The focus stays on the copy it was on when the list is refilled, and "Spiel löschen" names that
 // copy: it jumped onto the first row of the id, and the question was about the other one (audit

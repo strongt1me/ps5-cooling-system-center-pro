@@ -904,7 +904,8 @@ ungleich 0, bei PS4 eine `CATEGORY`, die nicht mit „g“ beginnt, und die Syst
 **Was kopiert wird.** Die Dateien der Spielstände so, wie sie sind (verschlüsselt, unverändert): PS4 (`savedata`), PS5
 (`savedata_prospero` mit der Sicherungsdatei der Konsole) und die Begleitdateien (Bild, Beschreibung). Dazu die
 Spielstand-Datenbank der gewählten Benutzer (`savedata.db`, `game_setting.dat`) – nur aufbewahrt, nie zurückgespielt. Die Liste
-steht je Benutzer (bis 16) getrennt nach PS5- und PS4-Spielen, mit Name, Größe und Datum.
+steht je Benutzer (bis 16) getrennt nach PS5- und PS4-Spielen, mit Name, Größe und Datum; dazu, falls vorhanden, die
+Spielstände des Emulators ProsperoEden (unten).
 
 **Sichern.** Titel wählen (alle vorgewählt), Ziel wählen (vorgewählt ein Stick oder eine Platte, sonst die Konsole) und
 „Spielstände sichern“. Die Sicherung liegt in `PS5-Sicherung/Spielstaende/<Datum_Uhrzeit>` (UTC im Namen, Ortszeit in der
@@ -917,8 +918,9 @@ Anzeige), mit denselben strengen Rechten wie auf der Konsole. Auf dem Ziel müss
 - **Läuft ein Spiel** (auch pausiert), wird weder gesichert noch zurückgespielt; „Prüfen“ geht trotzdem. Es läuft immer nur ein
   Vorgang, auch nicht neben Kopieren, Konvertieren oder Verschieben.
 - **Prüfen** liest jede Datei einer Sicherung neu und vergleicht sie mit der Liste.
-- Die Seite zeigt die 40 neuesten Sicherungen; unfertige werden gezählt, aber nicht gezeigt. Die App löscht keine Sicherung:
-  Das geht am PC, per FTP oder im Dateimanager.
+- Die Seite zeigt die 100 neuesten Sicherungen (bis 06.12.2026: 40); unfertige werden gezählt, aber nicht gezeigt. Die App löscht keine Sicherung
+  (außer älteren automatischen, wenn „Behalten je Spiel“ es verlangt, siehe unten): Das geht am PC, per FTP oder im
+  Dateimanager.
 
 **Zurückspielen** (unter „Titel anzeigen“, beim ersten Klick):
 
@@ -936,6 +938,37 @@ Spielstände sind an ihre Konsole gebunden; eine fremde Sicherung trägt die Mar
 **Löschen** je Titel: Das Fenster nennt den Titel und das Laufwerk, auf das vorher gesichert wird („Stand vor dem Löschen“;
 ohne Laufwerk wird ohne Sicherung gelöscht, ein Hinweis sagt es). Dann werden die Spielstand-Ordner dieses Titels für diesen
 Benutzer entfernt; `savedata.db` bleibt unberührt. Nur ohne laufendes Spiel.
+
+### Automatisch sichern
+
+Eingeschaltet (Karte **Automatisch sichern**, ab Werk aus) sichert die App die Spielstände eines Spiels von selbst, sobald es
+beendet ist. Ein Wächter sieht alle 4 s nach, welches Spiel läuft (Apps zählen nicht), und merkt sich beim Start den Stand
+seiner Spielstände (Name, Größe und Zeit jeder Datei, je Benutzer; gelesen wird nichts). Ist es beendet und läuft 20 s lang
+kein Spiel, vergleicht die App erneut: Für jeden Benutzer, dessen Spielstände dieses Titels sich geändert haben, startet dieselbe
+Sicherung wie „Spielstände sichern“ (Ordner `<Zeit>_auto_<Titel-ID>`, ohne die Spielstand-Datenbank). Sie trägt die Marke
+*automatisch* und lässt sich genauso prüfen und zurückspielen. Hat sich nichts geändert, sagt die Karte es.
+
+- **Ziel:** eines der Laufwerke der Liste, auch der Speicher der Konsole. Fehlt es beim Spielende, wird nichts gesichert; der
+  Verlauf und die Karte sagen es.
+- **Läuft ein anderer Vorgang** (Kopieren, Konvertieren, ein Auswurf, ein anderer Spielstand-Vorgang), wartet die Sicherung und
+  versucht es alle 30 s wieder, höchstens zehn Minuten lang; bis zu acht Spiele können warten. Gesichert wird nur, solange kein
+  Spiel läuft.
+- **Behalten je Spiel** (0 bis 100, ab Werk 10; 0 = alle): Nach einer erfolgreichen automatischen Sicherung löscht die App auf
+  demselben Laufwerk die ältesten vollständigen automatischen Sicherungen dieses Spiels, bis nur noch so viele da sind. Von Hand
+  angelegte Sicherungen und die Stände vor dem Zurückspielen oder Löschen bleiben immer.
+- Ein Spiel, das schon lief, als die App startete oder die Sicherung eingeschaltet wurde, wird an seinem Ende auf jeden Fall
+  gesichert (es gibt keinen Stand zum Vergleichen).
+- Einstellung in `/data/PS5-Cooling-Center/saves-auto.json`; Schnittstelle `GET/POST /api/v1/saves/auto` (siehe `docs/API.md`).
+- **Vollbild-App:** Zeile „Nach dem Spielende sichern“ über den Sicherungen; die X-Taste schaltet sie an oder aus, die
+  Quadrat-Taste öffnet Ziel und „Je Spiel“.
+
+### ProsperoEden-Spielstände
+
+Ist der Emulator ProsperoEden (`PPSA99008`, auch unter `PPSA99016`) auf der Konsole und hat er seinen Spielstand-Ordner
+(`/data/prosperoeden/user/nand/user/save/0000000000000000`) angelegt, erscheint er als eigener Eintrag „ProsperoEden“ mit der
+Gruppe „ProsperoEden-Spiele“. Sichern, Prüfen, Zurückspielen und das automatische Sichern gehen wie bei den anderen
+Spielen; zurückgespielte Dateien bekommen die Rechte, die der Emulator braucht. Es sind gewöhnliche Dateien: **Löschen, „Als
+ZIP“ und Einspielen** gibt es dafür nicht (die Schnittstelle antwortet 403) – das geht im Dateimanager.
 
 ### Auf eine andere Konsole übertragen (ZIP)
 

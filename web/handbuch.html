@@ -498,6 +498,15 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>Löschen</b> entfernt die Spielstände eines Titels nach einer Rückfrage, die ihn nennt. Vorher sichert die App sie auf das gewählte Laufwerk; gibt es keins, sagt ein Hinweis, dass ohne Sicherung gelöscht wird.</li>
 </ul>
 <div class='warn'>Sichern, Zurückspielen, Löschen, Auslesen und Einspielen gehen nur, wenn <b>kein Spiel läuft – auch kein pausiertes</b>. Sonst das Spiel beenden („Spiel beenden“ auf seiner Karte).</div>
+<h3>Automatisch sichern</h3>
+<p>Eingeschaltet sichert die App die Spielstände eines Spiels von selbst, sobald es beendet ist – aber nur, wenn sie sich geändert haben. Sie wartet dafür 20 Sekunden nach dem Ende, damit das Spiel fertig speichern kann. Es ist dieselbe Sicherung wie von Hand (verschlüsselt, zurückgelesen und geprüft); sie trägt in der Liste die Marke „automatisch“ und lässt sich genauso zurückspielen. Ab Werk ist sie aus.</p>
+<ul>
+<li><b>Ziel:</b> eines der Laufwerke, auf die auch von Hand gesichert wird (auch die interne SSD). Ist es beim Spielende nicht da, wird nichts gesichert; der Verlauf sagt es.</li>
+<li><b>Behalten je Spiel:</b> Die App behält auf dem Ziel nur die neuesten automatischen Sicherungen eines Spiels und löscht ältere von selbst (0 = alle behalten). Von Hand angelegte Sicherungen und der Stand vor dem Zurückspielen bleiben immer.</li>
+<li><b>Vollbild-App:</b> Die Zeile „Nach dem Spielende sichern“ steht über den Sicherungen. Die X-Taste schaltet sie an oder aus, die Quadrat-Taste öffnet Ziel und „Je Spiel“.</li>
+</ul>
+<h3>ProsperoEden-Spielstände</h3>
+<p>Ist der Emulator ProsperoEden auf der Konsole, erscheinen seine Spielstände als eigener Eintrag „ProsperoEden“ in der Gruppe „ProsperoEden-Spiele“. Sichern, Prüfen, Zurückspielen und das automatische Sichern gehen wie bei den anderen Spielen. Es sind gewöhnliche Dateien: Löschen, „Als ZIP“ und Einspielen gibt es dafür nicht – das geht im Dateimanager.</p>
 <h3>Auf eine andere Konsole übertragen</h3>
 <ol class='steps'>
 <li><b>Auslesen:</b> Beim Titel <b>Als ZIP</b> drücken. Die Konsole liest den Spielstand mit ihren eigenen Mitteln im Klartext aus, die App packt die Dateien in eine ZIP-Datei (bei mehreren Spielständen eines Spiels je eine). Der Spielstand auf der Konsole bleibt unverändert. Die Datei liegt unter „Auf eine andere Konsole übertragen“ zum Herunterladen bereit.</li>

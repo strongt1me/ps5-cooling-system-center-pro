@@ -469,6 +469,7 @@ main(int argc, char **argv) {
   if(lock == 1) {
     ps5tm_orig_recover();
     ps5tm_saves_recover();
+    ps5tm_saves_auto_init();             /* the automatic backup after a game: only one copy of the app watches */
   }
 
   ps5tm_api_tile_refresh();

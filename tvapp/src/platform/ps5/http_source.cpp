@@ -2427,6 +2427,11 @@ void HttpSource::handle(const Request &request)
             notice(Notice::Kind::success, "Spielstände", "Die ZIP-Datei ist gelöscht.");
             poll_saves();
         }
+        else if (request.id == "auto")
+        {
+            // the setting of the automatic backup: the page shows what the app keeps now
+            poll_saves();
+        }
         poll_save_job();
         break;
     }
@@ -4244,6 +4249,7 @@ void HttpSource::poll_saves()
         s.zips = data_.saves.zips;
         s.plan = data_.saves.plan;
         s.job = data_.saves.job;
+        s.automatic = data_.saves.automatic;
         data_.saves = std::move(s);
         ++data_.serial;
         return;
@@ -4257,6 +4263,7 @@ void HttpSource::poll_saves()
         SaveUser user;
         user.uid = str(u, "uid");
         user.name = str(u, "name");
+        user.emulator = flag(u, "emulator");
         user.bytes = static_cast<std::uint64_t>(num(u, "bytes"));
         const cJSON *t = nullptr;
         cJSON_ArrayForEach(t, cJSON_GetObjectItemCaseSensitive(u, "titles"))
@@ -4270,6 +4277,8 @@ void HttpSource::poll_saves()
             x.name = str(t, "name");
             x.platform = str(t, "platform");
             x.installed = flag(t, "installed");
+            x.emulator = flag(t, "emulator");
+            x.files = static_cast<int>(num(t, "files"));
             x.bytes = static_cast<std::uint64_t>(num(t, "bytes"));
             x.mtime = static_cast<std::int64_t>(num(t, "mtime"));
             const cJSON *sl = nullptr;
@@ -4340,6 +4349,29 @@ void HttpSource::poll_saves()
             s.zips.push_back(std::move(x));
     }
     s.job = read_save_job(cJSON_GetObjectItemCaseSensitive(root, "job"));
+    if (const cJSON *a = cJSON_GetObjectItemCaseSensitive(root, "auto"); cJSON_IsObject(a))
+    {
+        SaveAuto &x = s.automatic;
+        x.known = true;
+        x.enabled = flag(a, "enabled");
+        x.target = str(a, "target");
+        x.keep = static_cast<int>(num(a, "keep"));
+        x.keep_max = std::max(1, static_cast<int>(num(a, "keep_max")));
+        x.watching = str(a, "watching");
+        const cJSON *p = nullptr;
+        cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(a, "pending"))
+        {
+            if (cJSON_IsString(p) && x.pending.size() < 8)
+                x.pending.emplace_back(p->valuestring);
+        }
+        if (const cJSON *l = cJSON_GetObjectItemCaseSensitive(a, "last"); cJSON_IsObject(l))
+        {
+            x.last_when = static_cast<std::int64_t>(num(l, "when"));
+            x.last_id = str(l, "id");
+            x.last_result = str(l, "result");
+            x.last_text = str(l, "text");
+        }
+    }
     cJSON_Delete(root);
     std::lock_guard<std::mutex> lock(mutex_);
     s.plan = data_.saves.plan;

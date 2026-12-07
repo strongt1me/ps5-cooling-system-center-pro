@@ -750,6 +750,27 @@
               </div>
             </article>
 
+            <article class="card" id="sv-auto-card">
+              <div class="card-head">
+                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-save"/></svg></span><div class="ck-text"><h2>Automatisch sichern</h2><p class="sub" id="sv-auto-sub">wird gelesen …</p></div></div>
+                <div class="row-gap">
+                  <label class="xswitch" for="sv-auto-on" title="Sichert die Spielstände eines Spiels, sobald es beendet ist.">
+                    <span>Einschalten</span>
+                    <span class="switch"><input type="checkbox" id="sv-auto-on"><i></i></span>
+                  </label>
+                </div>
+              </div>
+              <p class="muted sv-intro">Ist ein Spiel beendet, sichert die App seine Spielstände von selbst, aber nur, wenn sie sich geändert haben.
+                Sie wartet dafür 20 Sekunden nach dem Ende, damit das Spiel fertig speichern kann. Es ist dieselbe Sicherung wie oben
+                (verschlüsselt, zurückgelesen und geprüft). Sie erscheint unten in der Liste und lässt sich genauso zurückspielen.</p>
+              <div class="dm-two">
+                <label class="dm-field"><span>Ziel</span><select id="sv-auto-target"></select></label>
+                <label class="dm-field"><span>Behalten je Spiel</span><input type="number" id="sv-auto-keep" min="0" max="100" step="1">
+                  <small>Nur die neuesten automatischen Sicherungen eines Spiels bleiben, ältere löscht die App. 0 = alle behalten. Von Hand angelegte Sicherungen bleiben immer.</small></label>
+              </div>
+              <p class="muted sv-hint" id="sv-auto-state"></p>
+            </article>
+
             <article class="card" id="sv-job-card" hidden>
               <div class="card-head">
                 <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-pulse"/></svg></span><div class="ck-text"><h2 id="sv-job-title">Vorgang</h2><p class="sub" id="sv-job-sub"></p></div></div>
