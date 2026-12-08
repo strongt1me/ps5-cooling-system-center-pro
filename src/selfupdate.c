@@ -927,7 +927,7 @@ ps5tm_selfupdate_action(const cJSON *b, char *msg, size_t mn) {
   }
   if(!strcmp(a, "install")) {
     char busy[160] = "";
-    if(ps5tm_jobs_busy_except(-1, PS5TM_JOBS_NO_SMP, busy, sizeof busy)) { snprintf(msg, mn, "%s. Die Aktualisierung geht, sobald er fertig ist.", busy); return 409; }
+    if(ps5tm_jobs_busy_except(-1, PS5TM_JOBS_NO_SMP, busy, sizeof busy)) { snprintf(msg, mn, "%s. Bitte danach noch einmal auf „Jetzt aktualisieren“ drücken.", busy); return 409; }
     pthread_mutex_lock(&g_mu);
     if(job_running_locked()) { pthread_mutex_unlock(&g_mu); snprintf(msg, mn, "Die Aktualisierung läuft schon."); return 409; }
     if(!g.latest[0] || !ps5tm_selfupdate_newer(g.latest, PS5TM_VERSION)) {

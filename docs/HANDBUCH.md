@@ -1526,8 +1526,8 @@ Kacheln löschen – ShadowMountPlus hielt eine offene PPSA-Kachel für ein lauf
   Laden gegen die SHA-256-Prüfsumme der Release geprüft, die ELF und jede `eboot.bin` müssen die Marke der neuen Version tragen;
   zu wenig Platz, eine falsche Prüfsumme oder ein kaputtes ZIP brechen ab, ohne etwas zu ersetzen. Die Kacheln werden Datei für
   Datei ersetzt (andere Dateien im Ordner bleiben); die Vollbild-Kachel, solange sie läuft, erst nach ihrem Ende (auch durch die
-  neue App, falls die alte vorher endet). Läuft beim Klick ein Auftrag, lehnt die App ab („… Die Aktualisierung geht, sobald er
-  fertig ist.“); beginnt einer während des Ladens, wartet sie bis zu 30 Minuten. Dann schickt sie die neue ELF an den Lader
+  neue App, falls die alte vorher endet). Läuft beim Klick ein Auftrag, lehnt die App ab („… Bitte danach noch einmal auf
+  „Jetzt aktualisieren“ drücken.“); beginnt einer während des Ladens, wartet sie bis zu 30 Minuten. Dann schickt sie die neue ELF an den Lader
   (`127.0.0.1:9021`), die die alte beendet. Der Lader selbst wird nie ersetzt.
 - **Nur die ELF, keine Kachel:** Liegt keiner der beiden Ordner in `/data/homebrew` und gibt es keine Kachel, legt die App etwa
   eine Minute nach dem Start einmal selbst eine einfache Medien-Kachel `PSCC69690` an, die nur die Weboberfläche öffnet
