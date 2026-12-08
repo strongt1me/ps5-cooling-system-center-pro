@@ -139,6 +139,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <div class='warn'>Beim Ausschalten und beim Neustart gehen nicht gespeicherte Spielstände verloren.</div>
 <h3>Controller im Browser der PS5</h3>
 <p><b>L1</b>/<b>R1</b> wechseln zur vorherigen/nächsten Seite, <b>L2</b>/<b>R2</b> rollen die Seite nach oben/unten. Ist ein Fenster offen (z. B. zum Löschen), steht der Hintergrund still, und der rechte Stick scrollt nur das Fenster.</p>
+<p>Die <b>Kreis-Taste</b> geht Schritt für Schritt zurück: Zuerst schließt sie, was offen ist (Fenster, Menü, Infokasten, Aufgeklapptes, die Suche im Dateimanager). Im Dateimanager geht sie danach wie der Knopf „↑ Hoch“ eine Ebene nach oben, bis zum Anfang des Orts (zum Beispiel <code>/data</code> oder usb0). Ist nichts mehr offen, erscheint „Browser schließen?“: Ein kurzer Druck schließt diese Meldung wieder, nur ein langer Druck (etwa zwei Sekunden) schließt den Browser.</p>
 <!--keys--></section><section class='ch' id='vollbild'><div class='ch-head'><div class='ch-num'>5</div><h2>Die Vollbild-App</h2></div><p>Die Kachel <b>FAKE86921</b> zeigt die App im Vollbild auf dem Fernseher, bedient mit dem Controller, ohne Browser. Sie arbeitet mit derselben laufenden App wie die Weboberfläche und kann fast alles, was diese kann.</p>
 <h3>Tasten</h3>
 <table>
@@ -546,6 +547,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <ul>
 <li><b>Nur ansehen:</b> <code>/</code> selbst, <code>/mnt</code>, <code>/dev</code>, <code>/proc</code> und Verknüpfungen. Die Ordner direkt unter <code>/</code> und <code>/mnt</code> (z. B. <code>/user</code>, <code>/data</code>, <code>/mnt/usb0</code>) lassen sich selbst nicht umbenennen, verschieben oder löschen, ihr Inhalt schon. Was die Konsole schreibgeschützt eingehängt hat (z. B. <code>/system</code>), lehnt sie selbst ab.</li>
 <li>Laufwerke heißen wie auf der Konsole: <code>/mnt/usb0</code> ist „usb0“.</li>
+<li><b>Kreis-Taste:</b> Im Browser der PS5 wirkt sie wie „↑ Hoch“, bis man am Anfang des Orts ist (zum Beispiel <code>/data</code> oder usb0); der verlassene Ordner hat dann den Fokus. Ein weiterer Druck fragt, ob der Browser geschlossen werden soll.</li>
 </ul>
 <div class='warn'>Unter <code>/system_data</code> und <code>/user</code> liegen Datenbanken und Einstellungen der Konsole, im Ordner der App ihre Einstellungen und Protokolle. Wer dort das Falsche löscht oder verschiebt, riskiert, dass die Konsole nicht mehr startet oder neu eingerichtet werden muss.</div>
 

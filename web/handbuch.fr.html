@@ -139,6 +139,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <div class='warn'>En cas d’extinction et de redémarrage, les données de jeu non sauvegardées sont perdues.</div>
 <h3>Manette dans le navigateur de la PS5</h3>
 <p><b>L1</b>/<b>R1</b> passent à la page précédente/suivante, <b>L2</b>/<b>R2</b> font défiler la page vers le haut/le bas. Quand une fenêtre est ouverte (p. ex. pour supprimer), l’arrière-plan reste immobile et le joystick droit ne fait défiler que la fenêtre.</p>
+<p>La <b>touche rond</b> revient en arrière pas à pas : elle ferme d’abord ce qui est ouvert (fenêtre, menu, encadré d’informations, section dépliée, la recherche dans le gestionnaire de fichiers). Dans le gestionnaire de fichiers, elle remonte ensuite d’un niveau, comme le bouton « ↑ Remonter », jusqu’au début de l’emplacement (par exemple <code>/data</code> ou usb0). Quand plus rien n’est ouvert, « Fermer le navigateur ? » apparaît : un appui court referme ce message, seul un appui long (environ deux secondes) ferme le navigateur.</p>
 <!--keys--></section><section class='ch' id='vollbild'><div class='ch-head'><div class='ch-num'>5</div><h2>L’app plein écran</h2></div><p>La vignette <b>FAKE86921</b> affiche l’app en plein écran sur le téléviseur, pilotée avec la manette, sans navigateur. Elle travaille avec la même app en cours que l’interface web et sait faire presque tout ce que fait celle-ci.</p>
 <h3>Touches</h3>
 <table>
@@ -546,6 +547,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <ul>
 <li><b>Lecture seule :</b> <code>/</code> lui-même, <code>/mnt</code>, <code>/dev</code>, <code>/proc</code> et les liens. Les dossiers situés directement sous <code>/</code> et <code>/mnt</code> (p. ex. <code>/user</code>, <code>/data</code>, <code>/mnt/usb0</code>) ne peuvent pas eux-mêmes être renommés, déplacés ou supprimés, mais leur contenu si. Ce que la console a monté en lecture seule (p. ex. <code>/system</code>), elle le refuse elle-même.</li>
 <li>Les lecteurs portent le même nom que sur la console : <code>/mnt/usb0</code> s’appelle « usb0 ».</li>
+<li><b>Touche rond :</b> dans le navigateur de la PS5, elle agit comme « ↑ Remonter » jusqu’au début de l’emplacement (par exemple <code>/data</code> ou usb0) ; le dossier quitté a alors le focus. Un appui de plus demande s’il faut fermer le navigateur.</li>
 </ul>
 <div class='warn'>Sous <code>/system_data</code> et <code>/user</code> se trouvent des bases de données et des réglages de la console, dans le dossier de l’app ses réglages et journaux. Qui y supprime ou déplace ce qu’il ne faut pas risque que la console ne démarre plus ou doive être réinitialisée.</div>
 

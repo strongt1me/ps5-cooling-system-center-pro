@@ -139,6 +139,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <div class='warn'>Al apagar y al reiniciar se pierden los datos no guardados.</div>
 <h3>El mando en el navegador de la PS5</h3>
 <p><b>L1</b>/<b>R1</b> van a la página anterior/siguiente, <b>L2</b>/<b>R2</b> desplazan la página hacia arriba/abajo. Si hay una ventana abierta (p. ej., para eliminar), el fondo se queda quieto y el joystick derecho solo desplaza la ventana.</p>
+<p>El <b>botón círculo</b> vuelve atrás paso a paso: primero cierra lo que esté abierto (ventana, menú, cuadro de información, sección desplegada, la búsqueda en el gestor de archivos). En el gestor de archivos sube después un nivel, como el botón «↑ Subir», hasta llegar al inicio de la ubicación (por ejemplo <code>/data</code> o usb0). Cuando ya no queda nada abierto, aparece «¿Cerrar el navegador?»: una pulsación corta cierra de nuevo este mensaje y solo una pulsación larga (aproximadamente dos segundos) cierra el navegador.</p>
 <!--keys--></section><section class='ch' id='vollbild'><div class='ch-head'><div class='ch-num'>5</div><h2>La app a pantalla completa</h2></div><p>El mosaico <b>FAKE86921</b> muestra la app a pantalla completa en el televisor, manejada con el mando, sin navegador. Trabaja con la misma app en ejecución que la interfaz web y puede hacer casi todo lo que hace esta.</p>
 <h3>Botones</h3>
 <table>
@@ -546,6 +547,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <ul>
 <li><b>Solo ver:</b> <code>/</code> en sí, <code>/mnt</code>, <code>/dev</code>, <code>/proc</code> y los enlaces. Las carpetas situadas directamente bajo <code>/</code> y <code>/mnt</code> (p. ej. <code>/user</code>, <code>/data</code>, <code>/mnt/usb0</code>) no se pueden renombrar, mover ni eliminar, pero su contenido sí. Lo que la consola montó en solo lectura (p. ej. <code>/system</code>) lo rechaza ella misma.</li>
 <li>Las unidades se llaman como en la consola: <code>/mnt/usb0</code> es «usb0».</li>
+<li><b>Botón círculo:</b> En el navegador de la PS5 funciona como «↑ Subir» hasta llegar al inicio de la ubicación (por ejemplo <code>/data</code> o usb0); la carpeta que se ha dejado recibe entonces el foco. Una pulsación más pregunta si se debe cerrar el navegador.</li>
 </ul>
 <div class='warn'>En <code>/system_data</code> y <code>/user</code> están las bases de datos y los ajustes de la consola; en la carpeta de la app, sus ajustes y registros. Quien borre o mueva ahí lo que no debe se arriesga a que la consola no vuelva a arrancar o haya que configurarla de nuevo.</div>
 

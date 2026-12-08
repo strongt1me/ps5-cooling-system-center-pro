@@ -1211,6 +1211,40 @@
        items  [{name, info}] – was weggeht            notes  Zeilen darunter (Ordner, Hinweise)
        warn   Warnzeile oder mehrere als Liste (Standard: „Das lässt sich nicht rückgängig machen.“, "" = keine) */
   const PL_OWN_DIR = "/data/PS5-Cooling-Center/payloads";      /* der eigene Payload-Ordner der App */
+
+  /* ── Was der User aufgeklappt hat (08.12.2026, Wunsch des Users) ──
+     Menüs, Aufklapper und Detailfelder merken sich hier, wie sie zugehen. Die O-Taste am Browser der Konsole schließt zuerst das
+     zuletzt geöffnete, das noch offen ist (Fenster und Infokästen schließt sie schon vorher), erst danach geht sie zurück.
+       open   () => true, solange es offen ist        close  schließt es
+       back   Element oder () => Element: bekommt danach den Fokus (der Knopf, der es geöffnet hat) */
+  const oOpened = [];
+  const oPush = (open, close, back) => {
+    oOpened.push({ open, close, back });
+    if (oOpened.length > 40) oOpened.shift();
+  };
+  const oCloseLast = () => {
+    while (oOpened.length) {
+      const it = oOpened.pop();
+      let isOpen = false;
+      try { isOpen = !!it.open(); } catch { isOpen = false; }
+      if (!isOpen) continue;
+      try { it.close(); } catch { /* weiter mit dem Fokus */ }
+      let b = null;
+      try { b = typeof it.back === "function" ? it.back() : it.back; } catch { b = null; }
+      if (b && b.isConnected && b.offsetParent !== null) { try { b.focus({ preventScroll: true }); } catch { b.focus(); } }
+      return true;
+    }
+    return false;
+  };
+  /* ein <details>, das der User mit seinem Kopf aufklappt (nicht die, die schon offen geladen werden) */
+  let oSummaryAt = 0;
+  document.addEventListener("click", (e) => { if (e.target && e.target.closest && e.target.closest("summary")) oSummaryAt = Date.now(); }, true);
+  document.addEventListener("toggle", (e) => {
+    const d = e.target;
+    if (!d || d.tagName !== "DETAILS" || !d.open || Date.now() - oSummaryAt > 1500) return;
+    oPush(() => d.open && d.isConnected, () => { d.open = false; }, () => d.querySelector("summary"));
+  }, true);
+
   let adDone = null;
   const adShell = () => {
     let o = $("#ad-overlay");
@@ -4463,16 +4497,30 @@
      Knöpfe und Felder sind noch die alten, nur die Versionsanzeige ist neu (Meldung eines Users 25.11.2026: „keine Suche in 1.96.0“ –
      die Seite war die von 1.95.x). Der Hinweis bleibt, bis neu geladen wird; selbst lädt die Seite nicht neu (eine Eingabe ginge verloren). */
   let pageVersion = "";
-  const pageVersionCheck = (v) => {
+  /* Die Kennung des Baus, aus dem diese Seite stammt: tools/gen_assets.py setzt sie beim Bauen ein (08.12.2026). Meldet die App eine
+     andere, ist die Seite älter als die laufende ELF, auch bei gleicher Versionsnummer (ein Testbau) oder wenn der Browser eine gespeicherte
+     Seite zeigt. Ohne Bau (Vorschau am PC) bleibt der Platzhalter stehen, dann wird nicht verglichen. */
+  const PAGE_BUILD = "__PS5CC_PAGE_BUILD__";
+  const pageVersionCheck = (v, build) => {
     if (!v) return;
-    if (!pageVersion) { pageVersion = v; return; }
+    if (!pageVersion) pageVersion = v;
     const note = $("#update-note");
-    if (!note || v === pageVersion) return;
-    txt("#update-title", `Neue Version ${v} läuft`);
-    txt("#update-text", `Diese Seite stammt noch von Version ${pageVersion}. Neu laden, damit alle neuen Funktionen da sind.`);
-    note.hidden = false;
+    if (!note) return;
+    if (v !== pageVersion) {
+      txt("#update-title", `Neue Version ${v} läuft`);
+      txt("#update-text", `Diese Seite stammt noch von Version ${pageVersion}. Neu laden, damit alle neuen Funktionen da sind.`);
+      note.hidden = false;
+    } else if (build && /^[0-9a-f]{16}$/.test(PAGE_BUILD) && build !== PAGE_BUILD) {
+      txt("#update-title", "Neue Fassung der App läuft");
+      txt("#update-text", "Diese Seite stammt noch von einer älteren Fassung. Neu laden, damit alle Änderungen da sind.");
+      note.hidden = false;
+    }
   };
-  $("#update-reload").addEventListener("click", () => location.reload());
+  /* neu laden über eine neue Adresse: der Browser der Konsole zeigte bei derselben Adresse wieder die gespeicherte Seite */
+  $("#update-reload").addEventListener("click", () => {
+    const keep = /[?&]vollbild=1(&|$)/.test(location.search) ? "vollbild=1&" : "";
+    location.replace(`${location.pathname}?${keep}t=${Date.now()}${location.hash}`);
+  });
   const loadSystem = async () => {
     if (bdOn && state.page === "system" && !bd.once) bdLoad();
     let sys;
@@ -4522,7 +4570,7 @@
     /* txt() setzt textContent, kein innerHTML — hier gehört also das echte
        Zeichen hin und nicht &amp;, sonst stünde die Entity wörtlich da. */
     txt("#side-version", sys.app_version ? `Version ${sys.app_version}` : "");
-    pageVersionCheck(sys.app_version);
+    pageVersionCheck(sys.app_version, sys.app_build);
 
     /* Banner der Systemseite */
     txt("#sy-model", sys.model || "--");
@@ -10908,9 +10956,43 @@
       fm.want = fm.path;                                /* der Ordner, der stehen bleibt, ist der gezeigte (Prüfung 30.11.2026) */
       txt("#fm-sub", `Nicht lesbar: ${e.message}`);
       if (!fm.list) $("#fm-list").innerHTML = "";
-      return;
+      return false;
     }
     fmRender();
+    return true;
+  };
+
+  /* ── „Hoch“ mit der O-Taste (08.12.2026, Wunsch des Users) ──
+     Die O-Taste geht wie der Knopf „Hoch“ eine Ebene nach oben, bis zum Anfang des Orts, in dem man ist (der längste Ort oben, in dem
+     der Ordner liegt: /data, usb0, ntfs0 …); dort ist Schluss, und der nächste Druck zeigt die Meldung „Browser schließen?“. Der Fokus
+     steht danach auf dem Ordner, aus dem man kam. Gelesen wird nur, was auch „Hoch“ liest. */
+  const fmPlaceRoot = (path) => {
+    let root = "";
+    (fm.places || []).forEach((pl) => {
+      const p = pl && pl.path;
+      if (!p || p.length <= root.length) return;
+      if (path === p || path.startsWith(p === "/" ? "/" : `${p}/`)) root = p;
+    });
+    return root;
+  };
+  /* Lädt gerade noch ein Ordner (O schnell hintereinander), zählt er: der nächste Druck geht von ihm aus eine Ebene höher */
+  const fmUpBase = () => (fm.want && fm.want !== fm.path ? fm.want : fm.path);
+  const fmCanUpByO = () => {
+    const base = fmUpBase();
+    if (!base || !fm.list) return false;
+    if (base === fm.path && (!fm.list.parent || $("#fm-up").disabled)) return false;
+    const root = fmPlaceRoot(base);
+    return !!root && base !== root;
+  };
+  const fmUpByO = async () => {
+    if (!fmCanUpByO()) return false;
+    const base = fmUpBase();
+    const target = base === fm.path ? fm.list.parent : fmParent(base);
+    fm.flash = base;
+    fm.flashFocus = true;
+    if (await fmLoad(target) !== false) return true;   /* auch, wenn ein neuerer Druck diesen überholt hat */
+    fm.flash = ""; fm.flashFocus = false;
+    return false;
   };
 
   /* Die Orte (Laufwerke) oben im Dateimanager: der längste, in dem der Pfad liegt, ist hervorgehoben. */
@@ -11022,7 +11104,10 @@
     if (fm.flash) {
       const row = $("#fm-list .fm-flash");
       if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
+      const b = row && fm.flashFocus ? row.querySelector(".fm-open") : null;   /* zurück mit der O-Taste: der verlassene Ordner hat den Fokus */
+      if (b) { try { b.focus({ preventScroll: true }); } catch { b.focus(); } }
       fm.flash = "";
+      fm.flashFocus = false;
     }
     fmRenderBars();
   };
@@ -11315,6 +11400,7 @@
     menu.innerHTML = items.join("");
     btn.closest(".fm-more").appendChild(menu);
     fmMenuEl = menu;
+    oPush(() => fmMenuEl === menu, fmMenuClose, () => $(`#fm-list [data-fm-menu="${i}"]`) || btn);
     const br = menu.getBoundingClientRect();
     if (br.bottom > window.innerHeight - 8) { menu.style.top = "auto"; menu.style.bottom = "calc(100% + 4px)"; }
   };
@@ -12472,7 +12558,11 @@
     if (x) dlOpen("backup", x.path);
   });
   $("#pt-more").addEventListener("click", () => { pt.shown += 30; ptRender(); });
-  $("#pt-rank-more").addEventListener("click", () => { pt.rankAll = !pt.rankAll; ptRender(); });
+  $("#pt-rank-more").addEventListener("click", () => {
+    pt.rankAll = !pt.rankAll;
+    ptRender();
+    if (pt.rankAll) oPush(() => pt.rankAll, () => { pt.rankAll = false; ptRender(); }, () => $("#pt-rank-more"));
+  });
 
   /* Die Tabelle: eine Zeile je Sitzung, ältere zuerst, mit der Ortszeit des Browsers. */
   $("#pt-export").addEventListener("click", () => {
@@ -13085,6 +13175,8 @@
       b.textContent = open ? "Titel ausblenden" : "Titel anzeigen";
       const box = b.closest(".sv-bk").querySelector(".sv-bk-titles");
       if (box) box.hidden = !open;
+      if (open) oPush(() => sv.open.has(path), () => { const x = $(`[data-sv-open="${CSS.escape(path)}"]`); if (x) x.click(); },
+        () => $(`[data-sv-open="${CSS.escape(path)}"]`));
       return;
     }
     if (b.dataset.svVerify) {
@@ -13604,7 +13696,11 @@
     if (act === "add") { const p = $("#dq-pick"); if (p && p.value) dmPost({ action: "queue_add", id: p.value }); }
     else if (act === "remove") dmPost({ action: "queue_remove", id });
     else if (act === "clear") dmPost({ action: "queue_clear" });
-    else if (act === "opts") { dq.open = dq.open === id ? "" : id; dqRender(); }
+    else if (act === "opts") {
+      dq.open = dq.open === id ? "" : id;
+      dqRender();
+      if (dq.open === id) oPush(() => dq.open === id, () => { dq.open = ""; dqRender(); }, () => $(`button[data-dq="opts"][data-id="${CSS.escape(id)}"]`));
+    }
     else if (act === "opt_save") { const pn = b.closest("[data-dq-panel]"); if (pn) { dq.open = ""; dmPost({ action: "queue_set", id, options: dqOptions(pn) }); } }
     else if (act === "opt_reset") { dq.open = ""; dmPost({ action: "queue_set", id, reset: true }); }
     else if (act === "start") dmFlushFolder().then((ok) => { if (ok) dmPost({ action: "queue_start", confirm_close: true }); });
@@ -13851,6 +13947,7 @@
     pk.iplanErr = "";
     const tok = ++pk.iplanTok;                           /* nur die Antwort auf die letzte Frage zählt, auch bei A → B → A */
     pkRenderList();
+    oPush(() => pk.ipanel === id, () => { pk.ipanel = ""; pkRenderList(); }, () => $(`[data-pk-open="${CSS.escape(id)}"]`));
     try {
       const q = await api(`/api/v1/packages/install/plan?id=${encodeURIComponent(id)}`);
       if (tok !== pk.iplanTok || pk.ipanel !== id) return;     /* der Nutzer hat inzwischen etwas anderes aufgemacht */
@@ -14527,7 +14624,12 @@
       return;
     }
     const open = e.target.closest("[data-pk-open]");
-    if (open) { pk.open = pk.open === open.dataset.pkOpen ? "" : open.dataset.pkOpen; pk.ipanel = ""; pkRenderList(); return; }
+    if (open) {
+      const id = open.dataset.pkOpen;
+      pk.open = pk.open === id ? "" : id; pk.ipanel = ""; pkRenderList();
+      if (pk.open === id) oPush(() => pk.open === id, () => { pk.open = ""; pk.ipanel = ""; pkRenderList(); }, () => $(`[data-pk-open="${CSS.escape(id)}"]`));
+      return;
+    }
     if (e.target.closest("[data-pk-close]")) { pk.open = ""; pkRenderList(); return; }
     const go = e.target.closest("[data-pk-split]");
     if (go && !go.disabled) {
@@ -14745,6 +14847,127 @@
     const x = o.querySelector(".cp-x") || o.querySelector("[data-ov-close]");
     if (x) { e.preventDefault(); x.click(); }
   });
+
+  /* ── Die O-Taste am Browser der Konsole (08.12.2026, Wunsch des Users) ──
+     Der Browser meldet die O-Taste als Escape. Bisher schloss er sich selbst, sobald die Seite nichts damit anfing. Jetzt geht sie
+     Schritt für Schritt zurück: zuerst schließt sie, was geöffnet wurde (Fenster, Infokasten, Menü, Aufklapper, die Suche im
+     Dateimanager), dann geht sie im Dateimanager wie „Hoch“ bis zum Anfang des Orts, und erst danach erscheint die Meldung „Browser
+     schließen?“. Ein kurzer Druck schließt die Meldung wieder; nur ein langer Druck (O_LONG_MS) schließt den Browser: Die App
+     holt dazu den Startbildschirm nach vorn (POST /api/v1/browser/close, nur vom Browser der Konsole selbst).
+     Nur am Browser der Konsole; am Handy und PC bleibt Escape, wie es war. Zum Ausprobieren am PC: localStorage „ps5ccOTaste“ = "1"
+     (dann schließt ein langer Druck nichts, die Seite meldet es nur).
+     Gemessen an der Konsole (08.12.2026, Messseite des USB-Formatierers an der Pro): die O-Taste kommt als keydown Escape mit keyCode 27,
+     das keyup etwa 0,1 s später; gehalten kommt alle ~80 ms ein weiteres keydown ohne repeat-Kennzeichen, das keyup erst beim Loslassen.
+     preventDefault beim keydown hält den Browser offen; window.close() und history.back() schließen ihn nicht. Die App selbst kann es
+     (wie vor dem Start eines Spiels). Ein langer Druck zählt nur, wenn die Taste belegt noch gedrückt ist; sonst schließt er nichts.
+     Geht der Browser trotzdem selbst einen Schritt zurück (popstate), fängt ein zusätzlicher Eintrag im Verlauf das ab und zählt als
+     kurzer Druck. Beim Laden steht eine Zeile im Protokoll („ui_otaste … Seite geladen“): So sieht man, ob die Konsole die neue Seite hat. */
+  const oOnConsole = /PlayStation/i.test(navigator.userAgent || "");
+  let oTry = false;
+  try { oTry = !oOnConsole && localStorage.getItem("ps5ccOTaste") === "1"; } catch { oTry = false; }
+  if (oOnConsole || oTry) {
+    const O_LONG_MS = 1000;
+    let oUpSeen = false;                                 /* der Browser meldet das Loslassen (gemerkt je Gerät) */
+    try { oUpSeen = localStorage.getItem("ps5ccOUp") === "1"; } catch { oUpSeen = false; }
+    let hold = null;                                     /* der laufende Druck: { t0, last, repeats, up, timer } */
+    let lastDownAt = 0, logLeft = 15, popCount = 0, closing = false;
+    const oLog = (msg) => {
+      if (logLeft <= 0) return;
+      logLeft--;
+      try { fetch("/api/v1/log/client", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msg, where: "otaste" }) }).catch(() => {}); } catch { /* egal */ }
+    };
+    const oAsk = () => {
+      const o = adShell();
+      if (adDone) adDone(false);
+      txt("#ad-title", "Browser schließen?");
+      $("#ad-body").innerHTML = `<p>${esc("Nur ein langer Druck auf die O-Taste (etwa zwei Sekunden) schließt den Browser.")}</p>
+        <p class="muted">${esc("Ein kurzer Druck schließt nur diese Meldung.")}</p>
+        <div class="cp-actions"><button type="button" class="btn primary" data-ad="no">${esc("OK")}</button></div>`;
+      adDone = () => { adDone = null; o.hidden = true; };
+      o.hidden = false;
+      const b = o.querySelector('.btn[data-ad="no"]');
+      if (b) b.focus();
+    };
+    const oCloseBrowser = async () => {
+      if (closing) return;
+      closing = true;
+      if (adDone) adDone(false);
+      if (!oOnConsole) { toast("Langer Druck erkannt: Am Browser der Konsole würde er sich jetzt schließen."); closing = false; return; }
+      toast("Der Browser wird geschlossen …");
+      try { await api("/api/v1/browser/close", { method: "POST", body: "{}" }); }
+      catch (e) {
+        closing = false;
+        try { window.close(); } catch { /* geht nicht */ }
+        toast(`Der Browser ließ sich nicht schließen: ${e.message}`, "error");
+      }
+    };
+    /* ein kurzer Druck: das Nächste, das zu schließen ist, oder einen Schritt zurück, sonst die Meldung */
+    const oShort = () => {
+      const ov = openOverlay();
+      if (ov) {
+        const x = ov.querySelector(".cp-x") || ov.querySelector("[data-ov-close]");
+        if (x) x.click();
+        return "fenster";
+      }
+      if (gmPop) { const b = gmPopBtn; gmPopClose(); if (b && b.isConnected) { try { b.focus({ preventScroll: true }); } catch { b.focus(); } } return "infokasten"; }
+      if (state.page === "files" && (fm.q || fm.search || fm.searching)) { fmSearchClear(); return "suche"; }
+      if (oCloseLast()) return "aufklapper";
+      if (state.page === "files" && fmCanUpByO()) {
+        fmUpByO().then((went) => { if (!went) oAsk(); });
+        return "hoch";
+      }
+      oAsk();
+      return "meldung";
+    };
+    const isO = (e) => e.key === "Escape" || e.key === "Esc" || e.keyCode === 27 || e.key === "GoBack" || e.key === "BrowserBack";
+    window.addEventListener("keydown", (e) => {
+      if (!isO(e)) return;
+      e.preventDefault();
+      e.stopPropagation();                               /* die übrigen Escape-Griffe der Seite (Fenster, Infokasten, Suche) macht oShort */
+      const now = Date.now();
+      /* gehalten: der Browser wiederholt die Taste (mit oder ohne e.repeat), solange kein Loslassen dazwischen kam */
+      if (hold && !hold.up && (e.repeat || now - hold.last < 700)) { hold.repeats++; hold.last = now; return; }
+      if (hold && hold.timer) clearTimeout(hold.timer);
+      lastDownAt = now;
+      const h = { t0: now, last: now, repeats: 0, up: false, timer: 0, did: "" };
+      hold = h;
+      h.did = oShort();
+      h.timer = setTimeout(() => {
+        h.timer = 0;
+        const held = !h.up && (oUpSeen || (h.repeats > 0 && Date.now() - h.last < 400));
+        oLog(`lang ${O_LONG_MS} ms: ${held ? "gehalten" : "nicht belegt"}, Wiederholungen ${h.repeats}, keyup bisher ${oUpSeen ? "ja" : "nein"}, zuerst ${h.did}`);
+        if (held) oCloseBrowser();
+      }, O_LONG_MS);
+    }, true);
+    window.addEventListener("keyup", (e) => {
+      if (!isO(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!oUpSeen) { oUpSeen = true; try { localStorage.setItem("ps5ccOUp", "1"); } catch { /* nur für diesen Besuch */ } }
+      const h = hold;
+      if (!h || h.up) return;
+      h.up = true;
+      if (h.timer) {
+        clearTimeout(h.timer); h.timer = 0;
+        oLog(`kurz ${Date.now() - h.t0} ms, Wiederholungen ${h.repeats}, ${h.did}, popstate ${popCount}`);
+      }
+    }, true);
+    /* Geht der Browser trotzdem selbst zurück, landet er auf dem Eintrag davor: wieder nach vorn, und es zählt als kurzer Druck
+       (kam die Taste gerade eben als Escape an, ist sie schon behandelt). */
+    try {
+      history.replaceState({ ps5ccO: 0 }, "");
+      history.pushState({ ps5ccO: 1 }, "");
+    } catch { /* ohne Verlauf: nur die Taste */ }
+    window.addEventListener("popstate", (e) => {
+      if (e.state && e.state.ps5ccO === 1) return;       /* vorwärts auf den eigenen Eintrag */
+      popCount++;
+      try { history.pushState({ ps5ccO: 1 }, ""); } catch { /* egal */ }
+      if (Date.now() - lastDownAt < 800) return;
+      const did = oShort();
+      oLog(`popstate ohne Taste: ${did}`);
+    });
+    if (oOnConsole) oLog(`Seite geladen, O-Taste abgefangen (Verlauf ${history.length}, keyup ${oUpSeen ? "schon gesehen" : "noch nicht gesehen"})`);
+  }
   document.addEventListener("focusin", (e) => {
     const o = openOverlay();
     if (o && !o.contains(e.target)) ovFocusFirst(o);

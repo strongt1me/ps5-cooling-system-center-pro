@@ -2751,6 +2751,9 @@ handle_system(int fd) {
   cJSON_AddStringToObject(root, "firmware_group",
                           ps5tm_platform_firmware_group(info.firmware));
   cJSON_AddStringToObject(root, "app_version", PS5TM_VERSION);
+  /* The build mark of the page files (tools/gen_assets.py): the page compares it with its own, so a new ELF with the same version
+     number still makes an open page say that it is old (08.12.2026) */
+  cJSON_AddStringToObject(root, "app_build", ps5tm_assets_build);
 
   /* What the system itself calls its software version. Kept beside our own
      decode rather than replacing it — if the two ever disagree, that is a
@@ -5741,6 +5744,18 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     send_cjson(fd, rc == 0 ? 200 : 409, o);
     return;
   }
+  /* A long press of the Circle button in the console's browser (web/app.js, 08.12.2026): the app closes the browser the way the
+     hand-over to a game does (the home screen comes to the front). Only the console's own browser may ask. */
+  if(!strcmp(req->path, "/api/v1/browser/close")) {
+    if(!is_post) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur POST erlaubt."); return; }
+    if(strcmp(req->peer, "127.0.0.1")) { ps5tm_http_send_error(fd, 403, "forbidden", "Nur vom Browser der Konsole selbst."); return; }
+    int rc = ps5tm_library_close_browser();
+    if(rc == 0) PS5TM_INFO("browser_close", "Browser der Konsole wird geschlossen (O-Taste lang gedrückt).");
+    else PS5TM_WARN("browser_close", "Browser der Konsole ließ sich nicht schließen (keine Benutzer-Sitzung oder ein Wechsel läuft).");
+    if(rc == 0) ps5tm_http_send_json(fd, 200, "{\"ok\":true}");
+    else ps5tm_http_send_error(fd, 503, "busy", "Der Browser ließ sich gerade nicht schließen. Bitte über die PS-Taste schließen.");
+    return;
+  }
   /* The starter app (starter/, a tile that starts this payload) asks for the web UI in the console's browser. Only the page of this
      very app can be opened, whatever the request says. */
   if(!strcmp(req->path, "/api/v1/open-ui")) {
@@ -5760,7 +5775,10 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     char url[64];
     /* a changing ?t=: the PS5's browser showed an old stored copy of the page ("v0.1.0") although 0.4.3 ran (30.11.2026) */
     if(kraken_page) snprintf(url, sizeof(url), "http://127.0.0.1:8097/?t=%llu", (unsigned long long)ps5tm_mono_ms());
-    else snprintf(url, sizeof(url), "http://127.0.0.1:%d%s", PS5TM_TILE_DEEPLINK_PORT, from_fullscreen ? "/?vollbild=1" : "");
+    /* The same for this app's own page: a tap on the tile showed the page from before a new ELF (08.12.2026: the new O button did
+       nothing at all on the Slim, the stored page had none) */
+    else snprintf(url, sizeof(url), "http://127.0.0.1:%d/?%st=%llu", PS5TM_TILE_DEEPLINK_PORT, from_fullscreen ? "vollbild=1&" : "",
+                  (unsigned long long)ps5tm_mono_ms());
     int rc = ps5tm_open_ui(url);
     ps5tm_http_send_json(fd, rc == 0 ? 200 : 503, rc == 0 ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
@@ -5794,6 +5812,8 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
       }
       /* the scroll test of the expert mode reports its frame statistics the same way: a measurement, not an error */
       if(!strcmp(wh, "perf")) PS5TM_INFO("ui_perf", "Messung in der Weboberfläche (%s): %s", req->peer, msg);
+      /* the Circle button of the console's browser reports how a press arrived (keyup, repeats): a measurement, not an error */
+      else if(!strcmp(wh, "otaste")) PS5TM_INFO("ui_otaste", "O-Taste in der Weboberfläche (%s): %s", req->peer, msg);
       else PS5TM_WARN("ui_error", "Fehler in der Weboberfläche (%s, %s): %s", req->peer, wh, msg);
     }
     cJSON_Delete(b);

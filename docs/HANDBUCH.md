@@ -1129,6 +1129,9 @@ Die Seite **Dateimanager** zeigt oben die Orte (Interne SSD `/data`, jedes anges
 System“), darunter den Pfad zum Anklicken und die Liste (Ordner zuerst, mit Größe und Datum). USB-Laufwerke heißen wie auf der
 Konsole: `usb0`, `usb1` …
 
+Im Browser der Konsole wirkt die Kreis-Taste wie „↑ Hoch“: eine Ebene nach oben, bis man am Anfang des Orts ist (zum Beispiel
+`/data`, usb0 oder ntfs0); der verlassene Ordner hat dann den Fokus. Der nächste Druck fragt, ob der Browser geschlossen werden soll.
+
 - **Ansehen und Herunterladen gehen überall.** „Ansehen“ zeigt Bilder (PNG, JPG, GIF, WebP, BMP, ICO) und den Anfang von
   Textdateien (bis 256 KB) mit strenger Sicherheitskopfzeile; Gerätedateien werden nicht ausgeliefert. **Bearbeiten** öffnet
   Textdateien bis 64 KB im Editor (`POST /api/v1/files/write`).
@@ -1495,6 +1498,21 @@ Kacheln löschen – ShadowMountPlus hielt eine offene PPSA-Kachel für ein lauf
 Im Browser der Konsole wechseln **L1** und **R1** zur vorherigen und nächsten Seite, **L2** und **R2** rollen die Seite um
 knapp eine Bildschirmhöhe. Der Browser meldet diese Tasten als F5 bis F8; die Seite fängt sie ab, ein Neuladen lösen sie nicht
 aus. Die Gamepad-Schnittstelle des Browsers liefert auf der PS5 nichts.
+
+Die **Kreis-Taste** kommt als Escape an und geht Schritt für Schritt zurück (seit 08.12.2026): Zuerst schließt sie, was offen
+ist (Fenster, Infokasten, Menü, Aufgeklapptes, die Suche im Dateimanager), im Dateimanager geht sie danach wie „↑ Hoch“ eine
+Ebene nach oben, bis zum Anfang des Orts (der verlassene Ordner bekommt den Fokus). Ist nichts mehr offen, erscheint „Browser
+schließen?“. Ein kurzer Druck schließt diese Meldung wieder; nur ein langer Druck (etwa zwei Sekunden; erkannt wird er nach 1 s) schließt den Browser: Die Seite ruft dann
+`POST /api/v1/browser/close`, und die App holt den Startbildschirm nach vorn (die Seite selbst kann den Browser nicht schließen,
+`window.close()` wirkt dort nicht). Gehalten schickt der Browser alle ~80 ms einen weiteren Druck, das Loslassen meldet er; ein
+langer Druck zählt nur, wenn die Taste so belegt noch gedrückt ist. Geht der Browser trotzdem selbst einen Schritt zurück, fängt
+ein eigener Eintrag im Verlauf das ab. Beim Laden und bei den ersten Drücken steht eine Zeile `ui_otaste` im Protokoll (höchstens
+15 je Besuch). Am Handy und PC bleibt Escape, wie es war.
+
+Die Browser-Kachel öffnet die Seite immer unter einer neuen Adresse (`/?t=…`), und die Seite lädt ihre Skripte mit der Kennung
+ihres Baus (`?b=…`): Der Browser der Konsole zeigte sonst nach einer neuen ELF mit gleicher Versionsnummer die gespeicherte
+Seite. Stammt eine offene Seite aus einem anderen Bau als die laufende App (`app_build` in `/api/v1/system`), zeigt sie „Neue
+Fassung der App läuft“.
 
 ## Bildschirmanzeige auf der Konsole
 

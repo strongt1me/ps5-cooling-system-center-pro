@@ -139,6 +139,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <div class='warn'>Con lo spegnimento e con il riavvio i progressi di gioco non salvati vanno persi.</div>
 <h3>Controller nel browser della PS5</h3>
 <p><b>L1</b>/<b>R1</b> passano alla pagina precedente/successiva, <b>L2</b>/<b>R2</b> scorrono la pagina su/giù. Quando è aperta una finestra (ad es. per eliminare), lo sfondo resta fermo e la levetta destra scorre solo la finestra.</p>
+<p>Il <b>tasto cerchio</b> torna indietro un passo alla volta: prima chiude ciò che è aperto (finestra, menu, riquadro informazioni, sezione espansa, la ricerca nella gestione file). Nella gestione file sale poi di un livello, come il pulsante «↑ Su», fino all’inizio della posizione (per esempio <code>/data</code> o usb0). Quando non c’è più nulla di aperto, compare «Chiudere il browser?»: una pressione breve richiude il messaggio, solo una pressione lunga (circa due secondi) chiude il browser.</p>
 <!--keys--></section><section class='ch' id='vollbild'><div class='ch-head'><div class='ch-num'>5</div><h2>L’app a schermo intero</h2></div><p>Il riquadro <b>FAKE86921</b> mostra l’app a schermo intero sul televisore, comandata con il controller, senza browser. Lavora con la stessa app in esecuzione dell’interfaccia web e può fare quasi tutto ciò che fa quest’ultima.</p>
 <h3>Tasti</h3>
 <table>
@@ -538,6 +539,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <ul>
 <li><b>Solo visualizzazione:</b> <code>/</code> stessa, <code>/mnt</code>, <code>/dev</code>, <code>/proc</code> e i collegamenti. Le cartelle direttamente sotto <code>/</code> e <code>/mnt</code> (p. es. <code>/user</code>, <code>/data</code>, <code>/mnt/usb0</code>) non si possono rinominare, spostare o eliminare, il loro contenuto sì. Ciò che la console ha montato in sola lettura (p. es. <code>/system</code>) lo rifiuta lei stessa.</li>
 <li>Le unità si chiamano come sulla console: <code>/mnt/usb0</code> è «usb0».</li>
+<li><b>Tasto cerchio:</b> nel browser della PS5 funziona come «↑ Su» fino all’inizio della posizione (per esempio <code>/data</code> o usb0); la cartella lasciata riceve poi il focus. Un’altra pressione chiede se chiudere il browser.</li>
 </ul>
 <div class='warn'>In <code>/system_data</code> e <code>/user</code> ci sono database e impostazioni della console, nella cartella dell’app le sue impostazioni e i suoi registri. Chi lì elimina o sposta la cosa sbagliata rischia che la console non si avvii più o debba essere riconfigurata.</div>
 

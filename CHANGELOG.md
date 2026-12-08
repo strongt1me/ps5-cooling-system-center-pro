@@ -2,6 +2,25 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Browser der Konsole: die O-Taste geht zurück, der Browser schließt nur bei langem Druck (08.12.2026, Wunsch des Users)
+
+- **Vorher:** Fing die Seite mit der O-Taste (Kreis-Taste) nichts an, schloss sich der Browser der Konsole sofort.
+- **Jetzt geht die O-Taste Schritt für Schritt zurück:** Zuerst schließt sie, was geöffnet wurde: ein Fenster, einen Infokasten, das Menü ⋯ einer Zeile, Aufgeklapptes (Abschnitte mit Pfeil, „Titel anzeigen“ bei Sicherungen, „Alle … anzeigen“ in der Spielzeit, die Optionen eines Dumps, die Einzelheiten eines Pakets), die Suche im Dateimanager. Was zuletzt aufging, geht zuerst zu, und der Fokus kommt auf den Knopf, der es geöffnet hat.
+- **Dateimanager:** Danach wirkt die O-Taste wie der Knopf „↑ Hoch“: eine Ebene nach oben, bis man am Anfang des Orts ist, in dem man sich befindet (zum Beispiel `/data`, usb0 oder ntfs0); der verlassene Ordner hat jeweils den Fokus.
+- **Erst wenn nichts mehr offen ist** (im Dateimanager: am Anfang des Orts), erscheint „Browser schließen?“ mit dem Hinweis, dass nur ein langer Druck (etwa zwei Sekunden) den Browser schließt. Ein kurzer Druck schließt die Meldung wieder. Ein langer Druck schließt den Browser von überall: Die App holt dazu den Startbildschirm nach vorn wie beim Wechsel in ein Spiel (neue Route `POST /api/v1/browser/close`, nur vom Browser der Konsole selbst).
+- Nur im Browser der Konsole; am Handy und PC bleibt Escape, wie es war. Die Vollbild-App bleibt, wie sie ist (die O-Taste führt dort im Dateimanager zurück und schließt die App nie).
+- **Gemessen** (08.12.2026 an der Pro mit der Messseite des USB-Formatierers): Die O-Taste kommt als Escape (keyCode 27), das Loslassen etwa 0,1 s später; gehalten kommt alle ~80 ms ein weiterer Druck ohne Wiederholungs-Kennzeichen. Fängt die Seite den Druck ab, bleibt der Browser offen; `window.close()` und `history.back()` schließen ihn nicht – darum schließt ihn die App selbst. Geht der Browser trotzdem selbst einen Schritt zurück, fängt ein eigener Eintrag im Verlauf das ab und zählt als kurzer Druck. Beim Laden und bei den ersten Drücken schreibt die Seite eine Zeile `ui_otaste` ins Protokoll (höchstens 15 je Besuch).
+- **Erster Versuch an der Slim ohne Wirkung:** Die O-Taste schloss den Browser sofort, im Protokoll stand keine Zeile der neuen Seite – der Browser zeigte die gespeicherte Seite von vorher (gleiche Versionsnummer, gleiche Adresse; bei Kraken Mount war das am 30.11.2026 schon so). Deshalb:
+  - Die Browser-Kachel öffnet die Seite jetzt immer unter einer neuen Adresse (`/?t=…`, wie schon die Seite von Kraken Mount).
+  - Jeder Bau bekommt eine Kennung (`tools/gen_assets.py`, ein Hash über alle Seitendateien): `index.html` lädt ihre Skripte und Stile mit `?b=<Kennung>`, `/api/v1/system` meldet sie als `app_build`. Stammt die offene Seite aus einem anderen Bau, zeigt sie „Neue Fassung der App läuft“ mit „Seite neu laden“, auch bei gleicher Versionsnummer; neu geladen wird über eine neue Adresse.
+- **In WebKit erprobt** (der Engine des Browsers der Konsole, mit seiner Kennung; die Seite aus dem neuen Bau, die Daten nur lesend von der Slim, nichts gesendet): `/data/homebrew/.duplicates` → O → `/data/homebrew` (Fokus auf `.duplicates`) → O → `/data` (Fokus auf `homebrew`) → O → „Browser schließen?“ → O → Meldung zu; gehalten (alle 80 ms ein Druck) → Browser schließen; jeder Druck abgefangen; zweimal O schnell hintereinander, während ein Ordner noch lädt, geht zwei Ebenen hoch (nicht zweimal dieselbe). „Neue Fassung der App läuft“ erscheint bei anderer Kennung, nicht bei gleicher; „Seite neu laden“ geht auf eine neue Adresse.
+- **An der Slim bestanden** (08.12.2026 ~11:05–11:07, zweiter Bau, User am Controller: „Funktioniert jetzt wunderbar“): Protokoll „Seite geladen, O-Taste abgefangen“; O schloss Infokasten und Meldung, ging im Dateimanager dreimal „hoch“, dann die Meldung; jeder Druck abgefangen (kein Schritt zurück im Verlauf); gehalten kam alle ~70 ms ein Druck (15 in 1 s), das Loslassen wird gemeldet; der lange Druck schloss den Browser jedes Mal (die App meldet ihn 400 ms später als geschlossen).
+- **Text auf „etwa zwei Sekunden“** (Wunsch des Users nach dem Test): Erkannt wird der lange Druck weiter nach 1 s, der Browser ist danach noch etwa 0,6 s zu sehen; ein Druck von genau 1001 ms zählte im Test noch als kurz. Wer etwa zwei Sekunden hält, schließt ihn sicher.
+- Schwedisch: der Knopf „↑ Hoch“ hieß „↑ Hög“, jetzt „↑ Upp“.
+- Handbuch ×7 (Oberfläche und Dateimanager), `docs/HANDBUCH.md`, `docs/API.md`, sechs Wörterbücher. Am Auswerfen ist nichts geändert.
+
 ## v2.7.0 – 08.12.2026
 
 ### Spielstände: automatisch sichern nach dem Spielende und ProsperoEden-Spielstände (07.12.2026, Wunsch des Users nach Garlic SaveMgr 2.0.4)

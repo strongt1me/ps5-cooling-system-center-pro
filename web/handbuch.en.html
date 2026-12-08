@@ -139,6 +139,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <div class='warn'>When turning off or restarting, unsaved game progress is lost.</div>
 <h3>Controller in the PS5's browser</h3>
 <p><b>L1</b>/<b>R1</b> go to the previous/next page, <b>L2</b>/<b>R2</b> scroll the page up/down. When a window is open (e.g. for deleting), the background stays still, and the right stick scrolls only the window.</p>
+<p>The <b>Circle button</b> goes back one step at a time: first it closes whatever is open (window, menu, info box, expanded section, the search in the file manager). In the file manager it then goes up one level, like the “↑ Up” button, until it reaches the start of the place (for example <code>/data</code> or usb0). When nothing is open any more, “Close the browser?” appears: a short press closes this message again, only a long press (about two seconds) closes the browser.</p>
 <!--keys--></section><section class='ch' id='vollbild'><div class='ch-head'><div class='ch-num'>5</div><h2>The full-screen app</h2></div><p>The tile <b>FAKE86921</b> shows the app full screen on the TV, operated with the controller, without a browser. It works with the same running app as the web interface and can do almost everything the web interface can.</p>
 <h3>Buttons</h3>
 <table>
@@ -538,6 +539,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <ul>
 <li><b>View only:</b> <code>/</code> itself, <code>/mnt</code>, <code>/dev</code>, <code>/proc</code> and links. The folders directly under <code>/</code> and <code>/mnt</code> (e.g. <code>/user</code>, <code>/data</code>, <code>/mnt/usb0</code>) cannot themselves be renamed, moved or deleted, but their contents can. Whatever the console has mounted read-only (e.g. <code>/system</code>) refuses changes by itself.</li>
 <li>Drives are named as on the console: <code>/mnt/usb0</code> is “usb0”.</li>
+<li><b>Circle button:</b> In the PS5's browser it works like “↑ Up” until you reach the start of the place (for example <code>/data</code> or usb0); the folder you left then has the focus. One more press asks whether to close the browser.</li>
 </ul>
 <div class='warn'>Under <code>/system_data</code> and <code>/user</code> lie the console's databases and settings, in the app's folder its settings and logs. Deleting or moving the wrong thing there risks a console that no longer starts or has to be set up again.</div>
 

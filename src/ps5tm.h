@@ -2672,5 +2672,6 @@ void ps5tm_http_send_cc(int fd, int status, const char *status_text, const char 
 
 extern const ps5tm_asset_t ps5tm_assets[];
 extern const unsigned      ps5tm_assets_count;
+extern const char          ps5tm_assets_build[];   /* build mark of the page files (tools/gen_assets.py) */
 
 #endif /* PS5TM_H */
