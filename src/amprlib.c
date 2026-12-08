@@ -1442,7 +1442,6 @@ direct_verify_thread(void *arg) {
 int
 ps5tm_amprlib_run_image(const char *lib, const char *op, const char *id, const char *image, const char *store_name, char *note, size_t note_len,
                         char *why, size_t why_len, int *untouched) {
-  (void)id;
   int dummy;
   if(!untouched) untouched = &dummy;
   *untouched = 1;
@@ -1471,6 +1470,13 @@ ps5tm_amprlib_run_image(const char *lib, const char *op, const char *id, const c
   size_t put_len = 0;
   snprintf(target, sizeof(target), "fakelib/%s", k->lib);
   snprintf(orig, sizeof(orig), "fakelib/%s" AL_ORIG, k->lib);
+  {
+    /* a journal of a broken-off run first: what is read below must be the image as it is */
+    char jw[300] = "";
+    const int jr = imged_recover(image, jw, sizeof(jw));
+    if(jr < 0) { *untouched = 0; rc = EIO; say(why, why_len, "%s", jw[0] ? jw : "Das Undo-Journal neben dem Abbild ist nicht lesbar."); goto out; }
+    if(jr > 0) add_note(note, note_len, jw);
+  }
   if(run_big(direct_read_thread, d) != 0) { d->rc = EIO; say(d->why, sizeof(d->why), "Das Abbild lässt sich gerade nicht lesen."); }
   if(d->rc) { rc = d->rc; say(why, why_len, "%s", d->why); goto out; }
   if(d->fakelib2) add_note(note, note_len, "Im Abbild liegt auch ein fakelib2: ShadowMountPlus ab 1.7beta1 liest dann nur dieses, die Datei in fakelib bliebe ungenutzt.");
@@ -1510,7 +1516,12 @@ ps5tm_amprlib_run_image(const char *lib, const char *op, const char *id, const c
   } else if(d->cur_there) {
     rc = imged_remove(e, target);
   } else changes = 0;                                            /* nothing there to remove */
-  if(!rc && changes) rc = imged_commit(e);
+  if(!rc && changes) {
+    char bw[200];
+    const int busy = ps5tm_ampr_image_busy(id, image, bw, sizeof(bw));
+    if(busy) { rc = busy; say(why, why_len, "%s", bw); goto out; }
+    rc = imged_commit(e);
+  }
   if(rc) {
     *untouched = !imged_damaged(e);
     say(why, why_len, "%s", imged_why(e)[0] ? imged_why(e) : strerror(rc));

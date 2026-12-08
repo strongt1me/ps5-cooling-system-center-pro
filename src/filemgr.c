@@ -88,6 +88,7 @@ typedef struct {
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_upload_lock = PTHREAD_MUTEX_INITIALIZER;
+static int g_up_sweeping;                 /* atomic: up_left_sweep holds g_upload_lock (a short look, no upload): an upload waits for it */
 /* Uploads under way (under g_lock). Counted as a file-manager job towards everyone else, so that a move, copy,
    conversion or delete does not start beside a file that is still arriving (audit 11.11.2026, F-04). */
 static int g_uploads;
@@ -1081,6 +1082,7 @@ up_left_sweep(void) {
   pthread_mutex_unlock(&g_lock);
   if(!n) return;                                            /* the usual case: one look */
   if(pthread_mutex_trylock(&g_upload_lock) != 0) return;    /* an upload runs: next time */
+  __atomic_store_n(&g_up_sweeping, 1, __ATOMIC_RELEASE);
   for(int i = 0; i < UP_LEFT_MAX; i++) {
     char path[FM_PATH + 96];
     pthread_mutex_lock(&g_lock);
@@ -1101,7 +1103,20 @@ up_left_sweep(void) {
     if(done) up_left_forget(path);
     if(removed) PS5TM_INFO("files_upload_leftover", "Dateien: eine übrig gebliebene Teil-Datei vom Hochladen entfernt: %.150s", path);
   }
+  __atomic_store_n(&g_up_sweeping, 0, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&g_upload_lock);
+}
+
+/* The lock of the one upload: at once, or after the look for leftovers when that holds it (a few files on a slow stick; audit 08.12.2026: an upload
+   started in that moment was refused as "already under way"). 0 taken. */
+static int
+upload_lock_take(void) {
+  if(pthread_mutex_trylock(&g_upload_lock) == 0) return 0;
+  if(!__atomic_load_n(&g_up_sweeping, __ATOMIC_ACQUIRE)) return -1;
+  struct timespec until;
+  clock_gettime(CLOCK_REALTIME, &until);
+  until.tv_sec += 5;
+  return pthread_mutex_timedlock(&g_upload_lock, &until) == 0 ? 0 : -1;
 }
 
 /* The part file an upload is written to: `<name>.ps5cc-hochladen` beside the target, and for a name too long for that ending (240 bytes and more
@@ -1373,7 +1388,7 @@ ps5tm_filemgr_receive_upload(int fd, const char *query, const char *prefix, size
   }
   up_reply_t rep;
   memset(&rep, 0, sizeof(rep));
-  if(!other && pthread_mutex_trylock(&g_upload_lock) != 0) {
+  if(!other && upload_lock_take() != 0) {
     snprintf(why, sizeof(why), "Es wird gerade schon eine Datei hochgeladen.");
     other = 1;
   } else if(!other) {

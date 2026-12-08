@@ -38,7 +38,7 @@ uint64_t    imged_free_bytes(imged_t *e);
    is no longer whole: close without committing. */
 int imged_put(imged_t *e, const char *rel, const void *data, size_t n);   /* a file: its content replaced, or a new file (its folder must be there) */
 int imged_mkdir(imged_t *e, const char *rel);                             /* a new, empty folder (PFS: something must go into it before the commit) */
-int imged_remove(imged_t *e, const char *rel);                            /* a file */
+int imged_remove(imged_t *e, const char *rel);                            /* a file (PFS: a folder it leaves empty goes with it) */
 /* 1 file, 2 folder, 0 not there (in the planned state). */
 int imged_exists(imged_t *e, const char *rel);
 
@@ -50,8 +50,9 @@ const char *imged_why(const imged_t *e);
 int         imged_damaged(const imged_t *e);
 void        imged_close(imged_t *e);
 
-/* A journal beside the image: 0 none, 1 replayed (the image is as before the broken-off run), 2 set aside as not belonging to it,
-   -1 unreadable (set aside as .undo.defekt; the image may be half written). why says which. */
+/* A journal beside the image: 0 none (or one of a run that was written through: it is removed), 1 replayed (the image is as before
+   the broken-off run), 2 set aside as not belonging to it, -1 unreadable (set aside as .undo.defekt, or left where it is when only
+   reading failed; the image may be half written). why says which. */
 int imged_recover(const char *path, char *why, size_t why_len);
 
 #endif

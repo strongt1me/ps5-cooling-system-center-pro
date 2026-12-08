@@ -309,6 +309,10 @@ std::string path_encoded(const std::string &text)
     return out + url_encoded(text.substr(from));
 }
 
+// the setting of the automatic backup in an answer of the app (defined with the other readers of
+// the saves below)
+SaveAuto read_save_auto(const cJSON *a);
+
 } // namespace
 
 void HttpSource::start()
@@ -2429,8 +2433,18 @@ void HttpSource::handle(const Request &request)
         }
         else if (request.id == "auto")
         {
-            // the setting of the automatic backup: the page shows what the app keeps now
-            poll_saves();
+            // the setting of the automatic backup: the answer is what the app keeps now (no new
+            // read of the whole list, which takes seconds with many backups and holds up the other
+            // requests; audit 08.12.2026)
+            cJSON *a = cJSON_Parse(body.c_str());
+            if (cJSON_IsObject(a))
+            {
+                SaveAuto x = read_save_auto(a);
+                std::lock_guard<std::mutex> lock(mutex_);
+                data_.saves.automatic = std::move(x);
+                ++data_.serial;
+            }
+            cJSON_Delete(a);
         }
         poll_save_job();
         break;
@@ -4228,6 +4242,32 @@ SaveJob read_save_job(const cJSON *j)
     x.finished_ago_s = static_cast<int>(num(j, "finished_ago_s", -1));
     return x;
 }
+
+// The automatic backup as GET /api/v1/saves ("auto") and POST /api/v1/saves/auto give it.
+SaveAuto read_save_auto(const cJSON *a)
+{
+    SaveAuto x;
+    x.known = true;
+    x.enabled = flag(a, "enabled");
+    x.target = str(a, "target");
+    x.keep = static_cast<int>(num(a, "keep"));
+    x.keep_max = std::max(1, static_cast<int>(num(a, "keep_max")));
+    x.watching = str(a, "watching");
+    const cJSON *p = nullptr;
+    cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(a, "pending"))
+    {
+        if (cJSON_IsString(p) && x.pending.size() < 8)
+            x.pending.emplace_back(p->valuestring);
+    }
+    if (const cJSON *l = cJSON_GetObjectItemCaseSensitive(a, "last"); cJSON_IsObject(l))
+    {
+        x.last_when = static_cast<std::int64_t>(num(l, "when"));
+        x.last_id = str(l, "id");
+        x.last_result = str(l, "result");
+        x.last_text = str(l, "text");
+    }
+    return x;
+}
 } // namespace
 
 void HttpSource::poll_saves()
@@ -4350,28 +4390,7 @@ void HttpSource::poll_saves()
     }
     s.job = read_save_job(cJSON_GetObjectItemCaseSensitive(root, "job"));
     if (const cJSON *a = cJSON_GetObjectItemCaseSensitive(root, "auto"); cJSON_IsObject(a))
-    {
-        SaveAuto &x = s.automatic;
-        x.known = true;
-        x.enabled = flag(a, "enabled");
-        x.target = str(a, "target");
-        x.keep = static_cast<int>(num(a, "keep"));
-        x.keep_max = std::max(1, static_cast<int>(num(a, "keep_max")));
-        x.watching = str(a, "watching");
-        const cJSON *p = nullptr;
-        cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(a, "pending"))
-        {
-            if (cJSON_IsString(p) && x.pending.size() < 8)
-                x.pending.emplace_back(p->valuestring);
-        }
-        if (const cJSON *l = cJSON_GetObjectItemCaseSensitive(a, "last"); cJSON_IsObject(l))
-        {
-            x.last_when = static_cast<std::int64_t>(num(l, "when"));
-            x.last_id = str(l, "id");
-            x.last_result = str(l, "result");
-            x.last_text = str(l, "text");
-        }
-    }
+        s.automatic = read_save_auto(a);
     cJSON_Delete(root);
     std::lock_guard<std::mutex> lock(mutex_);
     s.plan = data_.saves.plan;
@@ -5771,8 +5790,8 @@ void HttpSource::poll_jobs()
             jobs[i] = before[i];
             continue;
         }
-        // A ShadowMountPlus that does not answer makes its route a 503: the card simply stays empty.
-        // (With none on the console the app answers an idle record since 05.12.2026.)
+        // A ShadowMountPlus that does not answer makes its route a 503: the card simply stays
+        // empty. (With none on the console the app answers an idle record since 05.12.2026.)
         if (status != 200)
             continue;
         cJSON *root = cJSON_Parse(body.c_str());

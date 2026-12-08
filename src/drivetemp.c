@@ -502,7 +502,7 @@ ps5tm_drivetemp_read(const char *mount, int da, uint64_t size, int *temp_c, char
   g_last_end_ms = ps5tm_mono_ms();
   g_last_hung = hung;
   g_reads++;
-  if(rc == PS5TM_DT_EJECT) {                             /* stopped because a drive is being ejected: nothing to remember (see above) */
+  if(rc == PS5TM_DT_EJECT && (!hung || ps5tm_usbeject_settling(mount))) {   /* stopped because a drive is being ejected: nothing to remember (see above) */
     if(ps5tm_usbeject_settling(mount)) {
       g_mem[slot].da = -1;
       g_mem[slot].method = DT_AUTO;
@@ -511,6 +511,10 @@ ps5tm_drivetemp_read(const char *mount, int da, uint64_t size, int *temp_c, char
     pthread_mutex_unlock(&g_rd);
     return rc;
   }
+  /* a command that ran into its time limit before another drive's eject stopped the rest: this drive is remembered as not answering, as without
+     the eject (audit 08.12.2026: else it was asked again at once) */
+  const int ret = rc;
+  if(rc == PS5TM_DT_EJECT) rc = PS5TM_DT_FAILED;
   const int was_hung = g_mem[slot].hung && g_mem[slot].da == da && g_mem[slot].size == size;
   if(g_mem[slot].da != da || g_mem[slot].size != size) g_mem[slot].method = DT_AUTO;
   if(rc == PS5TM_DT_OK || (rc == PS5TM_DT_FAILED && used != DT_AUTO)) g_mem[slot].method = used;
@@ -529,7 +533,7 @@ ps5tm_drivetemp_read(const char *mount, int da, uint64_t size, int *temp_c, char
     PS5TM_WARN("drive_temp_timeout", "%s antwortete nicht rechtzeitig auf die Abfrage der Temperatur; die App fragt das Laufwerk 30 Minuten lang nicht mehr.", mount);
   if(rc == PS5TM_DT_OK && temp_c) *temp_c = t;
   if(why && why_n) snprintf(why, why_n, "%s", w);
-  return rc;
+  return ret;
 }
 
 /* Waits until no command to a drive is under way and the last one ended at least gap_ms ago (twice that when it ran into its time limit), at most max_ms.

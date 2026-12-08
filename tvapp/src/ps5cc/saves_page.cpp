@@ -28,6 +28,7 @@
 #include "ps5cc/save_zip.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <set>
 #include <string>
 #include <vector>
@@ -118,6 +119,16 @@ class SavesPage final : public Page
     void absorb(const Snapshot &data) override
     {
         saves_ = data.saves;
+        // a list read before the switch was pressed must not turn it back for a moment (audit
+        // 08.12.2026): what was just set holds until the app says so too, at most 10 s
+        if (auto_expect_ >= 0)
+        {
+            if (saves_.automatic.enabled == (auto_expect_ == 1) ||
+                std::chrono::steady_clock::now() > auto_expect_until_)
+                auto_expect_ = -1;
+            else
+                saves_.automatic.enabled = auto_expect_ == 1;
+        }
         tz_ = data.config.tz_offset_min;
         titles_.clear();
         for (const SaveUser &u : saves_.users)
@@ -454,7 +465,7 @@ class SavesPage final : public Page
             if (d.mount == m)
                 return d.label;
         }
-        return (m == "/user" ? std::string("Interner Speicher") : m) + " " + say("(nicht da)");
+        return (m == "/user" ? std::string("Interne SSD") : m) + " " + say("(nicht da)");
     }
 
     std::string auto_keep_text(int keep) const
@@ -573,6 +584,8 @@ class SavesPage final : public Page
             post_auto(saves_.automatic.enabled ? "{\"enabled\":false}" : "{\"enabled\":true}");
             saves_.automatic.enabled =
                 !saves_.automatic.enabled; // at once; the app's answer follows
+            auto_expect_ = saves_.automatic.enabled ? 1 : 0;
+            auto_expect_until_ = std::chrono::steady_clock::now() + std::chrono::seconds(10);
             rebuild();
             return true;
         }
@@ -1287,6 +1300,9 @@ class SavesPage final : public Page
     std::string key_;
     std::string info_key_ = "\x01";
     Saves saves_;
+    int auto_expect_ = -1; // the automatic backup was just switched to this (1 on, 0 off) and the
+                           // app has not said so yet
+    std::chrono::steady_clock::time_point auto_expect_until_{};
     int tz_ = 0;
     std::vector<SaveTitle> titles_;
     std::set<std::string> picked_; // "uid/id"

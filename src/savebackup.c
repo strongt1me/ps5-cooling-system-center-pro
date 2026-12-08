@@ -130,8 +130,9 @@
 #define SV_MAX_DEPTH  6
 #define SV_REL_MAX    240
 #define SV_MANIFEST_MAX (8u << 20)
-#define SV_MAX_BACKUPS 100              /* the page lists this many, the newest (automatic backups add up: 07.12.2026, 40 before) */
-#define SV_NAMES_MAX   1024             /* folders looked at to find them               */
+#define SV_MAX_BACKUPS 100              /* the page lists this many, the newest, of each kind: automatic ones and the others (automatic backups
+                                           add up and must not push a backup made by hand out of the list: 07.12.2026, 40 before; 08.12.2026) */
+#define SV_NAMES_MAX   1024             /* folders looked at to find them: the newest by name (a UTC stamp), in any order of the folder */
 
 /* ProsperoEden, an emulator (title PPSA99008, and PPSA99016, the same emulator under another title), keeps its saves as plain files,
    one folder per profile and game, in one place on the internal SSD, for no user of the console (learnt from Garlic SaveMgr 2.0, 07.12.2026; only
@@ -1549,12 +1550,14 @@ typedef struct {
   unsigned nusers;
   int      keep;                     /* auto: how many automatic backups of the title stay on the drive (0: all) */
   char     auto_id[10];              /* auto: the title the backup is for (the game that ended) */
+  void    *auto_prev;                /* auto: its saves as they were before the game (an sa_title_t): queued again when a game starts meanwhile */
 } job_args_t;
 
 static void
 args_free(job_args_t *a) {
   free(a->sel);
   free(a->users);
+  free(a->auto_prev);
   free(a);
 }
 
@@ -3028,6 +3031,11 @@ sweep_new_leftovers(void) {
         }
         closedir(d);
       }
+  /* the emulator's saves (ProsperoEden) are put back the same way */
+  if(pe_present()) {
+    char pe[PATH_MAX];
+    if(snprintf(pe, sizeof(pe), "%s", SV_PE_ROOT) < (int)sizeof(pe)) sweep_tmp(pe, strlen(pe), 0);
+  }
 }
 
 /* What a read-out or a put-in that was cut off left in the work folder (the copy of the image, the files read out of it, the picture, the key file) and the ZIPs that were
@@ -3786,11 +3794,17 @@ sa_save_locked(char *err, size_t err_len) {
   char txt[256], tmp[PATH_MAX];
   snprintf(txt, sizeof(txt), "{\"enabled\":%s,\"target\":\"%s\",\"keep\":%d}\n", g_sa.enabled ? "true" : "false", g_sa.target, g_sa.keep);
   snprintf(tmp, sizeof(tmp), "%s.ps5cc-teil", SA_FILE);
+  errno = 0;
   int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
   int ok = fd >= 0 && write(fd, txt, strlen(txt)) == (ssize_t)strlen(txt) && fsync(fd) == 0;
   if(fd >= 0 && close(fd) != 0) ok = 0;
   if(ok && rename(tmp, SA_FILE) != 0) ok = 0;
-  if(!ok) { unlink(tmp); snprintf(err, err_len, "Die Einstellung ließ sich nicht speichern: %s", err_text(errno ? errno : EIO)); return -1; }
+  if(!ok) {
+    int why = errno ? errno : EIO;   /* taken before unlink(), which sets its own errno when the part file is not there */
+    unlink(tmp);
+    snprintf(err, err_len, "Die Einstellung ließ sich nicht speichern: %s", err_text(why));
+    return -1;
+  }
   return 0;
 }
 
@@ -4038,10 +4052,17 @@ sa_start(const sa_title_t *p, const sa_cfg_t *cfg) {
                    "Das Ziel der automatischen Sicherung ist nicht da (Laufwerk abgezogen oder ausgeworfen). Es wurde nichts gesichert.", 0, 0);
     return 0;
   }
+  /* a drive that is being ejected, or has just been and announces itself again: later (the eject rules, 04.12.2026) */
+  if(strcmp(cfg->target, "/user") && (ps5tm_usbeject_quiet() || ps5tm_usbeject_settling(dr.base))) {
+    args_free(a);
+    return 1;
+  }
   snprintf(a->kind, sizeof(a->kind), "auto");
   snprintf(a->base, sizeof(a->base), "%s", dr.base);
   snprintf(a->auto_id, sizeof(a->auto_id), "%s", p->id);
   a->keep = cfg->keep;
+  a->auto_prev = malloc(sizeof(sa_title_t));
+  if(a->auto_prev) memcpy(a->auto_prev, p, sizeof(sa_title_t));
   char err[300];
   const int rc = job_launch(auto_main, a, "auto", err, sizeof(err));   /* frees a when it does not start */
   if(rc == 200) return 0;
@@ -4175,7 +4196,9 @@ ps5tm_saves_auto_init(void) {
   pthread_attr_destroy(&attr);
 }
 
-/* The automatic backups of one title on one drive: the newest `keep` stay, `just` (the one just made) always. Returns how many went. */
+/* The automatic backups of one title on one drive: the newest `keep` stay, `just` (the one just made) always. Only backups of this console
+   whose saves all belong to the accounts of the new one count (users): a drive that travels between consoles, or a game two people play, never
+   loses another console's or another person's backups through this. Returns how many went. */
 typedef struct { double created; char path[PATH_MAX]; } sa_old_t;
 
 static int
@@ -4186,8 +4209,10 @@ sa_cmp_old(const void *x, const void *y) {
 }
 
 static unsigned
-sa_prune(const char *base, const char *id, int keep, const char *just) {
+sa_prune(const char *base, const char *id, int keep, const char *just, char (*users)[9], unsigned nusers) {
   if(keep <= 0) return 0;
+  char here[128];
+  console_id(here, sizeof(here));
   /* the emulator runs as PPSA99008 or as its mirror PPSA99016; its backups hold SV_PE_ID either way and count as one series */
   const int pe = !strcmp(id, SV_PE_ID) || !strcmp(id, SV_PE_MIRROR);
   char root[PATH_MAX], tag[24], tag2[24];
@@ -4207,12 +4232,15 @@ sa_prune(const char *base, const char *id, int keep, const char *just) {
     if(lstat(full, &st) != 0 || !S_ISDIR(st.st_mode) || !backup_complete(full)) continue;
     cJSON *m = manifest_load(full);
     if(!m) continue;
-    cJSON *k = cJSON_GetObjectItem(m, "kind"), *cr = cJSON_GetObjectItem(m, "created"), *t;
-    int mine = cJSON_IsString(k) && !strcmp(k->valuestring, "auto"), titles = 0;
-    cJSON_ArrayForEach(t, cJSON_GetObjectItem(m, "titles")) {        /* only backups of this title alone */
-      cJSON *tid = cJSON_GetObjectItem(t, "id");
+    cJSON *k = cJSON_GetObjectItem(m, "kind"), *cr = cJSON_GetObjectItem(m, "created"), *cj = cJSON_GetObjectItem(m, "console"), *t;
+    int mine = cJSON_IsString(k) && !strcmp(k->valuestring, "auto") && cJSON_IsString(cj) && !strcmp(cj->valuestring, here), titles = 0;
+    cJSON_ArrayForEach(t, cJSON_GetObjectItem(m, "titles")) {        /* only backups of this title alone, of these accounts */
+      cJSON *tid = cJSON_GetObjectItem(t, "id"), *tu = cJSON_GetObjectItem(t, "uid");
       titles++;
-      if(!cJSON_IsString(tid) || strcmp(tid->valuestring, pe ? SV_PE_ID : id)) mine = 0;
+      if(!cJSON_IsString(tid) || (pe ? strcmp(tid->valuestring, SV_PE_ID) && strcmp(tid->valuestring, SV_PE_MIRROR) : strcmp(tid->valuestring, id))) mine = 0;
+      int known = 0;
+      for(unsigned u = 0; cJSON_IsString(tu) && u < nusers; u++) if(!strcmp(tu->valuestring, users[u])) known = 1;
+      if(!known) mine = 0;
     }
     if(mine && titles) {
       v[n].created = cJSON_IsNumber(cr) ? cr->valuedouble : 0;
@@ -4254,7 +4282,7 @@ auto_main(void *arg) {
   PS5TM_INFO("saves_auto_start", "Spielstände: automatische Sicherung von %s nach dem Spielende beginnt.", a->auto_id);
   const int rc = bk_write(&b, tag, "Automatisch sichern", err, sizeof(err));
   if(rc == 0) {
-    const unsigned gone = sa_prune(a->base, a->auto_id, a->keep, b.dir);
+    const unsigned gone = sa_prune(a->base, a->auto_id, a->keep, b.dir, a->users, a->nusers);
     pthread_mutex_lock(&g_lock);
     g_job.ok_files = (unsigned)b.files.n;
     snprintf(g_job.path, sizeof(g_job.path), "%s", b.dir);
@@ -4267,6 +4295,14 @@ auto_main(void *arg) {
   } else if(rc == ECANCELED) {
     sa_note(a->auto_id, "cancelled", "Die automatische Sicherung wurde abgebrochen.");
     job_state(J_CANCELLED);
+  } else if(rc == EBUSY && a->auto_prev) {
+    /* a game started while the files were copied: nothing was kept; the title waits again, from its state before the game that ended */
+    pthread_mutex_lock(&g_sa_lock);
+    sa_push_locked((const sa_title_t *)a->auto_prev, ps5tm_mono_ms());
+    pthread_mutex_unlock(&g_sa_lock);
+    PS5TM_INFO("saves_auto_requeued", "Spielstände: automatische Sicherung von %s unterbrochen (ein Spiel wurde gestartet); sie folgt nach dessen Ende.", a->auto_id);
+    sa_note(a->auto_id, "waiting", "Währenddessen wurde ein Spiel gestartet; die Sicherung folgt nach dessen Ende.");
+    job_fail("%s", err);
   } else {
     PS5TM_WARN("saves_auto_failed", "Spielstände: automatische Sicherung von %s fehlgeschlagen (Fehler %d).", a->auto_id, rc);
     sa_note(a->auto_id, "failed", "%s", err);
@@ -4427,26 +4463,34 @@ ps5tm_saves_json(void) {
     DIR *dp = opendir(rootdir);
     if(!dp) continue;
     struct dirent *e;
-    while(bn && (e = readdir(dp)) != NULL && nbn < SV_NAMES_MAX) {
+    while(bn && (e = readdir(dp)) != NULL) {
       if(e->d_name[0] == '.' || strlen(e->d_name) >= sizeof(bn[0].name)) continue;
-      snprintf(bn[nbn].name, sizeof(bn[nbn].name), "%s", e->d_name);
-      bn[nbn].d = d;
-      nbn++;
+      unsigned at = nbn;
+      if(nbn == SV_NAMES_MAX) {                         /* full: the oldest name makes room for a newer one (readdir has no order) */
+        at = 0;
+        for(unsigned k = 1; k < nbn; k++) if(strcmp(bn[k].name, bn[at].name) < 0) at = k;
+        if(strcmp(e->d_name, bn[at].name) <= 0) continue;
+      } else nbn++;
+      snprintf(bn[at].name, sizeof(bn[at].name), "%s", e->d_name);
+      bn[at].d = d;
     }
     closedir(dp);
   }
   if(bn) qsort(bn, nbn, sizeof(*bn), cmp_bname_newest_first);
-  cJSON *found[SV_MAX_BACKUPS];
-  unsigned nfound = 0;
+  cJSON *found[2 * SV_MAX_BACKUPS];
+  unsigned nfound = 0, nauto = 0, nhand = 0;
   for(unsigned i = 0; bn && i < nbn; i++) {
     char full[PATH_MAX];
     if(snprintf(full, sizeof(full), "%s/%s/%s", dr[bn[i].d].base, SV_DIR, bn[i].name) >= (int)sizeof(full)) continue;
     struct stat st;
     if(stat(full, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
     if(!backup_complete(full)) { unfinished++; continue; }
-    if(nfound >= SV_MAX_BACKUPS) continue;
+    const int is_auto = strstr(bn[i].name, "_auto_") != NULL;      /* the name says it (bk_write): the manifest is read for those listed alone */
+    if((is_auto ? nauto : nhand) >= SV_MAX_BACKUPS || nfound >= 2 * SV_MAX_BACKUPS) continue;
     cJSON *m = backup_summary(full);
     if(!m) continue;
+    if(is_auto) nauto++;
+    else nhand++;
     const drive_t *dd = &dr[bn[i].d];
     cJSON *b = cJSON_CreateObject();
     cJSON *cr = cJSON_GetObjectItem(m, "created");

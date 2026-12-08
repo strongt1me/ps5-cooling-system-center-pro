@@ -14,6 +14,8 @@ void ps5tm_notify(const char *fmt, ...) { (void)fmt; }
 void ps5tm_notify_plain(const char *fmt, ...) { (void)fmt; }
 uint64_t ps5tm_mono_ms(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u; }
 void ps5tm_powerguard_hold(void) {}
+int ps5tm_usbeject_active(void) { return 0; }
+int ps5tm_usbeject_settling(const char *path) { (void)path; return 0; }
 void ps5tm_powerguard_release(void) {}
 void ps5tm_library_forget(void) {}
 int ps5tm_dumplib_start(int measure) { (void)measure; return 1; }
@@ -191,6 +193,22 @@ main(void) {
   st = run("PPSA00001", "exfatfs", 0, 0);
   CHECK(st == DJ_FAILED && strstr(g_job.error, "fertiger Dump"), "in the way: state %d, \"%s\"", st, g_job.error);
   CHECK(exists(DEST "/PPSA00001-app0/eboot.bin"), "in the way: the finished dump is gone");
+
+  /* the room on the drive (08.12.2026): each file in whole clusters, each folder at least one */
+  {
+    put(DD_ROOT "/tree/a/one", "x", 0);                                    /* 1 byte */
+    put(DD_ROOT "/tree/a/two", NULL, 4097);                                /* a byte over 4 KiB */
+    put(DD_ROOT "/tree/b/three", NULL, 131072);                            /* exactly 128 KiB */
+    const tree_t t = measure(DD_ROOT "/tree", NULL);
+    CHECK(t.files == 3 && t.dirs == 2 && t.bytes == 1 + 4097 + 131072, "room: measured %u files, %u folders, %llu bytes", t.files, t.dirs,
+          (unsigned long long)t.bytes);
+    CHECK(tree_room(&t, 4096) == 4096 + 8192 + 131072 + 2 * 4096, "room 4 KiB: %llu", (unsigned long long)tree_room(&t, 4096));
+    CHECK(tree_room(&t, 131072) == 3 * 131072 + 2 * 131072, "room 128 KiB: %llu", (unsigned long long)tree_room(&t, 131072));
+    CHECK(tree_room(&t, 512) == 4096 + 8192 + 131072 + 2 * 512, "room 512 B (files in 4 KiB): %llu", (unsigned long long)tree_room(&t, 512));
+    CHECK(tree_room(&t, 3u << 20) == t.bytes + 3ull * (3u << 20) + 2ull * (3u << 20), "room 3 MiB (upper bound): %llu",
+          (unsigned long long)tree_room(&t, 3u << 20));
+    CHECK(tree_room(&t, 0) == t.bytes, "room unknown cluster: %llu", (unsigned long long)tree_room(&t, 0));
+  }
 
   if(g_fail) { printf("%d of %d failed\n", g_fail, g_checks); return 1; }
   printf("dumpdest: %d checks passed\n", g_checks);

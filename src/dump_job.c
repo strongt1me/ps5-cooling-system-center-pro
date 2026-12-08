@@ -137,8 +137,13 @@ typedef struct {
   char     origin[16];        /* "disc-tab": the Disc tab lists only the dumps it made itself (dump_lib.c) */
 } dj_args_t;
 
+/* What the files take on a drive with clusters of 4 KiB << i: every file fills its last cluster (Prüfrunde 08.12.2026: an exFAT stick with
+   128 KiB clusters needs gigabytes more than the sum of the sizes when a game has many small files, and the dump broke off at the end). */
+#define DJ_CL_N 9                            /* 4 KiB .. 1 MiB */
+
 typedef struct {
   uint64_t bytes, largest;
+  uint64_t alloc[DJ_CL_N];
   unsigned files, dirs, skipped, max_rel;
   int      err;
 } tree_t;
@@ -497,11 +502,12 @@ static const char *g_test_fstype = "";      /* what the host test's drive is for
 #endif
 
 static int
-drive_space(const char *base, uint64_t *avail, char *fstype, size_t fstype_len) {
+drive_space(const char *base, uint64_t *avail, char *fstype, size_t fstype_len, uint64_t *cluster) {
   struct statvfs sv;
   if(statvfs(base, &sv) != 0) return -1;
   uint64_t fr = sv.f_frsize ? sv.f_frsize : sv.f_bsize;
   *avail = (uint64_t)sv.f_bavail * fr;
+  if(cluster) *cluster = fr;
   fstype[0] = 0;
 #ifndef PS5TM_HOST_TEST
   struct statfs sf;
@@ -769,9 +775,14 @@ tree_scan(char *path, size_t len, size_t root, int depth, tree_t *t, const cp_ct
       tree_scan(path, len + 1 + n, root, depth + 1, t, cx);
     } else if(S_ISREG(st.st_mode)) {
       if(!is_deferred(path + root + 1, cx)) {
+        const uint64_t sz = (uint64_t)st.st_size;
         t->files++;
-        t->bytes += (uint64_t)st.st_size;
-        if((uint64_t)st.st_size > t->largest) t->largest = (uint64_t)st.st_size;
+        t->bytes += sz;
+        for(int i = 0; i < DJ_CL_N; i++) {
+          const uint64_t cl = 4096ull << i;
+          t->alloc[i] += (sz + cl - 1) / cl * cl;
+        }
+        if(sz > t->largest) t->largest = sz;
       }
     } else {
       t->skipped++;
@@ -797,11 +808,24 @@ measure(const char *root, const cp_ctx_t *cx) {
 static void
 tree_add(tree_t *sum, const tree_t *t) {
   sum->bytes += t->bytes;
+  for(int i = 0; i < DJ_CL_N; i++) sum->alloc[i] += t->alloc[i];
   sum->files += t->files;
   sum->dirs += t->dirs;
   sum->skipped += t->skipped;
   if(t->largest > sum->largest) sum->largest = t->largest;
   if(t->max_rel > sum->max_rel) sum->max_rel = t->max_rel;
+}
+
+/* The room a tree takes on a drive with clusters of cl bytes: each file rounded up to whole clusters, each folder at least one. A cluster size
+   outside the table (not a power of two from 4 KiB to 1 MiB) takes the most it can be: a whole cluster more per file. */
+static uint64_t
+tree_room(const tree_t *t, uint64_t cl) {
+  if(!cl) return t->bytes;
+  uint64_t files = t->bytes + (uint64_t)t->files * cl;
+  for(int i = 0; i < DJ_CL_N; i++)
+    if(cl == (4096ull << i)) { files = t->alloc[i]; break; }
+  if(cl < 4096) files = t->alloc[0];                 /* small sectors: rounded to 4 KiB is more, never less */
+  return files + (uint64_t)t->dirs * cl;
 }
 
 /* ---------------------------------------------------------------- progress */
@@ -1346,7 +1370,7 @@ run_decrypt(const dj_args_t *a, const char *src_root, const char *dst_root, cons
   }
   uint64_t avail = 0;
   char fstype[16];
-  if(drive_space(a->base, &avail, fstype, sizeof(fstype)) == 0) {
+  if(drive_space(a->base, &avail, fstype, sizeof(fstype), NULL) == 0) {
     uint64_t need = (a->cfg.fself ? sum + 2 * largest : a->cfg.backport ? sum + largest : largest) + (a->console ? DJ_RESERVE : 0) + (64ull << 20);
     if(avail < need) {
       dlog("Zu wenig Platz zum Entschlüsseln: gebraucht %.2f GB, frei %.2f GB.", (double)need / 1073741824.0, (double)avail / 1073741824.0);
@@ -1738,6 +1762,8 @@ dump_run(void *arg) {
       const ps4_part_t *pt = &pl4->part[i];
       if(pt->use_img) {
         t_app.bytes += pt->pfs.bytes;
+        for(int k = 0; k < DJ_CL_N; k++)                /* the image gives no single sizes: at most a cluster less a byte more per file */
+          t_app.alloc[k] += pt->pfs.bytes + (uint64_t)pt->pfs.files * ((4096ull << k) - 1);
         t_app.files += pt->pfs.files;
         t_app.dirs += pt->pfs.dirs;
         if(pt->pfs.largest > t_app.largest) t_app.largest = pt->pfs.largest;
@@ -1822,9 +1848,9 @@ dump_run(void *arg) {
   }
 
   /* room: found out now and not hours in */
-  uint64_t avail = 0;
+  uint64_t avail = 0, cl = 0;
   char fstype[16];
-  if(drive_space(a.base, &avail, fstype, sizeof(fstype)) != 0) {
+  if(drive_space(a.base, &avail, fstype, sizeof(fstype), &cl) != 0) {
     job_fail("Das Ziel %s ist nicht erreichbar.", a.base);
     goto out;
   }
@@ -1841,7 +1867,8 @@ dump_run(void *arg) {
   for(int i = 0; i < n_old && !cancelled(); i++) {
     char op[PATH_MAX];
     if(snprintf(op, sizeof(op), "%s/%s", a.dest, old_dump[i]) >= (int)sizeof(op)) continue;
-    freed += measure(op, NULL).bytes;
+    const tree_t ot = measure(op, NULL);
+    freed += tree_room(&ot, cl);
   }
   if(cancelled()) {
     job_state(DJ_CANCELLED, "cancelled");
@@ -1850,16 +1877,18 @@ dump_run(void *arg) {
   const uint64_t avail_kept = avail;       /* the room with the old dumps still there */
   avail += freed;
   uint64_t reserve = a.console ? DJ_RESERVE : 0;
-  if(all.bytes + reserve > avail) {
+  const uint64_t room = tree_room(&all, cl);       /* with the clusters the files fill on this drive */
+  if(room + reserve > avail) {
     if(a.console)
       job_fail("Zu wenig Platz auf der Konsole: Der Dump braucht %.1f GB, und %d GB müssen frei bleiben; es sind nur %.1f GB frei.",
-               (double)all.bytes / 1073741824.0, (int)(DJ_RESERVE >> 30), (double)avail / 1073741824.0);
+               (double)room / 1073741824.0, (int)(DJ_RESERVE >> 30), (double)avail / 1073741824.0);
     else
-      job_fail("Zu wenig Platz: Der Dump braucht %.1f GB, auf dem Laufwerk sind %.1f GB frei.", (double)all.bytes / 1073741824.0,
+      job_fail("Zu wenig Platz: Der Dump braucht %.1f GB, auf dem Laufwerk sind %.1f GB frei.", (double)room / 1073741824.0,
                (double)avail / 1073741824.0);
     goto out;
   }
-  dlog("Gemessen: %u Dateien, %.2f GB; frei: %.2f GB%s", all.files, (double)all.bytes / 1073741824.0, (double)avail / 1073741824.0,
+  dlog("Gemessen: %u Dateien, %.2f GB (%.2f GB in Blöcken zu %llu KB); frei: %.2f GB%s", all.files, (double)all.bytes / 1073741824.0,
+       (double)room / 1073741824.0, (unsigned long long)(cl >> 10), (double)avail / 1073741824.0,
        a.console ? " (10 GB bleiben frei)" : "");
 
   rc = mkdir_p(a.dest);                    /* now, and before the old dumps make way: a place that cannot be written costs none of them */
@@ -1871,7 +1900,7 @@ dump_run(void *arg) {
   /* everything is measured and fits: now the dumps that this one replaces make way. A finished one waits aside when the new one fits beside it, and
      goes only once the new one is whole (it comes back when not); an unfinished one, or one the room is needed of, goes now. */
   for(int i = 0; i < n_old; i++) {
-    if(!old_unfinished[i] && all.bytes + reserve <= avail_kept) {
+    if(!old_unfinished[i] && room + reserve <= avail_kept) {
       char aside[DJ_NAME_MAX + 16];
       snprintf(aside, sizeof(aside), DJ_ASIDE_PREFIX "%s", old_dump[i]);
       const int ar = rename_dump(a.dest, old_dump[i], aside);
@@ -2406,6 +2435,12 @@ dump_start(const char *tid, const char *target_in, int overwrite, int dlc_only, 
     snprintf(err, en, "Zu diesem Spiel sind keine DLC eingehängt. Das Spiel muss laufen, damit sie erscheinen.");
     return 409;
   }
+  /* the first look at the target drive: not beside an eject, nor while an ejected drive announces itself again (audit 08.12.2026, the eject rules) */
+  if(!a->console && (ps5tm_usbeject_active() || ps5tm_usbeject_settling(a->dest))) {
+    free(a);
+    snprintf(err, en, "Das Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal.");
+    return 409;
+  }
   if(!dlc_only && !overwrite) {
     char old[4][DJ_NAME_MAX];
     int worst = 0;
@@ -2746,7 +2781,7 @@ ps5tm_dump_json(const char *title_id) {
       if(drive_base(mount, base, sizeof(base), label, sizeof(label)) != 0) continue;
       uint64_t avail = 0;
       char fstype[16];
-      if(drive_space(base, &avail, fstype, sizeof(fstype)) != 0) continue;
+      if(drive_space(base, &avail, fstype, sizeof(fstype), NULL) != 0) continue;
       cJSON *d = cJSON_CreateObject();
       cJSON_AddStringToObject(d, "mount", mount);
       cJSON_AddStringToObject(d, "label", label);

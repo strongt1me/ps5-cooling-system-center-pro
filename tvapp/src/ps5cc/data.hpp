@@ -693,7 +693,8 @@ struct SaveAuto
     std::vector<std::string> pending; // ended, waiting for their backup
     std::int64_t last_when = 0;
     std::string last_id;
-    std::string last_result; // done, unchanged, failed, cancelled
+    std::string last_result; // done, unchanged, failed, cancelled, waiting (a game started
+                             // meanwhile: queued again)
     std::string last_text;
 };
 

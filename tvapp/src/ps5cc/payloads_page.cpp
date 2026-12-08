@@ -1166,10 +1166,22 @@ class PayloadsPage final : public Page
                    : nullptr;
     }
 
+    // Case does not count, as in the browser: the console's internal folder keeps one file per name
+    // in any case.
     bool internal_has(const std::string &name) const
     {
+        const auto same = [](const std::string &a, const std::string &b)
+        {
+            return a.size() == b.size() &&
+                   std::equal(a.begin(), a.end(), b.begin(),
+                              [](char x, char y)
+                              {
+                                  return std::tolower(static_cast<unsigned char>(x)) ==
+                                         std::tolower(static_cast<unsigned char>(y));
+                              });
+        };
         return std::any_of(files_.begin(), files_.end(), [&](const PayloadFile &f)
-                           { return f.source == "internal" && f.name == name; });
+                           { return f.source == "internal" && same(f.name, name); });
     }
 
     void open_editor(const PayloadProfile &prof)

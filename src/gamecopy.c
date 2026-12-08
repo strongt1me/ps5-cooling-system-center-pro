@@ -1325,6 +1325,12 @@ copy_start_impl(const char *title_id, const char *mount, const char *mode, const
     snprintf(err, err_len, "Das Ziel liegt im Spielordner selbst.");
     return 400;
   }
+  /* the first look at the target drive: not beside an eject, nor while an ejected drive announces itself again (audit 08.12.2026, the eject rules) */
+  if(strncmp(a->target, "/data/", 6) && (ps5tm_usbeject_active() || ps5tm_usbeject_settling(a->target))) {
+    free(a);
+    snprintf(err, err_len, "Das Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal.");
+    return 409;
+  }
   if(dest_state(a->target) == 1) {
     snprintf(err, err_len, "Am Ziel gibt es %s schon.", a->target);
     free(a);

@@ -788,11 +788,13 @@ app_dir_title(char *dest, size_t dest_len) {
   return 0;
 }
 
-static void
+/* 0 (dest may stay empty); -2 not asked: an eject began (cam_enter), a later look asks again */
+static int
 read_pvd_serial(char *dest, size_t dest_len) {
   dest[0] = 0;
+  if(!cam_enter()) return -2;                /* counted as a question to the drive: an eject waits for it (ps5tm_disc_cam_wait), audit 08.12.2026 */
   int fd = open(DISC_DEV, O_RDONLY);
-  if(fd < 0) return;
+  if(fd < 0) { cam_leave(); return 0; }
   unsigned char sec[2048];
   if(pread(fd, sec, sizeof sec, (off_t)16 * 2048) == (ssize_t)sizeof sec) {
     char vol[33];
@@ -801,6 +803,8 @@ read_pvd_serial(char *dest, size_t dest_len) {
     sanitize_serial(vol, dest, dest_len);
   }
   close(fd);
+  cam_leave();
+  return 0;
 }
 
 /* 1 and the title in dest; 0 no title for this profile; -1 while the files are still being mounted. *generic set when the
@@ -818,7 +822,7 @@ disc_title_id(int type, char *dest, size_t dest_len, int *generic) {
       if(scan_mount(&has_files, &has_psx, cnf, sizeof cnf) != 0 || !has_files) return -1;
       if(!cnf[0] && !has_psx) return -1;                              /* wait for the boot file */
       char pvd[32];
-      read_pvd_serial(pvd, sizeof pvd);
+      if(read_pvd_serial(pvd, sizeof pvd) == -2) return -1;             /* an eject began: asked again later */
       if(cnf[0] && cnf_boot_serial(cnf, "BOOT", dest, dest_len, "GENERIC_PS1")) {
         if(!strcmp(dest, "PSXEXE") || !strcmp(dest, "PSX-EXE")) set_serial(dest, dest_len, pvd[0] ? pvd : "GENERIC_PS1");
       } else {
@@ -1009,13 +1013,16 @@ rdb_name_for_size(rdb_t *r, uint64_t size, char *name, size_t name_len) {
 
 /* ---------------------------------------------------------------- the monitor */
 
+/* 0 with the size; -1 none; -2 not asked: an eject began (cam_enter) */
 static int
 image_bytes_of_drive(uint64_t *out) {
+  if(!cam_enter()) return -2;                /* counted as a question to the drive: an eject waits for it (ps5tm_disc_cam_wait), audit 08.12.2026 */
   int dev = open(DISC_DEV, O_RDONLY);
-  if(dev < 0) return -1;
+  if(dev < 0) { cam_leave(); return -1; }
   off_t media = -1;
   int rc = ioctl(dev, DIOCGMEDIASIZE, &media);
   close(dev);
+  cam_leave();
   if(rc < 0 || media <= 0) return -1;
   *out = (uint64_t)media;
   return 0;
@@ -1032,7 +1039,8 @@ disc_forget_locked(void) {
 
 static int dump_start_locked(char *err, size_t en, int automatic);
 
-static void
+/* 0; -1 the size could not be asked (an eject began): nothing is set, a later look tries again */
+static int
 title_found(int type, const char *serial, int generic) {
   rdb_t r;
   char names[8][256];
@@ -1044,7 +1052,9 @@ title_found(int type, const char *serial, int generic) {
     rdb_close(&r);
   }
   uint64_t bytes = 0;
-  if(type_is_dumpable(type) && image_bytes_of_drive(&bytes) != 0) bytes = 0;
+  const int brc = type_is_dumpable(type) ? image_bytes_of_drive(&bytes) : 0;
+  if(brc == -2) return -1;
+  if(brc != 0) bytes = 0;
   pthread_mutex_lock(&g_lock);
   set_serial(g_serial, sizeof g_serial, serial);
   g_tstate = generic ? TS_GENERIC : TS_OK;
@@ -1059,6 +1069,7 @@ title_found(int type, const char *serial, int generic) {
     if(dump_start_locked(err, sizeof err, 1) != 200) event_locked("Automatisches Sichern: %s", err);
   }
   pthread_mutex_unlock(&g_lock);
+  return 0;
 }
 
 static void *
@@ -1100,10 +1111,11 @@ poll_thread(void *arg) {
       } else {
         char serial[32];
         int generic = 0, got = type_has_title(type) ? disc_title_id(type, serial, sizeof serial, &generic) : 0;
-        if(got == 1) {
-          title_found(type, serial, generic);
+        if(got == 1 && title_found(type, serial, generic) == 0) {
           set_serial(shown, sizeof shown, serial);
           shown_set = 1;
+        } else if(got == 1) {
+          waiting = 1;                              /* an eject began while the size was asked: the next look */
         } else {
           pthread_mutex_lock(&g_lock);
           event_locked("%s", type_name(type));
@@ -1116,8 +1128,8 @@ poll_thread(void *arg) {
       char serial[32];
       int generic = 0, got = disc_title_id(type, serial, sizeof serial, &generic);
       if(got == 1) {
-        waiting = 0;
-        if(!shown_set || strcmp(serial, shown) != 0) { title_found(type, serial, generic); set_serial(shown, sizeof shown, serial); shown_set = 1; }
+        if(shown_set && !strcmp(serial, shown)) waiting = 0;
+        else if(title_found(type, serial, generic) == 0) { waiting = 0; set_serial(shown, sizeof shown, serial); shown_set = 1; }
       } else if(got == 0) {
         waiting = 0;
       }

@@ -267,7 +267,9 @@ if [ "$DO_ELF" = 1 ]; then
       while [ $((SECONDS - t0)) -le "$WAIT_API_MAX" ]; do
         NEW_PID="$(api_pid)"                  # the process first, the version after it: then the version is the new app's
         [ -z "$NEW_PID" ] && [ -n "$OLD_PID" ] && NEW_PID="$(api_pid)"   # one lost answer must not pass the old app off as the new
-        if [ -n "$OLD_PID" ] && [ "$NEW_PID" = "$OLD_PID" ]; then
+        if [ -n "$OLD_PID" ] && [ -z "$NEW_PID" ]; then
+          :                                   # no number in the answer: old and new are not told apart yet, so nothing counts (audit 08.12.2026)
+        elif [ -n "$OLD_PID" ] && [ "$NEW_PID" = "$OLD_PID" ]; then
           if [ $((SECONDS - t0)) -ge "$WAIT_PID_MAX" ]; then SAME_PID=1; break; fi
           if [ "$told" = 0 ]; then say "Die App von vorher (Prozess $OLD_PID) antwortet noch - warte, bis die neue sie ablöst (höchstens $WAIT_PID_MAX s) ..."; told=1; fi
         else

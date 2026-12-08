@@ -44,7 +44,7 @@ enum View
 // part).
 constexpr int kInfo = 1;
 constexpr int kHealthReset = 10;
-constexpr int kProbe = 20;  // + bit index
+constexpr int kProbe = 20; // + bit index
 constexpr int kProbeCount = 7;
 constexpr int kPreset = 40; // + 0 Sicher, 1 Monitoring, 2 Voll
 constexpr int kTimed = 50;  // + 0 2 min, 1 5 min, 2 10 min

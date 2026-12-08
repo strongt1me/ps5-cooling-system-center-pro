@@ -258,7 +258,8 @@ ps5tm_power_standby(void) {
 
   /* Rest mode can be switched off in the console's own power settings. Asking
      first turns a silent no-op into an explanation. */
-  if(p_standby_ok && p_standby_ok() == 0) {
+  const int standby_on = p_standby_ok ? p_standby_ok() : -1;   /* 1 on, 0 off, anything else: not known */
+  if(standby_on == 0) {
     ps5tm_sony_api_unlock();
     PS5TM_WARN("standby_disabled",
                "Der Ruhemodus ist in den Energieeinstellungen der PS5 "
@@ -271,7 +272,7 @@ ps5tm_power_standby(void) {
   int rc = -1;
   /* Through the system UI only when rest mode is known to be on: type 26 follows the setting and would switch the
      console off where rest mode is off. Without the answer to that question the direct call stays. */
-  if(p_shutdown_req && p_standby_ok) {
+  if(p_shutdown_req && standby_on == 1) {
     rc = p_shutdown_req(SHUTDOWN_TYPE_SYSTEM_SERVICE_POWER_OFF);
     if(rc != 0)
       PS5TM_WARN("standby_shell_refused",

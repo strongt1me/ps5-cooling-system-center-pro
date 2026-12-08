@@ -464,9 +464,10 @@ main(int argc, char **argv) {
   ps5tm_pad_load();
 
   /* A choice about an original ("Original danach") that this app was carrying out or waiting for when it ended last: said once, then forgotten. Before the web
-     interface answers: a choice made by a request cannot be taken for a leftover (audit 18.11.2026, round 3). Only with the lock of the single instance: an
-     older copy that is still running owns the note. */
-  if(lock == 1) {
+     interface answers: a choice made by a request cannot be taken for a leftover (audit 18.11.2026, round 3). Not while an older copy that could not be ended
+     holds the lock (it owns the note and watches the games); where locks do not work at all (-1), the older copies were retired through the port above and this
+     copy is the one (else the automatic backup would stay off without a word; audit 08.12.2026). */
+  if(lock != 0) {
     ps5tm_orig_recover();
     ps5tm_saves_recover();
     ps5tm_saves_auto_init();             /* the automatic backup after a game: only one copy of the app watches */

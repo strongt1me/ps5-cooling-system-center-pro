@@ -342,12 +342,16 @@ void GameExtras::build_main()
         const bool in_bp = str(j.root, "index_place") == "backport";
         if (in_bp)
             form_.add_value(kStatus, "Ablage", "Backport-Ordner");
+        else if (str(j.root, "index_place") ==
+                 "image") // written straight into the image file (imgedit.c)
+            form_.add_value(kStatus, "Ablage", "Im Abbild");
         ui::FormRow &r = form_.add_action(kAmpr, has ? "Neu bauen" : "Index bauen");
-        r.description = in_bp ? "Der Index kommt in den Backport-Ordner neben dem Abbild. "
-                                "ShadowMountPlus legt ihn beim Spielstart über das Abbild."
-                              : "Der Index sagt APR-EMU, wo jede Datei des Spiels im Abbild liegt; ohne "
-                                "ihn lädt ein gepacktes "
-                                "oder per APR-EMU gestartetes Spiel langsam.";
+        r.description =
+            in_bp ? "Der Index kommt in den Backport-Ordner neben dem Abbild. "
+                    "ShadowMountPlus legt ihn beim Spielstart über das Abbild."
+                  : "Der Index sagt APR-EMU, wo jede Datei des Spiels im Abbild liegt; ohne "
+                    "ihn lädt ein gepacktes "
+                    "oder per APR-EMU gestartetes Spiel langsam.";
         if (!yes(j.root, "can_build"))
         {
             r.disabled = true;

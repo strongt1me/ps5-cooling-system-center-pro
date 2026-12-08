@@ -468,7 +468,7 @@ ps5tm_ntfs_scan(int force) {
   if(!force && g_scan_at && now - g_scan_at < NV_SCAN_MS) { pthread_mutex_unlock(&g_scan); return; }
   g_scan_at = now;
 #ifndef PS5TM_HOST_TEST
-  if(ps5tm_usbeject_active()) { pthread_mutex_unlock(&g_scan); return; }   /* never beside an eject, nor in the 30 s after it */
+  if(ps5tm_usbeject_quiet()) { pthread_mutex_unlock(&g_scan); return; }    /* never beside an eject, nor in its quiet time after it (as fskind.c, drivetemp.c) */
 #endif
   static char cand[NV_PROBED][NV_NODE];             /* under g_scan */
   static uint64_t ident[NV_PROBED];
@@ -514,7 +514,7 @@ ps5tm_ntfs_scan(int force) {
     pthread_mutex_unlock(&g_lock);
     if(skip) continue;
 #ifndef PS5TM_HOST_TEST
-    if(ps5tm_usbeject_active()) break;              /* an eject began meanwhile: its disk is not opened beside it */
+    if(ps5tm_usbeject_quiet()) break;               /* an eject began meanwhile: its disk is not opened beside it */
 #endif
     if(node_young(cand[c])) continue;               /* just plugged in: a later look */
     int rc = probe(cand[c]);

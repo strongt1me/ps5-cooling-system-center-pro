@@ -147,7 +147,7 @@ Skickar du bara ELF-filen och har ingen av de två brickorna skapar appen själv
 När du stänger av eller startar om går osparade spelframsteg förlorade.</div>
 <h3>Handkontrollen i PS5:ans webbläsare</h3>
 <p><b>L1</b>/<b>R1</b> går till föregående/nästa sida, <b>L2</b>/<b>R2</b> rullar sidan upp/ner. Är ett fönster öppet (t.ex. för att ta bort) står bakgrunden still och höger spak rullar bara fönstret.</p>
-<p><b>Cirkelknappen</b> går tillbaka ett steg i taget: först stänger den det som är öppet (fönster, meny, inforuta, utfällt avsnitt, sökningen i filhanteraren). I filhanteraren går den sedan upp en nivå, som knappen ”↑ Upp”, tills den når början av platsen (till exempel <code>/data</code> eller usb0). När inget är öppet längre visas ”Stänga webbläsaren?”: en kort tryckning stänger meddelandet igen, bara en lång tryckning (ungefär två sekunder) stänger webbläsaren.</p>
+<p><b>Cirkelknappen</b> går tillbaka ett steg i taget: först stänger den det som är öppet (fönster, meny, inforuta, utfällt avsnitt, sökningen i filhanteraren). I filhanteraren går den sedan upp en nivå, som knappen ”↑ Upp”, tills den når början av platsen (till exempel <code>/data</code> eller usb0). När inget är öppet längre visas ”Stänga webbläsaren?”: en kort tryckning stänger meddelandet igen; för att stänga webbläsaren håller du knappen intryckt.</p>
 <!--keys--></section><section class='ch' id='vollbild'><div class='ch-head'><div class='ch-num'>5</div><h2>Helskärmsappen</h2></div><p>Brickan <b>FAKE86921</b> visar appen i helskärm på tv:n, styrd med handkontrollen, utan webbläsare. Den arbetar med samma app som körs som webbgränssnittet och kan nästan allt som det kan.</p>
 <h3>Knappar</h3>
 <table>
@@ -514,10 +514,10 @@ Dina <b>spelsparningar finns alltid kvar</b>. Ett spel som körs tas aldrig bort
 <div class='warn'>
 Säkerhetskopiering, återställning, borttagning, avläsning och import fungerar bara när <b>inget spel körs – inte heller ett pausat</b>. Avsluta annars spelet (”Avsluta spel” på dess kort).</div>
 <h3>Automatisk säkerhetskopiering</h3>
-<p>När den är på säkerhetskopierar appen själv ett spels spelsparningar så snart spelet avslutas – men bara om de har ändrats. Den väntar 20 sekunder efter slutet så att spelet hinner spara klart. Det är samma säkerhetskopia som en som görs för hand (krypterad, återläst och kontrollerad); i listan har den märket ”automatisk” och kan återställas på samma sätt. Startas appen om under den tiden (till exempel för att en ny version skickades), gör den säkerhetskopian efteråt. Från början är den av.</p>
+<p>När den är på säkerhetskopierar appen själv ett spels spelsparningar så snart spelet avslutas – men bara om de har ändrats. Den väntar 20 sekunder efter slutet så att spelet hinner spara klart. Det är samma säkerhetskopia som en som görs för hand (krypterad, återläst och kontrollerad); i listan har den märket ”automatisk” och kan återställas på samma sätt. Startas appen om under den tiden (till exempel för att en ny version skickades), gör den säkerhetskopian efteråt. Startas ett spel medan säkerhetskopieringen pågår, väntar den tills spelet avslutas och körs sedan igen. Från början är den av.</p>
 <ul>
 <li><b>Mål:</b> en av enheterna du också säkerhetskopierar till för hand (den interna SSD:n inräknad). Finns den inte när spelet avslutas säkerhetskopieras inget; historiken säger det.</li>
-<li><b>Behåll per spel:</b> på målet behåller appen bara de nyaste automatiska säkerhetskopiorna av ett spel och tar själv bort äldre (0 = behåll alla). Säkerhetskopior som gjorts för hand och statusen före återställning finns alltid kvar.</li>
+<li><b>Behåll per spel:</b> på målet behåller appen bara de nyaste automatiska säkerhetskopiorna av ett spel och tar själv bort äldre (0 = behåll alla). Säkerhetskopior som gjorts för hand och statusen före återställning finns alltid kvar. Bara de automatiska säkerhetskopiorna från den här konsolen och för samma användare räknas; en annan konsols kopior på samma enhet lämnas orörda.</li>
 <li><b>Helskärmsappen:</b> raden ”Säkerhetskopiera när spelet avslutas” står ovanför säkerhetskopiorna. X-knappen slår på eller av den, Fyrkantsknappen öppnar målet och ”Per spel”.</li>
 </ul>
 <h3>ProsperoEden-spelsparningar</h3>

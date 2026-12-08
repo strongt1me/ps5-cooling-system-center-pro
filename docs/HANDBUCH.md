@@ -952,10 +952,15 @@ Sicherung wie „Spielstände sichern“ (Ordner `<Zeit>_auto_<Titel-ID>`, ohne 
   Verlauf und die Karte sagen es.
 - **Läuft ein anderer Vorgang** (Kopieren, Konvertieren, ein Auswurf, ein anderer Spielstand-Vorgang), wartet die Sicherung und
   versucht es alle 30 s wieder, höchstens zehn Minuten lang; bis zu acht Spiele können warten. Gesichert wird nur, solange kein
-  Spiel läuft.
+  Spiel läuft. Ein USB-Ziel, das gerade ausgeworfen wird oder sich danach neu anmeldet, zählt ebenso als „später“.
+- **Startet während der Sicherung ein Spiel**, bricht sie ab und stellt sich wieder in die Warteschlange; sie läuft nach dem Ende
+  dieses Spiels (Karte: „Währenddessen wurde ein Spiel gestartet; die Sicherung folgt nach dessen Ende.“).
 - **Behalten je Spiel** (0 bis 100, ab Werk 10; 0 = alle): Nach einer erfolgreichen automatischen Sicherung löscht die App auf
   demselben Laufwerk die ältesten vollständigen automatischen Sicherungen dieses Spiels, bis nur noch so viele da sind. Von Hand
-  angelegte Sicherungen und die Stände vor dem Zurückspielen oder Löschen bleiben immer.
+  angelegte Sicherungen und die Stände vor dem Zurückspielen oder Löschen bleiben immer. Es zählen nur automatische Sicherungen
+  dieser Konsole (Modell und Seriennummer im Manifest) und derselben Benutzer; die einer anderen Konsole oder eines anderen Kontos
+  auf demselben Laufwerk bleiben unberührt. Die Liste zeigt je Art bis zu 100 Sicherungen (automatische verdrängen keine von
+  Hand angelegten).
 - Ein Spiel, das schon lief, als die App startete oder die Sicherung eingeschaltet wurde, wird an seinem Ende auf jeden Fall
   gesichert (es gibt keinen Stand zum Vergleichen).
 - Die wartenden Spiele stehen in `/data/PS5-Cooling-Center/saves-auto-pending.json`: Wird die App in den 20 s nach dem
@@ -1502,7 +1507,7 @@ aus. Die Gamepad-Schnittstelle des Browsers liefert auf der PS5 nichts.
 Die **Kreis-Taste** kommt als Escape an und geht Schritt für Schritt zurück (seit 08.12.2026): Zuerst schließt sie, was offen
 ist (Fenster, Infokasten, Menü, Aufgeklapptes, die Suche im Dateimanager), im Dateimanager geht sie danach wie „↑ Hoch“ eine
 Ebene nach oben, bis zum Anfang des Orts (der verlassene Ordner bekommt den Fokus). Ist nichts mehr offen, erscheint „Browser
-schließen?“. Ein kurzer Druck schließt diese Meldung wieder; nur ein langer Druck (etwa zwei Sekunden; erkannt wird er nach 1 s) schließt den Browser: Die Seite ruft dann
+schließen?“. Ein kurzer Druck schließt diese Meldung wieder; um den Browser zu schließen, die Taste lange gedrückt halten (erkannt wird das nach 1 s): Die Seite ruft dann
 `POST /api/v1/browser/close`, und die App holt den Startbildschirm nach vorn (die Seite selbst kann den Browser nicht schließen,
 `window.close()` wirkt dort nicht). Gehalten schickt der Browser alle ~80 ms einen weiteren Druck, das Loslassen meldet er; ein
 langer Druck zählt nur, wenn die Taste so belegt noch gedrückt ist. Geht der Browser trotzdem selbst einen Schritt zurück, fängt

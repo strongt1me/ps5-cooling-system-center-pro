@@ -7,7 +7,7 @@
  * rest there.
  *
  * Looking for drives opens only whole disks (daN) that the console has not mounted, never while a drive is being ejected or settles
- * after it (ps5tm_usbeject_active), and each disk once: what is no NTFS is remembered until it is unplugged. A clean drive is writable
+ * after it, quiet time included (ps5tm_usbeject_quiet), and each disk once: what is no NTFS is remembered until it is unplugged. A clean drive is writable
  * at once (as in the original); a drive Windows did not close cleanly (dirty, Fast Startup, journal) stays read-only, with the reason.
  * Nothing is written until something is copied, uploaded, made or deleted there. */
 #ifndef PS5TM_NTFSVOL_H

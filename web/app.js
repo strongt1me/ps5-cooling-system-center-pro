@@ -1219,15 +1219,18 @@
        back   Element oder () => Element: bekommt danach den Fokus (der Knopf, der es geöffnet hat) */
   const oOpened = [];
   const oPush = (open, close, back) => {
-    oOpened.push({ open, close, back });
+    oOpened.push({ open, close, back, page: state.page });
     if (oOpened.length > 40) oOpened.shift();
   };
   const oCloseLast = () => {
-    while (oOpened.length) {
-      const it = oOpened.pop();
+    for (let i = oOpened.length - 1; i >= 0; i--) {
+      const it = oOpened[i];
       let isOpen = false;
       try { isOpen = !!it.open(); } catch { isOpen = false; }
-      if (!isOpen) continue;
+      if (!isOpen) { oOpened.splice(i, 1); continue; }
+      /* auf einer anderen Seite offen geblieben: hier nicht zu sehen, es bleibt für die Rückkehr dorthin (Prüfrunde 08.12.2026) */
+      if (it.page && it.page !== state.page) continue;
+      oOpened.splice(i, 1);
       try { it.close(); } catch { /* weiter mit dem Fokus */ }
       let b = null;
       try { b = typeof it.back === "function" ? it.back() : it.back; } catch { b = null; }
@@ -3701,7 +3704,8 @@
   const wireProbes = () => {
     const btn = $("#probe-save");
     if (!btn) return;
-    ["#probe-risky", "#probe-drive"].forEach((sel) => {
+    /* jedes Kästchen: ein Neuladen der Einstellungen (Seitenwechsel, Startbildschirm) setzt nicht Übernommenes nicht zurück (Prüfrunde 08.12.2026) */
+    Object.keys(PROBE_BITS).forEach((sel) => {
       const el = $(sel);
       if (el) el.addEventListener("change", () => {
         probeDirty = true;
@@ -10151,7 +10155,7 @@
         <code>ampr_emu.index.bak</code> liegen. ${i.format === "folder" ? ""
           : i.index_place === "backport"
             ? `Der Index kommt in den Backport-Ordner <code>${esc(i.backport_dir || "")}</code>; ShadowMountPlus legt ihn beim Spielstart über das Abbild. Das Abbild wird dafür nur zum Lesen eingehängt.`
-            : "Das Abbild wird dafür von ShadowMountPlus kurz zum Schreiben eingehängt und danach wieder freigegeben. Ist es voll oder nur lesbar, kommt der Index in den Backport-Ordner daneben."}</p>`}`;
+            : "Der Index wird direkt in die Abbilddatei geschrieben; ein eingehängtes Abbild gibt ShadowMountPlus dafür kurz frei. Ist es voll oder nur lesbar, kommt der Index in den Backport-Ordner daneben."}</p>`}`;
 
     /* APR-EMU und PlayGo im Spiel: welche libSceAmpr.sprx und libScePlayGo.sprx das Spiel lädt */
     const emuRow = aprLibRow("ampr", apr.emu, j, anyRunning) + aprLibRow("playgo", apr.pgo, j, anyRunning);
@@ -12757,7 +12761,8 @@
     if (a.enabled && Array.isArray(a.pending) && a.pending.length) parts.push(`Wartet auf die Sicherung: ${a.pending.map(svTitleName).join(", ")}.`);
     if (a.last && a.last.when) parts.push(`Zuletzt (${svWhen(a.last.when)}, ${svTitleName(a.last.id)}): ${a.last.text}`);
     const st = $("#sv-auto-state");
-    st.textContent = parts.join(" ");
+    /* je Satz ein eigener Knoten: die Übersetzung erkennt nur ganze Sätze als Muster (Prüfrunde 08.12.2026) */
+    st.innerHTML = parts.map((p) => `<span>${esc(p)}</span>`).join(" ");
     st.classList.toggle("cp-err", !!(a.last && a.last.result === "failed" && !a.watching && !(a.pending || []).length));
   };
   const svAutoSet = async (body) => {
@@ -14880,7 +14885,7 @@
       const o = adShell();
       if (adDone) adDone(false);
       txt("#ad-title", "Browser schließen?");
-      $("#ad-body").innerHTML = `<p>${esc("Nur ein langer Druck auf die O-Taste (etwa zwei Sekunden) schließt den Browser.")}</p>
+      $("#ad-body").innerHTML = `<p>${esc("Zum Schließen des Browsers die O-Taste lange gedrückt halten.")}</p>
         <p class="muted">${esc("Ein kurzer Druck schließt nur diese Meldung.")}</p>
         <div class="cp-actions"><button type="button" class="btn primary" data-ad="no">${esc("OK")}</button></div>`;
       adDone = () => { adDone = null; o.hidden = true; };
@@ -14894,8 +14899,10 @@
       if (adDone) adDone(false);
       if (!oOnConsole) { toast("Langer Druck erkannt: Am Browser der Konsole würde er sich jetzt schließen."); closing = false; return; }
       toast("Der Browser wird geschlossen …");
-      try { await api("/api/v1/browser/close", { method: "POST", body: "{}" }); }
-      catch (e) {
+      try {
+        await api("/api/v1/browser/close", { method: "POST", body: "{}" });
+        setTimeout(() => { closing = false; }, 5000);  /* blieb er doch offen, geht der lange Druck danach wieder (Prüfrunde 08.12.2026) */
+      } catch (e) {
         closing = false;
         try { window.close(); } catch { /* geht nicht */ }
         toast(`Der Browser ließ sich nicht schließen: ${e.message}`, "error");
@@ -14913,7 +14920,7 @@
       if (state.page === "files" && (fm.q || fm.search || fm.searching)) { fmSearchClear(); return "suche"; }
       if (oCloseLast()) return "aufklapper";
       if (state.page === "files" && fmCanUpByO()) {
-        fmUpByO().then((went) => { if (!went) oAsk(); });
+        fmUpByO();                                       /* ließ sich der Ordner nicht lesen, sagt der Dateimanager das selbst */
         return "hoch";
       }
       oAsk();
@@ -14926,7 +14933,7 @@
       e.stopPropagation();                               /* die übrigen Escape-Griffe der Seite (Fenster, Infokasten, Suche) macht oShort */
       const now = Date.now();
       /* gehalten: der Browser wiederholt die Taste (mit oder ohne e.repeat), solange kein Loslassen dazwischen kam */
-      if (hold && !hold.up && (e.repeat || now - hold.last < 700)) { hold.repeats++; hold.last = now; return; }
+      if (hold && !hold.up && (e.repeat || now - hold.last < (oUpSeen ? 700 : 250))) { hold.repeats++; hold.last = now; return; }
       if (hold && hold.timer) clearTimeout(hold.timer);
       lastDownAt = now;
       const h = { t0: now, last: now, repeats: 0, up: false, timer: 0, did: "" };
@@ -15558,7 +15565,10 @@
         if (Number.isInteger(want) && Number.isInteger(was) && want !== was) {
           await new Promise((res) => setTimeout(res, 1500));
           let here = true;
-          try { await api("/api/v1/config", { timeoutMs: 4000 }); } catch (e) { here = !!e.status; }
+          for (let k = 0; k < 2; k++) {                   /* eine langsame Konsole ist noch kein Umzug: einmal mit mehr Zeit nachfragen */
+            try { await api("/api/v1/config", { timeoutMs: k ? 9000 : 4000 }); here = true; break; }
+            catch (e) { here = !!e.status; if (here) break; }
+          }
           if (!here) { toast("Konfiguration importiert."); await portMoved(want, was, imp); return; }
         }
         toast(imp && imp.restart_required && imp.message ? imp.message : "Konfiguration importiert.");

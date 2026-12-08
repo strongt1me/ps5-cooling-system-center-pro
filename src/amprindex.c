@@ -732,6 +732,23 @@ run_on_stack(void *(*fn)(void *), void *arg, size_t stack) {
   return 0;
 }
 
+int
+ps5tm_ampr_image_busy(const char *title_id, const char *image, char *why, size_t why_len) {
+  if(why && why_len) why[0] = 0;
+  if(ps5tm_kraken_image_held(image)) { snprintf(why, why_len, "Kraken Mount hat das Abbild inzwischen eingehängt."); return EBUSY; }
+  ps5tm_smp_forget();
+  ps5tm_smp_game_t g;
+  if(title_id && title_id[0] && ps5tm_smp_find(title_id, &g) == 0 && g.mounted) {
+    snprintf(why, why_len, "ShadowMountPlus hat das Abbild inzwischen wieder eingehängt.");
+    return EBUSY;
+  }
+  if(title_id && title_id[0] && ps5tm_procmgr_title_running(title_id) == 1) {
+    snprintf(why, why_len, "Das Spiel wurde inzwischen gestartet; das Abbild bleibt unverändert. Bitte das Spiel beenden und noch einmal.");
+    return EPERM;
+  }
+  return 0;
+}
+
 /* The index of the image, built from what the image holds and written into it. 0, or an errno with the reason in c->why; *untouched says
    whether the image is as it was. */
 static int
@@ -742,6 +759,13 @@ index_into_image(const char *image, const char *upper, ai_ctx_t *c, int *untouch
   x->image = image;
   x->upper = upper ? upper : "";
   int rc;
+  {
+    /* a journal of a broken-off run first: what is read below must be the image as it is */
+    char jw[300] = "";
+    const int jr = imged_recover(image, jw, sizeof(jw));
+    if(jr < 0) { *untouched = 0; rc = EIO; snprintf(c->why, sizeof(c->why), "%s", jw[0] ? jw : "Das Undo-Journal neben dem Abbild ist nicht lesbar."); goto out; }
+    if(jr > 0) snprintf(c->note, sizeof(c->note), "%s", jw);
+  }
   if(run_on_stack(ai_direct_thread, x, 1024 * 1024) != 0) { rc = EAGAIN; snprintf(c->why, sizeof(c->why), "Der Vorgang ließ sich nicht starten."); goto out; }
   if(x->packs) { rc = EPERM; snprintf(c->why, sizeof(c->why), "%s", x->packs == 2 ? AI_WHY_IMG_ZSTD : AI_WHY_IMG_LZ4); goto out; }
   if(x->rc) { rc = x->rc; snprintf(c->why, sizeof(c->why), "%s", x->why); goto out; }
@@ -754,6 +778,11 @@ index_into_image(const char *image, const char *upper, ai_ctx_t *c, int *untouch
   rc = 0;
   if(x->old) rc = imged_put(e, AI_NAME ".bak", x->old, x->old_len);
   if(!rc) rc = imged_put(e, AI_NAME, x->idx, (size_t)x->idx_len);
+  if(!rc) {
+    char bw[200];
+    const int busy = ps5tm_ampr_image_busy(c->a ? c->a->id : "", image, bw, sizeof(bw));
+    if(busy) { snprintf(c->why, sizeof(c->why), "%s", bw); imged_close(e); rc = busy; goto out; }
+  }
   if(!rc) rc = imged_commit(e);
   if(rc) {
     *untouched = !imged_damaged(e);
@@ -819,7 +848,13 @@ direct_job(const ai_args_t *a, ai_ctx_t *c, const ps5tm_libdel_t *li, const ps5t
     if(smp_mount(a->id, "/games/unmount", NULL, err, sizeof(err)) == 0) (void)smp_wait_unmounted(a->id);
     else PS5TM_WARN("ampr_unmount_failed", "Das Abbild von %s ließ sich nicht wieder freigeben: %s", a->id, err);
   }
-  if(was_mounted) {
+  if(rc && !untouched) {
+    /* the image may be half written: it is not mounted again (a game would read a broken file system) */
+    PS5TM_WARN("ampr_image_damaged", "Das Abbild von %s kann halb geschrieben sein und bleibt ausgehängt: %s", a->id, c->why);
+    char t[sizeof(c->note)];
+    snprintf(t, sizeof(t), "%s%sDas Abbild bleibt ausgehängt, weil es halb geschrieben sein kann.", c->note, c->note[0] ? " " : "");
+    snprintf(c->note, sizeof(c->note), "%s", t);
+  } else if(was_mounted) {
     phase("ShadowMountPlus hängt das Abbild wieder ein");
     if(smp_mount_tries(a->id, NULL, err, sizeof(err)) == 0) {
       if(!was_held) ps5tm_smphold_note(a->id, 0);           /* the mount went through ps5tm_smp_call, which wrote it down as the app's */

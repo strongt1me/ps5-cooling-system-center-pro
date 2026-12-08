@@ -181,17 +181,19 @@ typedef struct {
   uint32_t       nsums;
 } jr_t;
 
-/* The records of a complete journal (format 1 or 2); *buf holds them (the caller frees). -1 when it is missing, cut off or wrong. */
+/* The records of a complete journal (format 1 or 2); *buf holds them (the caller frees). -1 when it is missing, cut off or wrong;
+   -2 when it could not be read (no memory, a read error): then nothing is known about it, and it must stay as it is. */
 static int
 jr_parse(const char *path, uint8_t **buf, jr_t **recs, size_t *n) {
   *buf = NULL; *recs = NULL; *n = 0;
   int fd = open(path, O_RDONLY);
-  if(fd < 0) return -1;
+  if(fd < 0) return errno == ENOENT ? -1 : -2;
   struct stat st;
-  if(fstat(fd, &st) != 0 || st.st_size < 0 || (uint64_t)st.st_size > JR_MAX_FILE) { close(fd); return -1; }
+  if(fstat(fd, &st) != 0) { close(fd); return -2; }
+  if(st.st_size < 0 || (uint64_t)st.st_size > JR_MAX_FILE) { close(fd); return -1; }
   size_t sz = (size_t)st.st_size;
   uint8_t *b = malloc(sz ? sz : 1);
-  if(!b || (sz && pread_full(fd, b, sz, 0) != 0)) { free(b); close(fd); return -1; }
+  if(!b || (sz && pread_full(fd, b, sz, 0) != 0)) { free(b); close(fd); return -2; }
   close(fd);
   size_t pos;
   int f2;
@@ -203,7 +205,7 @@ jr_parse(const char *path, uint8_t **buf, jr_t **recs, size_t *n) {
   pos += 8;
   if(count > sz / 16) { free(b); return -1; }
   jr_t *r = calloc(count ? (size_t)count : 1, sizeof(*r));
-  if(!r) { free(b); return -1; }
+  if(!r) { free(b); return -2; }
   for(uint64_t i = 0; i < count; i++) {
     size_t hl = f2 ? 20 : 16;
     if(pos + hl > sz) goto bad;
@@ -233,15 +235,16 @@ bad:
 }
 
 /* mode 0: every checked place is, sector by sector, old or new (the run that broke off); 1: every one is new (the run was finished).
-   Places without new sums are not checked. Returns 1 when that holds (mode 1: and at least one place was checked). */
+   Places without new sums are not checked. Returns 1 when that holds (mode 1: and at least one place was checked), 0 when not,
+   -1 when the image could not be read (no memory, a read error): then it says nothing either way. */
 static int
 jr_matches(int fd, const jr_t *r, size_t n, int mode) {
   size_t checked = 0;
   for(size_t i = 0; i < n; i++) {
     if(!r[i].sums || r[i].off == JR_LEN_REC) continue;
     uint8_t *now = malloc(r[i].len ? r[i].len : 1);
-    if(!now) return 0;
-    if(r[i].len && pread_full(fd, now, r[i].len, r[i].off) != 0) { free(now); return 0; }
+    if(!now) return -1;
+    if(r[i].len && pread_full(fd, now, r[i].len, r[i].off) != 0) { free(now); return -1; }
     uint32_t k = 0;
     for(uint32_t from = 0; from < r[i].len; k++) {
       uint32_t to = jr_part_end(r[i].off, r[i].len, from);
@@ -265,7 +268,8 @@ free_name(const char *base, const char *suffix, char *out, size_t n) {
 enum { JR_NONE = 0, JR_REPLAYED = 1, JR_FOREIGN = 2, JR_INCOMPLETE = 3, JR_DEFECT = -1 };
 
 /* Plays a complete journal back (old bytes, then the old length) and removes it. own: the journal was written by this run just now,
-   it is played back without the check that it belongs to the image. */
+   it is played back without the check that it belongs to the image. Not own and every place already new: the run was written through
+   and only the removal of its journal failed; the journal goes, the image stays (JR_NONE). */
 static int
 jr_replay(const char *image, int own, char *why, size_t wn) {
   char jp[1100], part[1110];
@@ -276,10 +280,28 @@ jr_replay(const char *image, int own, char *why, size_t wn) {
   uint8_t *buf;
   jr_t *r;
   size_t n;
-  if(jr_parse(src, &buf, &r, &n) == 0) {
+  int pr = jr_parse(src, &buf, &r, &n);
+  if(pr == -2) {
+    say(why, wn, "Das Undo-Journal neben dem Abbild ließ sich gerade nicht lesen; es bleibt liegen, das Abbild kann halb geschrieben sein.");
+    return JR_DEFECT;
+  }
+  if(pr == 0) {
     int fd = open(image, O_RDWR);
-    if(fd < 0) { free(r); free(buf); say(why, wn, "Das Abbild ließ sich zum Zurückspielen nicht öffnen: %s", strerror(errno)); return JR_DEFECT; }
-    int foreign = !own && !jr_matches(fd, r, n, 0);
+    if(fd < 0) { int er = errno; free(r); free(buf); say(why, wn, "Das Abbild ließ sich zum Zurückspielen nicht öffnen: %s", strerror(er)); return JR_DEFECT; }
+    int done = own ? 0 : jr_matches(fd, r, n, 1);
+    int fits = own ? 1 : jr_matches(fd, r, n, 0);
+    if(done < 0 || fits < 0) {
+      close(fd); free(r); free(buf);
+      say(why, wn, "Das Abbild ließ sich zum Prüfen des Undo-Journals nicht lesen; das Journal bleibt liegen.");
+      return JR_DEFECT;
+    }
+    if(done == 1) {
+      close(fd); free(r); free(buf);
+      unlink(jp);
+      unlink(part);
+      return JR_NONE;
+    }
+    int foreign = !fits;
     int rc = 0;
     if(!foreign) {
       int64_t len = -1;
@@ -432,6 +454,9 @@ struct imged {
 #define U_MAGIC       0x19540119u
 #define U_MAGIC_OFF   0x55C
 #define U_CG_MAGIC    0x090255
+/* the fixed part of a cylinder group header (struct cg of UFS2 up to cg_space): every field read lies in it; a smaller fs_cgsize in the
+   superblock let the check read past the buffer (fuzzer, 08.12.2026) */
+#define U_CG_HEAD 0xA8
 #define U_INO         256u
 #define U_ROOT        2u
 #define U_NDADDR      12u
@@ -515,7 +540,7 @@ u_load(imged_t *e) {
   int32_t flags = ri32(sb + 0x520), metackhash = ri32(sb + 0x51C);
   if(u->bs < 4096 || u->bs > 65536 || (u->bs & (u->bs - 1)) || u->fs < 512 || (u->fs & (u->fs - 1)) || u->fpb != u->bs / u->fs ||
      (u->fpb != 1 && u->fpb != 2 && u->fpb != 4 && u->fpb != 8) || u->ncg == 0 || u->ncg > 1000000 || u->ipg == 0 || u->fpg <= 0 ||
-     u->iblkno <= 0 || u->dblkno <= u->iblkno || u->cgsize <= 0 || u->cgsize > (1 << 20) || u->cssize <= 0 || u->cssize > (64 << 20) ||
+     u->iblkno <= 0 || u->dblkno <= u->iblkno || u->cgsize < U_CG_HEAD || u->cgsize > (1 << 20) || u->cssize <= 0 || u->cssize > (64 << 20) ||
      (uint64_t)u->cssize < (uint64_t)u->ncg * 16 || u->csaddr <= 0)
     FAIL(e, EINVAL, "Unplausible Werte im Superblock des UFS2-Abbilds.");
   if((flags & U_FLAGS_FOREIGN) || metackhash) FAIL(e, ENOTSUP, "Nicht unterstützt: Soft Updates, Journal, Prüfsummen oder unsauberes Dateisystem (fs_flags 0x%X).", (unsigned)flags);
@@ -545,6 +570,10 @@ static int
 u_cg_check(imged_t *e, uint32_t cg, const uint8_t *h) {
   if(ri32(h + 4) != U_CG_MAGIC || ri32(h + 0x0C) != (int32_t)cg) FAIL(e, EIO, "Zylindergruppe %u beschädigt (Magic oder Nummer).", cg);
   int32_t iused = ri32(h + 0x5C), freeoff = ri32(h + 0x60), csum = ri32(h + 0x68), coff = ri32(h + 0x6C), ncl = ri32(h + 0x70);
+  /* cg_ndblk bounds every walk over the free bitmap (counting, allocating): more than fpg would read past the bitmap and hand out
+     blocks of the next group (review 08.12.2026) */
+  int32_t ndblk = ri32(h + 0x14);
+  if(ndblk < 0 || ndblk > e->u->fpg) FAIL(e, EIO, "Zylindergruppe %u beschädigt (Blockzahl %d).", cg, (int)ndblk);
   if(iused < 0 || (int64_t)iused + (int64_t)((e->u->ipg + 7) / 8) > e->u->cgsize || freeoff < 0 || (int64_t)freeoff + (e->u->fpg + 7) / 8 > e->u->cgsize ||
      (e->u->contig > 0 && ncl > 0 && (csum < 0 || coff < 0 || (int64_t)csum + 4 * (e->u->contig + 1) > e->u->cgsize || (int64_t)coff + (ncl + 7) / 8 > e->u->cgsize)))
     FAIL(e, EIO, "Zylindergruppe %u beschädigt (Lage der Bitmaps).", cg);
@@ -855,7 +884,10 @@ u_blocks(imged_t *e, const uint8_t *r, int64_t **data, size_t *ndata, int64_t **
   *meta = calloc(2 + u->nindir, sizeof(int64_t));
   int64_t *ptr = malloc(sizeof(int64_t) * u->nindir), *ptr2 = malloc(sizeof(int64_t) * u->nindir);
   *ndata = 0; *nmeta = 0;
-  if(!*data || !*meta || !ptr || !ptr2) { free(ptr); free(ptr2); FAIL(e, ENOMEM, "Zu wenig Speicher."); }
+  if(!*data || !*meta || !ptr || !ptr2) {
+    free(ptr); free(ptr2); free(*data); free(*meta); *data = *meta = NULL;
+    FAIL(e, ENOMEM, "Zu wenig Speicher.");
+  }
   size_t n = 0;
   for(uint32_t i = 0; i < U_NDADDR && n < count; i++) (*data)[n++] = ri64(r + 0x70 + 8 * i);
   int rc = 0;
@@ -1043,6 +1075,8 @@ u_content_plan(imged_t *e, uint8_t *r, const uint8_t *d, uint64_t size, uint32_t
 
 /* ---- folders */
 
+static size_t u_dirsiz(size_t nl) { return (8 + nl + 1 + 3) & ~(size_t)3; }
+
 static void
 u_dir_free(u_dir_t *d) {
   if(!d) return;
@@ -1063,7 +1097,7 @@ u_dir(imged_t *e, uint32_t ino) {
   if(u_blocks(e, r, &data, &nd, &meta, &nm)) return NULL;
   free(meta);
   u_dir_t *d = calloc(1, sizeof(*d));
-  if(d) { d->raw = malloc((size_t)size); d->changed = calloc(nd + 1, 1); }
+  if(d) { d->raw = calloc(1, (size_t)size); d->changed = calloc(nd + 1, 1); }   /* zeroed: a part no block fills reads as a broken entry, not as garbage */
   if(!d || !d->raw || !d->changed) { free(data); u_dir_free(d); say(e->why, sizeof(e->why), "Zu wenig Speicher."); return NULL; }
   d->ino = ino; d->size = (size_t)size; d->blocks = data; d->nblocks = nd;
   for(size_t lbn = 0; lbn < nd; lbn++) {
@@ -1077,7 +1111,10 @@ u_dir(imged_t *e, uint32_t ino) {
   /* every entry checked once: a broken chain is refused before anything is changed */
   for(size_t pos = 0; pos + 8 <= d->size;) {
     unsigned reclen = rd16(d->raw + pos + 4);
-    if(reclen < 8 || reclen % 4 || pos + reclen > d->size || (pos % U_DIRBLK) + reclen > U_DIRBLK || 8u + d->raw[pos + 7] > reclen) {
+    /* a used entry needs room for its name, its NUL and the padding (u_dirsiz): a shorter one would let the free room behind it
+       come out negative when a name is put in (review 08.12.2026) */
+    if(reclen < 8 || reclen % 4 || pos + reclen > d->size || (pos % U_DIRBLK) + reclen > U_DIRBLK || 8u + d->raw[pos + 7] > reclen ||
+       (rd32(d->raw + pos) && u_dirsiz(d->raw[pos + 7]) > reclen)) {
       u_dir_free(d);
       say(e->why, sizeof(e->why), "Ein Ordner im Abbild ist beschädigt (Eintragslänge %u bei %zu).", reclen, pos);
       return NULL;
@@ -1119,8 +1156,6 @@ u_mark(ufs_ed_t *u, u_dir_t *d, size_t pos, size_t len) {
   if(!len) len = 1;
   for(size_t lbn = pos / (size_t)u->bs; lbn <= (pos + len - 1) / (size_t)u->bs && lbn < d->nblocks; lbn++) d->changed[lbn] = 1;
 }
-
-static size_t u_dirsiz(size_t nl) { return (8 + nl + 1 + 3) & ~(size_t)3; }
 
 static void
 u_ent_write(ufs_ed_t *u, u_dir_t *d, size_t pos, uint32_t ino, unsigned reclen, unsigned type, const char *name) {
@@ -1165,7 +1200,7 @@ u_ent_insert(imged_t *e, u_dir_t *d, const char *name, uint32_t ino, unsigned ty
     unsigned reclen = rd16(d->raw + pos + 4), nl = d->raw[pos + 7];
     if(!eino && reclen >= need) { u_ent_write(u, d, pos, ino, reclen, type, name); return 0; }
     size_t own = eino ? u_dirsiz(nl) : 0;
-    if(eino && reclen - own >= need) {
+    if(eino && reclen >= own && reclen - own >= need) {
       wr16(d->raw + pos + 4, (uint16_t)own);
       u_mark(u, d, pos, own);
       u_ent_write(u, d, pos + own, ino, (unsigned)(reclen - own), type, name);
@@ -1486,11 +1521,11 @@ u_commit(imged_t *e) {
     if(!rc && fsync(e->fd) != 0) rc = errno ? errno : EIO;
     if(rc) {
       say(e->why, sizeof(e->why), "Schreiben ins Abbild gescheitert: %s", strerror(rc));
-      char w2[300];
-      if(jr_replay(e->path, 1, w2, sizeof(w2)) < 0) {
-      e->damaged = 1;
-      say(e->why, sizeof(e->why), "Schreiben ins Abbild gescheitert (%s), und das Zurückspielen auch: %s", strerror(rc), w2);
-    }
+      char w2[300] = "Das Undo-Journal fehlt.";
+      if(jr_replay(e->path, 1, w2, sizeof(w2)) != JR_REPLAYED) {
+        e->damaged = 1;
+        say(e->why, sizeof(e->why), "Schreiben ins Abbild gescheitert (%s), und das Zurückspielen auch: %s", strerror(rc), w2);
+      }
     } else jr_remove(e->path);
   } else if(rc == ENOMEM) say(e->why, sizeof(e->why), "Zu wenig Speicher.");
   for(size_t i = 0; i < nown; i++) free(owned[i]);
@@ -1760,7 +1795,11 @@ p_load(imged_t *e) {
   if(p->bs < 4096 || p->bs > (1u << 24) || (p->bs & (p->bs - 1)) || p->ninodes <= 0 || p->iblocks <= 0 || p->ndblock <= 0 || p->ninodes > 50000000)
     FAIL(e, EINVAL, "Unplausible Werte im PFS-Kopf.");
   if(p->mode & (P_SIGNED | P_ENCRYPTED | P_64BIT)) FAIL(e, ENOTSUP, "Nicht unterstützt: signiertes, verschlüsseltes oder 64-Bit-PFS (Modus 0x%X).", p->mode);
-  if(p->disk_len < (uint64_t)p->ndblock * p->bs) FAIL(e, EIO, "Das Abbild ist abgeschnitten (%llu Bytes statt %llu).", (unsigned long long)p->disk_len, (unsigned long long)p->ndblock * p->bs);
+  if((uint64_t)p->ndblock > p->disk_len / p->bs) {   /* divided, so a forged block count cannot overflow the product */
+    uint64_t want = (uint64_t)p->ndblock > UINT64_MAX / p->bs ? UINT64_MAX : (uint64_t)p->ndblock * p->bs;
+    FAIL(e, EIO, "Das Abbild ist abgeschnitten (%llu Bytes statt %llu).", (unsigned long long)p->disk_len, (unsigned long long)want);
+  }
+  if((uint64_t)p->iblocks >= p->disk_len / p->bs) FAIL(e, EIO, "Die Inode-Tabelle reicht über das Ende des Abbilds hinaus.");
   p->ci = (p->mode & P_CASEFOLD) != 0;
   uint32_t per = p->bs / P_INO;
   if(p->ninodes > p->iblocks * (int64_t)per) FAIL(e, EINVAL, "Die Inode-Zahl passt nicht in die Inode-Tabelle.");
@@ -1973,6 +2012,14 @@ p_remove(imged_t *e, const char *rel) {
   if(k->has_new && p_area_free(e->p, k->new_first, k->new_blocks)) { p_node_free(k); FAIL(e, ENOMEM, "Zu wenig Speicher."); }
   p_node_free(k);
   e->p->changed = 1;
+  /* a PFS knows no empty folders (MkPFS): a folder its last file left goes with it, up to the root */
+  while(d != e->p->root && d->dir && !d->nkids && d->parent) {
+    p_node_t *up = d->parent;
+    for(size_t i = 0; i < up->nkids; i++)
+      if(up->kids[i] == d) { memmove(&up->kids[i], &up->kids[i + 1], (up->nkids - i - 1) * sizeof(*up->kids)); up->nkids--; break; }
+    p_node_free(d);
+    d = up;
+  }
   return 0;
 }
 
@@ -2074,8 +2121,9 @@ p_commit(imged_t *e) {
   size_t nst = 0, nm = 0, nw = 0;
   int rc = p_collect(p->root, "", &dirs, &files);
   if(rc) { say(e->why, sizeof(e->why), "Zu wenig Speicher."); goto out; }
+  if(!dirs.n) { rc = EINVAL; say(e->why, sizeof(e->why), "Das Abbild hat keinen Wurzelordner."); goto out; }   /* the root is one: never 0, (dirs.n - 1) below */
   qsort(dirs.v, dirs.n, sizeof(*dirs.v), cmp_node_lower);
-  qsort(files.v, files.n, sizeof(*files.v), cmp_node_lower);
+  if(files.n) qsort(files.v, files.n, sizeof(*files.v), cmp_node_lower);
   for(size_t i = 0; i < dirs.n; i++)
     if(dirs.v[i]->rel[0] && !dirs.v[i]->nkids) { rc = EINVAL; say(e->why, sizeof(e->why), "Ein PFS kennt keine leeren Ordner: %s", dirs.v[i]->rel); goto out; }
   /* paths: the folders (without the root), then the files */
@@ -2113,7 +2161,7 @@ p_commit(imged_t *e) {
     p_node_t *k = dirs.v[i];
     p_node_t **kids = malloc(sizeof(*kids) * (k->nkids ? k->nkids : 1));
     if(!kids) { rc = ENOMEM; break; }
-    memcpy(kids, k->kids, sizeof(*kids) * k->nkids);
+    if(k->nkids) memcpy(kids, k->kids, sizeof(*kids) * k->nkids);
     qsort(kids, k->nkids, sizeof(*kids), cmp_kid_name);
     rc = pb_dirent(&blobs[i], k->num, P_DT_DOT, ".");
     if(!rc) rc = pb_dirent(&blobs[i], k->parent ? k->parent->num : k->num, P_DT_DOTDOT, "..");
@@ -2205,7 +2253,7 @@ p_commit(imged_t *e) {
   st = calloc(capst, sizeof(*st));
   if(!st) { free(srb); rc = ENOMEM; goto out; }
 #define ADD_ST(OFF, SRC, LEN, PADTO) do { size_t pl_ = (size_t)(PADTO); uint8_t *d_ = calloc(1, pl_ ? pl_ : 1); if(!d_) { rc = ENOMEM; break; } \
-    memcpy(d_, (SRC), (LEN)); st[nst].off = (OFF); st[nst].data = d_; st[nst].len = pl_; nst++; } while(0)
+    if(LEN) { memcpy(d_, (SRC), (LEN)); } st[nst].off = (OFF); st[nst].data = d_; st[nst].len = pl_; nst++; } while(0)
   do {
     ADD_ST(0, head, sizeof(head), sizeof(head));
     ADD_ST((uint64_t)p->bs, table, tlen, tlen);
@@ -2275,8 +2323,8 @@ p_commit(imged_t *e) {
   if(!rc && fsync(e->fd) != 0) rc = errno ? errno : EIO;
   if(rc) {
     say(e->why, sizeof(e->why), "Schreiben ins Abbild gescheitert: %s", strerror(rc));
-    char w2[300];
-    if(jr_replay(e->path, 1, w2, sizeof(w2)) < 0) {
+    char w2[300] = "Das Undo-Journal fehlt.";
+    if(jr_replay(e->path, 1, w2, sizeof(w2)) != JR_REPLAYED) {
       e->damaged = 1;
       say(e->why, sizeof(e->why), "Schreiben ins Abbild gescheitert (%s), und das Zurückspielen auch: %s", strerror(rc), w2);
     }

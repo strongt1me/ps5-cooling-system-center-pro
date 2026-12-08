@@ -43,6 +43,9 @@ int ps5tm_thread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *
 void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (void)level; (void)code; (void)fmt; }
 uint64_t ps5tm_mono_ms(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000; }
 void ps5tm_powerguard_hold(void) {}
+static int g_eject_quiet;                               /* a USB drive is being ejected (sa_start waits) */
+int ps5tm_usbeject_quiet(void) { return g_eject_quiet; }
+int ps5tm_usbeject_settling(const char *path) { (void)path; return 0; }
 int ps5tm_drive_enter(const char *path) { (void)path; return -1; }
 int ps5tm_path_drive_present(const char *path) { (void)path; return 1; }
 void ps5tm_drive_leave(int token) { (void)token; }

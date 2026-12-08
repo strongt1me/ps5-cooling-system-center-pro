@@ -36,6 +36,9 @@ int ps5tm_thread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *
 void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (void)level; (void)code; (void)fmt; }
 uint64_t ps5tm_mono_ms(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000; }
 void ps5tm_powerguard_hold(void) {}
+static int g_eject_quiet;                               /* a USB drive is being ejected (sa_start waits) */
+int ps5tm_usbeject_quiet(void) { return g_eject_quiet; }
+int ps5tm_usbeject_settling(const char *path) { (void)path; return 0; }
 int ps5tm_drive_enter(const char *path) { (void)path; return -1; }
 int ps5tm_path_drive_present(const char *path) { (void)path; return 1; }
 void ps5tm_drive_leave(int token) { (void)token; }
@@ -352,6 +355,15 @@ main(int argc, char **argv) {
   CHECK(g_hist_auto == 1);
   CHECK(count_dirs("_auto_PPSA04242") == 3);
   CHECK(ps5tm_saves_auto_set(-1, "/user", -1, err, sizeof(err)) == 200);
+
+  /* ---- a USB drive is being ejected (08.12.2026): only a backup to a USB drive waits, one to the internal SSD runs */
+  g_eject_quiet = 1;
+  sleep(1);
+  play("PPSA04242", change_game);
+  wait_job(state, sizeof(state), NULL, 0);
+  auto_last(res, sizeof(res));
+  CHECK(!strcmp(res, "done"));
+  g_eject_quiet = 0;
 
   /* ---- an app is never watched (its saves would be the app's, e.g. a video app's settings) */
   snprintf(p, sizeof(p), "%s/appmeta/PPSA01650/param.json", ROOT); wfile(p, "{\"applicationCategoryType\":65536}");
