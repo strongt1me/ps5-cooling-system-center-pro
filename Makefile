@@ -140,6 +140,7 @@ SRCS += src/dupimg.c
 SRCS += src/upd_http.c src/upd_dns.c
 SRCS += src/disc.c
 SRCS += src/paystore.c
+SRCS += src/selfupdate.c
 SRCS += src/dump_lib.c
 SRCS += src/dump_job.c
 SRCS += src/dump_unpkg.c src/dump_ps4.c src/dump_image.c

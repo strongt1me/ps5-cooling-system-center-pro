@@ -41,6 +41,8 @@ enum Row
     kFanCap,
     kWarnFollows,
     kBgPause,
+    kUpdateCheck,
+    kUpdateNow,
     kMicStatus,
     kReapply,
     kRetention,
@@ -255,6 +257,19 @@ class SettingsPage final : public Page
                 apply(data.config);
             }
         }
+        {
+            const SelfUpdate &u = data.selfupdate;
+            const std::string key = u.state + "|" + u.latest + "|" + u.current + "|" +
+                                    (u.newer ? "n" : "") + (u.checking ? "c" : "") + "|" +
+                                    u.check_error + "|" + std::to_string(u.checked_at) + "|" +
+                                    std::to_string(u.total > 0.0 ? (int)(u.done * 100.0 / u.total) : -1);
+            if (key != update_key_)
+            {
+                update_key_ = key;
+                update_ = u;
+                show_update();
+            }
+        }
         const std::string test_key = data.selftest.state + data.selftest.verdict +
                                      std::to_string(data.selftest.samples.size()) +
                                      std::to_string(data.selftest.elapsed_s);
@@ -301,6 +316,13 @@ class SettingsPage final : public Page
             changed(form_.changed_id());
         else if (event == ui::Event::activated && form_.changed_id() == kSelfTest)
             source().selftest(!testing(test_));
+        else if (event == ui::Event::activated && form_.changed_id() == kUpdateNow)
+        {
+            // a newer version: the update window (ps5cc.cpp) opens; else a search on GitHub
+            if (update_running(update_))
+                return;
+            source().selfupdate_action(update_.newer ? "ask" : "check");
+        }
         else if (event == ui::Event::activated && form_.changed_id() == kRuleSave &&
                  !game_id_.empty())
         {
@@ -619,7 +641,7 @@ class SettingsPage final : public Page
             c.overheat_shutdown ? 1 : 0, c.overheat_fast_c, c.overheat_fast_s, c.overheat_slow_c,
             c.overheat_slow_min, c.mic_status ? 1 : 0, c.fan_reapply_sec,
             c.telemetry_retention_days);
-        return text;
+        return std::string(text) + (c.update_check ? "|u1" : "|u0");
     }
 
     void build(const Config &c)
@@ -680,6 +702,13 @@ class SettingsPage final : public Page
         form_.add_toggle(kBgPause, "Spiel im Hintergrund pausieren", c.bg_pause).description =
             "Pausiert ein Spiel, sobald der Startbildschirm vorn ist: So starten die "
             "Kacheln der App ohne Fehlstart und Fehlermeldung.";
+        // the app's own update from its GitHub releases (selfupdate.c, 08.12.2026)
+        form_.add_header("AKTUALISIERUNG");
+        form_.add_toggle(kUpdateCheck, "Nach neuen Versionen suchen", c.update_check).description =
+            "Einmal am Tag auf GitHub nachsehen. Installiert wird nur nach „Jetzt aktualisieren“.";
+        form_.add_action(kUpdateNow, "Jetzt suchen").description =
+            "Ersetzt die App und nur die Kacheln, die auf der Konsole sind.";
+        show_update();
         form_.add_header("SPIELPROFILE");
         {
             const std::string game = game_name_.empty() ? game_id_ : game_name_;
@@ -792,6 +821,7 @@ class SettingsPage final : public Page
         form_.set_slider(kFanCap, static_cast<float>(c.fan_cap_pct));
         form_.set_toggle(kWarnFollows, c.warning_follows_target);
         form_.set_toggle(kBgPause, c.bg_pause);
+        form_.set_toggle(kUpdateCheck, c.update_check);
         form_.set_toggle(kMicStatus, c.mic_status);
         form_.set_toggle(kNight, c.night_enabled);
         form_.set_toggle(kOverheat, c.overheat_shutdown);
@@ -889,6 +919,9 @@ class SettingsPage final : public Page
         case kBgPause:
             pending_["bg_pause"] = form_.toggle_value(kBgPause) ? "1" : "0";
             break;
+        case kUpdateCheck:
+            pending_["update_check"] = form_.toggle_value(kUpdateCheck) ? "1" : "0";
+            break;
         case kMicStatus:
             pending_["ps_button_status"] = form_.toggle_value(kMicStatus) ? "1" : "0";
             break;
@@ -963,6 +996,41 @@ class SettingsPage final : public Page
         source().save_config(json);
     }
 
+    static bool update_running(const SelfUpdate &u)
+    {
+        return u.state == "downloading" || u.state == "checking_files" || u.state == "installing" ||
+               u.state == "waiting" || u.state == "restarting";
+    }
+
+    // The update row: what the last search found, and what activating it does.
+    void show_update()
+    {
+        ui::FormRow *row = form_.row(kUpdateNow);
+        if (row == nullptr)
+            return;
+        const SelfUpdate &u = update_;
+        if (update_running(u))
+        {
+            row->label = "Aktualisierung läuft";
+            row->text = u.state == "downloading" && u.total > 0.0
+                            ? std::to_string(static_cast<int>(u.done * 100.0 / u.total)) + " %"
+                            : "…";
+        }
+        else if (u.newer)
+        {
+            row->label = "Auf v" + u.latest + " aktualisieren";
+            row->text = "Installiert: v" + u.current;
+        }
+        else
+        {
+            row->label = "Jetzt suchen";
+            row->text = u.checking                ? "Sucht …"
+                        : !u.check_error.empty()  ? "Suche fehlgeschlagen"
+                        : u.checked_at > 0.0      ? "Aktuell (v" + u.current + ")"
+                                                  : "";
+        }
+    }
+
     void show_test(const SelfTest &t)
     {
         test_ = t;
@@ -993,6 +1061,8 @@ class SettingsPage final : public Page
         chart_.set_series({ui::ChartSeries{"Lüfter %", values, kBlue}}, false);
     }
 
+    SelfUpdate update_;
+    std::string update_key_;
     ui::Theme theme_;
     ui::Form form_;
     ui::DetailList info_;

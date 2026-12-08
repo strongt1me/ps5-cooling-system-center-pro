@@ -289,7 +289,17 @@ class MockSource final : public Source
         data_.config.lightbar_enabled = true;
         data_.config.bg_pause = true;
         data_.config.mic_status = true;
+        data_.config.update_check = true;
         data_.config.fan_reapply_sec = 15;
+        // the app's own update: up to date until "Jetzt suchen" finds a newer one (PC preview)
+        {
+            SelfUpdate &u = data_.selfupdate;
+            u.valid = true;
+            u.current = u.latest = "2.7.0";
+            u.checked_at = 1765190000.0;
+            u.fullscreen_tile = true;
+            u.url = "https://github.com/strongt1me/ps5-cooling-system-center-pro/releases";
+        }
         data_.config.telemetry_retention_days = 90;
         data_.config.lightbar_warn_c = 70;
         data_.config.lightbar_hot_c = 80;
@@ -376,6 +386,7 @@ class MockSource final : public Source
         clock_ += dt;
         second_ += dt;
         tick_packages(dt);
+        tick_selfupdate(dt);
         if (pending_target_ > 0 && clock_ >= target_at_)
         {
             data_.status.target_c = pending_target_;
@@ -2595,6 +2606,86 @@ class MockSource final : public Source
         notice(Notice::Kind::info, "Beenden", "In der Vorschau am PC gibt es nichts zu beenden.");
     }
 
+    // The update as the app runs it (selfupdate.c), quicker: a search finds v2.8.0, an install
+    // loads the three files, checks them and "restarts".
+    void selfupdate_action(const std::string &action) override
+    {
+        SelfUpdate &u = data_.selfupdate;
+        if (action == "ask")
+            ++u.ask_round;
+        else if (action == "check")
+        {
+            u.checking = true;
+            su_left_ = 1.0f;
+        }
+        else if (action == "later")
+            u.dismissed = true;
+        else if (action == "cancel")
+        {
+            u.state = "cancelled";
+            u.message = "Abgebrochen.";
+        }
+        else if (action == "install" && u.newer)
+        {
+            u.state = "downloading";
+            u.done = 0.0;
+            u.total = 0.0;
+            for (const SelfUpdateFile &f : u.files)
+                u.total += f.install ? f.size : 0.0;
+            u.file = u.files.empty() ? "" : u.files.front().name;
+            notice(Notice::Kind::success, "Aktualisierung", "Die Aktualisierung läuft.");
+        }
+        changed();
+    }
+
+    void tick_selfupdate(float dt)
+    {
+        SelfUpdate &u = data_.selfupdate;
+        if (u.checking && (su_left_ -= dt) <= 0.0f)
+        {
+            u.checking = false;
+            u.latest = "2.8.0";
+            u.newer = true;
+            u.dismissed = false;
+            u.checked_at += 60.0;
+            u.files = {{"PS5_Cooling_System_Center_v2.8.0.elf", "app", 24945600.0, true},
+                       {"FAKE86921.zip", "tile_fullscreen", 83812352.0, true},
+                       {"FAKE86922.zip", "tile_browser", 45704806.0, true}};
+            changed();
+        }
+        if (u.state == "downloading")
+        {
+            u.done = std::min(u.total, u.done + u.total * dt / 4.0);
+            if (u.done >= u.total)
+            {
+                u.state = "checking_files";
+                su_left_ = 1.0f;
+            }
+            changed();
+        }
+        else if ((u.state == "checking_files" || u.state == "installing" ||
+                  u.state == "restarting") &&
+                 (su_left_ -= dt) <= 0.0f)
+        {
+            if (u.state == "checking_files")
+                u.state = "installing";
+            else if (u.state == "installing")
+            {
+                u.state = "restarting";
+                u.message = "Die neue Version startet …";
+            }
+            else
+            {
+                u.state = "done";
+                u.current = u.latest;
+                u.newer = false;
+                u.message.clear();
+            }
+            su_left_ = 1.0f;
+            changed();
+        }
+    }
+
     void debug_cycle_link() override
     {
         switch (data_.link)
@@ -4363,6 +4454,7 @@ class MockSource final : public Source
     float scan_left_ = 0.0f;
     std::deque<Notice> notices_;
     float clock_ = 0.0f;
+    float su_left_ = 0.0f; // the self-update's next step (PC preview)
     float second_ = 0.0f;
     int pending_target_ = 0;
     float target_at_ = 0.0f;

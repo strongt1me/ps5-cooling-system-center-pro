@@ -1,0 +1,19 @@
+/* The app updates itself from its GitHub releases (selfupdate.c, 08.12.2026). */
+#ifndef PS5TM_SELFUPDATE_H
+#define PS5TM_SELFUPDATE_H
+
+#include <stddef.h>
+
+struct cJSON;
+
+void          ps5tm_selfupdate_start(void);                                     /* loads the last check, starts the daily check and the tile waiter */
+int           ps5tm_selfupdate_busy(void);                                      /* 1 while an update downloads, checks or installs */
+struct cJSON *ps5tm_selfupdate_json(void);                                      /* GET /api/v1/update */
+int           ps5tm_selfupdate_action(const struct cJSON *body, char *msg, size_t n);   /* POST /api/v1/update: the HTTP status */
+
+/* for the host test */
+int ps5tm_selfupdate_newer(const char *a, const char *b);
+int ps5tm_selfupdate_unzip(const char *zip, const char *tile, const char *stage, char *why, size_t wn);
+int ps5tm_selfupdate_apply(const char *tile);
+
+#endif

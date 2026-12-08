@@ -257,6 +257,8 @@ struct Config
     // the microphone key pressed twice shows CPU temperature and fan speed (micbutton.c); the key
     // keeps its old name ps_button_status
     bool mic_status = true;
+    // once a day the app looks on GitHub for a newer version (selfupdate.c; only a hint)
+    bool update_check = true;
     int lightbar_warn_c = 70; // 55..90: yellow from here
     int lightbar_hot_c = 80;  // 56..95: red from here, always above yellow
     // The fullscreen app's language: "" follows the console, else de, en, es, fr, it, ru.
@@ -264,6 +266,33 @@ struct Config
     // The version of ShadowMountPlus the person named: "" not asked yet, "auto", "old" (up
     // to 1.7beta11), "v2" (from 1.7beta12).
     std::string smp_version;
+};
+
+// GET /api/v1/update: the app's own update from its GitHub releases (selfupdate.c, 08.12.2026).
+// Only what is installed is replaced: the app and the tiles that exist on the console.
+struct SelfUpdateFile
+{
+    std::string name;
+    std::string kind; // "app", "tile_fullscreen", "tile_browser"
+    double size = 0.0;
+    bool install = false;
+};
+struct SelfUpdate
+{
+    bool valid = false;
+    bool enabled = true;
+    bool checking = false;
+    bool newer = false;
+    bool dismissed = false; // "Später" for this version, a day long
+    std::string current, latest, url, check_error;
+    double checked_at = 0.0; // unix seconds, 0 = never
+    std::vector<SelfUpdateFile> files;
+    bool fullscreen_tile = false; // FAKE86921 is installed (it is replaced once this app has ended)
+    std::string state = "idle";   // idle, downloading, checking_files, installing, waiting,
+                                  // restarting, done, failed, cancelled
+    std::string file, message;
+    double done = 0.0, total = 0.0;
+    std::uint64_t ask_round = 0; // grows when a page asks for the update window
 };
 
 // GET /api/v1/games: a cooling profile kept for one game (Phase 8).
@@ -1533,6 +1562,7 @@ struct Snapshot
     std::vector<Volume> volumes;
     bool volumes_loaded = false;
     UsbEject usb_eject;
+    SelfUpdate selfupdate;
     std::vector<BackdropSetting> backdrops; // GET /api/v1/backdrops, in the sidebar's order
     bool backdrops_loaded = false;
     std::uint64_t serial = 0; // grows whenever anything above changes
@@ -1713,6 +1743,9 @@ class Source
     virtual void delete_backdrop(const std::string &area) = 0;
     // Ends the app on the console (the preview only says so).
     virtual void quit_app() = 0;
+    // The app's own update: "check", "install", "later", "cancel" go to POST /api/v1/update;
+    // "ask" only opens the update window (selfupdate.ask_round).
+    virtual void selfupdate_action(const std::string &action) = 0;
     // Preview only: steps the link through starting / failed / online so
     // the tour can photograph those screens.
     virtual void debug_cycle_link()

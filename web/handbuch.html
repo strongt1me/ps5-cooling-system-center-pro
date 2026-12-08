@@ -126,6 +126,14 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>Update:</b> die Ordner aus der neuen Veröffentlichung kopieren (die Vollbild-App vorher schließen). Läuft beim Antippen noch eine ältere App, ersetzt die Kachel sie – außer während eines Auftrags (Packen, Kopieren, Installieren …): Dann meldet sie, dass eine neuere App bereitliegt; nach dem Auftrag noch einmal öffnen.</li>
 <li><b>Alte Seite, neue App:</b> Kommt eine neue ELF, während die Weboberfläche offen ist, steht oben „Neue Version … läuft“ mit <b>Seite neu laden</b>. Ist die Vollbild-Kachel älter als die laufende App, steht oben in Gelb „Kachel …“: die Kachel aus der Veröffentlichung neu kopieren.</li>
 </ul>
+<h3>Neue Version aus der App</h3>
+<p>Einmal am Tag fragt die App bei GitHub nach einer neuen Version (Schalter <b>Nach neuen Versionen suchen</b> unter der Betriebsart, ab Werk an; <b>Jetzt suchen</b> fragt sofort). Gibt es eine, steht oben ein Hinweis mit <b>Was ist neu?</b>, <b>Jetzt aktualisieren</b> und <b>Später</b> (ein Tag Ruhe). Die Vollbild-App fragt einmal mit einem Fenster; ihr Schalter steht unter Kühlung → Einstellungen → Aktualisierung.</p>
+<ul>
+<li>Installiert wird nur nach <b>Jetzt aktualisieren</b> und der Rückfrage, die die Dateien nennt: die App und nur die Kacheln, die schon auf der Konsole sind (nur Vollbild, nur Browser oder beide).</li>
+<li>Jede Datei wird mit der Prüfsumme von GitHub verglichen. Passt eine nicht oder ist zu wenig Platz frei, bleibt alles, wie es war.</li>
+<li>Während eines Auftrags (Kopieren, Packen, Sichern …) beginnt keine Aktualisierung, und die neue Version startet erst, wenn er fertig ist (etwa 10 Sekunden).</li>
+<li>Ist die Vollbild-App offen, wird ihre Kachel ersetzt, sobald sie geschlossen ist.</li>
+</ul>
 <div class='warn'>Immer nur <b>eine</b> Instanz laufen lassen – zwei regeln den Lüfter gegeneinander. Eine neu gesendete ELF beendet eine ältere selbst; gelingt das nicht, beende die alte auf der Seite „Payloads“ (Bereits geladene Payloads → „Beenden“) oder starte die Konsole neu.</div>
 <div class='tip'>Sendest du nur die ELF und hast keine der beiden Kacheln, legt die App etwa eine Minute nach dem Start einmal selbst eine Kachel unter „Medien“ an (nur wenn kein Spiel läuft). Sie öffnet nur die Weboberfläche und startet die App nicht; eine gelöschte kommt nicht zurück.</div>
 <!--starter--></section><section class='ch' id='oberflaeche'><div class='ch-head'><div class='ch-num'>4</div><h2>Die Oberfläche im Überblick</h2></div><p>Links die Seitenleiste mit <b>Kühlung, Spiele, Dateimanager, Payloads, System, Profil, Protokoll</b> und <b>Credits</b>, darunter <b>Handbuch</b>, <b>FAQ</b> und die Version der laufenden App. Oben die Kopfzeile mit <b>Power-Optionen</b>, Sprache, Design, „Vollbild“ und Verbindungsanzeige. Der <b>Expertenmodus</b> (Roh- und Diagnosewerte, erweiterte Einstellungen) wird auf der Seite <b>System</b> eingeschaltet und ist ab Werk aus.</p>

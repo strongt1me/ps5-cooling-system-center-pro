@@ -603,6 +603,11 @@ class SpySource final : public Source
             return;
         inner_.quit_app();
     }
+    void selfupdate_action(const std::string &action) override
+    {
+        calls.push_back("selfupdate " + action);
+        inner_.selfupdate_action(action);
+    }
 
   private:
     bool held(const char *name) const

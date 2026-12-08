@@ -821,6 +821,20 @@ void HttpSource::quit_app()
 {
     sys::quit();
 }
+void HttpSource::selfupdate_action(const std::string &action)
+{
+    if (action == "ask")
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ++data_.selfupdate.ask_round;
+        ++data_.serial;
+        return;
+    }
+    // the search runs on the app's own thread ("wait": false): this source's one connection is not
+    // held while GitHub answers
+    push({Request::Kind::selfupd_post, 0, action,
+          "{\"action\":\"" + action + "\"" + (action == "check" ? ",\"wait\":false}" : "}")});
+}
 std::uint64_t HttpSource::request_plan(Tool tool, const std::string &id)
 {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -1314,6 +1328,7 @@ void HttpSource::run()
                  last_store = 0, last_log = 0, last_klog = 0;
     std::int64_t last_backdrops = 0, last_packages = 0, last_pkg_install = 0, last_pkg_queue = 0;
     std::int64_t last_scan_try = 0;
+    std::int64_t last_selfupdate = 0;
     bool packages_open = false;
     std::int64_t last_ps4mount = 0;
     std::int64_t last_kraken = 0;
@@ -1494,6 +1509,22 @@ void HttpSource::run()
         {
             last_history = now;
             poll_history();
+        }
+        // The app's own update (selfupdate.c): once a minute, every 1.5 s while one runs or a
+        // search is under way.
+        {
+            const bool updating = [&]
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                const std::string &s = data_.selfupdate.state;
+                return data_.selfupdate.checking || s == "downloading" || s == "checking_files" ||
+                       s == "installing" || s == "waiting" || s == "restarting";
+            }();
+            if (now - last_selfupdate >= (updating ? 1500000 : 60000000))
+            {
+                last_selfupdate = now;
+                poll_selfupdate();
+            }
         }
         // Each page's data only while it is open (the config also once at the start: the settings
         // page opens filled).
@@ -2619,6 +2650,22 @@ void HttpSource::handle(const Request &request)
             poll_long_history(); // the reset curve as well
         break;
     }
+    case Request::Kind::selfupd_post:
+    {
+        if (exchange("POST", "/api/v1/update", request.text, &status, &body, 20) == Net::ok &&
+            status < 300)
+        {
+            const std::string msg = message_of(body, "");
+            // the search's result shows in the settings row; "Später" says nothing
+            if (!msg.empty() && request.id != "later" && request.id != "check")
+                notice(Notice::Kind::success, "Aktualisierung", msg);
+        }
+        else
+            notice(Notice::Kind::error, "Aktualisierung",
+                   message_of(body, "Die App hat nicht geantwortet."));
+        poll_selfupdate();
+        break;
+    }
     case Request::Kind::risky:
     {
         std::string risky;
@@ -3185,6 +3232,7 @@ void HttpSource::poll_config()
     c.lightbar_enabled = num(root, "lightbar_enabled", 0) != 0.0;
     c.bg_pause = num(root, "bg_pause", 1) != 0.0;
     c.mic_status = num(root, "ps_button_status", 1) != 0.0;
+    c.update_check = num(root, "update_check", 1) != 0.0;
     c.lightbar_warn_c = static_cast<int>(num(root, "lightbar_warn_c", 70));
     c.lightbar_hot_c = static_cast<int>(num(root, "lightbar_hot_c", 80));
     c.tv_language = str(root, "tv_language");
@@ -6103,6 +6151,54 @@ void HttpSource::read_delete_job(const cJSON *root, Job &job)
         notice(Notice::Kind::leaving, "„" + job.name + "“ wird gelöscht",
                "Die Vollbild-App schließt sich dafür. Das Ergebnis kommt als Meldung.");
     }
+}
+
+void HttpSource::poll_selfupdate()
+{
+    int status = 0;
+    std::string body;
+    if (exchange("GET", "/api/v1/update", {}, &status, &body) != Net::ok || status != 200)
+        return;
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (root == nullptr)
+        return;
+    SelfUpdate u;
+    u.valid = true;
+    u.enabled = flag(root, "enabled");
+    u.checking = flag(root, "checking");
+    u.newer = flag(root, "newer");
+    u.dismissed = flag(root, "dismissed");
+    u.current = str(root, "current");
+    u.latest = str(root, "latest");
+    u.url = str(root, "url");
+    u.check_error = str(root, "check_error");
+    u.checked_at = num(root, "checked_at", 0);
+    const cJSON *files = cJSON_GetObjectItemCaseSensitive(root, "files");
+    const cJSON *f = nullptr;
+    cJSON_ArrayForEach(f, files)
+    {
+        SelfUpdateFile file;
+        file.name = str(f, "name");
+        file.kind = str(f, "kind");
+        file.size = num(f, "size", 0);
+        file.install = flag(f, "install");
+        u.files.push_back(file);
+    }
+    const cJSON *tiles = cJSON_GetObjectItemCaseSensitive(root, "tiles");
+    u.fullscreen_tile = flag(cJSON_GetObjectItemCaseSensitive(tiles, "FAKE86921"), "installed");
+    const cJSON *job = cJSON_GetObjectItemCaseSensitive(root, "job");
+    u.state = str(job, "state");
+    if (u.state.empty())
+        u.state = "idle";
+    u.file = str(job, "file");
+    u.message = str(job, "message");
+    u.done = num(job, "done", 0);
+    u.total = num(job, "total", 0);
+    cJSON_Delete(root);
+    std::lock_guard<std::mutex> lock(mutex_);
+    u.ask_round = data_.selfupdate.ask_round;
+    data_.selfupdate = u;
+    ++data_.serial;
 }
 
 void HttpSource::poll_history()

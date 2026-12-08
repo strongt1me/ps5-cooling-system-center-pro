@@ -373,6 +373,10 @@ typedef struct {
      "serial"); the app has no login, so every device on the home network could read it then. */
   unsigned        serial_full;
 
+  /* Look for a newer release of the app on GitHub once a day and only say so (selfupdate.c, 08.12.2026); nothing is installed without
+     the person's click. 1 = on (default, decision of the user), 0 = off. */
+  unsigned        update_check;
+
   /* "Covers & Metadaten speichern" on the games page: the list keeps covers and the
      results of its slow checks in /data/PS5-Cooling-Center/covers_and_more and uses
      them at the next scan — see libcache.c. Off until someone switches it on. */

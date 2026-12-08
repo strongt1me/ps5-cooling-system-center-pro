@@ -21,6 +21,7 @@ aus Skripten. Für Anfragen mit `Origin` gelten die Regeln aus
 | GET/PUT | `/api/v1/config` | Konfiguration lesen / schreiben |
 | GET | `/api/v1/config/export` | komplette Konfiguration als JSON herunterladen (inkl. Spielprofile) |
 | POST | `/api/v1/config/import` | komplette Konfiguration aus JSON übernehmen (inkl. Spielprofile) |
+| GET/POST | `/api/v1/update` | Selbst-Aktualisierung aus den GitHub-Releases (seit 08.12.2026, `src/selfupdate.c`); Felder und Aktionen unter „Hinweise zu einzelnen Endpunkten“ |
 | POST | `/api/v1/fan/threshold` | Direktwert setzen (`{"threshold_c":55}`): in `automatic` als Zieltemperatur, in `observe` als feste Schwelle. `409 mode_changed`, wenn die Betriebsart gerade auf Automatik umgestellt wurde (die Schwelle wird dann nicht übernommen) |
 | POST | `/api/v1/tile/ensure` | Frühere Homescreen-Kachel (PSCC69690) anlegen; von der Oberfläche nicht mehr angeboten |
 | POST | `/api/v1/tile/upload` | Kachel-Paket als Rohdaten hochladen (bis 64 MB, abgelegt als `/data/PS5-Cooling-Center/tile.pkg`) |
@@ -243,6 +244,7 @@ Neue Konfigurationsfelder:
    Warnlage.
 - `telemetry_retention_days` (7-365): Aufbewahrung für
    `history.csv` und `thermal-health.csv` beim Laden.
+- `update_check` (0/1, ab Werk 1; Teil von Export und Import; seit 08.12.2026): einmal am Tag bei GitHub nach einer neuen Version fragen (nur Hinweis, siehe `/api/v1/update`).
 - `bg_pause` (0/1, ab Werk 1; Teil von Export und Import; seit 17.11.2026): Ein Spiel im Hintergrund wird pausiert, sobald der Startbildschirm vorn ist, damit eine Kachel der App ohne Fehlstart startet (`src/bgpause.c`).
 - `serial_full` (0/1, ab Werk 0; Teil von Export und Import; seit 21.11.2026): 0 = `GET /api/v1/system` liefert die Seriennummer nur gekürzt (`serial_masked`), 1 = zusätzlich ganz (`serial`). Die App hat keine Anmeldung: bei 1 kann jedes Gerät im Heimnetz die ganze Nummer lesen.
 - `lightbar_enabled` (0/1): Prospero-Lights-Status aktiv.
@@ -309,6 +311,28 @@ wenn dort kein anderes Programm lauscht (`409 port_in_use`); `bind_address` nur
 als IPv4-Adresse. Eine geänderte `bind_address` übernimmt die Weboberfläche sofort (bis zu 3 s Wartezeit): die Antwort von `PUT /api/v1/config` und `POST /api/v1/config/import` trägt dann `bind_applied: true`. Gehört die Adresse der Konsole nicht, lauscht die Weboberfläche stattdessen auf allen Adressen (Protokoll `http_bind_address_unavailable`; an der Slim am 03.12.2026 erprobt, `bind_applied: true`). Lässt sich der Anschluss aus einem anderen Grund nicht binden, bleibt die Einstellung gespeichert, die Weboberfläche lauscht weiter auf der alten Adresse und die Antwort enthält `bind_applied: false`, `restart_required: true`, `code: "bind_restart_required"` und `message`. Der Import übernimmt nur eine gültige IPv4-Adresse als `bind_address`. `411 length_required`: eine Anfrage mit `Transfer-Encoding` (chunked) wird abgelehnt, jede Anfrage braucht `Content-Length`.
 
 ## Hinweise zu einzelnen Endpunkten
+
+### `/api/v1/update` (Selbst-Aktualisierung, seit 08.12.2026)
+
+`GET` meldet `enabled` (Schalter `update_check`), `current` (laufende Version), `checking`, `checked_at` (Unix-Sekunden der
+letzten Suche, 0 = nie), `check_error` (`""` oder ein Satz), `latest` (Version der neuesten Release ohne „v“), `newer`, `url`
+(Seite der Release), `published`, `dismissed` („Später“ für diese Version, 24 h), `files` (je `name`, `kind` = `app` |
+`tile_fullscreen` | `tile_browser`, `size`, `install`: wird geladen, weil die App bzw. die Kachel installiert ist), `tiles`
+(`FAKE86921`/`FAKE86922` je `installed`, `pending`: liegt fertig bereit und wartet auf das Ende der Kachel), `busy` (`""` oder der
+Auftrag, der gerade läuft) und `job` mit `state` (`idle`, `downloading`, `checking_files`, `installing`, `waiting`,
+`restarting`, `done`, `failed`, `cancelled`), `done`/`total` (Bytes), `file` und `message`.
+
+`POST {"action": …}`:
+- `check`: sucht sofort (wartet auf GitHub; `502` mit `message`, wenn die Suche scheitert). Mit `"wait": false` läuft die Suche
+  auf einem eigenen Faden und die Antwort kommt sofort (die Vollbild-App), `checking` ist bis zum Ende wahr. `409`, wenn schon
+  eine Suche läuft.
+- `install`: startet Laden, Prüfen und Ersetzen (`409`, wenn ein Auftrag der App läuft, keine neuere Version bekannt ist oder
+  schon eine Aktualisierung läuft). Beginnt während des Ladens ein Auftrag, wartet sie bis zu 30 Minuten (`waiting`).
+- `later`: blendet den Hinweis für diese Version 24 Stunden aus.
+- `cancel`: bricht ab, solange geladen oder auf einen Auftrag gewartet wird (`409` danach).
+
+Nur Releases von `strongt1me/ps5-cooling-system-center-pro`; übernommen werden nur Anhänge mit `sha256`-Digest und den Namen
+`PS5_Cooling_System_Center_v<Version>.elf`, `FAKE86921.zip`, `FAKE86922.zip`. Arbeitsordner `/data/PS5-Cooling-Center/update`.
 
 Hinweis zu den neuen Endpunkten:
 

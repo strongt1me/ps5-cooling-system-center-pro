@@ -1,0 +1,104 @@
+/* Host test of src/selfupdate.c: version order, the tile zip (only stored files of its own tile, CRC, no foreign path) and the replacement of a
+   staged tile. Network, loader, jobs and processes are stubs. */
+#include <errno.h>
+#include <pthread.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "ps5tm.h"
+#include "selfupdate.h"
+#include "upd_http.h"
+
+/* ---- stubs */
+#undef pthread_create
+int ps5tm_thread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *x) { return pthread_create(t, a, f, x); }
+ps5tm_config_t g_config;
+void ps5tm_config_lock(void) {}
+void ps5tm_config_unlock(void) {}
+void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (void)level; (void)code; (void)fmt; }
+uint64_t ps5tm_now_ms(void) { return 1765000000000ull; }
+int ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)self; (void)flags; if(why && n) why[0] = 0; return 0; }
+int ps5tm_procmgr_title_running(const char *t) { (void)t; return 0; }
+int ps5tm_loader_inject_mem(const unsigned char *d, unsigned long n, const char **why) { (void)d; (void)n; (void)why; return -1; }
+int upd_http(const upd_req_t *r, upd_res_t *res) { (void)r; memset(res, 0, sizeof *res); return -1; }
+int upd_http_fetch(const upd_req_t *r, size_t m, char **o, size_t *l, upd_res_t *res) { (void)r; (void)m; *o = NULL; *l = 0; memset(res, 0, sizeof *res); return -1; }
+uint32_t libdeflate_crc32(uint32_t crc, const void *buf, size_t len) {
+  const unsigned char *p = buf;
+  crc = ~crc;
+  while(len--) { crc ^= *p++; for(int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1))); }
+  return ~crc;
+}
+
+static int fails;
+#define CHECK(c, ...) do { if(!(c)) { fails++; printf("FEHLER %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while(0)
+
+static int exists(const char *p) { struct stat st; return stat(p, &st) == 0; }
+static void slurp(const char *p, char *out, size_t n) {
+  out[0] = 0;
+  FILE *f = fopen(p, "r");
+  if(!f) return;
+  size_t r = fread(out, 1, n - 1, f);
+  out[r] = 0;
+  fclose(f);
+}
+
+int
+main(int argc, char **argv) {
+  if(argc < 2) return 2;
+  const char *z = argv[1];                         /* folder with the zips made by run.sh */
+  char p[512], why[300], buf[256];
+
+  CHECK(ps5tm_selfupdate_newer("2.10.0", "2.9.9"), "2.10.0 > 2.9.9");
+  CHECK(ps5tm_selfupdate_newer("v2.8.0", "2.7.0"), "v2.8.0 > 2.7.0");
+  CHECK(!ps5tm_selfupdate_newer("2.7.0", "2.7.0"), "2.7.0 = 2.7.0");
+  CHECK(!ps5tm_selfupdate_newer("2.7", "2.7.0"), "2.7 = 2.7.0");
+  CHECK(!ps5tm_selfupdate_newer("2.6.9", "2.7.0"), "2.6.9 < 2.7.0");
+  CHECK(ps5tm_selfupdate_newer("3.0.0", "2.99.99"), "3.0.0 > 2.99.99");
+
+  /* a good zip */
+  snprintf(p, sizeof p, "%s/good.zip", z);
+  CHECK(ps5tm_selfupdate_unzip(p, "FAKE86921", SU_STAGE_TEST, why, sizeof why) == 0, "good.zip: %s", why);
+  snprintf(p, sizeof p, "%s/FAKE86921/eboot.bin", SU_STAGE_TEST);
+  slurp(p, buf, sizeof buf);
+  CHECK(!strcmp(buf, "NEW-EBOOT PS5CC-VERSION:9.9.9:"), "eboot.bin: '%s'", buf);
+  snprintf(p, sizeof p, "%s/FAKE86921/sce_sys/param.json", SU_STAGE_TEST);
+  CHECK(exists(p), "sce_sys/param.json fehlt");
+
+  /* refused: a foreign path, another tile, a packed file, a broken byte, no eboot.bin */
+  static const char *const bad[] = { "evil.zip", "other.zip", "deflated.zip", "crc.zip", "noeboot.zip", "abs.zip" };
+  for(size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+    snprintf(p, sizeof p, "%s/%s", z, bad[i]);
+    why[0] = 0;
+    CHECK(ps5tm_selfupdate_unzip(p, "FAKE86922", SU_STAGE_TEST, why, sizeof why) != 0, "%s wurde angenommen", bad[i]);
+    snprintf(p, sizeof p, "%s/FAKE86922", SU_STAGE_TEST);
+    CHECK(!exists(p), "%s: Reste in der Bühne", bad[i]);
+    snprintf(p, sizeof p, "%s/../evil.txt", SU_STAGE_TEST);
+    CHECK(!exists(p), "%s: Datei außerhalb geschrieben", bad[i]);
+    printf("  abgelehnt %-13s %s\n", bad[i], why);
+  }
+
+  /* the replacement: new files over the old, files the zip does not have stay */
+  snprintf(p, sizeof p, "%s/FAKE86921.ready", SU_STAGE_TEST);
+  FILE *f = fopen(p, "w"); fputs("9.9.9", f); fclose(f);
+  CHECK(ps5tm_selfupdate_apply("FAKE86921") == 1, "apply");
+  snprintf(p, sizeof p, "%s/FAKE86921/eboot.bin", SU_HOMEBREW_TEST);
+  slurp(p, buf, sizeof buf);
+  CHECK(!strcmp(buf, "NEW-EBOOT PS5CC-VERSION:9.9.9:"), "eboot.bin nach dem Ersetzen: '%s'", buf);
+  snprintf(p, sizeof p, "%s/FAKE86921/keep.txt", SU_HOMEBREW_TEST);
+  CHECK(exists(p), "eine Datei, die die Release nicht hat, ist weg");
+  snprintf(p, sizeof p, "%s/FAKE86921/sce_sys/param.json", SU_HOMEBREW_TEST);
+  CHECK(exists(p), "param.json fehlt nach dem Ersetzen");
+  snprintf(p, sizeof p, "%s/FAKE86921.ready", SU_STAGE_TEST);
+  CHECK(!exists(p), ".ready blieb");
+  snprintf(p, sizeof p, "%s/FAKE86921", SU_STAGE_TEST);
+  CHECK(!exists(p), "die Bühne blieb");
+  CHECK(ps5tm_selfupdate_apply("FAKE86921") == 1, "apply ohne .ready");
+
+  printf("%s (%d Fehler)\n", fails ? "FEHLER" : "ok", fails);
+  return fails ? 1 : 0;
+}

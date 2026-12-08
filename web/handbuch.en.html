@@ -126,6 +126,14 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>Update:</b> copy the folders from the new release (close the full-screen app first). If an older app is still running when you tap the tile, the tile replaces it – except during a job (packing, copying, installing …): then it reports that a newer app is ready; open it again after the job.</li>
 <li><b>Old page, new app:</b> If a new ELF arrives while the web interface is open, “New version … running” appears at the top with <b>Reload page</b>. If the full-screen tile is older than the running app, “Tile …” appears at the top in yellow: copy the tile from the release again.</li>
 </ul>
+<h3>New version from within the app</h3>
+<p>Once a day the app asks GitHub for a new version (switch <b>Check for new versions</b> under the operating mode, on from the factory; <b>Search now</b> asks at once). If there is one, a note at the top offers <b>What's new?</b>, <b>Update now</b> and <b>Later</b> (quiet for a day). The fullscreen app asks once with a window; its switch is under Cooling → Settings → Update.</p>
+<ul>
+<li>Nothing is installed until <b>Update now</b> and the question that names the files: the app and only the tiles that are already on the console (fullscreen only, browser only or both).</li>
+<li>Every file is checked against the checksum from GitHub. If one does not match or there is too little free space, everything stays as it was.</li>
+<li>While a job is running (copying, packing, backing up …) no update begins, and the new version only starts once it has finished (about 10 seconds).</li>
+<li>If the fullscreen app is open, its tile is replaced as soon as it is closed.</li>
+</ul>
 <div class='warn'>Only ever run <b>one</b> instance – two control the fan against each other. A newly sent ELF ends an older one itself; if that fails, end the old one on the “Payloads” page (Already loaded payloads → “Quit”) or restart the console.</div>
 <div class='tip'>If you send only the ELF and have neither of the two tiles, the app creates a tile under “Media” once by itself, about a minute after it starts (only if no game is running). It only opens the web interface and does not start the app; a deleted one does not come back.</div>
 <!--starter--></section><section class='ch' id='oberflaeche'><div class='ch-head'><div class='ch-num'>4</div><h2>The interface at a glance</h2></div><p>On the left is the sidebar with <b>Cooling, Games, File manager, Payloads, System, Profile, Log</b> and <b>Credits</b>, below them <b>Manual</b>, <b>FAQ</b> and the version of the running app. At the top is the header with <b>Power options</b>, language, design, “Fullscreen” and the connection indicator. <b>Expert mode</b> (raw and diagnostic values, advanced settings) is switched on on the <b>System</b> page and is off by default.</p>

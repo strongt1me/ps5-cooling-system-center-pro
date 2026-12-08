@@ -94,6 +94,7 @@ class HttpSource final : public Source
     void files_write(const std::string &path, const std::string &text) override;
     void files_search(const std::string &path, const std::string &term) override;
     void quit_app() override;
+    void selfupdate_action(const std::string &action) override;
     std::uint64_t request_plan(Tool tool, const std::string &id) override;
     void start_tool(Tool tool, const std::string &id, const std::string &body) override;
 
@@ -147,6 +148,7 @@ class HttpSource final : public Source
             lib_tools,
             lib_tools_post,
             sys_post,
+            selfupd_post,
             risky,
             klog_record,
             profile_name,
@@ -198,6 +200,7 @@ class HttpSource final : public Source
     void read_storage_job(const cJSON *root, Job &job);
     void read_delete_job(const cJSON *root, Job &job);
     void poll_history();
+    void poll_selfupdate();
     void poll_config();
     void poll_selftest();
     void poll_rules();

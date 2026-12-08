@@ -131,6 +131,14 @@ Testad på en PS5 Pro (CFI-7021) med firmware 12.00; användare rapporterar att 
 <li><b>Uppdatering:</b> kopiera mapparna från den nya releasen (stäng helskärmsappen först). Körs fortfarande en äldre app när du trycker på brickan ersätter brickan den – utom under ett jobb (packning, kopiering, installation …): då meddelar den att en nyare app finns redo; öppna den igen när jobbet är klart.</li>
 <li><b>Gammal sida, ny app:</b> Kommer en ny ELF medan webbgränssnittet är öppet visas överst ”Ny version … körs” med <b>Ladda om sidan</b>. Är helskärmsbrickan äldre än den app som körs visas överst ”Bricka …” i gult: kopiera brickan från releasen igen.</li>
 </ul>
+<h3>Ny version direkt från appen</h3>
+<p>En gång om dagen frågar appen GitHub efter en ny version (reglaget <b>Sök efter nya versioner</b> under driftläget, på från fabrik; <b>Sök nu</b> frågar direkt). Finns det en, visas en notis högst upp med <b>Vad är nytt?</b>, <b>Uppdatera nu</b> och <b>Senare</b> (lugnt i en dag). Helskärmsappen frågar en gång i ett fönster; dess reglage finns under Kylning → Inställningar → Uppdatering.</p>
+<ul>
+<li>Inget installeras förrän <b>Uppdatera nu</b> och frågan som nämner filerna: appen och bara de brickor som redan finns på konsolen (bara helskärm, bara webbläsare eller båda).</li>
+<li>Varje fil jämförs med kontrollsumman från GitHub. Stämmer någon inte eller räcker utrymmet inte, förblir allt som det var.</li>
+<li>Under ett uppdrag (kopiering, packning, säkerhetskopiering …) börjar ingen uppdatering, och den nya versionen startar först när det är klart (cirka 10 sekunder).</li>
+<li>Är helskärmsappen öppen ersätts dess bricka så fort den stängs.</li>
+</ul>
 <div class='warn'>
 Kör alltid bara <b>en</b> instans – två styr fläkten mot varandra. En nyligen skickad ELF avslutar en äldre själv; lyckas det inte avslutar du den gamla på sidan ”Payloads” (Redan laddade payloads → ”Avsluta”) eller startar om konsolen.</div>
 <div class='tip'>

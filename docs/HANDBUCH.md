@@ -1517,6 +1517,18 @@ Kacheln löschen – ShadowMountPlus hielt eine offene PPSA-Kachel für ein lauf
   gleicher Versionsnummer, aber anderem Bau „Neue Fassung der App läuft“) mit **Seite neu laden** (selbst lädt sie nicht neu,
   eine Eingabe ginge verloren). Ist die ELF in der Vollbild-Kachel älter als die
   laufende App, zeigt die Vollbild-App das gelb neben der Version und bittet einmal, die Kachel neu zu kopieren.
+- **Neue Version aus der App (seit 08.12.2026, `src/selfupdate.c`):** Einmal am Tag (zuerst 90 s nach dem Start) fragt die App
+  `api.github.com` nach der neuesten Release (Schalter **Nach neuen Versionen suchen** unter der Betriebsart, ab Werk an,
+  Feld `update_check`; **Jetzt suchen** fragt sofort). Ist sie neuer, steht oben ein Hinweis mit **Was ist neu?**, **Jetzt
+  aktualisieren** und **Später** (ein Tag Ruhe für diese Version); die Vollbild-App zeigt einmal ein Fenster, ihr Schalter steht
+  unter Kühlung → Einstellungen → Aktualisierung. Installiert wird nur nach **Jetzt aktualisieren** und der Rückfrage mit der
+  Dateiliste: die App-ELF und nur die Kacheln, deren `eboot.bin` schon in `/data/homebrew/FAKE8692x` liegt. Jede Datei wird beim
+  Laden gegen die SHA-256-Prüfsumme der Release geprüft, die ELF und jede `eboot.bin` müssen die Marke der neuen Version tragen;
+  zu wenig Platz, eine falsche Prüfsumme oder ein kaputtes ZIP brechen ab, ohne etwas zu ersetzen. Die Kacheln werden Datei für
+  Datei ersetzt (andere Dateien im Ordner bleiben); die Vollbild-Kachel, solange sie läuft, erst nach ihrem Ende (auch durch die
+  neue App, falls die alte vorher endet). Läuft beim Klick ein Auftrag, lehnt die App ab („… Die Aktualisierung geht, sobald er
+  fertig ist.“); beginnt einer während des Ladens, wartet sie bis zu 30 Minuten. Dann schickt sie die neue ELF an den Lader
+  (`127.0.0.1:9021`), die die alte beendet. Der Lader selbst wird nie ersetzt.
 - **Nur die ELF, keine Kachel:** Liegt keiner der beiden Ordner in `/data/homebrew` und gibt es keine Kachel, legt die App etwa
   eine Minute nach dem Start einmal selbst eine einfache Medien-Kachel `PSCC69690` an, die nur die Weboberfläche öffnet
   (Notiz `tile-auto` im Datenordner; die App muss trotzdem nach jedem Neustart der Konsole gesendet werden). Wird diese

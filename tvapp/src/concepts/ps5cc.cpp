@@ -612,6 +612,17 @@ class Ps5cc final : public app::Concept
         link_dialog_.style.dismissable = false;
         link_dialog_.style.frosted = false;
         link_dialog_.style.scrim = 0.85f;
+        // the app's own update (selfupdate.c): the question once per new version, the progress
+        // as a band at the top while it runs
+        upd_dialog_.style.theme = ps5cc::solid_theme(theme_);
+        upd_dialog_.style.frosted = false;
+        upd_dialog_.style.width = 920.0f; // the files and three notes: up to nine lines
+        upd_dialog_.style.body_lines = 10;
+        upd_banner_.style.theme = ps5cc::solid_theme(theme_);
+        upd_banner_.style.dismissable = false;
+        upd_banner_.style.kind = ui::StatusKind::info;
+        upd_banner_.style.body_lines = 1;
+        upd_banner_.set_bounds({kMargin, 70.0f, 1824.0f - kMargin, 0.0f});
         // The over-temperature protection's countdown: stays on top of every page while it counts
         // (it is not answered: the console either cools down or is switched off).
         oh_banner_.style.theme = ps5cc::solid_theme(theme_);
@@ -760,6 +771,7 @@ class Ps5cc final : public app::Concept
         if (input.is_pressed(Action::r3))
             src.debug_cycle_link();
         update_link(input, feedback);
+        update_selfupdate(feedback);
 
         if (data_.link == Link::online)
             route(input, feedback);
@@ -806,8 +818,10 @@ class Ps5cc final : public app::Concept
         menu_.update(dt);
         language_menu_.update(dt);
         link_dialog_.update(dt);
+        upd_dialog_.update(dt);
         update_overheat(feedback);
         oh_banner_.update(dt);
+        upd_banner_.update(dt);
         // A notification waits while a window or menu is open: it lies under it (drawn before
         // the overlays) and its time does not run, so it is read once the window has closed
         // (audit 08.12.2026: toasts covered menu rows, the QR code and the window's hints).
@@ -826,7 +840,8 @@ class Ps5cc final : public app::Concept
     bool overlay_open() const
     {
         const ps5cc::Page *page = current_page();
-        return sheet_.is_open() || link_dialog_.is_open() || tools_.modal() || extras_.modal() ||
+        return sheet_.is_open() || link_dialog_.is_open() || upd_dialog_.is_open() ||
+               tools_.modal() || extras_.modal() ||
                history_ask_.is_open() || menu_.is_open() || language_menu_.is_open() ||
                (page != nullptr && page->modal());
     }
@@ -836,7 +851,8 @@ class Ps5cc final : public app::Concept
         frame.backdrop = theme_.backdrop;
         frame.backdrop.time = clock_;
         const ps5cc::Page *page = current_page();
-        frame.glass = sheet_.visible() || link_dialog_.visible() || tools_.visible() ||
+        frame.glass = sheet_.visible() || link_dialog_.visible() || upd_dialog_.visible() ||
+                      tools_.visible() ||
                       extras_.visible() || history_ask_.is_open() ||
                       (page != nullptr && page->modal());
 
@@ -875,10 +891,13 @@ class Ps5cc final : public app::Concept
         history_ask_.draw(top);
         if (oh_banner_.visible())
             oh_banner_.draw(top);
+        else if (upd_banner_.visible())
+            upd_banner_.draw(top);
         menu_.draw(top);
         language_menu_.draw(top);
         if (loader_.visible())
             loader_.draw(top);
+        upd_dialog_.draw(top);
         link_dialog_.draw(top);
     }
 
@@ -910,6 +929,16 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.6f, 0, Direction::none, "einstellungen-mikrofon"},
             {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            // the app's own update (08.12.2026): "Jetzt suchen" finds v2.8.0, the question opens
+            // on its own, "Aktualisieren" shows the band; then it has ended
+            {0.6f, 0, Direction::none, "einstellungen-aktualisierung"},
+            {0.3f, action_bit(Action::confirm)},
+            {1.8f, 0, Direction::none, "aktualisierung-frage"},
+            {0.3f, action_bit(Action::confirm)},
+            {1.5f, 0, Direction::none, "aktualisierung-laeuft"},
+            {8.0f},
             {0.2f, 0, Direction::down},
             {0.6f, 0, Direction::none, "einstellungen-spielprofile"},
             // the suggestions from the measured sessions (28.11.2026), then a kept profile's effect
@@ -2619,9 +2648,105 @@ class Ps5cc final : public app::Concept
         }
     }
 
+    // ------------------------------------------------------------ self-update
+
+    static bool selfupdate_running(const ps5cc::SelfUpdate &u)
+    {
+        return u.state == "downloading" || u.state == "checking_files" || u.state == "installing" ||
+               u.state == "waiting" || u.state == "restarting";
+    }
+
+    static std::string megabytes(double bytes)
+    {
+        return ps5cc::format_decimal(static_cast<float>(bytes / 1048576.0), 1) + " MB";
+    }
+
+    void open_selfupdate(app::Feedback &feedback)
+    {
+        const ps5cc::SelfUpdate &u = data_.selfupdate;
+        ui::DialogContent content;
+        content.icon = ui::StatusKind::info;
+        content.title = "Neue Version v" + u.latest;
+        // short lines: the translation looks each drawn line up
+        std::string body = "Installiert ist v" + u.current + ".\n";
+        for (const ps5cc::SelfUpdateFile &f : u.files)
+        {
+            if (!f.install)
+                continue;
+            const char *what = f.kind == "app"               ? "App"
+                               : f.kind == "tile_fullscreen" ? "Vollbild-Kachel"
+                                                             : "Browser-Kachel";
+            body += std::string(what) + " · " + megabytes(f.size) + "\n";
+        }
+        body += "Jede Datei wird mit der Prüfsumme von GitHub verglichen.\n";
+        if (u.fullscreen_tile)
+            body += "Die Vollbild-Kachel wird ersetzt, sobald diese App geschlossen ist.\n";
+        body += "Danach startet die App neu (etwa 10 Sekunden).";
+        content.body = body;
+        content.buttons = {{"Jetzt aktualisieren", ui::ButtonKind::primary}, {"Später"}};
+        upd_dialog_.open(content, feedback);
+        upd_asked_ = u.latest;
+    }
+
+    void update_selfupdate(app::Feedback &feedback)
+    {
+        const ps5cc::SelfUpdate &u = data_.selfupdate;
+        if (u.ask_round != upd_round_)
+        {
+            upd_round_ = u.ask_round;
+            if (u.valid && u.newer && !selfupdate_running(u) && !upd_dialog_.is_open())
+                open_selfupdate(feedback);
+        }
+        // once per new version, on its own: only when nothing else is open and the app is idle
+        else if (u.valid && u.enabled && u.newer && !u.dismissed && upd_asked_ != u.latest &&
+                 (u.state == "idle" || u.state == "done") && data_.link == Link::online &&
+                 data_.status.valid && !overlay_open())
+            open_selfupdate(feedback);
+        // the band: what the update does now
+        const bool running = selfupdate_running(u);
+        if (running)
+        {
+            upd_banner_.title = "Aktualisierung auf v" + u.latest;
+            if (u.state == "downloading")
+                upd_banner_.body =
+                    u.total > 0.0 ? "Lädt " + u.file + " … " +
+                                        std::to_string(static_cast<int>(u.done * 100.0 / u.total)) +
+                                        " %"
+                                  : "Lädt …";
+            else if (u.state == "checking_files")
+                upd_banner_.body = "Prüft die Dateien …";
+            else if (u.state == "installing")
+                upd_banner_.body = "Ersetzt die Kacheln …";
+            else
+                upd_banner_.body = u.message;
+        }
+        if (running != upd_banner_.is_shown())
+        {
+            if (running)
+                upd_banner_.show(feedback);
+            else
+                upd_banner_.hide(feedback);
+        }
+        // an end that is not the restart: said once
+        if (u.state != upd_state_)
+        {
+            if ((u.state == "failed" || u.state == "cancelled") && !upd_state_.empty() &&
+                !u.message.empty())
+                toasts_.push(u.state == "failed" ? ui::StatusKind::danger : ui::StatusKind::info,
+                             "Aktualisierung", u.message);
+            upd_state_ = u.state;
+        }
+    }
+
     void route(const InputFrame &input, app::Feedback &feedback)
     {
         ps5cc::Source &src = ps5cc::source();
+        if (upd_dialog_.is_open())
+        {
+            if (upd_dialog_.handle(input, feedback) == ui::Event::activated)
+                src.selfupdate_action(upd_dialog_.choice() == 0 ? "install" : "later");
+            return;
+        }
         if (extras_.modal())
         {
             extras_.handle(input, feedback);
@@ -3593,6 +3718,11 @@ class Ps5cc final : public app::Concept
     ui::Dialog link_dialog_;
     ui::ToastStack toasts_;
     ui::Banner oh_banner_; // the over-temperature countdown
+    ui::Dialog upd_dialog_; // "Neue Version": Aktualisieren / Später
+    ui::Banner upd_banner_; // the update's progress
+    std::string upd_asked_; // the version the window was shown for on its own
+    std::string upd_state_; // the update's last state seen
+    std::uint64_t upd_round_ = 0;
     ui::LoadingScreen loader_;
     ps5cc::GameTools tools_;
     ps5cc::GameExtras extras_;

@@ -1536,6 +1536,9 @@ html.ps5 .cp-x { min-width: 44px; min-height: 44px; margin: -11px -14px -11px 0;
 a.cr-login { color: var(--accent); text-decoration: none; }
 a.cr-login:hover { text-decoration: underline; }
 a.cr-login:focus-visible { text-decoration: underline; }
+/* größere Klickfläche der Namenslinks, Aussehen gleich (08.12.2026) */
+a.cr-login { padding: 6px 4px; margin: -6px -4px -6px 0; }
+.cr-by a { display: inline-block; padding: 6px 0; margin: -6px 0; }
 .cr-text p { margin: 6px 0 10px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
 .cr-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .cr-links a { padding: 4px 10px; border-radius: 999px; font-size: 12px; text-decoration: none; color: var(--ink);
@@ -2526,6 +2529,13 @@ button.apr-drive:disabled { cursor: default; }
   /* 28 px: mit 30 px bricht die Reihe bei 390 px Breite in zwei Zeilen um (B-10) */
   :root[data-gmview="compact"] .gm-actions .btn:not(.gm-start):not(.gm-close):not(.gm-info) { width: 28px; height: 28px; }
   :root[data-gmview="compact"] .gm-actions .gm-start { padding: 0 8px; height: 28px; }
+}
+/* Sehr schmale Handys (bis 400 px, z. B. 360 px): „Starten“ nur als Symbol, 44 px breit; das Wort bleibt für Vorleser und in der Hilfezeile
+   (gelassener Punkt aus der Prüfrunde 08.12.2026, Ja des Users) */
+@media (max-width: 400px) {
+  :root[data-gmview="compact"] .gm-actions .gm-start { width: 44px; padding: 0; justify-content: center; }
+  :root[data-gmview="compact"] .gm-actions .gm-start .gm-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; }
 }
 
 /* Scrollen auf der PS5 (10.11.2026): Jede Spielkarte ist ein eigener Zeichenbereich (contain). content-visibility wurde bewusst nicht benutzt: Die Höhe, mit

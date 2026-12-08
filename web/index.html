@@ -133,6 +133,16 @@
             <small id="update-text">Diese Seite stammt noch von einer älteren Version. Neu laden, damit alle neuen Funktionen da sind.</small></div>
           <button type="button" class="btn" id="update-reload">Seite neu laden</button>
         </div>
+        <!-- Eine neuere Release auf GitHub (selfupdate.c, 08.12.2026): nur ein Hinweis; installiert wird erst nach „Jetzt aktualisieren“ und der Rückfrage -->
+        <div class="update-note" id="selfupd-note" role="status" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>
+          <div><b id="selfupd-title">Neue Version auf GitHub</b>
+            <small id="selfupd-text"></small></div>
+          <a class="btn" id="selfupd-notes" href="#" target="_blank" rel="noopener">Was ist neu?</a>
+          <button type="button" class="btn primary" id="selfupd-install">Jetzt aktualisieren</button>
+          <button type="button" class="btn" id="selfupd-later">Später</button>
+          <button type="button" class="btn" id="selfupd-cancel" hidden>Abbrechen</button>
+        </div>
         <!-- ══════════════════════ PROFIL ══════════════════════
              Neu am 19.09.2026: alles rund um das Konto an dieser Konsole.
              Name und Profilbild stammen aus der alten Karte „Benutzerprofil“
@@ -1072,6 +1082,14 @@
                 dort weiter, wo es war.</small></span>
                 <span class="switch"><input type="checkbox" id="bg-pause"><i></i></span>
               </label>
+              <label class="switch-row mt-12">
+                <span><b>Nach neuen Versionen suchen</b><small>Einmal am Tag fragt die App bei GitHub
+                nach einer neuen Version und zeigt dann oben einen Hinweis. Installiert wird nur, wenn du
+                „Jetzt aktualisieren“ wählst: die App und die Kacheln, die schon installiert sind.</small></span>
+                <span class="switch"><input type="checkbox" id="update-check"><i></i></span>
+              </label>
+              <div class="row-gap mt-10" style="align-items:center"><button type="button" class="btn" id="update-check-now">Jetzt suchen</button>
+                <small class="muted" id="update-check-state"></small></div>
             </article>
           </div>
 

@@ -16,6 +16,7 @@
 #include "ps4m.h"
 #include "ioerr.h"
 #include "ps5tm.h"
+#include "selfupdate.h"
 #include "titleid.h"
 #include "third_party/cJSON.h"
 
@@ -3266,6 +3267,7 @@ handle_config_get(int fd) {
       "\"ps_button_status\":%u,"
       "\"bg_pause\":%u,"
       "\"serial_full\":%u,"
+      "\"update_check\":%u,"
       "\"library_cache\":%u,"
       "\"night_enabled\":%u,\"night_start_min\":%u,\"night_end_min\":%u,"
       "\"night_target_c\":%u,\"night_tz_offset_min\":%d,"
@@ -3302,6 +3304,7 @@ handle_config_get(int fd) {
       g_config.ps_button_status,
       g_config.bg_pause,
       g_config.serial_full,
+      g_config.update_check,
       g_config.library_cache,
       g_config.night_enabled, g_config.night_start_min, g_config.night_end_min,
       g_config.night_target_c, g_config.night_tz_offset_min,
@@ -3463,6 +3466,8 @@ handle_config_put(int fd, const ps5tm_request_t *req) {
     next.bg_pause = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "serial_full")))
     next.serial_full = ps5tm_num_u32(it->valuedouble) ? 1u : 0u;
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "update_check")))
+    next.update_check = ps5tm_num_u32(it->valuedouble) ? 1u : 0u;
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "library_cache")))
     next.library_cache = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "night_enabled")))
@@ -3606,6 +3611,7 @@ handle_config_export(int fd) {
   cJSON_AddNumberToObject(cfg, "ps_button_status", g_config.ps_button_status);
   cJSON_AddNumberToObject(cfg, "bg_pause", g_config.bg_pause);
   cJSON_AddNumberToObject(cfg, "serial_full", g_config.serial_full);
+  cJSON_AddNumberToObject(cfg, "update_check", g_config.update_check);
   cJSON_AddNumberToObject(cfg, "library_cache", g_config.library_cache);
   cJSON_AddNumberToObject(cfg, "night_enabled", g_config.night_enabled);
   cJSON_AddNumberToObject(cfg, "night_start_min", g_config.night_start_min);
@@ -3732,6 +3738,8 @@ handle_config_import(int fd, const ps5tm_request_t *req) {
     next.bg_pause = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "serial_full")))
     next.serial_full = ps5tm_num_u32(it->valuedouble) ? 1u : 0u;
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "update_check")))
+    next.update_check = ps5tm_num_u32(it->valuedouble) ? 1u : 0u;
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "library_cache")))
     next.library_cache = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "night_enabled")))
@@ -5893,6 +5901,27 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     if(rc == -2) { ps5tm_http_send_error(fd, 400, "bad_owner", "Ungültiger Name."); return; }
     if(rc != 0 || ps5tm_http_send_file(fd, path, ctype, 256u * 1024, 86400) != 0)
       ps5tm_http_send_error(fd, 404, "no_avatar", "Für diesen Entwickler liegt kein Bild vor.");
+    return;
+  }
+  /* Self-update from the GitHub releases (selfupdate.c, 08.12.2026): GET the state, POST {action: check | install | later | cancel} */
+  if(!strcmp(req->path, "/api/v1/update")) {
+    if(is_get) {
+      cJSON *o = ps5tm_selfupdate_json();
+      if(!o) { ps5tm_http_send_error(fd, 500, "no_memory", "Kein Speicher."); return; }
+      send_cjson(fd, 200, o);
+      return;
+    }
+    if(!is_post) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur GET und POST erlaubt."); return; }
+    cJSON *b = req->body ? cJSON_Parse(req->body) : NULL;
+    if(!cJSON_IsObject(b)) { cJSON_Delete(b); ps5tm_http_send_error(fd, 400, "bad_request", "Kein gültiger Auftrag."); return; }
+    char msg[400];
+    int http = ps5tm_selfupdate_action(b, msg, sizeof(msg));
+    cJSON_Delete(b);
+    if(http != 200) { ps5tm_http_send_error(fd, http, http == 409 ? "update_conflict" : "update_failed", msg); return; }
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", 1);
+    cJSON_AddStringToObject(o, "message", msg);
+    send_cjson(fd, 200, o);
     return;
   }
   /* Payload store (paystore.c): GET the list (?refresh=1 when old, 2 always), POST {action, id, force} */

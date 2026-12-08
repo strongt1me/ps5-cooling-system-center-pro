@@ -2237,6 +2237,7 @@
     /* Fehlt das Feld (ältere App), gilt die Vorgabe „an". */
     if ($("#mic-button-status")) $("#mic-button-status").checked = c.ps_button_status !== 0;
     if ($("#bg-pause")) $("#bg-pause").checked = c.bg_pause !== 0;
+    if ($("#update-check")) $("#update-check").checked = c.update_check !== 0;
     if ($("#s-smp-version")) { $("#s-smp-version").value = c.smp_version || "auto"; loadSmpNote(); }
     /* Fehlt ein Feld (ältere App): keine Grenze, die Warnschwelle folgt dem Ziel. */
     if ($("#fan-cap-range")) {
@@ -4543,6 +4544,83 @@
     const keep = /[?&]vollbild=1(&|$)/.test(location.search) ? "vollbild=1&" : "";
     location.replace(`${location.pathname}?${keep}t=${Date.now()}${location.hash}`);
   });
+  /* Selbst-Update (selfupdate.c, 08.12.2026): Hinweis oben, wenn auf GitHub eine neuere Version liegt. „Jetzt aktualisieren“ fragt einmal und nennt
+     die Dateien (die App und nur die Kacheln, die installiert sind); danach lädt die App, prüft jede Datei gegen die Prüfsumme von GitHub,
+     ersetzt die Kacheln und startet neu. „Später“ blendet den Hinweis für einen Tag aus. */
+  let su = null, suTimer = 0;
+  const suMb = (b) => `${(b / 1048576).toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
+  const SU_KIND = { app: "App", tile_fullscreen: "Vollbild-Kachel", tile_browser: "Browser-Kachel" };
+  const suRunning = (j) => ["downloading", "checking_files", "installing", "waiting", "restarting"].includes(j && j.state);
+  const suDraw = () => {
+    const note = $("#selfupd-note");
+    if (!note || !su) return;
+    const j = su.job || {};
+    const run = suRunning(j);
+    // a failed or cancelled try shows its message in the same note (the version is still newer); "Später" hides it too
+    const show = run || (su.newer && !su.dismissed);
+    note.hidden = !show;
+    const st = $("#update-check-state");
+    if (st) {
+      st.textContent = su.checking ? "Sucht …"
+        : su.check_error ? su.check_error
+        : su.newer ? `Neue Version v${su.latest} auf GitHub (installiert ist v${su.current}).`
+        : su.checked_at ? `Die App ist aktuell (v${su.current}).` : "";
+    }
+    if (!show) return;
+    const files = (su.files || []).filter((f) => f.install);
+    txt("#selfupd-title", run ? `Aktualisierung auf v${su.latest}` : `Neue Version v${su.latest} auf GitHub`);
+    let text;
+    if (j.state === "downloading") text = j.total ? `Lädt ${j.file || ""} … ${Math.floor((j.done / j.total) * 100)} %` : "Lädt …";
+    else if (j.state === "checking_files") text = "Prüft die Dateien …";
+    else if (j.state === "installing") text = "Ersetzt die Kacheln …";
+    else if (j.state === "waiting" || j.state === "restarting") text = j.message;
+    else if (j.state === "failed" || j.state === "cancelled") text = j.message;
+    else text = `Installiert ist v${su.current}. Aktualisiert werden: ${files.map((f) => SU_KIND[f.kind] || f.kind).join(", ")}.`;
+    txt("#selfupd-text", text || "");
+    const notes = $("#selfupd-notes");
+    if (notes) { notes.hidden = run || !su.url; if (su.url) notes.href = su.url; }
+    $("#selfupd-install").hidden = run || !su.newer;
+    $("#selfupd-later").hidden = run;
+    $("#selfupd-cancel").hidden = !(j.state === "downloading" || j.state === "waiting");
+  };
+  const loadSelfUpdate = async () => {
+    clearTimeout(suTimer);
+    try { su = await api("/api/v1/update"); suDraw(); } catch { /* keine Verbindung: der Hinweis bleibt, wie er war */ }
+    suTimer = setTimeout(loadSelfUpdate, su && suRunning(su.job) ? 1500 : 60000);
+  };
+  const suPost = async (action) => {
+    const r = await api("/api/v1/update", { method: "POST", body: JSON.stringify({ action }), timeoutMs: 90000 });
+    await loadSelfUpdate();
+    return r;
+  };
+  $("#selfupd-later").addEventListener("click", () => suPost("later").catch((e) => toast(e.message, "error")));
+  $("#selfupd-cancel").addEventListener("click", () => suPost("cancel").then((r) => toast(r.message)).catch((e) => toast(e.message, "error")));
+  $("#selfupd-install").addEventListener("click", async () => {
+    if (!su) return;
+    const files = (su.files || []).filter((f) => f.install);
+    const ok = await askYesNo({
+      title: `Auf v${su.latest} aktualisieren?`,
+      paras: [
+        "Die App lädt von GitHub:",
+        ...files.map((f) => `${f.name} · ${SU_KIND[f.kind] || f.kind} · ${suMb(f.size)}`),
+        "Jede Datei wird mit der Prüfsumme von GitHub verglichen. Erst wenn alle stimmen, werden die Kacheln ersetzt und die App startet neu (etwa 10 Sekunden).",
+        ...(su.tiles && su.tiles.FAKE86921 && su.tiles.FAKE86921.installed
+          ? ["Ist die Vollbild-App gerade offen, wird ihre Kachel ersetzt, sobald sie geschlossen ist."] : []),
+      ],
+      yes: "Jetzt aktualisieren",
+    });
+    if (!ok) return;
+    try { toast((await suPost("install")).message); } catch (e) { toast(e.message, "error"); }
+  });
+  if ($("#update-check-now")) $("#update-check-now").addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    if ($("#update-check-state")) $("#update-check-state").textContent = "Sucht …";
+    try { toast((await suPost("check")).message); } catch (err) { toast(err.message, "error"); await loadSelfUpdate(); }
+    b.disabled = false;
+  });
+  loadSelfUpdate();
+
   const loadSystem = async () => {
     if (bdOn && state.page === "system" && !bd.once) bdLoad();
     let sys;
@@ -15180,6 +15258,15 @@
                e.target.checked ? "Anzeige per Mikrofon-Taste eingeschaltet."
                                 : "Anzeige per Mikrofon-Taste ausgeschaltet.")
       .catch((err) => { e.target.checked = !e.target.checked; toast(err.message, "error"); });     /* der Schalter zeigt wieder, was die App wirklich hat */
+  });
+
+  /* Selbst-Update (selfupdate.c, 08.12.2026): täglich nachsehen ist ab Werk an (Entscheidung des Users), abschaltbar */
+  if ($("#update-check")) $("#update-check").addEventListener("change", (e) => {
+    saveConfig({ update_check: e.target.checked ? 1 : 0 },
+               e.target.checked ? "Die Suche nach neuen Versionen ist eingeschaltet."
+                                : "Die Suche nach neuen Versionen ist ausgeschaltet.")
+      .then(() => loadSelfUpdate())
+      .catch((err) => { e.target.checked = !e.target.checked; toast(err.message, "error"); });
   });
 
   /* 17.11.2026 (bgpause.c): the game that waits in the background is paused when the home screen is in front, so that a tap on a tile of the

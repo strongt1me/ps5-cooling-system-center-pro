@@ -17,6 +17,7 @@
 #include "ntfsvol.h"
 #include "ps4m.h"
 #include "ps5tm.h"
+#include "selfupdate.h"
 #include "sha256.h"
 #include "smphold.h"
 #include "third_party/cJSON.h"
@@ -630,6 +631,7 @@ main(int argc, char **argv) {
     ps5tm_tile_release_stale();        /* the empty file an earlier run left at the tile of Kraken Mount and Dump Forge: started on their own they make it */
     ps5tm_kraken_boot();               /* Kraken Mount is started with the app unless it was switched off in its page (kraken.c, 17.11.2026) */
     ps5tm_payprof_start();
+    ps5tm_selfupdate_start();          /* the daily look for a newer release, and a tile that waits to be replaced (selfupdate.c) */
     ps4m_boot();                       /* PS4Mount, when it was switched on in the page */
     ps5tm_disc_boot();                 /* the optical drive: only when the person turned it on */
 
