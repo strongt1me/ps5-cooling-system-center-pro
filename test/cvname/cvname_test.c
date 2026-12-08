@@ -23,6 +23,11 @@ main(void) {
   CHECK(ex(NULL, 7, o, &b, e) == 0 && !strcmp(o, "lantern-pass-dump"));
   CHECK(ex("{titel} [{id}] v{version}", 7, o, &b, e) == 0 && !strcmp(o, "Lantern Pass [PPSA01100] v01.004"));
   CHECK(b == strlen("Lantern Pass [PPSA01100] v01.004") + 7);
+  /* the English names of the fields */
+  CHECK(ex("{title} [{id}] v{version}", 7, o, &b, e) == 0 && !strcmp(o, "Lantern Pass [PPSA01100] v01.004"));
+  CHECK(ex("{source}-{titel}", 7, o, &b, e) == 0 && !strcmp(o, "lantern-pass-dump-Lantern Pass"));
+  CHECK(ex("{Title}", 7, o, &b, e) != 0 && strstr(e, "{Title}") != NULL);
+  CHECK(ex("{titles}", 7, o, &b, e) != 0);
   CHECK(ex("{id}", 6, o, &b, e) == 0 && !strcmp(o, "PPSA01100") && b == 9 + 6);
   /* characters a file name cannot hold */
   CHECK(ex("a/b\\c:d*e?f\"g<h>i|j", 7, o, &b, e) == 0 && !strcmp(o, "a_b_c_d_e_f_g_h_i_j"));

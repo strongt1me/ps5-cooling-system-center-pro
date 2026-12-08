@@ -1152,6 +1152,7 @@ void GameTools::open_folder_prompt(ui::Feedback &feedback)
     prompt_.field.set_placeholder("Ordner auf dem Datenträger");
     // the folder goes into a query on the console app's door: short, and with room for the drive
     prompt_.style.max_length = 100;
+    prompt_.keyboard.set_layouts(german_layouts()); // the language may have changed
     prompt_.open(feedback, orig_folder_text(orig_plan_, orig_choice_));
 }
 
@@ -1411,6 +1412,7 @@ void GameTools::handle(const InputFrame &input, ui::Feedback &feedback)
                 prompt_.set_title("Name der Ausgabe");
                 prompt_.field.set_placeholder("Name des Ordners");
                 prompt_.style.max_length = 190;
+                prompt_.keyboard.set_layouts(german_layouts()); // the language may have changed
                 prompt_.open(feedback,
                              choice_.name.empty() ? std::string(kNameTemplate) : choice_.name);
                 return;
@@ -2067,27 +2069,17 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
         y = draw_checks(canvas, x, y, w);
         if (!check_.target.empty())
             para(check_.target, kInk, 2);
-        // packing on the way: what it costs (the check line says that the game is packed); a game
-        // that cannot be packed says why where the row is greyed out
-        if (packing(plan_, choice_))
-            para(
-                "Die Quelle wird zweimal gelesen (erst messen, dann schreiben): Das dauert länger. "
-                "Das Original bleibt unverändert. Eine Prüfsummen-Datei (.sha256) entsteht dabei "
-                "nicht.",
-                kMuted, 4);
-        else if (pack_rows(plan_, choice_.op) && !plan_.pack_ok)
-            para(plan_.pack_error, kMuted, 3);
         if (choice_.op == 1 && !plan_.ffpkg_error.empty())
             para("Bei diesem Spiel nicht möglich: " + plan_.ffpkg_error, kCritical, 3);
         if (choice_.op == kOpFpkg && !plan_.fpkg_error.empty())
             para("Bei diesem Spiel nicht möglich: " + plan_.fpkg_error, kCritical, 3);
-        // the DLC that cannot be built, or why there are none: before the long warnings below,
-        // which pushed it past the panel's end where it was never read (review 30.11.2026)
+        // Red first, then orange, the grey notes last: the column ends with the window, and what
+        // is cut must never be a warning (audit 08.12.2026: the title-id warning lost its end in
+        // en, fr and sv under notes that the rows and the check list say as well).
+        // The DLC that cannot be built: its row says "siehe Hinweis".
         const auto dlc_blocked = std::find_if(plan_.dlc.begin(), plan_.dlc.end(),
                                               [](const PlanDlc &d) { return !d.blocked.empty(); });
-        if (choice_.op == kOpFpkg && plan_.dlc.empty() && !plan_.dlc_note.empty())
-            para(plan_.dlc_note, kMuted, 3);
-        else if (choice_.op == kOpFpkg && dlc_blocked != plan_.dlc.end())
+        if (choice_.op == kOpFpkg && dlc_blocked != plan_.dlc.end())
             para(dlc_blocked->blocked, kWarning, 4);
         if (choice_.op == 0 && !stream_reasons(plan_).empty())
             para("Achtung: Bei diesem Spiel sind Ruckler möglich (viele Daten oder "
@@ -2119,6 +2111,18 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
                                                 : plan_.dumpforge.folder,
                  kInk, 2);
         }
+        // why there are no DLC packages; not while that row has the focus: it shows the reason
+        // itself, and the copy here was the one cut at the window's edge
+        if (choice_.op == kOpFpkg && plan_.dlc.empty() && !plan_.dlc_note.empty() &&
+            form_.focus_id() != kRowDlcInfo)
+            para(plan_.dlc_note, kMuted, 3);
+        // packing on the way: the check line says what it costs (read twice, the original stays);
+        // what is left to say is the missing checksum file (the FPKG note below says it for its
+        // own way). A game that cannot be packed says why where the row is greyed out.
+        if (packing(plan_, choice_) && choice_.op != kOpFpkg)
+            para("Eine Prüfsummen-Datei (.sha256) entsteht dabei nicht.", kMuted, 2);
+        else if (pack_rows(plan_, choice_.op) && !plan_.pack_ok)
+            para(plan_.pack_error, kMuted, 3);
         if (choice_.op == kOpFpkg)
         {
             // one paragraph for what it is (the two that said the same ran over the window's edge

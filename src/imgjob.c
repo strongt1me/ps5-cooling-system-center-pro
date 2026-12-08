@@ -203,7 +203,11 @@ finish(int state, const char *error) {
       else snprintf(detail, sizeof(detail), "%u Dateien in Ordnung", g_job.lz4_packed);
     }
     else if(state == IJ_DONE && !strcmp(g_job.kind, "lz4unpack")) snprintf(detail, sizeof(detail), "%u Dateien entpackt", g_job.lz4_packed);
-    else if(state == IJ_DONE) snprintf(detail, sizeof(detail), "%u Dateien, %.1f → %.1f GB", g_job.lz4_packed, (double)g_job.lz4_logical / 1e9, (double)g_job.lz4_stored / 1e9);
+    else if(state == IJ_DONE) {
+      char d1[32], d2[32];
+      snprintf(detail, sizeof(detail), "%u Dateien, %s → %s GB", g_job.lz4_packed, ps5tm_decimal(d1, sizeof(d1), (double)g_job.lz4_logical / 1e9, 1),
+               ps5tm_decimal(d2, sizeof(d2), (double)g_job.lz4_stored / 1e9, 1));
+    }
   } else if(state == IJ_DONE) {
     snprintf(detail, sizeof(detail), "%s", g_job.fixed_from == g_job.fixed_to ? "nichts zu reparieren" : "Größe angepasst");
   }
@@ -834,8 +838,9 @@ unpack_run(void *arg) {
   if(avail < cnt.bytes + IJ_RESERVE) {
     imgr_close(r);
     char m[200];
-    snprintf(m, sizeof(m), "Auf dem Ziel ist nicht genug Platz: nötig sind %.1f GB, frei sind %.1f GB.",
-             (double)(cnt.bytes + IJ_RESERVE) / 1e9, (double)avail / 1e9);
+    char d1[32], d2[32];
+    snprintf(m, sizeof(m), "Auf dem Ziel ist nicht genug Platz: nötig sind %s GB, frei sind %s GB.",
+             ps5tm_decimal(d1, sizeof(d1), (double)(cnt.bytes + IJ_RESERVE) / 1e9, 1), ps5tm_decimal(d2, sizeof(d2), (double)avail / 1e9, 1));
     finish(IJ_FAILED, m);
     goto out;
   }

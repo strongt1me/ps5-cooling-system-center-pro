@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <set>
 #include <string>
 #include <vector>
@@ -26,26 +27,41 @@
 namespace hui::ps5cc
 {
 
-// The keyboard with the German letters on a page of their own.
+namespace
+{
+std::string g_keyboard_language = "de";
+} // namespace
+
+void set_keyboard_language(const std::string &lang)
+{
+    g_keyboard_language = lang;
+}
+
+// The keyboard with the letters of the language on a page of their own: German ä ö ü ß (also for
+// English, as before), the accents of French, Italian and Spanish, å ä ö of Swedish, and the
+// Cyrillic letters (audit 08.12.2026: only ä ö ü ß were there, so a Russian name could not be
+// typed at all).
 std::vector<ui::KeyboardLayout> german_layouts()
 {
-    ui::KeyboardLayout de;
-    de.name = "äöü";
-    de.columns = 10;
-    std::vector<ui::KeyboardKey> row;
-    for (const char *c : {"ä", "ö", "ü", "ß", "-", "_", "(", ")", "&", "+"})
+    // pairs of small and capital letter, the rest of a row filled with signs of the old German page
+    struct Letter
     {
-        ui::KeyboardKey k;
-        k.text = c;
-        if (std::string(c) == "ä")
-            k.shifted = "Ä";
-        else if (std::string(c) == "ö")
-            k.shifted = "Ö";
-        else if (std::string(c) == "ü")
-            k.shifted = "Ü";
-        row.push_back(k);
-    }
-    de.add_row(row);
+        const char *small;
+        const char *capital;
+    };
+    const auto keys = [](std::initializer_list<Letter> letters)
+    {
+        std::vector<ui::KeyboardKey> row;
+        for (const Letter &l : letters)
+        {
+            ui::KeyboardKey k;
+            k.text = l.small;
+            if (l.capital != nullptr)
+                k.shifted = l.capital;
+            row.push_back(k);
+        }
+        return row;
+    };
     const auto wide = [](ui::KeyKind kind, int span)
     {
         ui::KeyboardKey k;
@@ -53,10 +69,69 @@ std::vector<ui::KeyboardLayout> german_layouts()
         k.span = span;
         return k;
     };
-    de.add_row({wide(ui::KeyKind::shift, 2), wide(ui::KeyKind::layout, 1),
-                wide(ui::KeyKind::space, 3), wide(ui::KeyKind::backspace, 2),
-                wide(ui::KeyKind::done, 2)});
-    return {ui::KeyboardLayout::letters(), de, ui::KeyboardLayout::symbols()};
+    ui::KeyboardLayout extra;
+    extra.columns = 10;
+    const std::string &lang = g_keyboard_language;
+    // The rows are written as the keys stand on screen; the formatter would put one key per line.
+    // clang-format off
+    if (lang == "fr")
+    {
+        extra.name = "éàç";
+        extra.add_row(keys({{"é", "É"}, {"è", "È"}, {"ê", "Ê"}, {"ë", "Ë"}, {"à", "À"},
+                            {"â", "Â"}, {"ç", "Ç"}, {"î", "Î"}, {"ï", "Ï"}, {"ô", "Ô"}}));
+        extra.add_row(keys({{"û", "Û"}, {"ù", "Ù"}, {"ü", "Ü"}, {"ÿ", "Ÿ"}, {"œ", "Œ"},
+                            {"æ", "Æ"}, {"-", nullptr}, {"_", nullptr}, {"(", nullptr},
+                            {")", nullptr}}));
+    }
+    else if (lang == "it")
+    {
+        extra.name = "àèé";
+        extra.add_row(keys({{"à", "À"}, {"è", "È"}, {"é", "É"}, {"ì", "Ì"}, {"í", "Í"},
+                            {"ò", "Ò"}, {"ó", "Ó"}, {"ù", "Ù"}, {"ú", "Ú"}, {"î", "Î"}}));
+        extra.add_row(keys({{"-", nullptr}, {"_", nullptr}, {"(", nullptr}, {")", nullptr},
+                            {"&", nullptr}, {"+", nullptr}}));
+    }
+    else if (lang == "es")
+    {
+        extra.name = "ñáé";
+        extra.add_row(keys({{"ñ", "Ñ"}, {"á", "Á"}, {"é", "É"}, {"í", "Í"}, {"ó", "Ó"},
+                            {"ú", "Ú"}, {"ü", "Ü"}, {"¿", nullptr}, {"¡", nullptr}, {"-", nullptr}}));
+        extra.add_row(keys({{"_", nullptr}, {"(", nullptr}, {")", nullptr}, {"&", nullptr},
+                            {"+", nullptr}}));
+    }
+    else if (lang == "sv")
+    {
+        extra.name = "åäö";
+        extra.add_row(keys({{"å", "Å"}, {"ä", "Ä"}, {"ö", "Ö"}, {"é", "É"}, {"-", nullptr},
+                            {"_", nullptr}, {"(", nullptr}, {")", nullptr}, {"&", nullptr},
+                            {"+", nullptr}}));
+    }
+    else if (lang == "ru")
+    {
+        extra.name = "абв";
+        extra.columns = 12;
+        extra.add_row(keys({{"й", "Й"}, {"ц", "Ц"}, {"у", "У"}, {"к", "К"}, {"е", "Е"},
+                            {"н", "Н"}, {"г", "Г"}, {"ш", "Ш"}, {"щ", "Щ"}, {"з", "З"},
+                            {"х", "Х"}, {"ъ", "Ъ"}}));
+        extra.add_row(keys({{"ф", "Ф"}, {"ы", "Ы"}, {"в", "В"}, {"а", "А"}, {"п", "П"},
+                            {"р", "Р"}, {"о", "О"}, {"л", "Л"}, {"д", "Д"}, {"ж", "Ж"},
+                            {"э", "Э"}, {"ё", "Ё"}}));
+        extra.add_row(keys({{"я", "Я"}, {"ч", "Ч"}, {"с", "С"}, {"м", "М"}, {"и", "И"},
+                            {"т", "Т"}, {"ь", "Ь"}, {"б", "Б"}, {"ю", "Ю"}, {"-", nullptr},
+                            {"_", nullptr}, {".", nullptr}}));
+    }
+    else
+    {
+        extra.name = "äöü";
+        extra.add_row(keys({{"ä", "Ä"}, {"ö", "Ö"}, {"ü", "Ü"}, {"ß", nullptr}, {"-", nullptr},
+                            {"_", nullptr}, {"(", nullptr}, {")", nullptr}, {"&", nullptr},
+                            {"+", nullptr}}));
+    }
+    // clang-format on
+    extra.add_row({wide(ui::KeyKind::shift, 2), wide(ui::KeyKind::layout, 1),
+                   wide(ui::KeyKind::space, 3), wide(ui::KeyKind::backspace, 2),
+                   wide(ui::KeyKind::done, 2)});
+    return {ui::KeyboardLayout::letters(), extra, ui::KeyboardLayout::symbols()};
 }
 
 namespace
@@ -1634,6 +1709,7 @@ class FilesPage final : public Page
         name_error_.clear();
         name_ = mode == kRename ? menu_entry_.name : mode == kSearch ? search_q_ : "Neuer Ordner";
         keys_.style.max_length = 120;
+        keys_.set_layouts(german_layouts()); // the language may have changed
         keys_.set_layout(0);
         keys_.set_length(static_cast<int>(name_.size()));
         keys_.set_active(true);
@@ -1806,6 +1882,7 @@ class FilesPage final : public Page
         name_error_.clear();
         name_ = line;
         keys_.style.max_length = static_cast<int>(kEditMaxLineBytes);
+        keys_.set_layouts(german_layouts()); // the language may have changed
         keys_.set_layout(0);
         keys_.set_length(static_cast<int>(name_.size()));
         keys_.set_active(true);
@@ -2257,6 +2334,7 @@ class FilesPage final : public Page
         else if (const FsPlace *p = focused_place())
         {
             rows.push_back({"Ordner", p->path});
+            rows.back().middle = true; // a path: its end tells it apart
             if (p->free_bytes >= 0)
                 rows.push_back({"Frei", format_bytes(static_cast<std::uint64_t>(p->free_bytes))});
             rows.push_back({"Ändern", p->writable       ? "erlaubt"

@@ -156,6 +156,8 @@
 
   /* ein eingesetzter Wert, der selbst ein Text sein kann („Dateien“, „Sicherung“) */
   function inner(v, depth) {
+    /* Die App schreibt Zahlen deutsch („48,8 GB“); Englisch setzt einen Punkt (Prüfung 08.12.2026; die Vollbild-App ebenso, i18n.cpp) */
+    if (lang === "en" && v.indexOf(",") >= 0) v = v.replace(/(\d),(\d)/g, "$1.$2");
     if (depth >= 3 || !HAS_LETTERS.test(v)) return v;
     var parts = /^(\s*)([\s\S]*?)(\s*)$/.exec(v);
     var t = lookup(parts[2].replace(/\s+/g, " "), depth + 1);
@@ -236,8 +238,10 @@
       var q = quotes(s);                          /* nichts gefunden, die Anführungszeichen trotzdem */
       return q === s ? null : q;
     }
-    return quotes(m[1] + t + m[3]);
+    /* „33.0 %“ bricht nicht zwischen Zahl und Prozentzeichen um: die Wörterbücher schreiben ein gewöhnliches Leerzeichen (08.12.2026) */
+    return quotes(m[1] + t + m[3]).replace(PCT_GAP, "$1\u00a0%");
   }
+  var PCT_GAP = /(\d) %/g;
 
   function skipEl(el) {
     if (SKIP_TAGS[el.tagName] || (el.hasAttribute && el.hasAttribute("data-no-i18n"))) return true;

@@ -498,7 +498,7 @@ src/tilekeep.c      hält die eigene Kachel von Kraken Mount und Dump Forge nur 
 src/gamecopy.c      Spiele kopieren (Ziele homebrew, Kraken-Games, PS5-Sicherung/Spiele; jede Datei zurücklesen, Prüfsummen-Datei)
 src/gameconvert.c   Spiele konvertieren (exFAT, ffpfsc, ffpkg, FPKG über Dump Forge), Ergebnis zurücklesen und prüfen
 src/convqueue.c     Warteschlange der Konvertierungen (eigener Thread, höchstens 24 Einträge, nur im Speicher)
-src/cvname.c        Name des Ergebnisses aus einer Vorlage ({titel}, {id}, {version}, {quelle}); reine Funktionen, Host-Test test/cvname
+src/cvname.c        Name des Ergebnisses aus einer Vorlage ({titel}, {id}, {version}, {quelle}; englisch {title}, {source}); reine Funktionen, Host-Test test/cvname
 src/cvpack.c        prüft die Wahl, ein Spiel beim Schreiben des Abbilds zu packen (pack, pack_level, pack_runtime)
 src/origafter.c     „Original danach“: das Original nach Konvertieren, Kopieren oder Entpacken behalten, löschen oder verschieben
 src/fsign.c         Unsignierte PS5-Programmdateien als fake-signierte SELF-Dateien (FSELF) schreiben: beim Konvertieren und beim Packen in einen neuen Ordner

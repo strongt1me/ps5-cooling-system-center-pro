@@ -2787,7 +2787,8 @@ chk_add(cJSON *arr, const char *id, const char *level, const char *hint, const c
 
 static const char *
 size_text(uint64_t b, char *buf, size_t n) {
-  if(b >= (1ull << 30)) snprintf(buf, n, "%.1f GB", (double)b / (double)(1ull << 30));
+  char d[32];
+  if(b >= (1ull << 30)) snprintf(buf, n, "%s GB", ps5tm_decimal(d, sizeof(d), (double)b / (double)(1ull << 30), 1));
   else snprintf(buf, n, "%llu MB", (unsigned long long)(b >> 20));
   return buf;
 }

@@ -288,7 +288,8 @@ describe_local(int code, char *out, size_t n) {
 /* "12,3 GB" for a number of bytes, for messages and the log. */
 static void
 gb_text(uint64_t b, char *out, size_t n) {
-  snprintf(out, n, "%.1f GB", (double)b / 1073741824.0);
+  char d[32];
+  snprintf(out, n, "%s GB", ps5tm_decimal(d, sizeof(d), (double)b / 1073741824.0, 1));
 }
 
 /* ------------------------------------------------------------------ versions */
@@ -679,8 +680,11 @@ evaluate(const char *id, eval_t *e) {
   if(!e->free_known)
     add_warn(e, "Wie viel Platz auf der Konsole frei ist, ließ sich nicht feststellen.");
   else if(e->free_bytes < e->total + PI_SPACE_SLACK)
-    add_warn(e, "Auf dem internen Speicher sind %.1f GB frei, das Paket ist %.1f GB groß. Je nach Einstellung installiert die Konsole auf der M.2-Erweiterung, sonst meldet sie bei Platzmangel selbst einen Fehler.",
-             (double)e->free_bytes / 1073741824.0, (double)e->total / 1073741824.0);
+  {
+    char d1[32], d2[32];
+    add_warn(e, "Auf dem internen Speicher sind %s GB frei, das Paket ist %s GB groß. Je nach Einstellung installiert die Konsole auf der M.2-Erweiterung, sonst meldet sie bei Platzmangel selbst einen Fehler.",
+             ps5tm_decimal(d1, sizeof(d1), (double)e->free_bytes / 1073741824.0, 1), ps5tm_decimal(d2, sizeof(d2), (double)e->total / 1073741824.0, 1));
+  }
 }
 
 cJSON *

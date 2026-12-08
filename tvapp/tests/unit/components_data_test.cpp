@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -387,6 +388,41 @@ TEST_F(ComponentsData, LineCursorAndDonutSlices)
     donut_.set_slices({{"Games", 10.0f}});
     EXPECT_EQ(donut_.focus(), 0);
     EXPECT_FLOAT_EQ(donut_.total(), 10.0f);
+}
+
+// A NaN is no reading: the line and its fill break there, nothing drawn is out of range, and a
+// series of nothing but gaps draws its frame alone.
+TEST_F(ComponentsData, LineChartBreaksAtAGap)
+{
+    const float gap = std::numeric_limits<float>::quiet_NaN();
+    const auto settle = [this]
+    {
+        for (int i = 0; i < 180; ++i)
+            line_.update(1.0f / 60.0f);
+    };
+    line_.set_labels({"0", "1", "2", "3", "4", "5"});
+    line_.set_series({{"°C", {60.0f, 62.0f, 64.0f, 66.0f, 68.0f, 70.0f}}}, true);
+    line_.set_focus(2);
+    settle();
+    hui::ui::Canvas whole = canvas();
+    line_.draw(whole);
+    const std::size_t full = list_.instances().size();
+
+    line_.set_series({{"°C", {60.0f, gap, gap, 66.0f, 68.0f, 70.0f}}}, true);
+    settle();
+    hui::ui::Canvas broken = canvas();
+    line_.draw(broken);
+    expect_drawn("gap");
+    EXPECT_LT(list_.instances().size(), full);
+    // the cursor walks through the gap as through any step
+    EXPECT_EQ(send(line_, nav(Direction::left)), Event::moved);
+    EXPECT_EQ(line_.focus(), 1);
+
+    line_.set_series({{"°C", {gap, gap, gap}}}, true);
+    settle();
+    hui::ui::Canvas none = canvas();
+    line_.draw(none);
+    expect_drawn("only gaps");
 }
 
 TEST_F(ComponentsData, CalendarKnowsTheCalendar)

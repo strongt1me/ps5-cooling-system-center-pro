@@ -439,7 +439,8 @@ saved_put(const char *host, const upd_dns_answer_t *a) {
   fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
   if(fd >= 0 && (f = fdopen(fd, "w"))) {
     for(int i = 0; i < n; i++) fprintf(f, "%s\n", lines[i]);
-    if(!fclose(f)) rename(tmp, UPD_DNS_SAVE_FILE);
+    const int synced = fflush(f) == 0 && fsync(fd) == 0;   /* on the drive before the rename (review 08.12.2026, K-12) */
+    if(!fclose(f) && synced) rename(tmp, UPD_DNS_SAVE_FILE);
     else unlink(tmp);
   } else if(fd >= 0) {
     close(fd);

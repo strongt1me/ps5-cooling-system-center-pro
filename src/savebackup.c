@@ -4325,6 +4325,9 @@ ps5tm_saves_auto_json(void) {
   cJSON_AddNumberToObject(o, "keep", g_sa.keep);
   cJSON_AddNumberToObject(o, "keep_max", SA_KEEP_MAX);
   cJSON_AddStringToObject(o, "watching", g_sa_have_cur ? g_sa_cur.id : "");
+  /* false: the game ran already when the app started or the backup was switched on; with no state to
+     compare with, its end backs it up in any case (the pages say so instead of "if anything changed") */
+  cJSON_AddBoolToObject(o, "watching_known", !g_sa_have_cur || g_sa_cur.known);
   cJSON *pq = cJSON_AddArrayToObject(o, "pending");
   for(unsigned i = 0; i < g_sa_npend; i++) cJSON_AddItemToArray(pq, cJSON_CreateString(g_sa_pend[i].id));
   if(g_sa_last.when) {

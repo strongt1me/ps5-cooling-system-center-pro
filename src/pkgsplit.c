@@ -62,6 +62,9 @@ static struct {
   uint64_t started_ms, finished_ms;
 } g_job;
 static int g_cancel;
+/* the thread is still there: it closes the parts, removes what is left of them and stops its reader after the job shows its end, and
+   writes the history line last; until then the drives are in use and no new job may wipe g_job (review 08.12.2026, K-2) */
+static int g_thread_live;
 
 #ifdef PS5TM_HOST_TEST
 void (*ps5tm_pkgsplit_test_hook)(const char *tmp_path, unsigned part);      /* after a part is written (tests damage it) */
@@ -75,7 +78,11 @@ wall_ms(void) {
 }
 
 static int
-active_locked(void) { return g_job.state == J_SPLIT || g_job.state == J_VERIFY; }
+state_active_locked(void) { return g_job.state == J_SPLIT || g_job.state == J_VERIFY; }
+
+/* for the job register and a new start: the job, or its thread that is still cleaning up */
+static int
+active_locked(void) { return state_active_locked() || g_thread_live; }
 
 int
 ps5tm_pkgsplit_busy(void) {
@@ -130,7 +137,7 @@ void
 ps5tm_pkgsplit_cancel(void) {
   /* set under the lock that saw the job: a cancel arriving as one job ends must not hit the next */
   pthread_mutex_lock(&g_lock);
-  if(active_locked()) __atomic_store_n(&g_cancel, 1, __ATOMIC_RELEASE);
+  if(state_active_locked()) __atomic_store_n(&g_cancel, 1, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&g_lock);
 }
 
@@ -443,7 +450,7 @@ split_run(void *arg) {
   {
     char sz[32];
     double gb = (double)a->part_bytes / (1024.0 * 1024.0 * 1024.0);
-    snprintf(sz, sizeof(sz), "%.1f", gb);
+    ps5tm_decimal(sz, sizeof(sz), gb, 1);
     pthread_mutex_lock(&g_lock);
     snprintf(g_job.note, sizeof(g_job.note), "%u Teile in %s, höchstens %s GB je Teil; jeder Teil wurde nach dem Schreiben zurückgelesen und geprüft.", parts, a->dir, sz);
     pthread_mutex_unlock(&g_lock);
@@ -483,6 +490,9 @@ split_thread(void *arg) {
   pthread_mutex_unlock(&g_lock);
   if(st == J_DONE || st == J_FAILED || st == J_CANCELLED)
     ps5tm_hist_add("split", name, detail, st == J_DONE ? "done" : st == J_FAILED ? "failed" : "cancelled", error, bytes, dur);
+  pthread_mutex_lock(&g_lock);
+  g_thread_live = 0;                                 /* only now may an eject or the next job take the place */
+  pthread_mutex_unlock(&g_lock);
   return r;
 }
 
@@ -557,7 +567,8 @@ ps5tm_pkgsplit_start(const char *id, const char *target_mount, uint64_t part_byt
   unsigned parts = parts_needed(a, icon_n);
   if(parts < 2) {
     free(a);
-    snprintf(err, err_len, "Das Paket ist nicht größer als ein Teil (%.1f GB); es muss nicht geteilt werden.", (double)part_bytes / 1073741824.0);
+    char d[32];
+    snprintf(err, err_len, "Das Paket ist nicht größer als ein Teil (%s GB); es muss nicht geteilt werden.", ps5tm_decimal(d, sizeof(d), (double)part_bytes / 1073741824.0, 1));
     return 409;
   }
   if(parts > SP_MAX_PARTS) {
@@ -605,6 +616,7 @@ ps5tm_pkgsplit_start(const char *id, const char *target_mount, uint64_t part_byt
   }
   memset(&g_job, 0, sizeof(g_job));
   g_job.state = J_SPLIT;
+  g_thread_live = 1;
   snprintf(g_job.phase, sizeof(g_job.phase), "Vorbereiten");
   snprintf(g_job.name, sizeof(g_job.name), "%s", pkg.name);
   snprintf(g_job.file, sizeof(g_job.file), "%s", pkg.file);
@@ -621,6 +633,7 @@ ps5tm_pkgsplit_start(const char *id, const char *target_mount, uint64_t part_byt
   if(other_job_active(err, err_len)) {
     pthread_mutex_lock(&g_lock);
     memset(&g_job, 0, sizeof(g_job));                      /* idle again */
+    g_thread_live = 0;
     pthread_mutex_unlock(&g_lock);
     free(a);
     return 409;
@@ -636,6 +649,7 @@ ps5tm_pkgsplit_start(const char *id, const char *target_mount, uint64_t part_byt
   if(rc != 0) {
     pthread_mutex_lock(&g_lock);
     g_job.state = J_IDLE;
+    g_thread_live = 0;
     pthread_mutex_unlock(&g_lock);
     free(a);
     snprintf(err, err_len, "Der Vorgang ließ sich nicht starten.");
@@ -649,7 +663,7 @@ ps5tm_pkgsplit_job_json(void) {
   cJSON *o = cJSON_CreateObject();
   if(!o) return NULL;
   pthread_mutex_lock(&g_lock);
-  int act = active_locked();
+  int act = state_active_locked();
   uint64_t now = wall_ms();
   cJSON_AddBoolToObject(o, "ok", 1);
   cJSON_AddStringToObject(o, "state", k_state[g_job.state]);

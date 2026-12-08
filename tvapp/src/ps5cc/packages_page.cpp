@@ -40,6 +40,7 @@ enum MenuTag
     kInstallCancel,
     kQueueRetry,
     kQueueClear,
+    kQueueClearAll,
     kSplit,
     kSplitCancel,
     kDriveBase = 100, // + index into the drives
@@ -173,6 +174,7 @@ class PackagesPage final : public Page
         bar_.style.height = 14.0f;
         bar_.style.sheen = true;
         bar_.style.text_size = 20.0f;
+        bar_.style.percent_space = true;
         bar_.set_bounds({kRightX + 30.0f, kStatusY + 62.0f, kRightW - 60.0f, 48.0f});
 
         split_bar_.style = bar_.style;
@@ -549,6 +551,10 @@ class PackagesPage final : public Page
             add("Fehlgeschlagene wiederholen", kQueueRetry);
         if (queue_.done > 0)
             add("Erledigte entfernen", kQueueClear);
+        // as the browser's "Alle entfernen": only while nothing runs; it takes entries off the
+        // list and deletes no file, so it does not ask
+        if (!queue_.running && !queue_.items.empty())
+            add("Alle entfernen", kQueueClearAll);
         if (split_.active)
             add("Aufteilen abbrechen", kSplitCancel, true);
         else if (const Package *p = focused())
@@ -665,6 +671,9 @@ class PackagesPage final : public Page
             break;
         case kQueueClear:
             source().package_action("queue_clear", {});
+            break;
+        case kQueueClearAll:
+            source().package_action("queue_clear_all", {});
             break;
         case kSplitCancel:
             source().package_action("split_cancel", {});

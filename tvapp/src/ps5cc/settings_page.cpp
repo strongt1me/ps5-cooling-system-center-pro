@@ -41,6 +41,9 @@ enum Row
     kFanCap,
     kWarnFollows,
     kBgPause,
+    kMicStatus,
+    kReapply,
+    kRetention,
     kOverheat,
     kOhFastC,
     kOhFastS,
@@ -150,6 +153,8 @@ class SettingsPage final : public Page
         form_.style.off_text = "Aus";
         form_.style.label_ratio = 0.42f;
         form_.style.control_width = 360.0f;
+        // "365 dagar" / "365 giorni" (Kühlleistung aufbewahren) need about 120 px at 24 px
+        form_.style.number_width = 128.0f;
         form_.set_bounds({kLeftX, kTop + 10.0f, kLeftW, kBottom - kTop - 10.0f});
         build(Config{});
 
@@ -603,16 +608,17 @@ class SettingsPage final : public Page
     static std::string config_key(const Config &c)
     {
         char text[240];
-        std::snprintf(text, sizeof(text),
-                      "%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
-                      c.mode.c_str(), c.profile.c_str(), c.safety_temp_c, c.safety_min_c,
-                      c.safety_max_c, c.night_enabled ? 1 : 0, c.night_start_min, c.night_end_min,
-                      c.night_target_c, c.target_min_c, c.target_max_c, c.warning_cpu_c,
-                      c.warning_countdown_s, c.lightbar_enabled ? 1 : 0, c.lightbar_warn_c,
-                      c.lightbar_hot_c, c.target_temp_c, c.fan_cap_pct,
-                      c.warning_follows_target ? 1 : 0, c.bg_pause ? 1 : 0,
-                      c.overheat_shutdown ? 1 : 0, c.overheat_fast_c, c.overheat_fast_s,
-                      c.overheat_slow_c, c.overheat_slow_min);
+        std::snprintf(
+            text, sizeof(text),
+            "%s|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
+            c.mode.c_str(), c.profile.c_str(), c.safety_temp_c, c.safety_min_c, c.safety_max_c,
+            c.night_enabled ? 1 : 0, c.night_start_min, c.night_end_min, c.night_target_c,
+            c.target_min_c, c.target_max_c, c.warning_cpu_c, c.warning_countdown_s,
+            c.lightbar_enabled ? 1 : 0, c.lightbar_warn_c, c.lightbar_hot_c, c.target_temp_c,
+            c.fan_cap_pct, c.warning_follows_target ? 1 : 0, c.bg_pause ? 1 : 0,
+            c.overheat_shutdown ? 1 : 0, c.overheat_fast_c, c.overheat_fast_s, c.overheat_slow_c,
+            c.overheat_slow_min, c.mic_status ? 1 : 0, c.fan_reapply_sec,
+            c.telemetry_retention_days);
         return text;
     }
 
@@ -666,6 +672,10 @@ class SettingsPage final : public Page
             kLightHot, "Rot ab", static_cast<float>(c.lightbar_hot_c), 56.0f, 95.0f, 1.0f);
         red.unit = " °C";
         red.description = "Liegt immer über Gelb.";
+        form_.add_header("MIKROFON-TASTE");
+        form_.add_toggle(kMicStatus, "Anzeige per Mikrofon-Taste", c.mic_status).description =
+            "Zweimal kurz drücken: Oben links erscheinen Prozessortemperatur und Lüfterdrehzahl. "
+            "Das Mikrofon ist danach wieder wie vorher.";
         form_.add_header("SPIEL IM HINTERGRUND");
         form_.add_toggle(kBgPause, "Spiel im Hintergrund pausieren", c.bg_pause).description =
             "Pausiert ein Spiel, sobald der Startbildschirm vorn ist: So starten die "
@@ -734,7 +744,7 @@ class SettingsPage final : public Page
             kOhFastC, "Schnell: ab", static_cast<float>(c.overheat_fast_c), 90.0f, 100.0f, 1.0f);
         fast_c.unit = " °C";
         ui::FormRow &fast_s = form_.add_slider(
-            kOhFastS, "… für", static_cast<float>(c.overheat_fast_s), 10.0f, 60.0f, 5.0f);
+            kOhFastS, "… für", static_cast<float>(c.overheat_fast_s), 10.0f, 60.0f, 1.0f);
         fast_s.unit = " s";
         fast_s.description = "So lange muss der heißeste Sensor mindestens so heiß sein.";
         ui::FormRow &slow_c = form_.add_slider(
@@ -745,6 +755,24 @@ class SettingsPage final : public Page
         slow_min.unit = " min";
         slow_min.description = "Zählt nur, solange der Lüfter schon voll läuft.";
         overheat_rows(c.overheat_shutdown);
+        // the browser's expert values (U-11); port and bind address stay there: this app reaches
+        // the app on 8086 itself and would lose it
+        form_.add_header("EXPERTE");
+        ui::FormRow &reapply =
+            form_.add_slider(kReapply, "Lüfterwert erneut setzen",
+                             static_cast<float>(c.fan_reapply_sec), 1.0f, 300.0f, 1.0f);
+        reapply.unit = " s";
+        // fan.c uses fan_reapply_sec only while the readback fails; otherwise it reads every 2 s
+        reapply.description = "Nur falls sich die Lüftersteuerung nicht zurücklesen lässt: so oft "
+                              "sendet die App ihren Wert neu. Sonst prüft sie alle 2 s.";
+        ui::FormRow &keep =
+            form_.add_slider(kRetention, "Kühlleistung aufbewahren",
+                             static_cast<float>(c.telemetry_retention_days), 7.0f, 365.0f, 1.0f);
+        keep.unit = " Tage";
+        // telemetry_retention_days trims the weekly record (thermalog.c, at least 4 weeks) and,
+        // on loading, readings of history.csv older than that; the history itself holds 24 hours
+        keep.description = "So lange behält die App die Kühlleistung je Woche (mindestens 4 "
+                           "Wochen); ältere Wochen löscht sie von selbst.";
         form_.add_header("LÜFTER-SELBSTTEST");
         form_.add_action(kSelfTest, "Selbsttest starten").description =
             "Senkt die Schwelle für höchstens 30 s und misst, ob der Lüfter schneller wird.";
@@ -764,6 +792,7 @@ class SettingsPage final : public Page
         form_.set_slider(kFanCap, static_cast<float>(c.fan_cap_pct));
         form_.set_toggle(kWarnFollows, c.warning_follows_target);
         form_.set_toggle(kBgPause, c.bg_pause);
+        form_.set_toggle(kMicStatus, c.mic_status);
         form_.set_toggle(kNight, c.night_enabled);
         form_.set_toggle(kOverheat, c.overheat_shutdown);
         form_.set_slider(kOhFastC, static_cast<float>(c.overheat_fast_c));
@@ -781,6 +810,8 @@ class SettingsPage final : public Page
         form_.set_slider(kNightTarget, static_cast<float>(c.night_target_c));
         form_.set_slider(kWarnCpu, static_cast<float>(c.warning_cpu_c));
         form_.set_slider(kWarnCountdown, static_cast<float>(c.warning_countdown_s));
+        form_.set_slider(kReapply, static_cast<float>(c.fan_reapply_sec));
+        form_.set_slider(kRetention, static_cast<float>(c.telemetry_retention_days));
         form_.set_toggle(kLightbar, c.lightbar_enabled);
         form_.set_slider(kLightWarn, static_cast<float>(c.lightbar_warn_c));
         form_.set_slider(kLightHot, static_cast<float>(c.lightbar_hot_c));
@@ -830,13 +861,18 @@ class SettingsPage final : public Page
             break;
         case kNight:
             pending_["night_enabled"] = form_.toggle_value(kNight) ? "1" : "0";
+            pending_["night_tz_offset_min"] = std::to_string(config_.tz_offset_min);
             night_rows(form_.toggle_value(kNight));
             break;
         case kNightStart:
             pending_["night_start_min"] = number(kNightStart);
+            pending_["night_tz_offset_min"] = std::to_string(config_.tz_offset_min);
             break;
         case kNightEnd:
             pending_["night_end_min"] = number(kNightEnd);
+            // the clock times are the console's: its zone goes with them, as the web page sends the
+            // browser's (review 08.12.2026, U-2: without it the app counted them in UTC)
+            pending_["night_tz_offset_min"] = std::to_string(config_.tz_offset_min);
             break;
         case kNightTarget:
             pending_["night_target_c"] = number(kNightTarget);
@@ -852,6 +888,9 @@ class SettingsPage final : public Page
             break;
         case kBgPause:
             pending_["bg_pause"] = form_.toggle_value(kBgPause) ? "1" : "0";
+            break;
+        case kMicStatus:
+            pending_["ps_button_status"] = form_.toggle_value(kMicStatus) ? "1" : "0";
             break;
         case kOverheat:
             pending_["overheat_shutdown"] = form_.toggle_value(kOverheat) ? "1" : "0";
@@ -871,6 +910,12 @@ class SettingsPage final : public Page
             break;
         case kWarnCountdown:
             pending_["warning_countdown_s"] = number(kWarnCountdown);
+            break;
+        case kReapply:
+            pending_["fan_reapply_sec"] = number(kReapply);
+            break;
+        case kRetention:
+            pending_["telemetry_retention_days"] = number(kRetention);
             break;
         case kLightbar:
             pending_["lightbar_enabled"] = form_.toggle_value(kLightbar) ? "1" : "0";

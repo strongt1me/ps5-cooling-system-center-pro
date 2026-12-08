@@ -499,8 +499,21 @@ bool Translator::try_list(const std::vector<std::size_t> &list, std::string_view
     return false;
 }
 
-std::string Translator::inner(std::string_view value, int depth)
+std::string Translator::inner(std::string_view given, int depth)
 {
+    // The app writes numbers the German way ("48,8 GB"); English puts a point (audit 08.12.2026;
+    // the browser does the same, web/i18n.js)
+    std::string pointed;
+    std::string_view value = given;
+    if (lang_ == "en" && given.find(',') != std::string_view::npos)
+    {
+        pointed.assign(given);
+        for (std::size_t k = 1; k + 1 < pointed.size(); ++k)
+            if (pointed[k] == ',' && pointed[k - 1] >= '0' && pointed[k - 1] <= '9' &&
+                pointed[k + 1] >= '0' && pointed[k + 1] <= '9')
+                pointed[k] = '.';
+        value = pointed;
+    }
     if (depth >= 3 || !has_letters(value))
         return std::string(value);
     std::size_t a = 0, b = value.size();

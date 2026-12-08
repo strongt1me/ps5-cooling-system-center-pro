@@ -51,7 +51,11 @@ TEST(I18n, PatternsAndInnerValues)
     EXPECT_EQ(t.translate("Nicht lesbar: /data/x"), "Not readable: /data/x");
     EXPECT_EQ(t.translate("3 Dateien gelöscht"), "3 files deleted");
     EXPECT_EQ(t.translate("Kopiere Spiel nach usb0"), "Copying Spiel to usb0");
-    EXPECT_EQ(t.translate("Fertig: 12,5 GB in 30 s"), "Done: 12,5 GB in 30 s");
+    // the app writes numbers the German way; English gets a point, other languages keep the comma
+    EXPECT_EQ(t.translate("Fertig: 12,5 GB in 30 s"), "Done: 12.5 GB in 30 s");
+    Translator fr;
+    fr.load("fr", std::vector<Entry>{{"Fertig: {0} GB in {1} s", "Fini : {0} Go en {1} s"}});
+    EXPECT_EQ(fr.translate("Fertig: 12,5 GB in 30 s"), "Fini : 12,5 Go en 30 s");
 }
 
 TEST(I18n, ValueNeverSpansASeparator)

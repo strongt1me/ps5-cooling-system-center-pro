@@ -2645,6 +2645,8 @@ probe_idle(void) {
   ps5tm_gamestate_t gs;
   ps5tm_gamestate_get(&gs);
   if(gs.title_id[0]) return 0;                                   /* a game is up, even a paused one */
+  /* nothing is mounted while a drive is ejected or settles after it: the register counts the eject, not the settling (review 08.12.2026, K-13) */
+  if(ps5tm_usbeject_active()) return 0;
   /* every job of the app: the one list of usbeject.c (ps5tm_app_job_running) instead of a copy of it here, so that a new job is added in one place */
   return !ps5tm_jobs_busy_except(-1, PS5TM_JOBS_READERS, NULL, 0);
 }

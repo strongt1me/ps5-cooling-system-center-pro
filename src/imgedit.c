@@ -362,7 +362,7 @@ jr_write(const char *image, const jw_t *w, size_t n, int64_t len_before, char *w
       free(r);
       free(buf);
     }
-    if(!done) { say(why, wn, "Neben dem Abbild liegt noch ein unerledigtes Undo-Journal (%s" JR_SUFFIX ")." , strrchr(image, '/') ? strrchr(image, '/') + 1 : image); return EEXIST; }
+    if(done != 1) { say(why, wn, "Neben dem Abbild liegt noch ein unerledigtes Undo-Journal (%s" JR_SUFFIX ")." , strrchr(image, '/') ? strrchr(image, '/') + 1 : image); return EEXIST; }
     unlink(jp);
   }
   int fd = open(part, O_WRONLY | O_CREAT | O_TRUNC, 0666);
@@ -440,6 +440,7 @@ struct imged {
   int            kind;                 /* 1 ufs2, 2 pfs */
   int            broken;               /* a step failed: no commit */
   int            damaged;              /* a commit failed and the journal could not put the image back */
+  int            committed;            /* written: the editor's state is that of before, only imged_close is left */
   char           why[400];
   struct ufs_ed *u;
   struct pfs_ed *p;
@@ -574,8 +575,10 @@ u_cg_check(imged_t *e, uint32_t cg, const uint8_t *h) {
      blocks of the next group (review 08.12.2026) */
   int32_t ndblk = ri32(h + 0x14);
   if(ndblk < 0 || ndblk > e->u->fpg) FAIL(e, EIO, "Zylindergruppe %u beschädigt (Blockzahl %d).", cg, (int)ndblk);
-  if(iused < 0 || (int64_t)iused + (int64_t)((e->u->ipg + 7) / 8) > e->u->cgsize || freeoff < 0 || (int64_t)freeoff + (e->u->fpg + 7) / 8 > e->u->cgsize ||
-     (e->u->contig > 0 && ncl > 0 && (csum < 0 || coff < 0 || (int64_t)csum + 4 * (e->u->contig + 1) > e->u->cgsize || (int64_t)coff + (ncl + 7) / 8 > e->u->cgsize)))
+  /* every bitmap and the cluster summary lie behind the fixed header: one over it would change its own offsets while blocks and
+     inodes are handed out, and the next count reads anywhere (fuzzer, 08.12.2026 nachmittags; newfs puts the first one at 0xA8) */
+  if(iused < U_CG_HEAD || (int64_t)iused + (int64_t)((e->u->ipg + 7) / 8) > e->u->cgsize || freeoff < U_CG_HEAD || (int64_t)freeoff + (e->u->fpg + 7) / 8 > e->u->cgsize ||
+     (e->u->contig > 0 && ncl > 0 && (csum < U_CG_HEAD || coff < U_CG_HEAD || (int64_t)csum + 4 * (e->u->contig + 1) > e->u->cgsize || (int64_t)coff + (ncl + 7) / 8 > e->u->cgsize)))
     FAIL(e, EIO, "Zylindergruppe %u beschädigt (Lage der Bitmaps).", cg);
   return 0;
 }
@@ -1515,6 +1518,9 @@ u_commit(imged_t *e) {
         }
       }
     for(size_t i = 0; i < u->nplan && !rc; i++) rc = pwrite_full(e->fd, u->plan[i].data, u->plan[i].len, (uint64_t)u->plan[i].frag * (uint64_t)u->fs);
+    /* the contents reach the disk before the administration that points at them (journaled, below): after a power cut a journal whose
+       places are all new then never stands for blocks that were lost */
+    if(!rc && fsync(e->fd) != 0) rc = errno ? errno : EIO;
     test_crash("data");
     for(size_t i = 0; i < ns && !rc; i++) { rc = pwrite_full(e->fd, st[i].neu, st[i].neu_len, st[i].off); if(i == ns / 2) test_crash("mid"); }
     test_crash("written");
@@ -2317,8 +2323,25 @@ p_commit(imged_t *e) {
       else { rc = pwrite_full(e->fd, z, (size_t)pad, at + k->dlen); free(z); }
     }
   }
+  /* What the journal does not hold comes first: the bytes behind the old end of a grown image (whole places or the tail of one), then
+     a barrier. Only then the journaled places: a journal whose places are all new must always mean a run that was written through
+     (jr_replay drops it then); written last, the places behind the old end could still be missing (audit 08.12.2026 nachmittags). */
+  for(size_t i = 0; i < nm && !rc; i++) {
+    const uint64_t a = merged[i].off, b = merged[i].off + merged[i].len;
+    if(b <= p->disk_len) continue;
+    const uint64_t from = a > p->disk_len ? a : p->disk_len;
+    rc = pwrite_full(e->fd, merged[i].data + (from - a), (size_t)(b - from), from);
+  }
+  if(!rc && fsync(e->fd) != 0) rc = errno ? errno : EIO;
   test_crash("data");
-  for(size_t i = 0; i < nm && !rc; i++) { rc = pwrite_full(e->fd, merged[i].data, merged[i].len, merged[i].off); if(i == nm / 2) test_crash("mid"); }
+  for(size_t i = 0; i < nm && !rc; i++) {
+    if(merged[i].off < p->disk_len) {
+      size_t l = merged[i].len;
+      if(merged[i].off + l > p->disk_len) l = (size_t)(p->disk_len - merged[i].off);
+      rc = pwrite_full(e->fd, merged[i].data, l, merged[i].off);
+    }
+    if(i == nm / 2) test_crash("mid");
+  }
   test_crash("written");
   if(!rc && fsync(e->fd) != 0) rc = errno ? errno : EIO;
   if(rc) {
@@ -2421,6 +2444,7 @@ imged_free_bytes(imged_t *e) {
 }
 
 #define STEP(call) do { if(!e) return EINVAL; if(e->broken) { say(e->why, sizeof(e->why), "Ein früherer Schritt ist gescheitert."); return EINVAL; } \
+    if(e->committed) { say(e->why, sizeof(e->why), "Das Abbild ist schon geschrieben; für weitere Änderungen neu öffnen."); return EINVAL; } \
     e->why[0] = 0; int rc_ = (call); if(rc_) e->broken = 1; return rc_; } while(0)
 
 int imged_put(imged_t *e, const char *rel, const void *data, size_t n) {
@@ -2428,7 +2452,13 @@ int imged_put(imged_t *e, const char *rel, const void *data, size_t n) {
 }
 int imged_mkdir(imged_t *e, const char *rel) { STEP(e->kind == 1 ? u_mkdir(e, rel) : p_mkdir(e, rel)); }
 int imged_remove(imged_t *e, const char *rel) { STEP(e->kind == 1 ? u_remove(e, rel) : p_remove(e, rel)); }
-int imged_commit(imged_t *e) { STEP(e->kind == 1 ? u_commit(e) : p_commit(e)); }
+static int commit_step(imged_t *e) { STEP(e->kind == 1 ? u_commit(e) : p_commit(e)); }
+int
+imged_commit(imged_t *e) {
+  const int rc = commit_step(e);
+  if(!rc) e->committed = 1;        /* the editor does not follow its own commit (lengths, gaps, copies of the disk): no second one */
+  return rc;
+}
 
 int
 imged_exists(imged_t *e, const char *rel) {

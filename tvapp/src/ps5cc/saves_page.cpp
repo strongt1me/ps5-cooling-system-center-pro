@@ -25,6 +25,7 @@
 #include "ps5cc/look.hpp"
 #include "ps5cc/pages.hpp"
 #include "ps5cc/playtime_rules.hpp"
+#include "ps5cc/save_auto.hpp"
 #include "ps5cc/save_zip.hpp"
 
 #include <algorithm>
@@ -485,7 +486,12 @@ class SavesPage final : public Page
                       : say("Eingeschaltet sichert die App die Spielstände eines Spiels, sobald es "
                             "beendet ist, und nur, wenn sie sich geändert haben.");
         if (a.enabled && !a.watching.empty())
+        {
             text += " " + say("Läuft gerade:") + " " + name_of(a.watching) + ".";
+            if (!a.watching_known)
+                text += " " + say("Es lief schon, als die Sicherung begann: Nach dem Ende wird auf "
+                                  "jeden Fall gesichert.");
+        }
         if (a.enabled && !a.pending.empty())
             text += " " + say("Wartet auf die Sicherung:") + " " + name_of(a.pending.front()) +
                     (a.pending.size() > 1 ? " +" + std::to_string(a.pending.size() - 1) : "") + ".";
@@ -493,6 +499,23 @@ class SavesPage final : public Page
             text += " " + say("Zuletzt") + " (" + play_date(a.last_when, tz_) + ", " +
                     play_clock(a.last_when, tz_) + ", " + name_of(a.last_id) +
                     "): " + say(a.last_text);
+        // what the number kept takes away at the next backup of each game (U-28): named before,
+        // not only in the note afterwards
+        const std::vector<AutoSeries> loss = a.enabled
+                                                 ? auto_losses(saves_.auto_series, a.target, a.keep)
+                                                 : std::vector<AutoSeries>{};
+        if (!loss.empty())
+        {
+            std::string games;
+            for (std::size_t i = 0; i < loss.size() && i < 4; ++i)
+                games +=
+                    (i > 0 ? ", " : "") + loss[i].name + " (" + std::to_string(loss[i].count) + ")";
+            if (loss.size() > 4)
+                games += " +" + std::to_string(loss.size() - 4);
+            text += " " + say("Bei der nächsten Sicherung dieser Spiele löscht die App ältere "
+                              "automatische: " +
+                              games + ".");
+        }
         return text;
     }
 
@@ -568,8 +591,13 @@ class SavesPage final : public Page
             const bool on = auto_keeps_[i] == a.keep;
             if (on)
                 chosen = static_cast<int>(i);
-            items.push_back(item((on ? "Gewählt: " : "") + auto_keep_text(auto_keeps_[i]),
-                                 kAutoKeepVal + static_cast<int>(i)));
+            // a choice that thins out existing backups says how many go at the next backups; the
+            // chosen one leaves it to the text below the menu (and "Gewählt: " needs the room)
+            const int gone = on ? 0 : auto_total_gone(saves_.auto_series, a.target, auto_keeps_[i]);
+            items.push_back(item(
+                (on ? "Gewählt: " : "") + auto_keep_text(auto_keeps_[i]) +
+                    (gone > 0 ? " · " + say(std::to_string(gone) + " fallen weg") : std::string()),
+                kAutoKeepVal + static_cast<int>(i)));
         }
         menu_.set_items(items);
         menu_.open({kRightX, kTop + 10.0f, kRightW, 80.0f}, feedback);
@@ -1147,9 +1175,11 @@ class SavesPage final : public Page
             {
                 ui::ListItem item;
                 item.title = t.name.empty() ? t.id : t.name;
+                // the emulator's mirror: its header says ProsperoEden already, the count of files
+                // is what tells it apart (the word made the line too long in Spanish and lost
+                // the date's end; audit 08.12.2026)
                 item.subtitle = t.id + " · " +
-                                (t.emulator ? "Emulator · " + std::to_string(t.files) + " Dateien"
-                                            : t.platform) +
+                                (t.emulator ? std::to_string(t.files) + " Dateien" : t.platform) +
                                 (t.installed ? "" : " · nicht installiert") + " · geändert " +
                                 play_date(t.mtime, tz_);
                 item.value = format_bytes(t.bytes);

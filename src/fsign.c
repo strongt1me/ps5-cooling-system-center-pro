@@ -56,6 +56,8 @@
 #define FS_BUF           (1u << 20)
 #define FS_MAX_DEPTH     64
 #define FS_INDEX_NAME    "ampr_emu.index"
+/* the files already signed are not looked at by a new run: the way back to a right index is to build it anew (review 08.12.2026, K-10) */
+#define FS_INDEX_STALE "Der AMPR-Index nennt die schon ersetzten Programmdateien noch mit ihrer alten Größe: Bitte beim AMPR-Index „Neu bauen“ wählen."
 #define FS_INDEX_MAX     (64ull << 20)
 
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
@@ -760,7 +762,7 @@ ps5tm_fsign_replace(const char *root, const fsign_list_t *l, const int *cancel, 
       unsigned rs = 0;
       if(snprintf(ip, sizeof(ip), "%s/" FS_INDEX_NAME, root) < (int)sizeof(ip) &&
          ps5tm_fsign_fix_index(ip, ip, &part, &rs, why, sizeof(why)) != 0) {
-        say(err, en, "%s", why);
+        say(err, en, "%s " FS_INDEX_STALE, why);
         rc = -1;
         break;
       }
@@ -778,7 +780,7 @@ ps5tm_fsign_replace(const char *root, const fsign_list_t *l, const int *cancel, 
     unsigned rs = 0;
     if(snprintf(ip, sizeof(ip), "%s/" FS_INDEX_NAME, root) < (int)sizeof(ip) &&
        ps5tm_fsign_fix_index(ip, ip, &sub, &rs, why, sizeof(why)) != 0 && !rc) {
-      say(err, en, "%s", why);
+      say(err, en, "%s " FS_INDEX_STALE, why);
       rc = -1;
     }
     if(index_resized) *index_resized += rs;

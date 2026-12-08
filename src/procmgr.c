@@ -760,7 +760,7 @@ ps5tm_procmgr_pid_by_name(const char *name) {
 }
 
 
-/* 1 when the process `pid` exists and its name (ki_comm) ends in ".elf" and is not mini-syscore.elf - a payload; 0 when it is something else or gone; -1 when the
+/* 1 when the process `pid` exists and passes the tests of the payload list (is_payload: a name ending in ".elf", not mini-syscore.elf, no app id) and is not this app; 0 when it is something else or gone; -1 when the
    process table could not be read. main.c asks this before it signals a pid it was TOLD by a program on a port. */
 int
 ps5tm_procmgr_pid_is_payload(int pid) {
@@ -768,6 +768,8 @@ ps5tm_procmgr_pid_is_payload(int pid) {
   (void)pid;
   return -1;
 #else
+  if(pid == (int)getpid()) return 0;               /* never this app itself, whatever a stranger on the port names */
+  resolve();
   size_t need = 0;
   void  *buf  = read_proc_table(&need);
   if(!buf) return -1;
@@ -777,8 +779,12 @@ ps5tm_procmgr_pid_is_payload(int pid) {
     if(ki->ki_structsize == 0) break;
     p += ki->ki_structsize;
     if((int)ki->ki_pid != pid) continue;
-    size_t n = strlen(ki->ki_comm);
-    found = n > 4 && !strcasecmp(ki->ki_comm + n - 4, ".elf") && strcmp(ki->ki_comm, "mini-syscore.elf");   /* the same two tests as is_payload() */
+    /* the very tests of the payload list, the app id included: system programs are called *.elf too, and they carry an id
+       (review 08.12.2026, K-3: only the name was looked at) */
+    app_info_t info;
+    memset(&info, 0, sizeof(info));
+    if(p_sceKernelGetAppInfo && p_sceKernelGetAppInfo(ki->ki_pid, &info) != 0) memset(&info, 0, sizeof(info));
+    found = is_payload(ki->ki_comm, info.app_id, ki->ki_pid);
     break;
   }
   free(buf);

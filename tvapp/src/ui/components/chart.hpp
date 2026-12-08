@@ -273,7 +273,9 @@ struct LineChartStyle : ChartStyle
 };
 
 // One or more series over the same steps, with a cursor that left and right
-// move from step to step and a readout of the values under it.
+// move from step to step and a readout of the values under it. A NaN value is
+// no reading (a device that was off): the line and its fill break there, the
+// scale leaves it out and the readout shows a dash.
 //
 //   ui::LineChart chart;
 //   chart.title = "Frame time";
@@ -323,12 +325,14 @@ class LineChart
   private:
     int steps() const;
     float shown(int series, int step) const;
+    bool missing(int series, int step) const;
     void rescale();
     void sync_legend();
 
     std::vector<std::string> labels_;
     std::vector<ChartSeries> series_;
-    std::vector<tween::Bounce> values_; // series * steps, eased
+    std::vector<tween::Bounce> values_;  // series * steps, eased
+    std::vector<unsigned char> missing_; // series * steps: 1 where a NaN was given
     Legend legend_;
     gfx::Rect bounds_{0.0f, 0.0f, 420.0f, 280.0f};
     ChartScale scale_;

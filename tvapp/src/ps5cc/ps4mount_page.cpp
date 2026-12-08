@@ -1203,6 +1203,7 @@ class Ps4MountPage final : public Page
         else if (const Ps4Skipped *s = focused_skipped())
         {
             rows.push_back({"Datei", file_of(s->path)});
+            rows.back().middle = true; // a path: its end tells it apart
             rows.push_back({"Laufwerk", s->mount});
             if (!s->title_id.empty())
                 rows.push_back({"Titel-ID", s->title_id});

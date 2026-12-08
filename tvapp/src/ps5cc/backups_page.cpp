@@ -307,6 +307,7 @@ class BackupsPage final : public Page
                                          play_clock(b->modified, tz_) + " Uhr"});
             rows.push_back({"Prüfsumme", b->sums ? "ja (.sha256)" : "nein"});
             rows.push_back({"Ordner", b->path});
+            rows.back().middle = true; // a path: its end tells it apart
         }
         std::string key;
         for (const ui::DetailItem &r : rows)

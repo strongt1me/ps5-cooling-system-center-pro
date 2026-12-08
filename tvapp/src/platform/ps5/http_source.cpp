@@ -15,6 +15,7 @@
 #include "ps5cc/covers.hpp"
 #include "ps5cc/credits.hpp"
 #include "ps5cc/i18n.hpp"
+#include "ps5cc/save_auto.hpp"
 #include "third_party/cjson/cJSON.h"
 
 #include <algorithm>
@@ -1320,8 +1321,8 @@ void HttpSource::run()
     bool ps4_open = false;
     std::int64_t last_storage = 0;
     bool storage_open = false;
-    std::int64_t last_playtime = 0, last_save_job = 0, last_curve = 0;
-    bool curve_open = false;
+    std::int64_t last_playtime = 0, last_save_job = 0, last_curve = 0, last_long = 0;
+    bool curve_open = false, long_open = false;
     bool playtime_open = false, saves_open = false, backups_open = false, backup_deleting = false;
     std::int64_t last_backups = 0;
     std::int64_t last_fs_job = 0, last_fs_search = 0;
@@ -1663,6 +1664,20 @@ void HttpSource::run()
         else
         {
             curve_open = false;
+        }
+        // Verlauf: on entry, then once a minute (the app adds one reading a minute)
+        if (page == Watch::history)
+        {
+            if (!long_open || now - last_long >= 60000000)
+            {
+                last_long = now;
+                poll_long_history();
+            }
+            long_open = true;
+        }
+        else
+        {
+            long_open = false;
         }
         // Spielzeit: every 5 s while it is open, as the web page; Spielstände: the list on entry
         // and after a job, the job every second while one runs; Sicherungen: on entry, and again
@@ -2152,9 +2167,17 @@ void HttpSource::handle(const Request &request)
                 Net::ok &&
             status < 300)
         {
+            // what the console did, not what was asked: "replaced" (review 08.12.2026, U-3)
+            bool replaced = replace;
+            if (v == 0)
+                if (cJSON *root = cJSON_Parse(body.c_str()))
+                {
+                    replaced = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "replaced"));
+                    cJSON_Delete(root);
+                }
             if (v <= 1)
                 notice(Notice::Kind::success,
-                       "„" + request.id + "“ " + (replace ? "ersetzt" : kDone[v]));
+                       "„" + request.id + "“ " + (replaced ? "ersetzt" : kDone[v]));
             else
                 notice(v == 4 ? Notice::Kind::info : Notice::Kind::success, kDone[v]);
         }
@@ -2227,10 +2250,10 @@ void HttpSource::handle(const Request &request)
         }
         else if (a == "install_cancel")
             route = "/api/v1/packages/install/cancel";
-        else if (a == "queue_clear")
+        else if (a == "queue_clear" || a == "queue_clear_all")
         {
             route = "/api/v1/packages/queue/clear";
-            json = "{\"all\":false}";
+            json = a == "queue_clear_all" ? "{\"all\":true}" : "{\"all\":false}";
         }
         else if (a.rfind("queue_", 0) == 0)
             route = "/api/v1/packages/queue/" + a.substr(6);
@@ -2580,7 +2603,10 @@ void HttpSource::handle(const Request &request)
             status < 300)
         {
             const std::string msg = message_of(body, "");
-            notice(Notice::Kind::success, "System", msg.empty() ? "Erledigt." : msg);
+            notice(Notice::Kind::success, "System",
+                   !msg.empty()              ? msg
+                   : request.id == "history" ? "Verlauf zurückgesetzt."
+                                             : "Erledigt.");
         }
         else
             notice(Notice::Kind::error, "System",
@@ -2589,6 +2615,8 @@ void HttpSource::handle(const Request &request)
         poll_system_extra(false);
         if (request.id == "jobs/history/clear")
             poll_history(); // the emptied list shows at once
+        if (request.id == "history")
+            poll_long_history(); // the reset curve as well
         break;
     }
     case Request::Kind::risky:
@@ -3147,6 +3175,8 @@ void HttpSource::poll_config()
     c.warning_follows_target = num(root, "warning_follows_target", 1) != 0.0;
     c.fan_cap_pct = static_cast<int>(num(root, "fan_cap_pct", 100));
     c.warning_countdown_s = static_cast<int>(num(root, "warning_countdown_s", 120));
+    c.fan_reapply_sec = static_cast<int>(num(root, "fan_reapply_sec", 15));
+    c.telemetry_retention_days = static_cast<int>(num(root, "telemetry_retention_days", 90));
     c.overheat_shutdown = num(root, "overheat_shutdown", 0) != 0.0;
     c.overheat_fast_c = static_cast<int>(num(root, "overheat_fast_c", 95));
     c.overheat_fast_s = static_cast<int>(num(root, "overheat_fast_s", 15));
@@ -3154,6 +3184,7 @@ void HttpSource::poll_config()
     c.overheat_slow_min = static_cast<int>(num(root, "overheat_slow_min", 5));
     c.lightbar_enabled = num(root, "lightbar_enabled", 0) != 0.0;
     c.bg_pause = num(root, "bg_pause", 1) != 0.0;
+    c.mic_status = num(root, "ps_button_status", 1) != 0.0;
     c.lightbar_warn_c = static_cast<int>(num(root, "lightbar_warn_c", 70));
     c.lightbar_hot_c = static_cast<int>(num(root, "lightbar_hot_c", 80));
     c.tv_language = str(root, "tv_language");
@@ -4155,6 +4186,46 @@ void HttpSource::poll_curve()
     ++data_.serial;
 }
 
+void HttpSource::poll_long_history()
+{
+    int status = 0;
+    std::string body;
+    if (exchange("GET", "/api/v1/history", {}, &status, &body, 10) != Net::ok || status != 200)
+        return;
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (root == nullptr)
+        return;
+    LongHistory h;
+    h.loaded = true;
+    const cJSON *pk = cJSON_GetObjectItemCaseSensitive(root, "peaks");
+    h.peak_cpu = static_cast<int>(num(pk, "cpu_c", -1));
+    h.peak_soc = static_cast<int>(num(pk, "soc_c", -1));
+    h.peak_fan = static_cast<int>(num(pk, "fan_pct", -1));
+    h.peak_cpu_at_ms = static_cast<std::int64_t>(num(pk, "cpu_at_ms", 0));
+    // flat parallel arrays (src/api.c, handle_history); a row an older or newer app lacks is
+    // read as no reading, it does not stop the page
+    const auto column = [&](const char *name, std::vector<int> &out)
+    {
+        const cJSON *v = nullptr;
+        cJSON_ArrayForEach(v, cJSON_GetObjectItemCaseSensitive(root, name))
+            out.push_back(cJSON_IsNumber(v) ? static_cast<int>(v->valuedouble) : -1);
+    };
+    const cJSON *t = nullptr;
+    cJSON_ArrayForEach(t, cJSON_GetObjectItemCaseSensitive(root, "t_ms"))
+        h.t_ms.push_back(cJSON_IsNumber(t) ? static_cast<std::int64_t>(t->valuedouble) : 0);
+    column("cpu_c", h.cpu_c);
+    column("soc_c", h.soc_c);
+    column("fan_pct", h.fan_pct);
+    cJSON_Delete(root);
+    const std::size_t n = h.t_ms.size();
+    h.cpu_c.resize(n, -1);
+    h.soc_c.resize(n, -1);
+    h.fan_pct.resize(n, -1);
+    std::lock_guard<std::mutex> lock(mutex_);
+    data_.long_history = std::move(h);
+    ++data_.serial;
+}
+
 void HttpSource::poll_playtime()
 {
     int status = 0;
@@ -4253,6 +4324,9 @@ SaveAuto read_save_auto(const cJSON *a)
     x.keep = static_cast<int>(num(a, "keep"));
     x.keep_max = std::max(1, static_cast<int>(num(a, "keep_max")));
     x.watching = str(a, "watching");
+    // missing in an older app: then the page keeps its old sentence
+    const cJSON *known = cJSON_GetObjectItemCaseSensitive(a, "watching_known");
+    x.watching_known = !cJSON_IsBool(known) || cJSON_IsTrue(known);
     const cJSON *p = nullptr;
     cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(a, "pending"))
     {
@@ -4350,6 +4424,7 @@ void HttpSource::poll_saves()
         SaveBackup x;
         x.created = static_cast<std::int64_t>(num(b, "created"));
         x.path = str(b, "path");
+        x.mount = str(b, "mount");
         x.label = str(b, "label");
         x.kind = str(b, "kind");
         x.bytes = static_cast<std::uint64_t>(num(b, "bytes"));
@@ -4374,6 +4449,7 @@ void HttpSource::poll_saves()
     }
     std::sort(s.backups.begin(), s.backups.end(),
               [](const SaveBackup &a, const SaveBackup &c) { return a.created > c.created; });
+    s.auto_series = auto_series(s.backups);
     if (s.backups.size() > 40)
         s.backups.resize(40);
     const cJSON *z = nullptr;
@@ -5625,6 +5701,13 @@ void HttpSource::poll_dump()
         x.disc_out = flag(it, "disc") && !flag(it, "disc_in");
         x.custom = flag(it, "custom");
         x.dumped = flag(it, "dumped");
+        const cJSON *op = cJSON_GetObjectItemCaseSensitive(it, "options");
+        x.decrypt = flag(op, "decrypt");
+        x.fself = flag(op, "fself");
+        x.backport = flag(op, "backport");
+        x.ps4_backport_level = static_cast<int>(num(op, "ps4_backport_level", 4));
+        x.ps5_backport_level = static_cast<int>(num(op, "ps5_backport_level", 1));
+        x.ps4_split = static_cast<int>(num(op, "ps4_split", 3));
         d.queue.items.push_back(std::move(x));
     }
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(root, "job");

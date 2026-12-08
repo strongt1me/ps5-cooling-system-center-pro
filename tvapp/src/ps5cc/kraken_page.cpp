@@ -826,6 +826,7 @@ class KrakenPage final : public Page
             rows.push_back(
                 {"Zwischenspeicher", g->cache_size != 0 ? format_bytes(g->cache_size) : "-"});
             rows.push_back({"Quelle", g->image.empty() ? g->path : g->image});
+            rows.back().middle = true; // a path: its end tells it apart
         }
         std::string key;
         for (const ui::DetailItem &r : rows)

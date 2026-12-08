@@ -736,7 +736,9 @@ lz4_run_pack(const char *id, const char *root, const lz4arg_t *a, int copy) {
   }
   if(avail < need) {
     char m[200];
-    snprintf(m, sizeof(m), "Auf dem Laufwerk ist wahrscheinlich nicht genug Platz: nötig sind etwa %.1f GB, frei sind %.1f GB.", (double)need / 1e9, (double)avail / 1e9);
+    char d1[32], d2[32];
+    snprintf(m, sizeof(m), "Auf dem Laufwerk ist wahrscheinlich nicht genug Platz: nötig sind etwa %s GB, frei sind %s GB.",
+             ps5tm_decimal(d1, sizeof(d1), (double)need / 1e9, 1), ps5tm_decimal(d2, sizeof(d2), (double)avail / 1e9, 1));
     lz4_fail(m, -1);
     goto out;
   }
@@ -922,8 +924,12 @@ lz4_run_pack(const char *id, const char *root, const lz4arg_t *a, int copy) {
     pthread_mutex_unlock(&g_lock);
   }
   ps5tm_library_forget();
-  PS5TM_INFO("lz4_pack_done", "%s-Pakete für %s: %llu Dateien, %.1f → %.1f GB%s.", fmt_name, id, (unsigned long long)st.files_packed,
-             (double)st.logical_bytes / 1e9, (double)st.stored_bytes / 1e9, copy ? " (in einem neuen Ordner)" : "");
+  {
+    char d1[32], d2[32];
+    PS5TM_INFO("lz4_pack_done", "%s-Pakete für %s: %llu Dateien, %s → %s GB%s.", fmt_name, id, (unsigned long long)st.files_packed,
+               ps5tm_decimal(d1, sizeof(d1), (double)st.logical_bytes / 1e9, 1), ps5tm_decimal(d2, sizeof(d2), (double)st.stored_bytes / 1e9, 1),
+               copy ? " (in einem neuen Ordner)" : "");
+  }
   finish(IJ_DONE, NULL);
 out:
   (void)made_tmp;
@@ -1098,7 +1104,9 @@ lz4_run_unpack(const char *id, const char *root, const lz4arg_t *a) {
   uint64_t avail = lz4_free(root);
   if(avail < need) {
     char m[200];
-    snprintf(m, sizeof(m), "Zum Entpacken ist nicht genug Platz: nötig sind %.1f GB, frei sind %.1f GB.", (double)need / 1e9, (double)avail / 1e9);
+    char d1[32], d2[32];
+    snprintf(m, sizeof(m), "Zum Entpacken ist nicht genug Platz: nötig sind %s GB, frei sind %s GB.",
+             ps5tm_decimal(d1, sizeof(d1), (double)need / 1e9, 1), ps5tm_decimal(d2, sizeof(d2), (double)avail / 1e9, 1));
     lz4_fail(m, -1);
     return;
   }

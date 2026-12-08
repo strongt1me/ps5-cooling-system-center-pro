@@ -3664,7 +3664,8 @@ void ps4m_games_json(buf_t *out) {
     first = 1;
     for (int i = 0; i < g_nskipped;) {
         const skipped_t *s = &g_skipped[i];
-        if (!exists(s->path)) {
+        /* (app) no stat on a drive that is being ejected: the entry is shown as it was (review 08.12.2026, K-6) */
+        if (!ps5tm_usbeject_settling(s->path) && !exists(s->path)) {
             g_skipped[i] = g_skipped[--g_nskipped];
             continue;
         }
@@ -3863,6 +3864,13 @@ static int remove_title(const char *tid, char *msg, size_t cap, int *pkg_left_ou
         m->used = 0;
     if (!rc)
         ac_drop_game(tid);
+    if (rc && rc != -2) {
+        /* (app) the console kept the title in its library: it is not "removed", else it would stay unmounted with a tile that does not
+           start, and no scan would mount it again (review 08.12.2026, K-9). -2 (still being uninstalled) keeps the mark. */
+        snprintf(path, sizeof(path), STATE_DIR "/%s.removed", tid);
+        unlink(path);
+        g_next_scan = 0;
+    }
     printf("[web] remove %s: uninstall=0x%08x\n", tid, rc);
     if (rc == -2)
         snprintf(msg, cap, "Die Konsole hat %s noch nicht fertig entfernt; bitte gleich noch einmal versuchen", tid);

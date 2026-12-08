@@ -9,6 +9,7 @@
 #include "ps5cc/files_search.hpp"
 #include "ps5cc/i18n.hpp"
 #include "ps5cc/plans.hpp"
+#include "ps5cc/save_auto.hpp"
 #include "third_party/cjson/cJSON.h"
 
 #include <algorithm>
@@ -287,6 +288,9 @@ class MockSource final : public Source
         data_.config.overheat_slow_min = 5;
         data_.config.lightbar_enabled = true;
         data_.config.bg_pause = true;
+        data_.config.mic_status = true;
+        data_.config.fan_reapply_sec = 15;
+        data_.config.telemetry_retention_days = 90;
         data_.config.lightbar_warn_c = 70;
         data_.config.lightbar_hot_c = 80;
         data_.game_rules = {{"PPSA01284", "ASTRO BOT", 72, "balanced"},
@@ -771,6 +775,22 @@ class MockSource final : public Source
             notice(Notice::Kind::success, "„" + item->name + "“ gestartet");
             return;
         }
+        if (action == "delete")
+        {
+            // as paystore.c: the file and its entry in the store's index go
+            for (StoreItem &s : data_.store)
+            {
+                if (s.id == id)
+                {
+                    notice(Notice::Kind::success, "„" + s.installed_file + "“ gelöscht");
+                    s.installed_file.clear();
+                    s.installed_version.clear();
+                    s.update = false;
+                }
+            }
+            changed();
+            return;
+        }
         if (action == "install")
         {
             data_.store_job.state = "running";
@@ -916,13 +936,13 @@ class MockSource final : public Source
                     return false;
                 }
                 const std::string key = t.substr(i + 1, end - i - 1);
-                if (key == "titel")
+                if (key == "titel" || key == "title")
                     out += title;
                 else if (key == "id")
                     out += id;
                 else if (key == "version")
                     out += version;
-                else if (key == "quelle")
+                else if (key == "quelle" || key == "source")
                     out += source;
                 else
                 {
@@ -990,6 +1010,11 @@ class MockSource final : public Source
         {
             char buf[32];
             std::snprintf(buf, sizeof(buf), "%.1f GB", bytes / 1e9);
+            for (char &c : buf)
+            {
+                if (c == '.')
+                    c = ','; // as the app writes it (ps5tm_decimal)
+            }
             return std::string(buf);
         };
         add("source", "ok",
@@ -1546,6 +1571,10 @@ class MockSource final : public Source
         {
             std::erase_if(q.items, [](const PackageQueueItem &i) { return i.state == "done"; });
         }
+        else if (action == "queue_clear_all" && !q.running)
+        {
+            q.items.clear();
+        }
         count_queue();
         changed();
     }
@@ -1615,7 +1644,7 @@ class MockSource final : public Source
     {
         data_.dumpforge.installed = true;
         data_.dumpforge.fetching = false;
-        data_.dumpforge.version = "0.6.1";
+        data_.dumpforge.version = "0.6.2";
         ++data_.dumpforge.epoch;
         notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.6.2 ist geladen.");
         changed();
@@ -1904,6 +1933,15 @@ class MockSource final : public Source
         {
             data_.history.clear();
             notice(Notice::Kind::success, "Verlauf", "Der Verlauf ist geleert.");
+            changed();
+            return;
+        }
+        if (route == "history")
+        {
+            // the readings and the peaks go; the next reading comes a minute later
+            data_.long_history = LongHistory();
+            data_.long_history.loaded = true;
+            notice(Notice::Kind::success, "System", "Verlauf zurückgesetzt.");
             changed();
             return;
         }
@@ -2222,6 +2260,36 @@ class MockSource final : public Source
                "/data/PS5-Cooling-Center/regelaufzeichnung-20261116-141500.csv");
     }
 
+    // 22 hours of the long-term history: a quiet evening, two hours of a game in the night with
+    // the hottest minute at 81 °C, and the console asleep for about three hours (the gap).
+    void fill_long_history()
+    {
+        LongHistory &h = data_.long_history;
+        h = LongHistory();
+        h.loaded = true;
+        const std::int64_t start = 1796630400000; // 07.12.2026, 08:00 UTC
+        for (int m = 0; m < 22 * 60; ++m)
+        {
+            if (m >= 600 && m < 780)
+                continue; // asleep
+            const bool game = m >= 840 && m < 960;
+            const double wave = std::sin(m * 0.05) * 2.0 + std::sin(m * 0.013) * 3.0;
+            int cpu = static_cast<int>(std::lround((game ? 74.0 : 61.0) + wave));
+            if (m == 905)
+                cpu = 81;
+            const int soc = cpu - 5 + (m % 7 == 0 ? 1 : 0);
+            h.t_ms.push_back(start + static_cast<std::int64_t>(m) * 60000);
+            h.cpu_c.push_back(cpu);
+            h.soc_c.push_back(soc);
+            h.fan_pct.push_back(game ? 52 + m % 9 : 30 + m % 6);
+            h.peak_cpu = std::max(h.peak_cpu, cpu);
+            h.peak_soc = std::max(h.peak_soc, soc);
+            h.peak_fan = std::max(h.peak_fan, h.fan_pct.back());
+            if (cpu == h.peak_cpu)
+                h.peak_cpu_at_ms = h.t_ms.back();
+        }
+    }
+
     // The curve of the balanced profile at a target of 66 °C and a limit of 85 °C, as the app
     // computes it (fan.c band_duty).
     void fill_fan_curve()
@@ -2451,6 +2519,26 @@ class MockSource final : public Source
                         break;
                     }
                 }
+            }
+            else if (has("\"queue_set\""))
+            {
+                // the app's rule: options of its own, or none ("reset") and the dump settings
+                for (DumpQueueItem &q : m.queue.items)
+                {
+                    if (!has(("\"" + q.id + "\"").c_str()))
+                        continue;
+                    q.custom = !has("\"reset\":true");
+                    q.decrypt = q.custom ? has("\"decrypt\":true") : m.settings.decrypt;
+                    q.fself = q.decrypt && (q.custom ? has("\"fself\":true") : m.settings.fself);
+                    q.backport =
+                        q.decrypt && (q.custom ? has("\"backport\":true") : m.settings.backport);
+                    if (const std::size_t k = json.find("\"ps4_split\":");
+                        q.custom && k != std::string::npos)
+                        q.ps4_split = std::atoi(json.c_str() + k + 12);
+                    else if (!q.custom)
+                        q.ps4_split = m.settings.ps4_split;
+                }
+                msg = "Gespeichert.";
             }
             else if (has("\"queue_clear\""))
                 m.queue.items.clear();
@@ -2732,7 +2820,7 @@ class MockSource final : public Source
             cJSON *engine = cJSON_AddObjectToObject(root, "dumpforge");
             cJSON_AddBoolToObject(engine, "installed", data_.dumpforge.installed);
             if (data_.dumpforge.installed)
-                cJSON_AddStringToObject(engine, "version", "0.6.1");
+                cJSON_AddStringToObject(engine, "version", "0.6.2");
             cJSON_AddStringToObject(engine, "folder", "/data/PS5-Cooling-Center/dumpforge");
             cJSON_AddBoolToObject(engine, "running", 0);
             cJSON_AddBoolToObject(root, "busy", job_active(JobKind::convert));
@@ -3643,6 +3731,7 @@ class MockSource final : public Source
     void fill_phase4()
     {
         fill_fan_curve();
+        fill_long_history();
         Playtime &p = data_.playtime;
         p.loaded = true;
         p.now = 1793275200; // 29.10.2026 12:00 UTC
@@ -3758,7 +3847,7 @@ class MockSource final : public Source
         s.automatic.known = true;
         s.automatic.enabled = true;
         s.automatic.target = "/mnt/usb0";
-        s.automatic.keep = 10;
+        s.automatic.keep = 3;
         s.automatic.last_when = p.now - 1800;
         s.automatic.last_id = "PPSA04311";
         s.automatic.last_result = "done";
@@ -3775,6 +3864,7 @@ class MockSource final : public Source
         SaveBackup b;
         b.created = p.now - 3 * 86400;
         b.path = "/mnt/usb0/PS5-Sicherung/Spielstaende/2026-10-26_1830";
+        b.mount = "/mnt/usb0";
         b.label = "usb0";
         b.kind = "backup";
         b.bytes = static_cast<std::uint64_t>(63.8e6);
@@ -3799,6 +3889,15 @@ class MockSource final : public Source
         au.titles.resize(1);
         au.bytes = au.titles[0].bytes;
         s.backups.push_back(au);
+        // three older automatic ones of the same game: with "keep 3" the next backup thins out two
+        for (int i = 1; i <= 3; ++i)
+        {
+            SaveBackup older = au;
+            older.created = au.created - i * 86400;
+            older.path = "/mnt/usb0/PS5-Sicherung/Spielstaende/2026-10-2" + std::to_string(9 - i) +
+                         "_1800_auto_PPSA04311";
+            s.backups.push_back(older);
+        }
         s.backups.push_back(b);
         SaveBackup undo = b;
         undo.created = p.now - 9 * 86400;
@@ -3807,6 +3906,7 @@ class MockSource final : public Source
         undo.titles.resize(1);
         undo.bytes = undo.titles[0].bytes;
         s.backups.push_back(undo);
+        s.auto_series = auto_series(s.backups);
         const struct
         {
             const char *name;
@@ -3997,6 +4097,9 @@ class MockSource final : public Source
         q.name = "Pixel Garden";
         q.state = "pending";
         q.disc_out = true;
+        // settings of its own: decrypted and signed, the dump settings leave both off
+        q.custom = q.decrypt = q.fself = true;
+        q.ps4_split = 1;
         m.queue.items = {q};
 
         DumpList &l = data_.dumps;

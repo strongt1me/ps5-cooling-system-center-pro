@@ -293,7 +293,8 @@ body.expert .expert-only { display: block; }
 .pb-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 170px)); margin-top: 16px; }
 /* Seite System: der Expertenmodus als vierte Zelle der Zeile, rechts neben „Läuft seit“, mittig zur Zeile (11.11.2026) */
 .pb-stats-x { grid-template-columns: repeat(3, minmax(0, 170px)) auto; }
-.pb-stats-x .pb-expert { align-self: center; display: flex; align-items: center; padding-right: 0; }
+.pb-stats-x .pb-expert { align-self: center; display: flex; align-items: center; padding-right: 0;
+  min-width: max-content; }   /* die Zelle bleibt ganz, die drei Werte davor kürzen sich (bei 1024 px ragte der Schalter 4 px heraus) */
 .pb-val { display: block; font-size: 19px; font-weight: 800; letter-spacing: -.02em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -620,7 +621,10 @@ a.btn.is-off { opacity: .45; pointer-events: none; }
 #target-out { font-size: 40px; font-weight: 700; letter-spacing: -.04em; }
 .target-hint { color: var(--ink-muted); font-size: 12px; flex: 1; min-width: 160px; }
 
-input[type=range] { width: 100%; height: 6px; margin: 4px 0 10px; border-radius: 999px;
+/* 11 px Rand oben und unten fangen den Klick (B-10, 08.12.2026); die Farbe liegt nur im Inhalt (6 px), so sieht die Bahn
+   aus wie bisher. Rundung 3px / 14px: innen bleiben 3 × 3 px wie bisher. display: block nimmt die Zeilenhöhe heraus. */
+input[type=range] { display: block; box-sizing: content-box; width: 100%; height: 6px; padding: 11px 0; margin: 0 0 -1px;
+  border-radius: 3px / 14px; background-clip: content-box;
   -webkit-appearance: none; appearance: none; background: linear-gradient(90deg, var(--s3), var(--warning), var(--serious)); }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px;
   border-radius: 50%; background: #fff; border: 3px solid var(--s1); cursor: pointer;
@@ -703,7 +707,8 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 .kv-list span { color: var(--ink-muted); }
 .kv-list b { text-align: right; word-break: break-word; }
 .kv-list b.multiline { white-space: pre-line; }
-.kv-list .sn-toggle { margin-left: 10px; padding: 2px 10px; font-size: .78em; vertical-align: baseline; }
+/* 34 px hohe Klickfläche; die negativen Ränder lassen die Zeile so hoch wie bisher (B-10) */
+.kv-list .sn-toggle { margin: -8px 0 -8px 10px; padding: 8px 14px; font-size: .78em; vertical-align: baseline; }
 .reason-tag { display: inline-block; min-width: 34px; text-align: center;
   padding: 1px 7px; margin-right: 6px; border-radius: 999px;
   font-size: 10.5px; font-weight: 800; letter-spacing: .04em; }
@@ -936,7 +941,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 .gm-meta dt { color: var(--ink-muted); }
 .gm-meta dd { margin: 0; color: var(--ink-2); text-align: right; word-break: break-word; }
 .gm-meta dd.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px; word-break: break-all; }
+  font-size: 11px; overflow-wrap: anywhere; }    /* Pfade und Content-IDs brechen zuerst nach „/“, „_“ und „-“ (<wbr>), nicht mitten im Wort (B-15) */
 .gm-meta dd.warn { color: #ffd57b; cursor: help; }
 /* display: grid oben schlägt das hidden-Attribut des Browsers. */
 .gm-meta[hidden] { display: none; }
@@ -970,7 +975,7 @@ html.modal-open, html.modal-open body { overflow: hidden; }
    ganze Breite — auf jeder Karte und in jeder Breite gleich. Eine feste
    Anordnung statt eines Umbruchs, der je nach Kartenbreite anders fiele. */
 .gm-more { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.gm-more .btn { min-width: 0; padding: 7px 6px; font-size: 12px; }
+.gm-more .btn { min-width: 0; padding: 7px 4px; font-size: 11.5px; }   /* lange Wörter (ru „Перемонтировать“) passen in den Halbknopf (B-9) */
 .gm-more .gm-conv { grid-column: 1 / -1; }
 /* Was für dieses Spiel nicht geht, bleibt sichtbar und ist ausgegraut; der
    Hinweis steht im Tooltip. */
@@ -985,10 +990,13 @@ html.modal-open, html.modal-open body { overflow: hidden; }
 .cp-head { display: flex; align-items: flex-start; justify-content: space-between;
   gap: 12px; margin-bottom: 12px; }
 .cp-head h3 { margin: 0; font-size: 17px; line-height: 1.3; }
-.cp-x { border: 0; background: none; color: var(--ink-muted); font-size: 24px;
-  line-height: 1; cursor: pointer; padding: 0 4px; }
-.cp-x:hover { color: var(--ink); }
-.cp-x:focus-visible { color: var(--ink); }
+/* 36 × 36 Trefferfläche (PS5: 44 × 44); die negativen Ränder halten die Kopfzeile so hoch wie bisher (B-10) */
+.cp-x { display: inline-grid; place-items: center; min-width: 36px; min-height: 36px; margin: -7px -10px -7px 0;
+  border: 0; border-radius: 9px; background: none; color: var(--ink-muted); font-size: 24px;
+  line-height: 1; cursor: pointer; padding: 0; }
+.cp-x:hover { color: var(--ink); background: var(--inset); }
+.cp-x:focus-visible { color: var(--ink); background: var(--inset); }
+html.ps5 .cp-x { min-width: 44px; min-height: 44px; margin: -11px -14px -11px 0; }
 .cp-dialog code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px; word-break: break-all; color: var(--ink-2); }
 .cp-src, .cp-dest { display: flex; flex-direction: column; gap: 3px; margin: 0 0 12px;
@@ -1124,6 +1132,17 @@ html.modal-open, html.modal-open body { overflow: hidden; }
 .pl-badtxt { color: var(--warning); font-size: 11.5px; font-weight: 600; }
 .pl-path { color: var(--ink-muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; }
+/* Eine Zeile: Größe/Datum bzw. Kategorie/Datum stehen fest, nur Pfad bzw. Dateiname wird vorne gekürzt, damit der Dateiname
+   sichtbar bleibt (B-12, 08.12.2026) */
+.pl-path.pl-row { display: flex; min-width: 0; }
+.pl-row .pl-file { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.pl-row .pl-file > bdi { direction: ltr; unicode-bidi: isolate; }
+.pl-row .pl-fix, .pl-row .pl-sep { flex: none; }
+.pl-row .pl-sep { padding: 0 .3em; }
+/* Store: der Name kürzt sich, die Version daneben nie */
+.pl-name.pl-name-row { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pl-name-row .pl-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-name-row .pl-ver { flex: none; }
 .pl-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap;
   gap: 8px; flex: none; max-width: 52%; }
 .pl-act { display: inline-flex; align-items: center; gap: 7px; padding: 9px 13px; font-size: 12.5px;
@@ -1341,6 +1360,9 @@ html.modal-open, html.modal-open body { overflow: hidden; }
   .pt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pt-bars { gap: 3px; }
   .pt-bar-lbl { font-size: 9.5px; }
+  /* 14 Balken sind hier je gut 20 px breit: „36 min“ lief waagrecht in den Nachbarbalken (Prüfrunde 08.12.2026) */
+  .pt-bar-val { height: auto; min-height: 15px; margin-bottom: 3px; font-size: 9.5px;
+    writing-mode: vertical-rl; transform: rotate(180deg); }
   .pt-d-full { display: none; }                 /* 14 Balken: nur der Tag des Monats */
   .pt-d-short { display: inline; }
   .pt-row { grid-template-columns: 44px minmax(0, 1fr); }
@@ -1449,14 +1471,14 @@ html.modal-open, html.modal-open body { overflow: hidden; }
   .brand-mark { width: 36px; height: 36px; border-radius: 11px; }
   .brand-text strong { font-size: 14px; }
   .conn { padding: 7px 10px; font-size: 11px; }
-  .conn span { max-width: 33vw; overflow: hidden; text-overflow: ellipsis;
+  .conn span { max-width: calc(100vw - 90px); overflow: hidden; text-overflow: ellipsis;   /* 33vw kürzte „Connected · Automatic …“ trotz freiem Platz (B-11) */
     white-space: nowrap; }
   .hero { flex-wrap: wrap; padding: 18px; gap: 14px; }
   .hero-figure { text-align: left; }
   .hero-num { font-size: 38px; }
   .hero-copy h1 { font-size: 18px; }
   .tabs { grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 4px; }
-  .tab { flex-direction: column; gap: 3px; padding: 9px 3px; font-size: 10.5px; }
+  .tab { flex-direction: column; gap: 3px; padding: 9px 7px; font-size: 10.5px; }   /* die Schrift stößt nicht an den Rand der Kachel (B-15) */
   .card { padding: 16px; }
   .entry { grid-template-columns: 1fr; gap: 3px; }
   #target-out { font-size: 32px; }
@@ -1575,6 +1597,12 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
   padding: 9px 6px; border-bottom: 1px solid var(--hairline); }
 .fm-row.sel { background: rgba(59,130,246,.10); }
 .fm-check { width: 18px; height: 18px; }
+/* 36 × 36 Klickfläche um den Haken (B-10, 08.12.2026); die negativen Ränder lassen die Zeile so hoch und die Spalte so breit
+   wie bisher (Haken 18 px + 6 px Rand der allgemeinen Haken-Regel) */
+.fm-checkhit { display: inline-grid; place-items: center; width: 36px; height: 36px; margin: -9px -6px -9px -5px;
+  border-radius: 9px; cursor: pointer; }
+.fm-checkhit:hover { background: var(--inset); }
+.fm-checkhit:has(> :disabled) { cursor: default; background: none; }
 .fm-ico svg { width: 24px; height: 24px; fill: none; stroke: var(--ink-2); stroke-width: 1.6;
   stroke-linejoin: round; stroke-linecap: round; display: block; }
 .fm-ico.dir svg { stroke: var(--folder); fill: rgba(242,184,58,.2); }
@@ -1626,6 +1654,7 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 /* Löschen: erst fragen (06.11.2026) – die Namen stehen fett und umbrechen, auch lange */
 .fm-del-list { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .fm-del-list code { font-weight: 600; font-size: 13.5px; }
+.fm-del-list b { font-weight: 600; }
 .fm-del-in, .fm-del-sum { margin: 0 0 6px; font-size: 12.5px; overflow-wrap: anywhere; }
 .fm-del-sum:empty { display: none; }
 .fm-del-warn { margin: 8px 0 0; font-size: 13px; color: #ffb0b0; }
@@ -2009,8 +2038,10 @@ input[type=checkbox]:focus-visible { outline: 2px solid rgba(138,180,255,.7); ou
 .fan-flow.hero-flow { opacity: .75; -webkit-mask-image: url(/img/hero-flow-mask.png); mask-image: url(/img/hero-flow-mask.png);
   -webkit-mask-position: right center; mask-position: right center; }
 .hero-shade { position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none;
-  background: linear-gradient(90deg, #141b29 0%, rgba(20,27,41,.9) 45%, rgba(20,27,41,.3) 72%, rgba(20,27,41,0) 100%); }
+  background: linear-gradient(90deg, #141b29 0%, rgba(20,27,41,.92) 50%, rgba(20,27,41,.6) 70%, rgba(20,27,41,0) 100%); }   /* bis zum Satzende dunkel genug (B-7) */
 .card.ov-hero > .ov-gauge, .card.ov-hero > .hero-copy { position: relative; z-index: 1; }
+/* Der Satz endet vor den hellen Kühlrippen des Bilds, in jedem Design (Prüfrunde 08.12.2026, B-7; vorher nur im hellen Design) */
+@media (min-width: 721px) { .card.ov-hero .hero-copy { margin-right: 30%; } }
 @media (max-width: 720px) {
   .card.ov-hero { background: url(/img/hero-overview.jpg) right center / cover no-repeat, var(--surface-1); }
   .hero-shade { background: linear-gradient(rgba(20,27,41,.78), rgba(20,27,41,.55)); }
@@ -2204,7 +2235,6 @@ button.apr-drive:disabled { cursor: default; }
 :root[data-theme="hell"] .card.ov-hero { background: url(/img/hero-overview.jpg) right center / cover no-repeat, #f6f8fb; }
 :root[data-theme="hell"] .hero-shade {
   background: linear-gradient(90deg, #f6f8fb 0%, #f6f8fb 62%, rgba(246,248,251,.88) 70%, rgba(246,248,251,.35) 82%, rgba(246,248,251,0) 96%); }
-:root[data-theme="hell"] .card.ov-hero .hero-copy { margin-right: 28%; }     /* der Satz endet vor dem Bild */
 :root[data-theme="hell"] .ov-tile.fan-banner:not(.ov-game) { background: url(/img/banner-fan.jpg) right center / cover no-repeat, #f6f8fb;
   flex-direction: row-reverse; justify-content: space-between; }       /* Zahl links auf dem hellen Grund, der Tacho rechts vor dem Bild */
 :root[data-theme="hell"] .fan-shade {
@@ -2217,9 +2247,14 @@ button.apr-drive:disabled { cursor: default; }
 :root[data-theme="hell"] .ov-tile.ov-game .ov-label,
 :root[data-theme="hell"] .ov-tile.ov-game .ov-tile-text small { color: var(--ink-muted); text-shadow: none; }
 :root[data-theme="hell"] .ov-gauge-fan .hero-num, :root[data-theme="hell"] .ov-tile.ov-game .ov-tile-text b { text-shadow: none; }
+/* Der Ring der Drehzahl steht rechts auf dem Bild: die dunkle Zahl bekommt eine helle Scheibe im Ring (Prüfrunde 08.12.2026, B-2: „33,0 %“ war
+   dunkel auf dunklem Bild). Schmal liegt die Kachel ohnehin hell. */
+@media (min-width: 721px) {
+  :root[data-theme="hell"] .ov-tile.fan-banner:not(.ov-game) .ov-gauge-fan { border-radius: 50%;
+    background: radial-gradient(circle closest-side, rgba(246,248,251,.94) 0 74%, rgba(246,248,251,0) 76%); }
+}
 @media (max-width: 720px) {
   /* schmal liegt die Schrift über der ganzen Kachel: das Bild nur als blasser Hauch */
-  :root[data-theme="hell"] .card.ov-hero .hero-copy { margin-right: 0; }
   :root[data-theme="hell"] .hero-shade { background: linear-gradient(rgba(246,248,251,.9), rgba(246,248,251,.9)); }
   :root[data-theme="hell"] .fan-shade { background: linear-gradient(rgba(246,248,251,.88), rgba(246,248,251,.88)); }
   :root[data-theme="hell"] .ov-tile.ov-game.fan-banner::after { background: linear-gradient(rgba(246,248,251,.88), rgba(246,248,251,.88)); }
@@ -2454,11 +2489,12 @@ button.apr-drive:disabled { cursor: default; }
 :root[data-gmview="compact"] .gm-plat { top: 5px; left: 5px; }
 :root[data-gmview="compact"] .gm-live { top: auto; bottom: 5px; right: 5px; }
 :root[data-gmview="compact"] .gm-body { display: contents; }
-:root[data-gmview="compact"] .gm-body h3 { grid-area: t; min-height: 0; font-size: 14px; padding-right: 26px; }
+:root[data-gmview="compact"] .gm-body h3 { grid-area: t; min-height: 0; font-size: 14px; padding-right: 32px; }
 :root[data-gmview="compact"] .gm-tags { grid-area: g; align-content: flex-start; }
 :root[data-gmview="compact"] .gm-actions { grid-area: a; margin-top: 0; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px; }
 :root[data-gmview="compact"] .gm-more { display: contents; }
-:root[data-gmview="compact"] .gm-actions .btn { width: 28px; height: 28px; min-width: 0; padding: 0; border-radius: 9px;
+/* Symbole 32 px (B-10, 08.12.2026: vorher 28); „Starten“ behält seine Breite, wird aber gleich hoch */
+:root[data-gmview="compact"] .gm-actions .btn { width: 32px; height: 32px; min-width: 0; padding: 0; border-radius: 9px;
   display: inline-grid; place-items: center;
   /* ausdrücklich mittig: „Infos & Metadaten“ erbt aus der großen Ansicht justify-content: space-between, und der Browser der PS5 setzte
      die eine Spalte des Rasters deshalb an den linken Rand (das Symbol saß 4 Pixel links von der Mitte) */
@@ -2481,9 +2517,16 @@ button.apr-drive:disabled { cursor: default; }
 :root[data-gmview="compact"] .gm-actions [data-gopath] { order: 6; }
 :root[data-gmview="compact"] .gm-actions [data-remount] { order: 7; }
 /* „Infos & Metadaten“ als kleines Symbol oben rechts in der Karte, damit die Reihe der Knöpfe in eine Zeile passt */
-:root[data-gmview="compact"] .gm-actions .gm-info { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; }
+:root[data-gmview="compact"] .gm-actions .gm-info { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; }
 :root[data-gmview="compact"] .gm-actions [data-delete] { order: 9; }
 :root[data-gmview="compact"] .gm-actions .gm-close { order: 10; flex: 1 0 100%; width: 100%; height: auto; padding: 7px 12px; margin: 0; display: block; }
+/* Handy: die Symbolreihe passt in eine Zeile, der Papierkorb rutscht nicht allein in eine zweite (Prüfrunde 08.12.2026, B-15) */
+@media (max-width: 430px) {
+  :root[data-gmview="compact"] .gm-actions { gap: 3px; }
+  /* 28 px: mit 30 px bricht die Reihe bei 390 px Breite in zwei Zeilen um (B-10) */
+  :root[data-gmview="compact"] .gm-actions .btn:not(.gm-start):not(.gm-close):not(.gm-info) { width: 28px; height: 28px; }
+  :root[data-gmview="compact"] .gm-actions .gm-start { padding: 0 8px; height: 28px; }
+}
 
 /* Scrollen auf der PS5 (10.11.2026): Jede Spielkarte ist ein eigener Zeichenbereich (contain). content-visibility wurde bewusst nicht benutzt: Die Höhe, mit
    der der Browser bis zur ersten Zeichnung rechnen müsste, lässt sich nicht treffen, und die Scrollleiste spränge. */
@@ -2528,6 +2571,9 @@ html.perf-coverclip .gm-card { overflow: visible !important; contain: none !impo
    nur leicht aufgehellt (:where hat keine Gewichtung, jede eigene Regel gewinnt). Felder, Auswahllisten, Haken und die Bildwahl
    (.av-thumb, #dup-head) behalten ihre Markierung. */
 button:focus-visible, summary:focus-visible, [role="button"]:focus-visible { outline: none; }
+/* Am PC (nicht im Browser der Konsole, html.ps5) zeigt die Tastatur den Fokus deutlich: die eigenen Markierungen sind unter Farbverläufen,
+   bei aktiven Chips und Reitern nicht zu sehen (Prüfrunde 08.12.2026, B-3). :focus-visible gibt es nur bei Tastaturbedienung, nicht beim Klicken. */
+html:not(.ps5) :is(button, summary, [role="button"], select, a[href]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 :where(button):focus-visible { background-color: rgba(255,255,255,.07); }
 :root[data-theme="hell"] :where(button):focus-visible { background-color: rgba(24,44,84,.07); }
 /* Dasselbe für Auswahllisten, Textfelder und Mehrzeilenfelder (Screenshot 11.11.2026: „Darstellung“, „Sortierung“, „Design“ hatten ihn noch): statt des
@@ -2601,6 +2647,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 .fc-g { stroke: var(--grid); stroke-width: 1; fill: none; }
 .fc-ax { fill: var(--ink-muted); font-size: 11px; }
 .fc-lbl { fill: var(--ink-2); font-size: 12px; }
+#fc-svg.fc-small .fc-ax, #fc-svg.fc-small .fc-lbl { font-size: 24px; }   /* am Handy etwa halb so groß gezeichnet (app.js, fcLoad) */
 .fc-line { fill: none; stroke: var(--s3); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .fc-area { fill: var(--s3); opacity: .14; stroke: none; }
 .fc-target { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 6 6; }

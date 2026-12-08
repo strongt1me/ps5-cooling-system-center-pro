@@ -201,14 +201,24 @@ void ListView::draw(Canvas &canvas) const
         const float shown = std::min(row.y + row.h - in.y, in.y + in.h - row.y);
         return tween::clamp01((shown - row.h * 0.2f) / (row.h * style.edge_fade));
     };
+    const int count = static_cast<int>(items_.size());
+    // The rows come in one after another from the first one in view: counted from the top of the
+    // list, a list scrolled far down showed nothing for a second (ps5cc audit 08.12.2026).
+    int first = 0;
+    while (first + 1 < count)
+    {
+        const Rect row = row_rect(first);
+        if (row.y + row.h > in.y)
+            break;
+        ++first;
+    }
     const auto entrance = [&](int index)
     {
         if (style.entrance_step <= 0.0f || style.reduced_motion)
             return tween::cubic_out(age_ / 0.2f);
-        return tween::stagger(age_, index, style.entrance_step, 0.32f);
+        return tween::stagger(age_, std::max(index - first, 0), style.entrance_step, 0.32f);
     };
 
-    const int count = static_cast<int>(items_.size());
     if (style.cards || style.dividers)
     {
         for (int i = 0; i < count; ++i)

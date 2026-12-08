@@ -297,6 +297,7 @@ class ProfilePage final : public Page
             naming_ = true;
             name_ = profile_.username;
             keys_.style.max_length = std::max(profile_.name_max, 1);
+            keys_.set_layouts(german_layouts()); // the language may have changed
             keys_.set_layout(0);
             keys_.set_length(static_cast<int>(name_.size()));
             keys_.set_active(true);

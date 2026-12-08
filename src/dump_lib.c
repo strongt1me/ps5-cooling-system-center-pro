@@ -25,6 +25,7 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -422,8 +423,12 @@ scan_main(void *arg) {
     c.drive = (int)i;
     c.dirs = 0;
     unsigned before = c.n;
+    /* through the gate: a drive that is being ejected is passed by, one that is walked is waited for (review 08.12.2026, K-7) */
+    const int gate = ps5tm_drive_enter(dr[i].base);
+    if(gate == 0) continue;
     if(dr[i].internal) walk(&c, "homebrew", 1);                     /* the console's storage is not crawled from the top */
     else walk(&c, "", 0);
+    ps5tm_drive_leave(gate);
     counts[i] = c.n - before;
   }
   if(nl && measure) {
@@ -437,7 +442,10 @@ scan_main(void *arg) {
       if(d->dir[0]) snprintf(p, sizeof(p), "%s/%s/%s", base, d->dir, d->folder);
       else snprintf(p, sizeof(p), "%s/%s", base, d->folder);
       unsigned budget = DL_MEASURE_CAP;
+      const int gate = ps5tm_drive_enter(p);
+      if(gate == 0) continue;                                         /* being ejected meanwhile: not measured */
       d->measured = measure_tree(p, &budget, deadline, 0);
+      ps5tm_drive_leave(gate);
     }
   }
   pthread_mutex_lock(&g_lock);
@@ -576,6 +584,25 @@ ps5tm_dumplib_locate(const char *mount, const char *dir, const char *folder, cha
   }
   free(dr);
   return rc;
+}
+
+/* Is dest/folder still a dump of the Disc tab? The list may be minutes old, and another stick with a folder of the same name may stand
+   where the drive was: the info file is read again and must say "disc-tab", and the folder is a real one, not a link (review 08.12.2026,
+   K-1). A folder that is not there counts (a try that never made it leaves only its info file). */
+int
+ps5tm_dumplib_is_ours(const char *dest, const char *folder) {
+  char p[PATH_MAX];
+  if(snprintf(p, sizeof(p), "%s/%s" INFO_SUFFIX, dest, folder) >= (int)sizeof(p)) return 0;
+  dump_t *d = calloc(1, sizeof(*d));
+  if(!d) return 0;
+  read_info(p, d);
+  const int ok = d->origin_ok;
+  free(d);
+  if(!ok) return 0;
+  struct stat st;
+  if(snprintf(p, sizeof(p), "%s/%s", dest, folder) >= (int)sizeof(p)) return 0;
+  if(lstat(p, &st) != 0) return errno == ENOENT;
+  return S_ISDIR(st.st_mode);
 }
 
 /* 0 nothing known, 1 a finished dump (a folder without an info file counts as finished, as in the dumper),

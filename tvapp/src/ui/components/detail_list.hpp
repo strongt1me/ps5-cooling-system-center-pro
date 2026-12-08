@@ -23,6 +23,8 @@ struct DetailItem
     bool numeric = false;                     // the value is set in the number face (one line)
     gfx::Color color{0.0f, 0.0f, 0.0f, 0.0f}; // the value's colour; alpha 0: the text colour
     int tag = 0;                              // yours
+    // A path or a file name: on one line it is cut in the middle, so its end stays readable.
+    bool middle = false;
 };
 
 enum class DetailLayout : std::uint8_t

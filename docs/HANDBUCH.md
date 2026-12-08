@@ -4,7 +4,7 @@
 
 > **This document is in German.** The [README](../README.md) is in English, and the manual is also built into the app in seven languages (page "Manual").
 
-Ausführliche Bedienung von PS5 Cooling & System Center - Pro, Stand v1.99.0. Die Kurzfassung
+Ausführliche Bedienung von PS5 Cooling & System Center - Pro, Stand v2.7.0. Die Kurzfassung
 steht in der [README](../README.de.md); die Schnittstelle der App in [API.md](API.md). Dieses Handbuch ist das
 Nachschlagewerk für Fortgeschrittene: Es nennt auch Pfade, Dateiformate, Grenzen und das Verhalten in Sonderfällen.
 
@@ -113,7 +113,9 @@ Servo überträgt das auf die Schwelle, greift erst ab 7 Prozentpunkten Abweichu
 an der **gemessenen** Drehzahl.
 
 - **Zurücklesen:** Alle 2 s liest die App die Schwelle zurück und setzt sie sofort neu, wenn die Firmware sie verändert hat
-  (das tut sie bei jedem Spiel- oder App-Start). Lässt sie sich nicht lesen, wird sie alle `fan_reapply_sec` (15 s) gesendet.
+  (das tut sie bei jedem Spiel- oder App-Start). Lässt sie sich nicht lesen, wird sie alle `fan_reapply_sec` (15 s) gesendet
+  (1–300 s; Browser: Expertenansicht → Erweiterte Einstellungen, „Reapply-Intervall“; Vollbild-App: Kühlung → Einstellungen →
+  Experte, „Lüfterwert erneut setzen“).
 - **Ruhelage:** Ohne Bedarf parkt die Schwelle bei Zielen bis 70 °C auf 80 °C, darüber auf Ziel + 10 °C (höchstens 91 °C);
   sonst könnte eine Konsole mit hohem Ziel nie so leise laufen, wie das Ziel verspricht. Über dem Ziel senkt der Servo die
   Schwelle um 1–3 °C alle 3 s (im Notfall alle 2 s).
@@ -140,6 +142,13 @@ Protokoll `night_mode_on`/`night_mode_off`; im Status `control.night_active` und
   Schnelles Aufholen (halbe Lücke je Sekunde) gilt nur nahe der Notfallgrenze.
 - **Karte „Lüfterkurve“** (Vollbild-App: Reiter „Lüfterkurve“ unter Kühlung) zeigt die Kurve mit der Temperatur von jetzt
   (`GET /api/v1/fan/curve`).
+- **Karte „Langzeitverlauf“** (Vollbild-App: Kühlung → Verlauf; `GET /api/v1/history`, Datei `history.csv`): ein Messwert je
+  Minute (Prozessor, Hauptchip, Lüfter), bis zu 24 Stunden, dazu die Höchstwerte seit dem letzten Zurücksetzen
+  (`POST /api/v1/history` leert beides; beide Oberflächen fragen vorher). Mehr als 5 Minuten zwischen zwei Messwerten gelten als
+  Pause (Ruhemodus oder aus), die Kurve hat dort eine Lücke. Die Vollbild-App zeigt höchstens 144 Schritte mit dem höchsten Wert
+  je Schritt (bei 24 Stunden je 10 Minuten). `telemetry_retention_days` (7–365 Tage, ab Werk 90; Browser „Retention“,
+  Vollbild-App „Kühlleistung aufbewahren“) begrenzt die Wochenwerte der Kühlleistung (mindestens 4 Wochen) und beim Laden ältere
+  Zeilen von `history.csv`.
 - **Obergrenze der Lüfterdrehzahl** (`fan_cap_pct`, 30–100 %): senkt nur die Grenze des Normalbetriebs; Notfallregelung und
   Lüfterwächter beachten sie nicht.
 - **Regelaufzeichnung** (`src/fantrace.c`): die letzten 30 Minuten im Speicher, eine Zeile je Sekunde
@@ -169,7 +178,7 @@ Lüftungsschlitze). Gezählt wird jede Sekunde mit dem heißesten Sensor (Prozes
   von der Lüfterschleife unabhängig ist (nur die Einstellungen kommen von dort). Sie ersetzt nicht den eigenen Schutz der Konsole.
 - **Status:** `control.overheat` (`enabled`, `state`, `rule`, `left_s`, `hot_c`, `last`); Einstellungen in `GET/PUT /api/v1/config`.
 - **Prüfung:** elf Läufe der Lüftersimulation (`test/sim`, Szenarien `OH_*`) und der Host-Test `test/configoverheat`. Das wirkliche
-  Ausschalten ist an einer Konsole noch nicht erprobt.
+  Ausschalten ist an der Pro am 03.12.2026 mit abgesenkten Grenzen erprobt: Die Konsole schaltete aus.
 
 ### Lüfter-Selbsttest und Lüfterdiagnose
 
@@ -397,7 +406,8 @@ ShadowMountPlus stört die Datei nicht; es durchsucht nur Ordner und Abbild-Date
 **Prüfung vor dem Start.** Das Fenster fragt bei jeder Wahl `POST /api/v1/library/convert/check` und zeigt die Befunde (Rot
 sperrt Start und Warteschlange, Gelb warnt). Gelb steht dort auch ein beschädigtes Bild des Startbildschirms (`icon0.png`,
 `pic0`–`pic2.png`: Kopf, jeder Abschnitt samt CRC-32 und `IEND` geprüft); es wird unverändert übernommen. Der **Name** der
-Ausgabe kommt aus einer Vorlage mit `{titel}`, `{id}`, `{version}` und `{quelle}` (leer = Name des Ordners).
+Ausgabe kommt aus einer Vorlage mit `{titel}`, `{id}`, `{version}` und `{quelle}` (leer = Name des Ordners); die englischen
+Namen `{title}` und `{source}` gehen ebenso, die anderen Sprachen der Oberfläche zeigen sie.
 
 **Zur Warteschlange** legt den Auftrag in eine Warteschlange (höchstens 24 Einträge, im Speicher), die nacheinander abläuft;
 scheitert ein Start an einem anderen Auftrag, wartet der Eintrag (alle zehn Sekunden ein neuer Versuch). Vor dem Schreiben
@@ -499,8 +509,9 @@ zeigt, ob es einen gibt und wie viele Dateien er kennt.
 - **Bauen / Neu bauen**: bei einem Dump-Ordner direkt. In ein `.ffpkg` oder `.ffpfs` **schreibt die App selbst** (nach dem
   Vorbild von „Abbild bearbeiten“ im PC-Programm PS5 Dump & Image Converter): Hat ShadowMountPlus das Abbild eingehängt, gibt
   es das Abbild dafür kurz frei und hängt es danach wieder ein. Die alten Bytes jeder geänderten Stelle liegen währenddessen
-  in `<Abbild>.undo`; bricht der Vorgang ab (Absturz, Strom weg), setzt die App das Abbild beim nächsten Schreiben damit
-  zurück. Ein `.ffpkg` wächst nie (nur freie Blöcke), ein `.ffpfs` um die neue Datei. Ein `.exfat` hängt ShadowMountPlus kurz
+  in `<Abbild>.undo`; bricht der Vorgang ab (Absturz, Strom weg), setzt die App das Abbild beim nächsten Auftrag an diesem
+  Abbild (Index bauen, APR-EMU oder PlayGo ändern) damit zurück; bis dahin das Spiel nicht starten. Ein `.ffpkg` wächst nie
+  (nur freie Blöcke), ein `.ffpfs` um die neue Datei. Ein `.exfat` hängt ShadowMountPlus kurz
   zum Schreiben ein. Geht das nicht (Kraken Mount hält das Abbild, das Abbild ist voll oder anders aufgebaut) oder ist das
   Abbild komprimiert (`.ffpfsc`), kommt der Index in den Backport-Ordner `<Suchpfad>/backports/<Titel-ID>/` daneben;
   ShadowMountPlus legt ihn beim Spielstart über das Abbild, das Abbild bleibt unberührt. Liegt dort schon ein Index, wird er
@@ -843,6 +854,10 @@ schon ein anderes Spiel, fehlt ein Ziel oder gibt es den Dump schon, startet der
 - **Dump-Warteschlange:** dumpt mehrere Spiele nacheinander (jedes wird gestartet, ein laufendes beendet; Ladezeit 5–600 s);
   fehlt eine Disc, wartet sie und erinnert alle zwei Minuten. Vorhandene Dumps: überspringen oder ersetzen. Sie läuft auf der
   Konsole weiter, auch bei geschlossener Seite.
+- **Einstellungen je Spiel** in der Warteschlange (`queue_set`): Entschlüsseln, FSELF, Backport mit PS4- und PS5-Ziel und bei
+  PS4-Spielen, ob Spiel und Update getrennt, nur das Spiel, nur das Update oder beide in einem Ordner gedumpt werden. Browser:
+  „Einstellungen“ am Eintrag; Vollbild-App: X-Taste auf dem Eintrag. „Wie die Dump-Einstellungen“ (`reset`) nimmt sie zurück.
+  Ziel, Ordner, DLC und Prüfen kommen immer aus den Dump-Einstellungen.
 - **Dumps aus dem Disc-Bereich** listet nur die hier entstandenen Dumps (USB, M.2, `homebrew` intern).
 
 Nur für Sicherungen eigener Spiele. Schnittstelle: `GET`/`POST /api/v1/disc` ([API.md](API.md)).
@@ -895,8 +910,8 @@ Der Reiter **Spielzeit** zeigt, wann gespielt wurde, wie lange und wie warm die 
 
 ## Spielstände sichern und zurückspielen
 
-Der Reiter **Spielstände** kopiert die Spielstände der Konsole auf einen USB-Stick, eine Platte oder in den Speicher der
-Konsole, spielt einzelne Titel zurück und überträgt Spielstände als ZIP auf eine andere Konsole. Spiele und Trophäen gehören
+Der Reiter **Spielstände** kopiert die Spielstände der Konsole auf einen USB-Stick, eine Platte oder die interne SSD,
+spielt einzelne Titel zurück und überträgt Spielstände als ZIP auf eine andere Konsole. Spiele und Trophäen gehören
 nicht dazu. **Apps** (YouTube und andere) stehen nicht in der Liste und werden nie gesichert, zurückgespielt, gelöscht oder
 eingespielt (die Schnittstelle antwortet 403). Als App gilt, was die Konsole so beschreibt: bei PS5 `applicationCategoryType`
 ungleich 0, bei PS4 eine `CATEGORY`, die nicht mit „g“ beginnt, und die System-Anwendungen `NPXS…`.
@@ -907,7 +922,7 @@ Spielstand-Datenbank der gewählten Benutzer (`savedata.db`, `game_setting.dat`)
 steht je Benutzer (bis 16) getrennt nach PS5- und PS4-Spielen, mit Name, Größe und Datum; dazu, falls vorhanden, die
 Spielstände des Emulators ProsperoEden (unten).
 
-**Sichern.** Titel wählen (alle vorgewählt), Ziel wählen (vorgewählt ein Stick oder eine Platte, sonst die Konsole) und
+**Sichern.** Titel wählen (alle vorgewählt), Ziel wählen (vorgewählt ein Stick oder eine Platte, sonst die interne SSD) und
 „Spielstände sichern“. Die Sicherung liegt in `PS5-Sicherung/Spielstaende/<Datum_Uhrzeit>` (UTC im Namen, Ortszeit in der
 Anzeige), mit denselben strengen Rechten wie auf der Konsole. Auf dem Ziel müssen 64 MB mehr frei bleiben, als sie braucht.
 
@@ -918,7 +933,8 @@ Anzeige), mit denselben strengen Rechten wie auf der Konsole. Auf dem Ziel müss
 - **Läuft ein Spiel** (auch pausiert), wird weder gesichert noch zurückgespielt; „Prüfen“ geht trotzdem. Es läuft immer nur ein
   Vorgang, auch nicht neben Kopieren, Konvertieren oder Verschieben.
 - **Prüfen** liest jede Datei einer Sicherung neu und vergleicht sie mit der Liste.
-- Die Seite zeigt die 100 neuesten Sicherungen (bis 06.12.2026: 40); unfertige werden gezählt, aber nicht gezeigt. Die App löscht keine Sicherung
+- Die Seite zeigt je Art die 100 neuesten Sicherungen (automatische und übrige getrennt, zusammen höchstens 200; bis
+  06.12.2026: 40 insgesamt); unfertige werden gezählt, aber nicht gezeigt. Die App löscht keine Sicherung
   (außer älteren automatischen, wenn „Behalten je Spiel“ es verlangt, siehe unten): Das geht am PC, per FTP oder im
   Dateimanager.
 
@@ -948,7 +964,7 @@ kein Spiel, vergleicht die App erneut: Für jeden Benutzer, dessen Spielstände 
 Sicherung wie „Spielstände sichern“ (Ordner `<Zeit>_auto_<Titel-ID>`, ohne die Spielstand-Datenbank). Sie trägt die Marke
 *automatisch* und lässt sich genauso prüfen und zurückspielen. Hat sich nichts geändert, sagt die Karte es.
 
-- **Ziel:** eines der Laufwerke der Liste, auch der Speicher der Konsole. Fehlt es beim Spielende, wird nichts gesichert; der
+- **Ziel:** eines der Laufwerke der Liste, auch die interne SSD. Fehlt es beim Spielende, wird nichts gesichert; der
   Verlauf und die Karte sagen es.
 - **Läuft ein anderer Vorgang** (Kopieren, Konvertieren, ein Auswurf, ein anderer Spielstand-Vorgang), wartet die Sicherung und
   versucht es alle 30 s wieder, höchstens zehn Minuten lang; bis zu acht Spiele können warten. Gesichert wird nur, solange kein
@@ -960,7 +976,10 @@ Sicherung wie „Spielstände sichern“ (Ordner `<Zeit>_auto_<Titel-ID>`, ohne 
   angelegte Sicherungen und die Stände vor dem Zurückspielen oder Löschen bleiben immer. Es zählen nur automatische Sicherungen
   dieser Konsole (Modell und Seriennummer im Manifest) und derselben Benutzer; die einer anderen Konsole oder eines anderen Kontos
   auf demselben Laufwerk bleiben unberührt. Die Liste zeigt je Art bis zu 100 Sicherungen (automatische verdrängen keine von
-  Hand angelegten).
+  Hand angelegten). Senkt man den Wert, löscht die App nichts sofort; beide Oberflächen nennen vorher, wie viele ältere
+  automatische Sicherungen bei der nächsten Sicherung welches Spiels wegfallen (Browser: Text der Karte; Vollbild-App: Auswahl
+  „Je Spiel“ und der Text daneben). Gezählt wird wie beim Löschen: nur Sicherungen dieser Konsole auf dem Ziel, die genau dieses
+  Spiel enthalten; die neue Sicherung zählt mit.
 - Ein Spiel, das schon lief, als die App startete oder die Sicherung eingeschaltet wurde, wird an seinem Ende auf jeden Fall
   gesichert (es gibt keinen Stand zum Vergleichen).
 - Die wartenden Spiele stehen in `/data/PS5-Cooling-Center/saves-auto-pending.json`: Wird die App in den 20 s nach dem
@@ -1191,7 +1210,8 @@ wechselt die Seite dafür auf System → Speicherplatz und wirft dort aus (Regel
 Quadrat-Taste auf dem Laufwerk unter „Orte“ oder △ → Mehr → **Sicher auswerfen**.
 
 **Vollbild-App.** Dieselben Routen und Regeln; dazu ein **Auswahlmodus** (X setzt den Haken und geht weiter, O beendet), **Alle
-Größen messen** (△ → Mehr), Bearbeiten von Textdateien zeilenweise mit der Bildschirmtastatur und die Suche über △ → **Suchen …**.
+Größen messen** (Dreieck-Taste → Mehr), Bearbeiten von Textdateien zeilenweise mit der Bildschirmtastatur und die Suche über
+Dreieck-Taste → **Suchen …**.
 Hochladen und Herunterladen bleiben im Browser.
 
 ### NTFS-Laufwerke
@@ -1459,12 +1479,13 @@ die Weboberfläche kann; beide sprechen mit derselben laufenden App über `127.0
   auswählen und Werte ändern, X starten/bestätigen, Kreis zurück, Quadrat Aktionen, Dreieck Details oder „Mehr“,
   Options-Taste Menü („Weboberfläche im Browser öffnen“, „Neu laden“, „Sprache / Language“, „App beenden“, Power-Optionen).
   Die Leiste unten zeigt die gerade gültigen Tasten.
-- **Bereiche:** Kühlung (Übersicht, Einstellungen mit Warnungen, Lichtleiste, Spielprofilen, Nachtmodus, Selbsttest,
-  Hintergrund-Pause; Reiter Lüfterkurve mit Regelaufzeichnung), Spiele (Bibliothek mit Aktionen – Kopieren, Konvertieren,
+- **Bereiche:** Kühlung (Übersicht, Einstellungen mit Warnungen, Lichtleiste, Mikrofon-Taste, Spielprofilen, Nachtmodus,
+  Übertemperaturschutz, Experte, Selbsttest, Hintergrund-Pause; Reiter Lüfterkurve mit Regelaufzeichnung; Reiter Verlauf mit
+  den letzten 24 Stunden), Spiele (Bibliothek mit Aktionen – Kopieren, Konvertieren,
   Verschieben, Entpacken, Abbild prüfen, Löschen, Extras, Aus-/Einhängen, Spiel beenden –, Spielzeit, Spielstände, Pakete,
   PS4 PKG von USB, KrakenMount, Disc, Sicherungen, Aufträge), Dateimanager, Payloads (eigene, geladene, Store, Profile mit
-  Editor), System (Konsole, ShadowMountPlus, Speicher, Kühlleistung, Zusatzabfragen, Experte), Profil (Name, Profilbild,
-  Konto, Danke) und Protokoll (App-Protokoll, Kernel-Log live, Gespeichert).
+  Editor), System (Konsole, ShadowMountPlus, Speicher, Kühlleistung, Zusatzabfragen, Experte), Profil (Profil, Konto,
+  Danke) und Protokoll (App-Protokoll, Kernel-Log live, Gespeicherte).
 - **Sprache:** wie die Systemsprache der Konsole (sonst Englisch); Options → „Sprache / Language“ wählt eine der sieben
   Sprachen. Die Texte kommen aus denselben Wörterbüchern wie im Browser.
 - **Nur im Browser:** Hochladen vom PC, Herunterladen, Profile als Datei sichern/laden, Links öffnen. Unter System zeigt die
@@ -1489,8 +1510,9 @@ Kacheln löschen – ShadowMountPlus hielt eine offene PPSA-Kachel für ein lauf
   in der ELF) mit der laufenden (`app_version` in `GET /api/v1/system`). Ist die laufende älter, tritt die eingebaute an ihre
   Stelle (die Kachel wartet bis 30 s); eine gleiche oder neuere bleibt. Läuft gerade ein **Auftrag**, wird nichts ersetzt
   („Eine neuere App liegt bereit“; nach dem Auftrag noch einmal öffnen).
-- **Alte Seite, neue App:** Kommt eine neue ELF, während die Weboberfläche offen ist, steht oben „Neue Version … läuft“ mit
-  **Seite neu laden** (selbst lädt sie nicht neu, eine Eingabe ginge verloren). Ist die ELF in der Vollbild-Kachel älter als die
+- **Alte Seite, neue App:** Kommt eine neue ELF, während die Weboberfläche offen ist, steht oben „Neue Version … läuft“ (bei
+  gleicher Versionsnummer, aber anderem Bau „Neue Fassung der App läuft“) mit **Seite neu laden** (selbst lädt sie nicht neu,
+  eine Eingabe ginge verloren). Ist die ELF in der Vollbild-Kachel älter als die
   laufende App, zeigt die Vollbild-App das gelb neben der Version und bittet einmal, die Kachel neu zu kopieren.
 - **Nur die ELF, keine Kachel:** Liegt keiner der beiden Ordner in `/data/homebrew` und gibt es keine Kachel, legt die App etwa
   eine Minute nach dem Start einmal selbst eine einfache Medien-Kachel `PSCC69690` an, die nur die Weboberfläche öffnet
@@ -1524,7 +1546,7 @@ Fassung der App läuft“.
 Beim Start meldet sich die App oben links (einzeilig, ohne Ton) mit Version, IP-Adresse und Port. Weitere Meldungen kommen bei
 Warnungen und Fehlern sowie am Ende längerer Aufträge.
 
-**Anzeige per Mikrofon-Taste** (Schalter auf der Kühlungsseite): Die Mikrofon-Taste **zweimal kurz hintereinander** zeigt
+**Anzeige per Mikrofon-Taste** (Schalter auf der Kühlungsseite; Vollbild-App: Kühlung → Einstellungen → Mikrofon-Taste): Die Mikrofon-Taste **zweimal kurz hintereinander** zeigt
 oben links Prozessortemperatur und Lüfterdrehzahl, auch ohne offene Oberfläche (höchstens alle 5 s). Das Mikrofon ist danach
 wie vorher. Ein Payload darf den Controller nicht lesen; die App wertet die Kernelzeile `MicMuteKeyPressed` aus (ab Firmware
 10.01), auf älterer Firmware `onPostUmmStatusChanged`, die auch bei Headset- oder Party-Wechseln kommen kann.

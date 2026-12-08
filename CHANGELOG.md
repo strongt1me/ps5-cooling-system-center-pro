@@ -4,6 +4,76 @@
 
 ## Unveröffentlicht
 
+### Vollbild-App holt den Browser ein, Namensvorlage auf Englisch, Hinweis beim Senken von „Behalten je Spiel“, größere Klickflächen und ganze Payload-Zeilen im Browser (08.12.2026 abends, Antworten des Users auf die offenen Fragen der Prüfrunde)
+
+- **Browser, größere Klickflächen:** das Schließen-× aller Fenster (36 × 36 px, im Browser der Konsole 44 × 44), der Haken vor jeder Zeile des Dateimanagers (36 × 36), „Vollständig“/„Gekürzt“ an der Seriennummer (34 px hoch), die Schieber Zieltemperatur und Obergrenze des Lüfters (28 statt 6 px hoch, sie sehen aus wie bisher) und die Symbole der kompakten Spielkarten (32 px, am Handy 28 px). Kopfzeilen und Zeilen bleiben so hoch wie bisher.
+- **Browser, Payload-Karten:** Größe und Datum (gespeicherte Payloads, USB-Stick) bzw. Kategorie und Datum (Store) werden nie mehr abgeschnitten; vorher hingen sie hinten an der Zeile und fielen bei schmalen Karten weg. Die Zeile bleibt eine Zeile, gekürzt wird nur Pfad bzw. Dateiname, und zwar vorne, damit der Dateiname sichtbar bleibt (der Ordner steht ohnehin über der Liste). Im Store kürzt sich nur noch der Name, die Version daneben steht immer ganz da. Die Karten sind so hoch wie bisher.
+
+- **Vollbild-App, Kühlung → Verlauf (neu):** der Langzeitverlauf wie die Browser-Karte „Langzeitverlauf“: Prozessor und Hauptchip der letzten bis zu 24 Stunden als Kurve, die Höchstwerte von Prozessor, Hauptchip und Lüfter, die Zahl der Messwerte und der Pausen. Wo die Konsole im Ruhemodus oder aus war, bricht die Kurve ab. Höchstens 144 Schritte mit dem höchsten Wert je Schritt (bei 24 Stunden je 10 Minuten), damit links und rechts die Zeit zügig wählen. Die Quadrat-Taste setzt den Verlauf nach der Rückfrage zurück (nennt `history.csv` und die Höchstwerte). Die Seite fragt den Verlauf beim Öffnen und danach einmal je Minute ab.
+- **Vollbild-App, Reiter Disc:** Jedes Spiel in der Dump-Warteschlange hat wie im Browser eigene Einstellungen (X-Taste auf dem Eintrag → „Einstellungen für dieses Spiel“): Entschlüsseln, FSELF, Backport mit PS4- und PS5-Ziel und bei PS4-Spielen die Aufteilung von Spiel und Update; „Wie die Dump-Einstellungen“ nimmt sie zurück.
+- **Vollbild-App, Kühlung → Einstellungen:** Schalter **Anzeige per Mikrofon-Taste** und unter „Experte“ **Lüfterwert erneut setzen** („Reapply-Intervall“ des Browsers; wirkt nur, wenn sich die Lüftersteuerung nicht zurücklesen lässt) und **Kühlleistung aufbewahren** („Retention“, 7–365 Tage). Damit „365 Tage“ auch als „365 dagar“ oder „365 giorni“ ganz dasteht, hat die Zahl neben den Schiebern der Einstellungen 128 statt 86 px; die Schieber sind dafür etwas kürzer, alle gleich lang. Port und Bind-Adresse bleiben bewusst nur im Browser (die Vollbild-App erreicht die App selbst über Port 8086).
+- **Vollbild-App, Kleinigkeiten wie im Browser:** Kann ein Abbild die Datei von APR-EMU oder PlayGo nicht aufnehmen, bietet „Wohin kommt die Datei?“ in den Extras nur noch den Backport-Ordner an und nennt den Grund (der Browser graut die Wahl aus), die Paket-Warteschlange hat „Alle entfernen“, gespeicherte Payloads des Stores lassen sich löschen (mit Rückfrage), der Schieber „Schnell: ab … für“ des Übertemperaturschutzes geht in 1-Sekunden-Schritten.
+- **„Behalten je Spiel“ senken:** Beide Oberflächen sagen vorher, wie viele ältere automatische Sicherungen bei der nächsten Sicherung welches Spiels wegfallen (Browser: Text der Karte; Vollbild-App: in der Auswahl „Je Spiel“ an jeder kleineren Zahl, „2 fallen weg“, und im Text daneben). Gezählt wird wie beim Löschen selbst (`savebackup.c`): nur Sicherungen dieser Konsole auf dem Ziel, die genau dieses Spiel enthalten.
+- **Namensvorlage beim Konvertieren:** `{title}` und `{source}` gehen gleichwertig zu `{titel}` und `{quelle}`; die Oberflächen in den anderen Sprachen zeigen die englischen Namen (`src/cvname.c`, Test `test/cvname`).
+- **Kit-Baustein LineChart:** Ein Wert NaN ist eine Lücke; Fläche, Linie und Punkte brechen dort ab, die Anzeige zeigt „–“ (`tvapp/docs/components/data.md`, Test `LineChartBreaksAtAGap`).
+- **Rundgang der Vorschaubilder:** Nach den neuen Zeilen der Einstellungen landen die Bilder „Spielprofile“, „Übertemperatur“ und „Selbsttest“ wieder auf ihrer Zeile; neue Bilder für Mikrofon-Taste, Experte, „Kühlleistung aufbewahren“, Verlauf (mit Cursor und Rückfrage) und die Spiel-Einstellungen im Reiter Disc.
+- **Wörterbücher:** alle neuen Texte ×6, in Russisch, Spanisch und Französisch so kurz, dass nichts abgeschnitten wird; „Installation abbrechen“ heißt im Englischen „Cancel installation“.
+- **Doku:** Handbuch ×7 (Vollbild-Bereiche, Temperaturverlauf, Expertenwerte, Mikrofon-Taste, „Weniger behalten“, Einstellungen je Spiel in der Dump-Warteschlange), `docs/HANDBUCH.md` ebenso.
+- **Weiter nur im Browser:** Dateien vom PC hoch- und herunterladen, Port und Bind-Adresse. Umgekehrt kann bisher nur die Vollbild-App ein Spielstand-ZIP von einem Laufwerk einlesen.
+
+### Zweite Prüfrunde: Kern, Darstellung in Browser und Vollbild-App (08.12.2026 nachmittags, Auftrag des Users)
+
+Geprüft mit Prüfagenten (Kern, Abbild-Schreiber, Browser in sieben Sprachen, Vollbild-App mit Vorschaubildern in vier Sprachen),
+REA an der gebauten ELF und an beiden Kacheln. Am Auswerfen selbst ist nichts geändert (`usbeject.c`, `usbipmi.c`, `drivegate.c`,
+`ejectmark.c`, `driveholders.c`, `kraken.c` und die Auswerfen-Knöpfe sind unberührt).
+
+- **Abbilder direkt bearbeiten (`imgedit.c`):** Wächst ein `.ffpfs` beim Schreiben, kommen die Stellen hinter dem alten Ende jetzt zuerst; ein Abbruch mittendrin gilt nicht mehr als „durchgeschrieben“ (vorher löschte das Zurückspielen das Journal und ließ ein halb geschriebenes Abbild stehen). Ein Lesefehler beim Prüfen des Journals gilt nicht mehr als „fertig“. Nach dem Schreiben nimmt das Abbild keine weiteren Änderungen an („für weitere Änderungen neu öffnen“). `test/imgjournal` prüft das wachsende Abbild mit.
+- **Reiter Disc, Dump löschen:** Die App prüft vor dem Löschen, ob an der Stelle noch derselbe Dump des Reiters Disc liegt (Herkunft in der Info-Datei). Steckt inzwischen ein anderer Stick mit gleichnamigem Ordner, wird nichts gelöscht, und die Liste wird neu gelesen. Die Suche nach Dumps geht über das Tor der Laufwerke (ein Laufwerk, das gerade ausgeworfen wird, wird übersprungen).
+- **Paket teilen:** Bei Abbruch oder Fehler meldet sich der Auftrag erst frei, wenn die Teildateien zu und weggeräumt sind (vorher konnten Auswerfen oder ein neuer Auftrag schon beginnen, während noch Gigabytes gelöscht wurden).
+- **Zweite App auf dem Port:** Beim Start beendet die App eine ältere Fassung nur noch, wenn deren Prozess alle Prüfungen der Payload-Liste besteht (auch: keine App-Kennung). Vorher reichte ein Name auf `.elf`, und Systemprozesse heißen ebenso.
+- **zstd packen:** Teildateien eines abgebrochenen Laufs (`.ps5cc-teil`) gelten nie als Spieldateien und werden vor einem neuen Lauf entfernt.
+- **ShadowMountPlus mit sehr vielen Titeln:** Die App liest bis zu 4096 Einträge (vorher 256; ein Titel dahinter galt als „nicht eingehängt“, eine Halte-Sperre konnte verloren gehen). Mehr steht im Protokoll.
+- **PS4Mount:** Die Liste der übergangenen Pakete fasst ein Laufwerk, das gerade ausgeworfen wird, nicht an. Scheitert das Entfernen eines Spiels an der Konsole, gilt es nicht als entfernt und wird wieder eingehängt.
+- **LZ4 packen:** Scheitert das Leeren einer Paketdatei (z. B. Platz voll), wird sie trotzdem geschlossen; der Platz ist danach wirklich frei.
+- **Programmdateien fake-signieren:** Lässt sich der AMPR-Index danach nicht anpassen, sagt die Meldung, dass der AMPR-Index neu gebaut werden muss.
+- **Temperaturverlauf zurücksetzen:** „Zurückgesetzt“ erst, wenn der geleerte Verlauf wirklich geschrieben ist; im Browser fragt das Zurücksetzen jetzt zuerst und nennt, was gelöscht wird.
+- **Zustandsdateien** (Payload-Namen, ausgeblendete Profilvorschläge, Update-Sperre): vor dem Umbenennen auf das Laufwerk geschrieben (`fsync`), damit ein Stromausfall keine leere Datei hinterlässt.
+- **Dump Forge aktualisieren:** Die Prüfsumme wird zur Datei mit genau diesem Namen gesucht (eine `.sig` daneben führte zu „Prüfsumme passt nicht“).
+- **Zahlen in Meldungen:** Größen in Meldungen der Konsole (Platz, gepackt, Teile) mit Dezimalkomma; die englische Oberfläche zeigt einen Punkt.
+- **Automatische Sicherung der Spielstände:** Lief ein Spiel schon, als die Sicherung begann, sagen beide Oberflächen jetzt, dass an seinem Ende auf jeden Fall gesichert wird (neues Feld `watching_known` in `/api/v1/saves/auto`). Der Browser lädt den Reiter Spielstände nach einem Spielende neu (auch 25 s später, wenn die Sicherung beginnt).
+- **Browser:** Ein Payload vom PC, den es im internen Ordner schon in anderer Schreibweise gibt („Tool.elf“ neben „tool.elf“), wird nicht als zweite Datei angelegt, sondern genannt. Der Hinweis zum AMPR-Index (Abbild-Spiele) ist in allen Sprachen übersetzt (vorher blieb ein Satz deutsch). Auf dem Handy stehen die Werte über den Spielzeit-Balken senkrecht (vorher lief „36 min“ in den Nachbarbalken).
+- **Browser, Darstellung** (Fotos in sieben Sprachen, vier Designs, 1920/1280/390 Pixel breit):
+  - Helles Design: Die Drehzahl im Ring der Lüfterkachel steht auf einer hellen Scheibe (vorher dunkle Zahl auf dunklem Bild).
+  - Kühlung: Der Statussatz endet in jedem Design vor den hellen Kühlrippen des Bilds. Er nennt die Drehzahl wie die Kachel daneben mit einer Nachkommastelle („33,0 %“ statt „33 %“), und Zahl und Prozentzeichen werden nicht mehr getrennt umbrochen (auch in den übersetzten Sätzen).
+  - Am PC zeigt die Tastatur den Fokus mit einem deutlichen Rahmen (Reiter, Knöpfe, Auswahlen); im Browser der Konsole bleibt es wie bisher.
+  - Lüfterkurve am Handy: Die Schrift bleibt lesbar groß, die Gradzahlen überdecken „Ziel“ und „Notfallgrenze“ nicht mehr.
+  - Handbuch und FAQ: Die Unterlängen im Titel („g“, „y“) sind nicht mehr abgeschnitten.
+  - Spielkarten: „Infos & Metadaten“ in Russisch und Schwedisch kürzer; lange Knopftexte („Перемонтировать“) passen in den Halbknopf, die Karten einer Reihe sind gleich hoch.
+  - Handy: Die Verbindungsanzeige wird nicht mehr unnötig gekürzt; die Reiter haben Rand neben der Schrift; die Symbolreihe der Kompaktansicht passt in eine Zeile; Pfade und Content-IDs im Info-Fenster brechen nach „/“, „_“ und „-“ statt mitten im Wort; der Experten-Schalter im Kopf der System-Seite bricht nicht um.
+  - Löschfenster: Spiel- und Profilnamen stehen fett in normaler Schrift und werden nicht übersetzt; Festbreite nur noch bei Datei- und Ordnernamen.
+  - Sensorauswahl: „Voreinstellung Sicher / Überwachung / Voll“ statt „Preset …“; die Meldung danach ist in allen Sprachen ganz übersetzt.
+  - Französisch: Der Dateimanager heißt wie in der Vollbild-App „Fichiers“ (vorher zweizeilig in Kopf und Seitenleiste). „ffpfsc (komprimiertes PFS)“ ist in allen Sprachen übersetzt.
+- **Vollbild-App, Verhalten:**
+  - Der Nachtmodus speichert die Zeitzone der Konsole mit (vorher lief er nach dem Speichern in der Vollbild-App in UTC, in Deutschland also eine bis zwei Stunden später).
+  - „Intern ersetzen“ wird bei einem Payload, den es intern nur in anderer Schreibweise gibt, nicht mehr angeboten (die Konsole hätte eine zweite Datei angelegt); der Hinweis sagt, was zu tun ist.
+  - Der AMPR-Auftrag zeigt seinen Hinweis (z. B. „Das Abbild bleibt ausgehängt …“) auch in der Vollbild-App.
+- **Vollbild-App, Darstellung:**
+  - Meldungen unten rechts erscheinen nicht mehr über offenen Fenstern und Menüs; sie warten, bis diese zu sind.
+  - Seitenfenster „Konvertieren“: Warnungen zuerst, dann Hinweise; die Zeile zur Prüfsumme wiederholt nicht mehr, was die Prüfung schon sagt.
+  - Listen blenden nach dem Blättern von der ersten sichtbaren Zeile an ein (vorher kamen die Zeilen weit unten erst spät).
+  - Reiterleisten zeigen keine Trennstriche neben ausgeblendeten Reitern.
+  - Die Bildschirmtastatur hat auf der Sonderseite die Buchstaben der eingestellten Sprache (z. B. é à ç, ñ, å ä ö, кириллица).
+  - „Starten“ in den Spieldetails sagt „wohl nicht (Firmware zu alt)“, wenn das Spiel neuer ist als die Firmware und kein Backport passt.
+  - Lange Pfade in Detailzeilen werden in der Mitte gekürzt (Anfang und Dateiname bleiben sichtbar).
+  - Fortschrittsbalken schreiben „55 %“ wie der übrige Text; beim Vermessen für die Packs steht die Zahl nur noch am Balken.
+  - Dateinamen im Kopf der Payload-Seite werden nicht mehr am Punkt umbrochen.
+  - Untertitel von Spielen und Spielständen ohne doppelte Angaben; AMPR-Index-Zustand kürzer.
+  - Extras eines Spiels: Die Erklärung der gewählten Zeile steht nur noch rechts daneben, ganz (vorher zusätzlich gekürzt unter der Zeile).
+  - Detailansicht: „Starten: wohl nicht (Firmware zu alt)“ und „neuer als FW …“ sind in Englisch, Spanisch, Französisch, Italienisch und Schwedisch so kurz, dass sie nicht mehr abgeschnitten werden. „USB-Laufwerk“ (Verlauf, Kraken-Laufwerke) ist in allen Sprachen übersetzt.
+  - FPKG bauen: Der Grund, warum es keine DLC-Pakete gibt, steht nicht doppelt da, solange die Zeile „DLC“ gewählt ist (sie zeigt ihn selbst). Der Zustand der Erweiterungen eines Spiels wird übersetzt (vorher blieb er deutsch).
+- **Wörterbücher:** „{0} TITEL“ mit Mehrzahl in fünf Sprachen; Russisch „{0} Namen gibt es im Ziel schon“ mit richtiger Mehrzahl; „neuer als FW“ in Französisch, Italienisch und Spanisch richtig („plus récent que“ usw.); alle neuen Meldungen ×6.
+- **Nur gemeldet, nicht geändert:** Spielzeit bei einem Sprung der Uhr (selten, bleibt wie es ist); Namen des Nutzers (Profile, Ordner), die genau einem deutschen Text der Oberfläche gleichen, werden mit übersetzt.
+
 ### Prüfrunde nach 5a3a7595: Abbilder, Spielstände, Leser neben dem Auswerfen, Browser und Vollbild (08.12.2026, Auftrag des Users)
 
 Geprüft mit fünf Prüfagenten (Abbild-Schreiber, Spielstände/Schnittstelle, Laufwerkszugriffe, Browser, Vollbild-App), clang --analyze,
@@ -11,13 +81,13 @@ zwei Fuzzern (Abbild lesen und Abbild bearbeiten, libFuzzer mit ASan/UBSan), REA
 im Demo-Modus in sieben Sprachen. Am Auswerfen selbst ist nichts geändert (`usbeject.c`, `usbipmi.c`, `drivegate.c`, `ejectmark.c`,
 `driveholders.c`, `kraken.c` und die Auswerfen-Knöpfe sind unberührt).
 
-- **Abbilder direkt bearbeiten (AMPR EMU/Index in `.ffpkg`/`.ffpfs`/`.exfat`, `imgedit.c`):**
+- **Abbilder direkt bearbeiten (AMPR EMU/Index in `.ffpkg`/`.ffpfs`, `imgedit.c`):**
   - Ein Undo-Journal, das sich gerade nicht lesen ließ (kein Speicher, Lesefehler), galt bisher als defekt oder fremd und wurde umbenannt. Jetzt bleibt es liegen, das Abbild bleibt unverändert, und die Meldung sagt es; erst ein wirklich abgeschnittenes Journal wird `.defekt`.
   - Ein Lauf, der ganz durchgeschrieben war und nur sein Journal nicht löschen konnte, wurde beim nächsten Öffnen zurückgespielt. Jetzt erkennt die App ihn (alle Sektoren neu) und entfernt nur das Journal.
   - Scheitert das Schreiben, wird das Journal mit dem Ergebnis geprüft; gelingt das Zurückspielen nicht, gilt das Abbild als beschädigt und wird **nicht** wieder eingehängt (vorher hängte die App ein halb geschriebenes Abbild wieder ein).
   - Vor dem Lesen spielt ein Auftrag jetzt zuerst ein liegengebliebenes Journal zurück (vorher las er womöglich ein halb geschriebenes Abbild). Direkt vor dem Schreiben prüft die App noch einmal, ob ShadowMountPlus oder Kraken Mount das Abbild inzwischen eingehängt haben oder das Spiel gestartet wurde.
-  - PFS (`.ffpkg`/`.ffpfs`): „Entfernen“ nimmt einen Ordner, der dadurch leer wird, mit (ein PFS kennt keine leeren Ordner; vorher ließ sich z. B. die APR-EMU nie mehr entfernen).
-  - UFS (`.exfat`-Abbilder mit UFS): kaputte Ordnereinträge (zu kurze Eintragslänge) und unmögliche Blockzahlen einer Zylindergruppe werden abgelehnt statt verarbeitet.
+  - PFS (`.ffpfs`): „Entfernen“ nimmt einen Ordner, der dadurch leer wird, mit (ein PFS kennt keine leeren Ordner; vorher ließ sich z. B. die APR-EMU nie mehr entfernen).
+  - UFS2 (`.ffpkg`): kaputte Ordnereinträge (zu kurze Eintragslänge) und unmögliche Blockzahlen einer Zylindergruppe werden abgelehnt statt verarbeitet.
   - Vom Fuzzer gefunden (zwei Funde, beide in kaputten Abbildern, beide behoben): ein Überlauf bei der Größenprüfung eines PFS-Abbilds mit unsinnigen Kopfwerten, und ein UFS-Superblock mit einer Zylindergruppen-Größe unter dem Gruppenkopf (die Prüfung las hinter den Puffer). Ein Ordnerpuffer ist jetzt genullt, ein PFS ohne Wurzelordner wird abgelehnt (clang --analyze).
 - **Spielstände, automatisch sichern (`savebackup.c`):**
   - „Behalten je Spiel“ löschte die ältesten automatischen Sicherungen eines Spiels auf dem Laufwerk, auch die **einer anderen Konsole oder anderer Benutzer** (gleiches Laufwerk an zwei Konsolen). Jetzt zählen nur Sicherungen dieser Konsole (Modell + Seriennummer im Manifest) und derselben Benutzer.
@@ -37,6 +107,7 @@ im Demo-Modus in sieben Sprachen. Am Auswerfen selbst ist nichts geändert (`usb
 - Wörterbücher ×6 für alle neuen Meldungen; Handbuch ×7 und `docs/HANDBUCH.md` (automatische Sicherung).
 - **An der Konsole erprobt (Slim, 08.12.2026):** automatische Sicherung (unveränderte Spielstände → nichts gesichert; eingeschaltet bei laufendem Spiel → Sicherung „automatisch“, Prüfen fehlerfrei) und AMPR EMU NG 0.5.2 samt Index direkt in ein `.ffpkg` (nicht eingehängt und von ShadowMountPlus eingehängt: aus-, einhängen, kein Journal bleibt liegen; das Spiel startet danach; Entfernen). Die Protokollzeile nach „Entfernen“ hatte ein Leerzeichen vor der Klammer („remove )“).
 - **Nur gemeldet, nicht geändert:** ein Befund bei Kraken Mount (gehört zum Auswerfen); ein Abbild, dessen Journal beim Konsolenstart liegt, wird erst beim nächsten Auftrag zurückgespielt (SMP kann es beim Start schon eingehängt haben).
+- **Doku:** FAQ ×7 nennt den Weg zum Übertemperaturschutz auch im Browser (Karte „Übertemperaturschutz“) und sagt, dass mit der App auch Übertemperaturschutz und automatische Sicherung ruhen. Handbuch und FAQ ×7: Ein Spiel, das beim App-Start oder beim Einschalten schon lief, wird an seinem Ende immer gesichert. Handbuch ×7: „Behalten je Spiel“ 0 bis 100, ab Werk 10; ein liegengebliebenes Undo-Journal wird beim nächsten Auftrag an diesem Abbild zurückgespielt (bis dahin das Spiel nicht starten); „Neue Fassung der App läuft“ in der Hilfe-Tabelle; „Quadrat-Taste“ statt „Viereck“; die Reiter der Vollbild-App heißen wie dort („Gespeicherte“; „Profil, Konto, Danke“); Stand 08.12.2026. `docs/HANDBUCH.md`: Stand v2.7.0, das Ausschalten durch den Übertemperaturschutz ist erprobt, „interne SSD“ statt „Speicher der Konsole“, je Art bis zu 100 Sicherungen, „Dreieck-Taste“ statt Glyphe. `docs/API.md`: `backups` je Art, `/saves/auto` mit dem Ergebnis `waiting`. Hier: `.exfat` wird nicht direkt bearbeitet (UFS2 ist `.ffpkg`, PFS `.ffpfs`).
 
 ### Browser der Konsole: die O-Taste geht zurück, der Browser schließt nur bei langem Druck (08.12.2026, Wunsch des Users)
 
@@ -109,7 +180,7 @@ im Demo-Modus in sieben Sprachen. Am Auswerfen selbst ist nichts geändert (`usb
 - **Eingebettet ist jetzt 0.6.2** statt 0.6.1 (Prüfsumme aus der `SHA256SUMS` der Veröffentlichung in `tools/fetch-dumpforge.sh`, Rahmen `third_party/dump_forge/ps5-dump-forge-0.6.2-ps5.elf.zst`, 8,4 MiB; die ELF der App wächst um rund 0,2 MiB).
 - **Für die App wichtig:** DLC nur mit Lizenz bei Spielen mit Symbolbild baut 0.6.2 selbst richtig (#86). Den Hilfsordner nimmt die App nur noch, wenn ein selbst gestartetes Dump Forge 0.6.1 oder älter läuft (`dlc_df_old()`, Schwelle „älter als 0.6.2“, schon so gesetzt). Ein gebautes FPKG hat jetzt so viele PlayGo-Chunks wie das Spiel (#87: Spiele wie Demon's Souls warteten sonst ewig auf „Warten auf Download“) und folgt den Paketregeln von sdk-fpkg279-fix15 (#90). Nach dem Ruhemodus antwortet Dump Forge wieder (#85).
 - **Schnittstelle geprüft (Quelltext v0.6.1 gegen v0.6.2):** Die Auftragsfelder sind nur ergänzt (`check`, `compare`, `leave_out`, `patch_base`, `strip_dlc_emu`, `preview`, `only`; alle ab Werk aus). Die Stufen und der Fortschritt sind unverändert. Neu ist der Standard der Kraken-Stufe auf der PS5 („fast“); die App schickt die Stufe ohnehin immer mit. Neue Werkzeuge (Werkbank, Patch anwenden, Sprachen weglassen) nutzt die App nicht.
-- **Ohne Herstellernamen:** Die Werkbank „Restore metadata“ und der Hinweis zur Stufe „Smallest“ nennen den Namen in allen 11 Sprachen. `tools/patch_dumpforge.py` kennt die neuen Wendungen (→ „offiziell“), zwei neue Textstücke der Kommandozeile und benennt zwei Namen im Code auf Seite und Programm gleich um (`onSony` → `onSrvr`, JSON-Feld `sony` → `srvr`). `--check` findet außer dem Zertifikat keine Stelle mehr, auch nicht in der Selbstkopie, deren Summe erneuert ist.
+- **Ohne Herstellernamen:** Die Werkbank „Restore metadata“ und der Hinweis zur Stufe „Smallest“ nennen den Namen in allen 11 Sprachen. `tools/patch_dumpforge.py` kennt die neuen Wendungen (→ „offiziell“), zwei neue Textstücke der Kommandozeile und benennt zwei Namen im Code auf Seite und Programm gleich um (zwei Bezeichner mit dem Herstellernamen heißen jetzt `onSrvr`/`srvr`; `srvr` ist ein JSON-Feld). `--check` findet außer dem Zertifikat keine Stelle mehr, auch nicht in der Selbstkopie, deren Summe erneuert ist.
 - Handbuch ×7 und `docs/HANDBUCH.md` (Fassung, DLC-Satz), `third_party/dump_forge/ORIGIN.md`, `THIRD_PARTY_NOTICES.md`, `tools/upstream.json`, Probe-Daten der Vollbild-App. **An der Konsole noch nicht erprobt** (FPKG-Auftrag mit kleinem Spiel, Selbstkopie im Protokoll `/data/dumpforge/serve-*.txt`).
 
 ## v2.5.4 – 05.12.2026

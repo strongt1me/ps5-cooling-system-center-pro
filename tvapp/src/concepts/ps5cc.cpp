@@ -92,7 +92,8 @@ enum View
 {
     kCooling,
     kSettings,
-    kCurve, // Kühlung -> Lüfterkurve (16.11.2026)
+    kCurve,   // Kühlung -> Lüfterkurve (16.11.2026)
+    kHistory, // Kühlung -> Verlauf (08.12.2026)
     kGames,
     kPackages,
     kPs4,
@@ -127,7 +128,8 @@ enum PageIndex
     kPageProfile = 11,
     kPageKraken = 12,
     kPageCurve = 13,
-    kPageCount = 14,
+    kPageHistory = 14,
+    kPageCount = 15,
 };
 
 // The sidebar's icons, drawn with the kit's shapes (no artwork files): one per area.
@@ -439,8 +441,8 @@ class Ps5cc final : public app::Concept
         nav_.set_focus(kAreaCooling, true);
         nav_.set_focused(false);
 
-        ps5cc::style_subtabs(cooling_tabs_, theme_, 3);
-        cooling_tabs_.set_tabs({{"Übersicht"}, {"Einstellungen"}, {"Lüfterkurve"}});
+        ps5cc::style_subtabs(cooling_tabs_, theme_, 4);
+        cooling_tabs_.set_tabs({{"Übersicht"}, {"Einstellungen"}, {"Lüfterkurve"}, {"Verlauf"}});
         cooling_tabs_.set_active(0, true);
         set_game_tabs(false);
         games_tabs_.set_active(0, true);
@@ -450,7 +452,7 @@ class Ps5cc final : public app::Concept
             ps5cc::make_packages_page(), ps5cc::make_ps4mount_page(), ps5cc::make_disc_page(),
             ps5cc::make_system_page(),   ps5cc::make_playtime_page(), ps5cc::make_saves_page(),
             ps5cc::make_backups_page(),  ps5cc::make_files_page(),    ps5cc::make_profile_page(),
-            ps5cc::make_kraken_page(),   ps5cc::make_fancurve_page()};
+            ps5cc::make_kraken_page(),   ps5cc::make_fancurve_page(), ps5cc::make_history_page()};
         for (const std::unique_ptr<ps5cc::Page> &page : pages_)
             page->init(theme_);
 
@@ -516,6 +518,9 @@ class Ps5cc final : public app::Concept
         game_info_.style.value_size = 22.0f;
         game_info_.style.row_height = 44.0f;
         game_info_.style.max_lines = 1; // as details_: a wrapped value can make the rows pendulum
+        // room for "Benötigte PS4-Firmware" and its translations (audit 08.12.2026: cut in every
+        // language); the values are short
+        game_info_.style.label_share = 0.52f;
         game_info_.set_bounds({kRightX + 36.0f, kTop + 250.0f, kRightW - 72.0f, 300.0f});
 
         details_.style.theme = theme_;
@@ -542,6 +547,7 @@ class Ps5cc final : public app::Concept
             bars_[i].style.height = 16.0f;
             bars_[i].style.sheen = true;
             bars_[i].style.text_size = 22.0f;
+            bars_[i].style.percent_space = true;
             const Rect r = job_rect(static_cast<int>(i));
             bars_[i].set_bounds({r.x + 32.0f, r.y + 62.0f, r.w - 64.0f, 52.0f});
         }
@@ -709,6 +715,7 @@ class Ps5cc final : public app::Concept
             {
                 dictionary_ = data_.dictionary;
                 ps5cc::set_decimal_point(data_.language == "en" ? '.' : ',');
+                ps5cc::set_keyboard_language(data_.language);
                 translator_.load(data_.language,
                                  dictionary_ ? *dictionary_ : std::vector<ps5cc::i18n::Entry>{});
                 gfx::set_text_filter(&translator_); // lay out kept text again, now translated
@@ -801,7 +808,11 @@ class Ps5cc final : public app::Concept
         link_dialog_.update(dt);
         update_overheat(feedback);
         oh_banner_.update(dt);
-        toasts_.update(dt, feedback);
+        // A notification waits while a window or menu is open: it lies under it (drawn before
+        // the overlays) and its time does not run, so it is read once the window has closed
+        // (audit 08.12.2026: toasts covered menu rows, the QR code and the window's hints).
+        if (!overlay_open())
+            toasts_.update(dt, feedback);
         loader_.update(dt);
         for (ui::Chip &chip : chips_)
             chip.update(dt);
@@ -809,6 +820,15 @@ class Ps5cc final : public app::Concept
         job_focus_amount_.update(dt, 18.0f);
         target_bump_.update(dt, 8.0f);
         target_refusal_.update(dt, 9.0f);
+    }
+
+    // A window, a menu or a page's own dialog is open (the notifications wait under it).
+    bool overlay_open() const
+    {
+        const ps5cc::Page *page = current_page();
+        return sheet_.is_open() || link_dialog_.is_open() || tools_.modal() || extras_.modal() ||
+               history_ask_.is_open() || menu_.is_open() || language_menu_.is_open() ||
+               (page != nullptr && page->modal());
     }
 
     void draw(app::Frame &frame) const override
@@ -846,6 +866,7 @@ class Ps5cc final : public app::Concept
         draw_footer(canvas);
 
         ui::Canvas top{frame.overlay, context_.fonts, frame.glass_texture, clock_};
+        toasts_.draw(top);
         if (page != nullptr)
             page->draw_overlay(top);
         sheet_.draw(top);
@@ -856,7 +877,6 @@ class Ps5cc final : public app::Concept
             oh_banner_.draw(top);
         menu_.draw(top);
         language_menu_.draw(top);
-        toasts_.draw(top);
         if (loader_.visible())
             loader_.draw(top);
         link_dialog_.draw(top);
@@ -888,6 +908,8 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "einstellungen-mikrofon"},
+            {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.6f, 0, Direction::none, "einstellungen-spielprofile"},
             // the suggestions from the measured sessions (28.11.2026), then a kept profile's effect
@@ -913,6 +935,10 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "einstellungen-experte"},
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "einstellungen-aufbewahren"},
+            {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
             {4.0f, 0, Direction::none, "selbsttest"},
             // Lüfterkurve (16.11.2026): the curve with the cursor at the temperature of now, then
@@ -923,6 +949,22 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::right},
             {0.2f, 0, Direction::right},
             {0.6f, 0, Direction::none, "luefterkurve-cursor"},
+            // Verlauf (08.12.2026): the long-term history at now, the cursor in the night's game,
+            // the question before it is reset
+            {0.5f, action_bit(Action::jump_next)},
+            {1.6f, 0, Direction::none, "verlauf"},
+            {0.15f, 0, Direction::left},
+            {0.15f, 0, Direction::left},
+            {0.15f, 0, Direction::left},
+            {0.15f, 0, Direction::left},
+            {0.15f, 0, Direction::left},
+            {0.15f, 0, Direction::left},
+            {0.15f, 0, Direction::left},
+            {0.15f, 0, Direction::left},
+            {0.6f, 0, Direction::none, "verlauf-cursor"},
+            {0.3f, action_bit(Action::west)},
+            {0.8f, 0, Direction::none, "verlauf-loeschen"},
+            {0.4f, action_bit(Action::back)},
             {0.3f, action_bit(Action::page_next)},
             {0.9f, 0, Direction::down},
             {0.35f, 0, Direction::down},
@@ -1318,11 +1360,12 @@ class Ps5cc final : public app::Concept
             {0.8f, 0, Direction::none, "extras-versionen"},
             // AMPR EMU NG built in: with the automatic fakelib update of ShadowMountPlus on, the
             // app asks first whether to switch it off; "Ja" changes the setting and the NG file
-            // goes in
+            // goes in (the first row is "Ablage" when the game is an image: one down to NG)
             {0.2f, 0, Direction::up},
             {0.2f, 0, Direction::up},
             {0.2f, 0, Direction::up},
             {0.2f, 0, Direction::up},
+            {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
             {0.8f, 0, Direction::none, "extras-ng-version"},
             {0.3f, action_bit(Action::confirm)},
@@ -1520,6 +1563,12 @@ class Ps5cc final : public app::Concept
             {0.3f, action_bit(Action::confirm)},
             {0.8f, 0, Direction::none, "disc-ordner"},
             {0.3f, action_bit(Action::back)},
+            {0.3f, action_bit(Action::back)},
+            // a game in the queue: ✕ opens its own settings (08.12.2026)
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.3f, action_bit(Action::confirm)},
+            {0.9f, 0, Direction::none, "disc-spiel-einstellungen"},
             {0.3f, action_bit(Action::back)},
             {0.5f, action_bit(Action::jump_next)},
             {1.0f, 0, Direction::none, "sicherungen"},
@@ -2054,7 +2103,8 @@ class Ps5cc final : public app::Concept
         case kAreaCooling:
             return cooling_tabs_.active() == 0   ? kCooling
                    : cooling_tabs_.active() == 1 ? kSettings
-                                                 : kCurve;
+                   : cooling_tabs_.active() == 2 ? kCurve
+                                                 : kHistory;
         case kAreaGames:
             return game_views_[static_cast<std::size_t>(
                 std::clamp(games_tabs_.active(), 0, static_cast<int>(game_views_.size()) - 1))];
@@ -2091,6 +2141,8 @@ class Ps5cc final : public app::Concept
             return pages_[kPageSettings].get();
         case kCurve:
             return pages_[kPageCurve].get();
+        case kHistory:
+            return pages_[kPageHistory].get();
         case kPayloads:
             return pages_[kPagePayloads].get();
         case kLogs:
@@ -2205,8 +2257,9 @@ class Ps5cc final : public app::Concept
         {
             ui::ListItem item;
             item.title = g.name;
+            // the size before the firmware: a long line is cut at its end (audit 08.12.2026)
             item.subtitle = g.platform + " · v" + g.version + " · " + format_label(g.format) +
-                            fw_label(g) + " · " + ps5cc::format_bytes(g.size_bytes);
+                            " · " + ps5cc::format_bytes(g.size_bytes) + fw_label(g);
             item.value = ps5cc::format_playtime(g.played_s);
             // AMPR packs: a coloured pill like the browser's (green zstd, blue LZ4; 17.11.2026)
             if (g.packing == "zstd")
@@ -2318,7 +2371,13 @@ class Ps5cc final : public app::Concept
         items.push_back({"Spielzeit", ps5cc::format_playtime(g->played_s)});
         items.push_back({"Zuletzt gespielt", german_date(g->last_played)});
         items.push_back({"Speicherort", g->path});
-        items.push_back({"Starten", g->can_launch ? "möglich" : "nicht möglich"});
+        items.back().middle = true; // a path: its end tells it apart
+        // a game built for a newer firmware than the console's (and no backport) is not called
+        // startable right under the line that says so (audit 08.12.2026)
+        items.push_back({"Starten", !g->can_launch ? "nicht möglich"
+                                    : fit.newer && !fit.fits && g->backport_fw.empty()
+                                        ? "wohl nicht (Firmware zu alt)"
+                                        : "möglich"});
         // The data changes every second (temperatures); refilling unchanged rows reset the list
         // each time.
         std::string key = g->name;
@@ -2388,10 +2447,9 @@ class Ps5cc final : public app::Concept
             if (job.state == "scanning")
             {
                 if (is_measuring(job))
-                    // rounded as the bar's own figure is (it said 59 % beside the bar's 60 %)
-                    return std::to_string(static_cast<int>(std::lround(std::clamp(
-                               job.measure_done * 100.0 / job.measure_total, 0.0, 100.0)))) +
-                           " % · wird für die Packs vermessen · " + ps5cc::pack_label(job.pack);
+                    // no figure of its own: the bar shows it, and a second one ran ahead of the
+                    // bar's animated count
+                    return "wird für die Packs vermessen · " + ps5cc::pack_label(job.pack);
                 return job.pack.empty() ? "wird vermessen"
                                         : "Das Spiel wird für die Packs vermessen …";
             }
@@ -2732,6 +2790,7 @@ class Ps5cc final : public app::Concept
         ps5cc::source().watch(v == kJobs       ? ps5cc::Watch::jobs
                               : v == kSettings ? ps5cc::Watch::settings
                               : v == kCurve    ? ps5cc::Watch::curve
+                              : v == kHistory  ? ps5cc::Watch::history
                               : v == kPayloads ? ps5cc::Watch::payloads
                               : v == kLogs     ? ps5cc::Watch::logs
                               : v == kPackages ? ps5cc::Watch::packages

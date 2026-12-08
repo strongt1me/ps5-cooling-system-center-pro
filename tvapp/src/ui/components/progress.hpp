@@ -94,7 +94,8 @@ struct ProgressBarStyle : ComponentStyle
     float sheen_period = 2.2f;                // seconds per crossing
     bool finish_flash = true;                 // a glow when the value reaches 1
     LabelPlacement placement = LabelPlacement::above;
-    bool percent = true; // show the value as "64%"
+    bool percent = true;        // show the value as "64%"
+    bool percent_space = false; // ... as "64 %", the way German, French and Swedish write it
     // ---- behaviour ----
     float travel_period = 1.6f; // indeterminate: seconds per crossing
     float travel_width = 0.32f; // ... and the segment's share of the track

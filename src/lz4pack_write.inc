@@ -1057,7 +1057,13 @@ lzp_pack(const char *root, const char *outdir, lzc_cfg_t *cfg, lzp_stats_t *st, 
   ui_phase(ui, "Die Paketdateien werden abgeschlossen");
   for(unsigned i = 0; i < lay.nv; i++) {
     vol_t *v = lay.v[i];
-    if(v->f) { if(fflush(v->f) != 0 || fclose(v->f) != 0) { v->f = NULL; say(err, en, "Schreiben in eine Paketdatei schlug fehl (%s).", strerror(errno)); goto out; } v->f = NULL; }
+    if(v->f) {
+      /* closed in every case (review 08.12.2026, K-8: a failed fflush left the file open, and its removed part file held the space) */
+      int fe = fflush(v->f) != 0 ? (errno ? errno : EIO) : 0;
+      if(fclose(v->f) != 0 && !fe) fe = errno ? errno : EIO;
+      v->f = NULL;
+      if(fe) { say(err, en, "Schreiben in eine Paketdatei schlug fehl (%s).", strerror(fe)); goto out; }
+    }
     int vfd = open(v->tmp, O_RDWR);
     if(vfd < 0) { say(err, en, "Eine Paketdatei ließ sich nicht wieder öffnen."); goto out; }
     uint64_t final_size = man.p[i].file_size;

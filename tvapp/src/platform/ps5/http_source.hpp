@@ -224,6 +224,7 @@ class HttpSource final : public Source
     int qr_rounds_ = 0; // System rounds since the QR code was last asked for (worker thread only)
     void poll_playtime();
     void poll_curve();
+    void poll_long_history();
     void poll_saves();
     void poll_save_job();
     void poll_game_backups();

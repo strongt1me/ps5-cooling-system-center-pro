@@ -148,7 +148,9 @@ write_file(const sample_t *ring, unsigned count, unsigned start,
  * not belong on a thread's stack. */
 static pthread_cond_t g_due_cond = PTHREAD_COND_INITIALIZER;
 static int            g_due = 0;
-static unsigned       g_writes = 0;          /* turns of the writer that are over (written or failed); the reset waits for one */
+static unsigned       g_started = 0;         /* turns of the writer that took a copy of the history */
+static unsigned       g_finished = 0;        /* the number of the last of them that is over (written or failed); the reset waits for one that
+                                                began after it: a turn still writing the old history is not enough (review 08.12.2026, K-11) */
 static sample_t       g_copy[HISTORY_SLOTS];
 
 static void *
@@ -164,12 +166,13 @@ writer_main(void *arg) {
     int pc = g_peak_cpu, ps = g_peak_soc, pf = g_peak_fan;
     uint64_t at = g_peak_cpu_at;
     g_dirty = 0;                       /* a sample arriving while the file is written marks it again */
+    const unsigned turn = ++g_started;
     pthread_mutex_unlock(&g_lock);
 
     int wrote = write_file(g_copy, count, start, pc, ps, pf, at);
     pthread_mutex_lock(&g_lock);
     if(!wrote) g_dirty = 1;            /* kept in memory for the next turn */
-    g_writes++;
+    g_finished = turn;
     pthread_mutex_unlock(&g_lock);
   }
   return NULL;
@@ -372,14 +375,14 @@ ps5tm_history_reset(void) {
   g_peak_cpu = g_peak_soc = g_peak_fan = -1;
   g_peak_cpu_at = 0;
   g_dirty = 1;
-  unsigned before = g_writes;
+  const unsigned need = g_started + 1;   /* the first turn that copies the emptied history */
   pthread_mutex_unlock(&g_lock);
   request_flush();                     /* the empty file is written by the writer thread: no drive access under the lock the fan thread takes */
   /* the answer goes out when the empty file is on the drive (at most 3 s; a drive held busy by a copy does not hold this up for good): a restart right
      after the click must not bring the old history back (audit 11.11.2026) */
   for(int i = 0; i < 150; i++) {
     pthread_mutex_lock(&g_lock);
-    int over = g_writes != before || !g_writer_ok;   /* without a writer thread the file was written synchronously */
+    int over = (int)(g_finished - need) >= 0 || !g_writer_ok;   /* without a writer thread the file was written synchronously */
     pthread_mutex_unlock(&g_lock);
     if(over) break;
     usleep(20 * 1000);

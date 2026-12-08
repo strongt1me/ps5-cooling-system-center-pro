@@ -144,8 +144,12 @@ inline void footer_lines(ui::Canvas &canvas, const ui::Painter &paint, const std
              y - 10.0f + step, size, ink);
 }
 
-// The on-screen keyboard's pages: letters, the German ones (ä ö ü ß), symbols (files_page.cpp).
+// The on-screen keyboard's pages: letters, the letters of the language (ä ö ü ß, accents, å,
+// Cyrillic), symbols (files_page.cpp). Set again each time a keyboard opens: the language comes
+// with the dictionary, after the pages were built.
 std::vector<ui::KeyboardLayout> german_layouts();
+// The language the keyboard is for ("de", "en", "fr" …); set when the dictionary changes.
+void set_keyboard_language(const std::string &lang);
 
 std::unique_ptr<Page> make_settings_page();
 std::unique_ptr<Page> make_payloads_page();
@@ -155,6 +159,8 @@ std::unique_ptr<Page> make_kraken_page();
 // Kühlung -> Lüfterkurve (16.11.2026): the curve of the automatic mode as a picture, and the
 // recording of the regulation.
 std::unique_ptr<Page> make_fancurve_page();
+// Kühlung -> Verlauf (08.12.2026): the long-term history of the last 24 hours and its peaks.
+std::unique_ptr<Page> make_history_page();
 std::unique_ptr<Page> make_disc_page();
 std::unique_ptr<Page> make_storage_page();
 // System (Phase 7): Konsole, Speicher (the storage page inside it), Kühlleistung, Zusatzabfragen,

@@ -4,6 +4,7 @@
 
 #include "ps5cc/game_extras.hpp"
 
+#include "gfx/font.hpp"
 #include "ps5cc/look.hpp"
 #include "ps5cc/playtime_rules.hpp"
 #include "third_party/cjson/cJSON.h"
@@ -331,9 +332,10 @@ void GameExtras::build_main()
         Json j(extras_.ampr);
         form_.add_header("AMPR-INDEX");
         const bool has = yes(j.root, "has_index");
+        // short: the row has room for one line ("vorhanden, …, Stand …" lost its date's end;
+        // audit 08.12.2026); split at " · ", the parts are translated each
         const std::string state =
-            has ? "vorhanden, " + std::to_string(static_cast<int>(num(j.root, "files"))) +
-                      " Dateien, Stand " +
+            has ? std::to_string(static_cast<int>(num(j.root, "files"))) + " Dateien · " +
                       play_date(static_cast<std::int64_t>(num(j.root, "mtime")), tz_)
                 : "fehlt";
         form_.add_value(kStatus, "Zustand", state);
@@ -445,8 +447,10 @@ void GameExtras::build_main()
             const cJSON *f = nullptr;
             cJSON_ArrayForEach(f, get(j.root, "files"))
             {
+                // the state through the dictionary on its own: "name: state" as a whole matches
+                // no entry, and the state stayed German (review 08.12.2026)
                 about += (about.empty() ? "" : " · ") + str(f, "project") + ": " +
-                         plugin_state(str(f, "state"));
+                         std::string(gfx::filter_text(plugin_state(str(f, "state"))));
             }
             const bool update = str(j.root, "state") == "update";
             form_.add_value(kStatus + kPlugins, "Zustand",
@@ -607,11 +611,24 @@ void GameExtras::build_versions()
     if (yes(emu.root, "place_choice"))
     {
         form_.add_header("WOHIN KOMMT DIE DATEI?");
-        form_
-            .add_choice(kPlace, "Ablage", {"Im Abbild", "Im Backport-Ordner"},
-                        place_backport_ ? 1 : 0)
-            .description =
-            "Im Abbild: ist es voll, kommt die Datei in den Backport-Ordner neben dem Abbild.";
+        // place_options says for each place whether it can take the file; the image may not (the
+        // browser greys that choice out and names why), then only the backport folder is left
+        const cJSON *in_image = get(get(emu.root, "place_options"), "game");
+        if (in_image != nullptr && !yes(in_image, "ok"))
+        {
+            place_backport_ = true;
+            const std::string why = str(in_image, "why");
+            form_.add_value(kPlace, "Ablage", "Im Backport-Ordner").description =
+                why.empty() ? "Ins Abbild kann die Datei nicht." : why;
+        }
+        else
+        {
+            form_
+                .add_choice(kPlace, "Ablage", {"Im Abbild", "Im Backport-Ordner"},
+                            place_backport_ ? 1 : 0)
+                .description =
+                "Im Abbild: ist es voll, kommt die Datei in den Backport-Ordner neben dem Abbild.";
+        }
     }
     int counts[3] = {0, 0, 0};
     const cJSON *v = nullptr;
@@ -1147,6 +1164,10 @@ void GameExtras::handle(const InputFrame &input, ui::Feedback &feedback)
 void GameExtras::update(float dt)
 {
     clock_ += dt;
+    // The main view shows the focused row's text whole in the side column (side_text): unfolded
+    // under the row as well, it stood there twice (audit 08.12.2026). The other views have their
+    // own side text, so their rows keep unfolding.
+    form_.style.description_inline = view_ != kMain;
     form_.update(dt);
     ask_.update(dt);
     ask_version_.update(dt);
@@ -1200,15 +1221,27 @@ std::string GameExtras::job_line(float *fraction) const
             !(mine_a && !str(a.root, "error").empty()) && str(i.root, "state") == "cancelled";
         return cancelled ? err : "Fehler: " + err;
     }
-    if (mine_a && str(a.root, "state") == "done" && !str(a.root, "warn").empty())
-        return str(a.root, "warn");
+    // what the finished AMPR job adds ("note": e.g. where the file went, what the app kept); the
+    // browser shows it under the result, here it follows the line after a " · " (translated part
+    // by part)
+    const bool done_a = mine_a && str(a.root, "state") == "done";
+    const std::string note = done_a ? str(a.root, "note") : std::string();
+    auto with_note = [&note](std::string line)
+    {
+        if (!note.empty())
+            line += (line.empty() ? "" : " · ") + note;
+        return line;
+    };
+    if (done_a && !str(a.root, "warn").empty())
+        return with_note(str(a.root, "warn"));
     // the index the app builds right after an APR-EMU file went in (05.12.2026)
-    if (mine_a && str(a.root, "state") == "done" && str(a.root, "index_after") == "built")
-        return "Eingebaut · AMPR-Index neu gebaut (" +
-               std::to_string(static_cast<long long>(num(a.root, "files"))) + " Dateien)";
-    if (mine_a && str(a.root, "state") == "done" && str(a.root, "index_after") == "skipped")
-        return "Eingebaut · AMPR-Index nicht neu gebaut: " + str(a.root, "index_why");
-    return {};
+    if (done_a && str(a.root, "index_after") == "built")
+        return with_note("Eingebaut · AMPR-Index neu gebaut (" +
+                         std::to_string(static_cast<long long>(num(a.root, "files"))) +
+                         " Dateien)");
+    if (done_a && str(a.root, "index_after") == "skipped")
+        return with_note("Eingebaut · AMPR-Index nicht neu gebaut: " + str(a.root, "index_why"));
+    return with_note({});
 }
 
 std::string GameExtras::side_text() const

@@ -247,9 +247,16 @@ refresh_locked(void) {
     }
     cJSON *list = post("/games", "{\"include_size\":false}", 4000);
     const cJSON *games = status_ok(list) ? cJSON_GetObjectItem(list, "games") : NULL;
-    if(cJSON_IsArray(games) && (games_out = calloc(PS5TM_SMP_MAX_GAMES, sizeof(ps5tm_smp_game_t)))) {
-      int n = cJSON_GetArraySize(games);
-      if(n > PS5TM_SMP_MAX_GAMES) n = PS5TM_SMP_MAX_GAMES;
+    /* as long as the answer (review 08.12.2026, K-5: cut at 256, a title behind that one counted as not managed: a hold was let go, a
+       repair wrote into a mounted image); only a list beyond the bound is cut, and that is said once */
+    int n = cJSON_IsArray(games) ? cJSON_GetArraySize(games) : 0;
+    if(n > PS5TM_SMP_MAX_GAMES) {
+      static int said;
+      if(!said) PS5TM_WARN("smp_games_cut", "ShadowMountPlus nennt %d Spiele; die App nimmt nur die ersten %d.", n, PS5TM_SMP_MAX_GAMES);
+      said = 1;
+      n = PS5TM_SMP_MAX_GAMES;
+    }
+    if(cJSON_IsArray(games) && (games_out = calloc(n > 0 ? (size_t)n : 1, sizeof(ps5tm_smp_game_t)))) {
       int k = 0;
       const cJSON *g;
       cJSON_ArrayForEach(g, games) {

@@ -683,15 +683,21 @@ ps5tm_dumpforge_fetch(char *msg, size_t n) {
   }
   if(!elf_url[0] || !sums_url[0]) { snprintf(why, sizeof why, "Die Veröffentlichung %s hat nicht die erwarteten Dateien.", ver); goto done; }
   if(fetch_url(sums_url, 8192, &sums, &sums_n, why, sizeof why, "SHA256SUMS")) goto done;
+  /* the line whose file name is exactly this one (as sums_find in amprng.c): a name that only contains it (a .sig beside it, another
+     build) is not taken (review 08.12.2026, K-16) */
   char want[65] = "";
-  for(const char *p = sums; *p;) {
+  const size_t nl = strlen(name);
+  for(const char *p = sums; *p && !want[0];) {
     const char *e = strchr(p, '\n');
     size_t l = e ? (size_t)(e - p) : strlen(p);
-    const char *hit = strstr(p, name);
-    if(l >= 66 && hit && hit < p + l) {
+    if(l >= 64 + 2 + nl) {
       int ok = 1;
       for(int i = 0; i < 64; i++) if(!((p[i] >= '0' && p[i] <= '9') || (p[i] >= 'a' && p[i] <= 'f'))) ok = 0;
-      if(ok) { memcpy(want, p, 64); want[64] = 0; }
+      const char *fn = p + 64;
+      while(fn < p + l && (*fn == ' ' || *fn == '*')) fn++;
+      size_t fl = (size_t)(p + l - fn);
+      while(fl && (fn[fl - 1] == '\r' || fn[fl - 1] == ' ')) fl--;
+      if(ok && fl == nl && !strncmp(fn, name, nl)) { memcpy(want, p, 64); want[64] = 0; }
     }
     if(!e) break;
     p = e + 1;

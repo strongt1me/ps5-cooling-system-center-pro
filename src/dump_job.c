@@ -1879,12 +1879,14 @@ dump_run(void *arg) {
   uint64_t reserve = a.console ? DJ_RESERVE : 0;
   const uint64_t room = tree_room(&all, cl);       /* with the clusters the files fill on this drive */
   if(room + reserve > avail) {
+    char d1[32], d2[32];
+    ps5tm_decimal(d1, sizeof(d1), (double)room / 1073741824.0, 1);
+    ps5tm_decimal(d2, sizeof(d2), (double)avail / 1073741824.0, 1);
     if(a.console)
-      job_fail("Zu wenig Platz auf der Konsole: Der Dump braucht %.1f GB, und %d GB müssen frei bleiben; es sind nur %.1f GB frei.",
-               (double)room / 1073741824.0, (int)(DJ_RESERVE >> 30), (double)avail / 1073741824.0);
+      job_fail("Zu wenig Platz auf der Konsole: Der Dump braucht %s GB, und %d GB müssen frei bleiben; es sind nur %s GB frei.",
+               d1, (int)(DJ_RESERVE >> 30), d2);
     else
-      job_fail("Zu wenig Platz: Der Dump braucht %.1f GB, auf dem Laufwerk sind %.1f GB frei.", (double)room / 1073741824.0,
-               (double)avail / 1073741824.0);
+      job_fail("Zu wenig Platz: Der Dump braucht %s GB, auf dem Laufwerk sind %s GB frei.", d1, d2);
     goto out;
   }
   dlog("Gemessen: %u Dateien, %.2f GB (%.2f GB in Blöcken zu %llu KB); frei: %.2f GB%s", all.files, (double)all.bytes / 1073741824.0,
@@ -2730,6 +2732,13 @@ ps5tm_dump_delete(const char *mount, const char *dir, const char *folder, char *
   if(gate == 0) {
     __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE);
     snprintf(msg, n, "Das Laufwerk wird gerade ausgeworfen.");
+    return 409;
+  }
+  if(!ps5tm_dumplib_is_ours(dest, folder)) {
+    ps5tm_drive_leave(gate);
+    __atomic_store_n(&g_deleting, 0, __ATOMIC_RELEASE);
+    (void)ps5tm_dumplib_start(0);
+    snprintf(msg, n, "An dieser Stelle liegt kein Dump aus dem Reiter Disc mehr (anderes Laufwerk eingesteckt?). Nichts gelöscht; die Liste wird neu gelesen.");
     return 409;
   }
   uint64_t t0 = ps5tm_mono_ms();

@@ -2,6 +2,7 @@
  *
  *   {titel}   the game's name          {id}      the title id (PPSA01100)
  *   {version} the game's version       {quelle}  the name of the source (its folder or image, without the extension)
+ *   {title} and {source} are the same as {titel} and {quelle} (the names a page in another language shows).
  *
  * An empty template means {quelle}: what the app always did. The text around the fields is kept; characters a drive does not
  * take in a file name (/ \ : * ? " < > | and control characters) become "_", spaces and dots at the end go. The result, with the

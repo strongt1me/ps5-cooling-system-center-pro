@@ -418,6 +418,53 @@ TEST(DiscPage, DumpAndStartOnlyWithNoOtherGameRunning)
     EXPECT_EQ(rig.spy.count("launch"), 1);
 }
 
+// A game in the queue gets settings of its own, as at the web app's entry: X opens them, a change
+// is sent after a moment, "Wie die Dump-Einstellungen" takes them back (08.12.2026, U-10).
+TEST(DiscPage, AGameInTheQueueHasSettingsOfItsOwn)
+{
+    Rig rig(make_disc_page());
+    rig.spy.hold = {"disc_post"};
+    rig.data.dump.loaded = true;
+    rig.data.dump.settings.valid = true;
+    rig.data.dump.settings.target = "/mnt/usb0";
+    rig.data.dump.job = DumpJob();
+    DumpQueueItem q;
+    q.id = "PPSA00030";
+    q.name = "Disc Game";
+    q.state = "pending";
+    rig.data.dump.queue = DumpQueue();
+    rig.data.dump.queue.items = {q};
+    rig.open();
+    ASSERT_TRUE(rig.down_to("Einstellungen", 20));
+    rig.press(Action::confirm);
+    ASSERT_TRUE(rig.page->modal());
+    rig.press(Action::confirm, 1.2f); // "Programmdateien entschlüsseln" on, sent after a moment
+    ASSERT_EQ(rig.spy.count("disc_post"), 1);
+    EXPECT_EQ(rig.spy.last("disc_post"),
+              "disc_post|dump|{\"action\":\"queue_set\",\"id\":\"PPSA00030\",\"options\":{"
+              "\"decrypt\":true,\"fself\":false,\"backport\":false,\"ps4_backport_level\":4,"
+              "\"ps5_backport_level\":1,\"ps4_split\":3}}");
+    // the app made it the game's own: the row to take it back is there now
+    rig.data.dump.queue.items[0].custom = true;
+    rig.data.dump.queue.items[0].decrypt = true;
+    rig.tell();
+    for (int i = 0; i < 12; ++i)
+    {
+        rig.nav(Direction::down, 0.1f);
+        rig.idle();
+    }
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.count("disc_post"), 2);
+    EXPECT_EQ(rig.spy.last("disc_post"),
+              "disc_post|dump|{\"action\":\"queue_set\",\"id\":\"PPSA00030\",\"reset\":true}");
+    EXPECT_FALSE(rig.page->modal());
+    // while the queue runs nothing of it changes
+    rig.data.dump.queue.active = true;
+    rig.data.dump.queue.current = 0;
+    rig.tell();
+    EXPECT_FALSE(rig.offers("Einstellungen"));
+}
+
 // "Ansehen und einspielen" asks the console what a ZIP is, and the menu opens with the answer.
 // Not when the page was left meanwhile: the answer of an earlier visit opened a menu over the page
 // the moment it was shown again (audit 04.12.2026).
@@ -471,6 +518,9 @@ TEST(SavesPage, TheAutomaticBackupSwitchesAtOnceAndSetsWhatStays)
     ASSERT_TRUE(rig.data.saves.automatic.known);
     ASSERT_TRUE(rig.data.saves.automatic.enabled);
     rig.data.saves.job = SaveJob();
+    // keep 10: 1, 3, 5, [10], 20, 50, 100, all - four steps down to "all" (the menu wraps round)
+    rig.data.saves.automatic.keep = 10;
+    rig.data.saves.automatic.keep_max = 100;
     rig.open();
     ASSERT_TRUE(rig.down_to("Ausschalten"));
     rig.press(Action::confirm);
@@ -484,7 +534,7 @@ TEST(SavesPage, TheAutomaticBackupSwitchesAtOnceAndSetsWhatStays)
     rig.nav(Direction::down);
     rig.press(Action::confirm);
     ASSERT_TRUE(rig.page->modal());
-    for (int i = 0; i < 12; ++i)
+    for (int i = 0; i < 4; ++i)
         rig.nav(Direction::down, 0.1f);
     rig.press(Action::confirm);
     ASSERT_EQ(rig.spy.count("saves_post"), 2);

@@ -117,6 +117,8 @@ Event refuse(Feedback &feedback, const ComponentStyle &style, const InputFrame &
 // label and body faces differ per theme, hence the two.
 std::string fit_label(const Painter &paint, std::string_view text, float size, float width);
 std::string fit_body(const Painter &paint, std::string_view text, float size, float width);
+// The same, cut in the middle: the start and the end stay (a path, a file name).
+std::string fit_body_middle(const Painter &paint, std::string_view text, float size, float width);
 
 // ---- the focus highlight ---------------------------------------------------
 

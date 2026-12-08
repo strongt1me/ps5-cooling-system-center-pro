@@ -2544,7 +2544,7 @@ handle_convert_start(int fd, const ps5tm_request_t *req) {
   const cJSON *jop  = body ? cJSON_GetObjectItem(body, "op")     : NULL;
   const cJSON *jdst = body ? cJSON_GetObjectItem(body, "target") : NULL;
   const cJSON *jm   = body ? cJSON_GetObjectItem(body, "mode")   : NULL;
-  /* "name": a template for the result's name ({titel}, {id}, {version}, {quelle}; empty = the name of the source), cvname.h */
+  /* "name": a template for the result's name ({titel}, {id}, {version}, {quelle}, also {title} and {source}; empty = the name of the source), cvname.h */
   const cJSON *jn   = body ? cJSON_GetObjectItem(body, "name")   : NULL;
   char tpl[200] = "";
   if(cJSON_IsString(jn)) {

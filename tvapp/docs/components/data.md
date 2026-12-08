@@ -388,7 +388,9 @@ three letters, two or one. `nice_step(range, ticks)` and
 One or more series over the same steps: lines with round joints, an optional
 fill fading down from each line, optional dots, and a cursor that left and
 right move from step to step with a readout of the values under it. New data
-eases in; `enter()` draws the lines from left to right.
+eases in; `enter()` draws the lines from left to right. A NaN value is no
+reading: the line and its fill break there, the scale leaves it out and the
+readout shows a dash.
 
 ```cpp
 ui::LineChart chart;

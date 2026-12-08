@@ -872,6 +872,12 @@ float LineChart::shown(int series, int step) const
     return at < values_.size() ? values_[at].value : 0.0f;
 }
 
+bool LineChart::missing(int series, int step) const
+{
+    const std::size_t at = static_cast<std::size_t>(series * steps() + step);
+    return at < missing_.size() && missing_[at] != 0;
+}
+
 void LineChart::set_labels(std::vector<std::string> labels)
 {
     labels_ = std::move(labels);
@@ -886,14 +892,32 @@ void LineChart::set_series(std::vector<ChartSeries> series, bool snap)
     const int count = steps();
     const int rows = static_cast<int>(series_.size());
     values_.assign(static_cast<std::size_t>(rows * count), tween::Bounce{});
+    missing_.assign(static_cast<std::size_t>(rows * count), 0);
     for (int s = 0; s < rows; ++s)
     {
         const std::vector<float> &given = series_[static_cast<std::size_t>(s)].values;
+        // A gap holds the reading before it (or after it, at the start): nothing is drawn there,
+        // and a line that comes back eases from a level of its own, not from zero.
+        float held = 0.0f;
+        for (const float v : given)
+        {
+            if (std::isfinite(v))
+            {
+                held = v;
+                break;
+            }
+        }
         for (int i = 0; i < count; ++i)
         {
-            const float target = i < static_cast<int>(given.size())
-                                     ? given[static_cast<std::size_t>(i)]
-                                     : (given.empty() ? 0.0f : given.back());
+            float target = i < static_cast<int>(given.size())
+                               ? given[static_cast<std::size_t>(i)]
+                               : (given.empty() ? 0.0f : given.back());
+            if (!std::isfinite(target))
+            {
+                missing_[static_cast<std::size_t>(s * count + i)] = 1;
+                target = held;
+            }
+            held = target;
             tween::Bounce &value = values_[static_cast<std::size_t>(s * count + i)];
             // A new line rises from where the old one was, or from its own
             // level when there was none: a line growing out of zero would
@@ -928,8 +952,11 @@ void LineChart::rescale()
     float low = 0.0f;
     float high = 0.0f;
     bool first = true;
-    for (const tween::Bounce &value : values_)
+    for (std::size_t i = 0; i < values_.size(); ++i)
     {
+        if (i < missing_.size() && missing_[i] != 0)
+            continue;
+        const tween::Bounce &value = values_[i];
         low = first ? value.target : std::min(low, value.target);
         high = first ? value.target : std::max(high, value.target);
         first = false;
@@ -1113,6 +1140,9 @@ void LineChart::draw(Canvas &canvas) const
                 const float x = x0 + static_cast<float>(k) * width;
                 const float w = std::min(width, limit - x);
                 const float step = (x + w * 0.5f - x0) / span * static_cast<float>(count - 1);
+                const int lower = std::clamp(static_cast<int>(step), 0, count - 1);
+                if (missing(s, lower) || missing(s, std::min(lower + 1, count - 1)))
+                    continue;
                 const float y = y_at(value_at(s, step));
                 if (base - y > 0.5f && w > 0.0f)
                     list.gradient_rect({x, y, w + 0.5f, base - y}, 0.0f, color.with_alpha(strength),
@@ -1129,7 +1159,8 @@ void LineChart::draw(Canvas &canvas) const
         const float width = style.line_width;
         if (count == 1)
         {
-            draw_marker(canvas, theme, plot.cx(), y_at(shown(s, 0)), style.point_size, color);
+            if (!missing(s, 0))
+                draw_marker(canvas, theme, plot.cx(), y_at(shown(s, 0)), style.point_size, color);
             continue;
         }
         for (int i = 0; i + 1 < count; ++i)
@@ -1138,6 +1169,8 @@ void LineChart::draw(Canvas &canvas) const
             float xb = x_at(static_cast<float>(i + 1));
             if (xa >= limit)
                 break;
+            if (missing(s, i) || missing(s, i + 1))
+                continue; // no reading at one end: the line breaks
             const float ya = y_at(shown(s, i));
             float yb = y_at(shown(s, i + 1));
             const bool cut = xb > limit;
@@ -1169,7 +1202,7 @@ void LineChart::draw(Canvas &canvas) const
             for (int i = 0; i < count; ++i)
             {
                 const float x = x_at(static_cast<float>(i));
-                if (x <= limit + 0.5f)
+                if (x <= limit + 0.5f && !missing(s, i))
                     draw_marker(canvas, theme, x, y_at(shown(s, i)), style.point_size, color);
             }
         }
@@ -1213,6 +1246,8 @@ void LineChart::draw(Canvas &canvas) const
         {
             const Color color =
                 series_ink(style, series_[static_cast<std::size_t>(s)].color, s, style.panel);
+            if (missing(s, static_cast<int>(std::lround(at))))
+                continue; // the cursor stands in a gap: no dot of this line
             const float y = y_at(value_at(s, at));
             top = std::min(top, y);
             // A rim in the ground colour parts the dot from the line.
@@ -1228,6 +1263,11 @@ void LineChart::draw(Canvas &canvas) const
             {
                 if (s > 0)
                     text += " / ";
+                if (missing(s, cursor_))
+                {
+                    text += "–";
+                    continue;
+                }
                 const float value = values_[static_cast<std::size_t>(s * count + cursor_)].target;
                 text += with_unit(std::round(value * 10.0f) / 10.0f, axis.unit);
             }

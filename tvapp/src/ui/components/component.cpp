@@ -85,6 +85,30 @@ std::string fit_body(const Painter &paint, std::string_view text, float size, fl
     return fit(text, width, [&](std::string_view s) { return paint.body_width(s, size); });
 }
 
+std::string fit_body_middle(const Painter &paint, std::string_view text, float size, float width)
+{
+    if (paint.body_width(text, size) <= width)
+        return std::string(text);
+    // where each character starts (UTF-8), so no cut lands inside one
+    std::vector<std::size_t> starts;
+    for (std::size_t i = 0; i < text.size(); ++i)
+        if ((static_cast<unsigned char>(text[i]) & 0xc0) != 0x80)
+            starts.push_back(i);
+    const int count = static_cast<int>(starts.size());
+    // a third from the front, the rest from the end: in a path the end tells it apart
+    for (int keep = count - 1; keep > 1; --keep)
+    {
+        const int front = keep / 3;
+        const int back = keep - front;
+        std::string out(text.substr(0, starts[static_cast<std::size_t>(front)]));
+        out += "...";
+        out += text.substr(starts[static_cast<std::size_t>(count - back)]);
+        if (paint.body_width(out, size) <= width)
+            return out;
+    }
+    return fit_body(paint, text, size, width);
+}
+
 void Highlight::snap(const Rect &r)
 {
     x_.snap(r.x);

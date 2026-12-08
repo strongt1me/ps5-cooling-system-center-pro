@@ -6,8 +6,10 @@
 
 static int
 field_value(const char *key, size_t klen, const ps5tm_cvname_fields_t *f, const char **v) {
+  /* {title} and {source} are the English names of {titel} and {quelle}: a page in another language shows those (08.12.2026) */
   struct { const char *k; const char *val; } t[] = {
     { "titel", f->titel }, { "id", f->id }, { "version", f->version }, { "quelle", f->quelle },
+    { "title", f->titel }, { "source", f->quelle },
   };
   for(size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
     if(strlen(t[i].k) == klen && !strncmp(t[i].k, key, klen)) { *v = t[i].val ? t[i].val : ""; return 0; }

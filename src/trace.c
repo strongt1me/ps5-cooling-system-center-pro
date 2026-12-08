@@ -1319,9 +1319,11 @@ run_collect(const char *id, const char *game) {
   char stamp[160];
   snprintf(stamp, sizeof(stamp), "%s %lld %s\n", session, (long long)st.st_size, name);
   ps5tm_put_lib_file(lastp, (const unsigned char *)stamp, strlen(stamp));
-  if(same) PS5TM_INFO("trace_collect", "Mitschnitt von %s aktualisiert: %s (%.1f MB).", id, sub, (double)st.st_size / 1e6);
-  else PS5TM_INFO("trace_collect", "Mitschnitt von %s eingesammelt: %s (%.1f MB).", id, sub, (double)st.st_size / 1e6);
-  set_result(id, 0, "Sitzung %s eingesammelt (%.1f MB).", name, (double)st.st_size / 1e6);
+  char mb[32];
+  ps5tm_decimal(mb, sizeof(mb), (double)st.st_size / 1e6, 1);
+  if(same) PS5TM_INFO("trace_collect", "Mitschnitt von %s aktualisiert: %s (%s MB).", id, sub, mb);
+  else PS5TM_INFO("trace_collect", "Mitschnitt von %s eingesammelt: %s (%s MB).", id, sub, mb);
+  set_result(id, 0, "Sitzung %s eingesammelt (%s MB).", name, mb);
 }
 
 static void

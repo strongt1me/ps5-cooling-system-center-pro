@@ -184,6 +184,8 @@ zsp_stays_loose(const char *rel, uint64_t size) {
   const char *slash = strrchr(rel, '/');
   const char *name = slash ? slash + 1 : rel;
   if(!strcasecmp(name, "eboot.bin") || ends_ci(rel, ".elf") || ends_ci(rel, ".self") || ends_ci(rel, ".prx") || ends_ci(rel, ".sprx")) return 1;
+  /* the temporary names of this app (a run that broke off): never game files (review 08.12.2026, K-4; LZ4: lzc_protected) */
+  if(ends_ci(name, LZP_PART_SUFFIX)) return 1;
   /* every .ini stays editable (dlc_emu.ini and other settings a person changes by hand), as in Dump Forge 0.5.5 (10.11.2026) */
   if(lzc_is_ini(rel)) return 1;
   const char *first_end = strchr(rel, '/');
@@ -488,6 +490,29 @@ remove_tmp_set(const char *dir, unsigned nvol) {
   unlink(p);
 }
 
+/* What a run that broke off (the app ended, the power went) left under the temporary names of a set: removed before a new run, which
+   writes the same names again (review 08.12.2026, K-4). Only ampr_zstd-NNN.pak and ampr_zstd.index with the temporary ending. */
+static void
+remove_stale_parts(const char *dir) {
+  DIR *d = opendir(dir);
+  if(!d) return;
+  struct dirent *e;
+  const size_t pl = strlen(LZP_PART_SUFFIX);
+  while((e = readdir(d))) {
+    char base[NAME_MAX + 1];
+    snprintf(base, sizeof(base), "%s", e->d_name);
+    size_t l = strlen(base);
+    if(l <= pl || strcmp(base + l - pl, LZP_PART_SUFFIX)) continue;
+    base[l - pl] = 0;
+    if(strcasecmp(base, ZSP_INDEX_NAME) && !volume_name(base)) continue;
+    char p[PATH_MAX + NAME_MAX + 2];
+    snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
+    struct stat st;
+    if(lstat(p, &st) == 0 && S_ISREG(st.st_mode)) unlink(p);
+  }
+  closedir(d);
+}
+
 int
 zsp_pack(const char *root, const char *outdir, int level, unsigned workers, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
   lzp_stats_t zero_stats;
@@ -513,6 +538,8 @@ zsp_pack(const char *root, const char *outdir, int level, unsigned workers, lzp_
   struct stat src0;
   uint8_t *idx = NULL;
 
+  remove_stale_parts(outdir);
+  if(strcmp(root, outdir)) remove_stale_parts(root);
   ui_phase(ui, "Die Dateien werden ausgewählt");
   rc = scan_game(root, &list, &plan, ui, err, en);
   if(rc != 0) goto out;

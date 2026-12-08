@@ -17,7 +17,7 @@ for f in $DL/adler32.c $DL/crc32.c $DL/utils.c $DL/x86/cpu_features.c; do
   fi
   LIBS="$LIBS $o"
 done
-gcc -std=gnu11 -D_DEFAULT_SOURCE -D_GNU_SOURCE -DPS5TM_HOST_TEST -O1 -g -fsanitize=address,undefined -Wall -Wextra -Wno-unused-function \
+gcc -std=gnu11 -D_DEFAULT_SOURCE -D_GNU_SOURCE -DPS5TM_HOST_TEST -DIMGEDIT_TEST -O1 -g -fsanitize=address,undefined -Wall -Wextra -Wno-unused-function \
   -Isrc -Isrc/third_party -Isrc/third_party/libdeflate "-DIJ_ROOT=\"$ROOT\"" -o "$OUT/test" test/imgjournal/test.c $LIBS -lpthread
 rm -rf "$ROOT"
 mkdir -p "$ROOT"

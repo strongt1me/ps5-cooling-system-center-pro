@@ -5,11 +5,11 @@
 //
 // As the web app's Disc tab, in one list with a section each: the drive (✕ makes an image of a
 // PS2-DVD or PS3 disc), the games installed from disc (✕ starts the game or, while it runs, dumps
-// it; □ puts it into the queue), the queue (□ takes a game out), the dumps this tab made and the
-// disc images (□ deletes). △ holds the rest: the drive on and off, automatic images, the queue,
-// stopping a dump, the dump settings, a new search, the drive's events. The tab is only there when
-// the console has a drive. A game's own queue settings stay in the web app. Nothing is asked twice
-// (user, 27.10.2026).
+// it; □ puts it into the queue), the queue (✕ opens the game's own settings, □ takes it out), the
+// dumps this tab made and the disc images (□ deletes). △ holds the rest: the drive on and off,
+// automatic images, the queue, stopping a dump, the dump settings, a new search, the drive's
+// events. The tab is only there when the console has a drive. Nothing is asked twice (user,
+// 27.10.2026). A game's own settings came from the web app on 08.12.2026 (U-10).
 
 #include "core/tween.hpp"
 #include "ps5cc/covers.hpp"
@@ -66,6 +66,7 @@ enum Dialog
     kNone,
     kSettingsDialog,
     kEventsDialog,
+    kGameDialog, // the settings of one game in the queue
 };
 
 enum Row
@@ -83,6 +84,7 @@ enum Row
     kSetBp5,
     kSetReplace,
     kSetDelay,
+    kSetReset, // a game's own settings: back to the dump settings
 };
 
 constexpr int kSplitValues[] = {3, 1, 2, 0};
@@ -173,6 +175,7 @@ class DiscPage final : public Page
         bar_.style.height = 14.0f;
         bar_.style.sheen = true;
         bar_.style.text_size = 20.0f;
+        bar_.style.percent_space = true;
         bar_.set_bounds({kRightX + 30.0f, kTop + 532.0f, kRightW - 60.0f, 48.0f});
 
         menu_.style.theme = solid_theme(theme);
@@ -240,6 +243,18 @@ class DiscPage final : public Page
         update_bar();
         if (dialog_ == kSettingsDialog && !settings_shown_ && dump_.settings.valid)
             build_settings();
+        // the game's settings can no longer be changed: it left the queue, or the queue runs (the
+        // app refuses a change then)
+        if (dialog_ == kGameDialog && (dump_.queue.active || queue_item(game_id_) == nullptr))
+        {
+            dialog_ = kNone;
+            game_dirty_ = false;
+            save_in_ = 0.0f;
+        }
+        // the first change made it the game's own: now it can go back to the dump settings
+        else if (dialog_ == kGameDialog && queue_item(game_id_)->custom &&
+                 form_.row(kSetReset) == nullptr)
+            add_reset_row();
         // the folder as the app has it (it tidies the name, or refuses it): shown in the row unless
         // a change is on its way
         if (dialog_ == kSettingsDialog && settings_shown_ && !naming_ && !dump_dirty_ &&
@@ -390,11 +405,18 @@ class DiscPage final : public Page
         solid_floor(list, panel, theme_.radius_card);
         paint.panel(panel);
         const bool events = dialog_ == kEventsDialog;
-        ui::text(list, fonts.display, events ? "Ereignisse am Laufwerk" : "Dump-Einstellungen",
+        const bool game = dialog_ == kGameDialog;
+        ui::text(list, fonts.display,
+                 events ? "Ereignisse am Laufwerk"
+                 : game ? "Einstellungen für dieses Spiel"
+                        : "Dump-Einstellungen",
                  panel.x + 40.0f, panel.y + 66.0f, 36.0f, kInk);
         ui::text(list, fonts.regular,
-                 events ? "die letzten, das neueste zuerst"
-                        : "für PS5- und PS4-Spiele · gelten für den nächsten Dump",
+                 ui::fit_label(paint,
+                               events ? "die letzten, das neueste zuerst"
+                               : game ? game_name_ + " · " + game_id_
+                                      : "für PS5- und PS4-Spiele · gelten für den nächsten Dump",
+                               21.0f, panel.w - 80.0f),
                  panel.x + 40.0f, panel.y + 104.0f, 21.0f, kMuted);
         ui::HintLayout layout;
         layout.size = 34.0f;
@@ -421,15 +443,24 @@ class DiscPage final : public Page
             list.rounded_rect({panel.x + 1120.0f, panel.y + 140.0f, 1.5f, 630.0f}, 0.0f,
                               Color::rgb(0x3880ff, 0.18f));
             form_.draw(canvas);
-            paragraph(canvas,
-                      "Spielbar machen: Entschlüsseln und FSELF müssen beide an sein, sonst zeigt "
-                      "die Konsole den Dump "
-                      "nicht, ShadowMountPlus bindet ihn nicht ein und er lässt sich nicht "
-                      "spielen.\n\nDer Backport ist "
-                      "nur für ältere Firmware nötig und kann den Dump beschädigen.\n\nDen Ordner "
-                      "auf dem Ziel änderst "
-                      "du mit X auf der Zeile „Ordner“.",
-                      panel.x + 1150.0f, panel.y + 160.0f, panel.w - 1190.0f, kMuted, 18);
+            if (game)
+                paragraph(canvas,
+                          "Gilt nur für dieses Spiel in der Warteschlange. Ziel, Ordner, DLC und "
+                          "Prüfen kommen aus den Dump-Einstellungen.\n\nSpielbar machen: "
+                          "Entschlüsseln und FSELF müssen beide an sein.\n\nDer Backport ist nur "
+                          "für ältere Firmware nötig und kann den Dump beschädigen.",
+                          panel.x + 1150.0f, panel.y + 160.0f, panel.w - 1190.0f, kMuted, 18);
+            else
+                paragraph(
+                    canvas,
+                    "Spielbar machen: Entschlüsseln und FSELF müssen beide an sein, sonst zeigt "
+                    "die Konsole den Dump "
+                    "nicht, ShadowMountPlus bindet ihn nicht ein und er lässt sich nicht "
+                    "spielen.\n\nDer Backport ist "
+                    "nur für ältere Firmware nötig und kann den Dump beschädigen.\n\nDen Ordner "
+                    "auf dem Ziel änderst "
+                    "du mit X auf der Zeile „Ordner“.",
+                    panel.x + 1150.0f, panel.y + 160.0f, panel.w - 1190.0f, kMuted, 18);
             const ui::Hint hints[] = {{ui::Button::cross, "Ändern"},
                                       {ui::Button::circle, "Schließen"}};
             ui::draw_hints(list, fonts, glyphs, hints, 2, panel.x + 40.0f, false, layout);
@@ -572,6 +603,9 @@ class DiscPage final : public Page
                 return "";
             return g.dump == "done" ? "Ersetzen und dumpen" : "Dumpen";
         }
+        case kQueue:
+            // the settings of this game alone (the web app's "Einstellungen" at the entry)
+            return dump_.queue.active || !dump_.settings.valid ? "" : "Einstellungen";
         default:
             return "";
         }
@@ -629,6 +663,9 @@ class DiscPage final : public Page
                                                (g.dump == "done" ? ",\"overwrite\":true}" : "}"));
             return true;
         }
+        case kQueue:
+            open_game_settings(dump_.queue.items[index_of(tag)]);
+            return true;
         default:
             return false;
         }
@@ -1074,6 +1111,11 @@ class DiscPage final : public Page
             feedback.play(audio::Cue::back);
             return;
         }
+        if (dialog_ == kGameDialog)
+        {
+            handle_game(input, feedback);
+            return;
+        }
         if (dialog_ != kSettingsDialog || !settings_shown_)
             return;
         const ui::Event ev = form_.handle(input, feedback);
@@ -1081,6 +1123,7 @@ class DiscPage final : public Page
         {
             naming_ = true;
             name_ = subdir_pending_.empty() ? dump_.settings.subdir : subdir_pending_;
+            keys_.set_layouts(german_layouts()); // the language may have changed
             keys_.set_layout(0);
             keys_.set_length(static_cast<int>(name_.size()));
             keys_.set_active(true);
@@ -1105,6 +1148,11 @@ class DiscPage final : public Page
     void save_settings()
     {
         save_in_ = 0.0f;
+        if (game_dirty_)
+        {
+            game_dirty_ = false;
+            save_game();
+        }
         const auto flag = [&](int row) { return form_.toggle_value(row) ? "true" : "false"; };
         if (dump_dirty_)
         {
@@ -1142,6 +1190,122 @@ class DiscPage final : public Page
                     (form_.choice_index(kSetReplace) == 1 ? "true" : "false") + ",\"delay\":" +
                     std::to_string(static_cast<int>(form_.slider_value(kSetDelay) + 0.5f)) + "}");
         }
+    }
+
+    // ---------------------------------------------------------------- one game's settings
+
+    const DumpQueueItem *queue_item(const std::string &id) const
+    {
+        for (const DumpQueueItem &q : dump_.queue.items)
+        {
+            if (q.id == id)
+                return &q;
+        }
+        return nullptr;
+    }
+
+    // The rows the web app's panel at a queue entry has (dump_queue.c, read_opt): what makes the
+    // dump playable, the backport and PS4's split. A change is sent after a moment, as in the dump
+    // settings; the app then marks the game EIGENE.
+    void open_game_settings(const DumpQueueItem &it)
+    {
+        dialog_ = kGameDialog;
+        game_id_ = it.id;
+        game_name_ = it.name;
+        game_dirty_ = false;
+        save_in_ = 0.0f;
+        settings_shown_ = true;
+        form_.clear();
+        form_.add_header("SPIELBAR MACHEN");
+        form_.add_toggle(kSetDecrypt, "Programmdateien entschlüsseln", it.decrypt).description =
+            dump_.settings.decrypt_supported ? "Nötig zum Spielen."
+                                             : "Diese Firmware kann nicht entschlüsseln.";
+        form_.add_toggle(kSetFself, "Als FSELF signieren", it.fself && it.decrypt).description =
+            "Nötig zum Spielen · braucht „Entschlüsseln“.";
+        form_.add_header("FÜR FORTGESCHRITTENE");
+        form_.add_toggle(kSetBackport, "SDK herunterpatchen (Backport)", it.backport && it.decrypt)
+            .description = "Nur für ältere Firmware · kann den Dump beschädigen.";
+        form_.add_choice(
+            kSetBp4, "PS4-Ziel",
+            {"SDK 5.05", "SDK 6.00", "SDK 7.00", "SDK 9.00 (Standard)", "SDK 10.00", "SDK 11.00"},
+            std::clamp(it.ps4_backport_level - 1, 0, 5));
+        form_.add_choice(kSetBp5, "PS5-Ziel",
+                         {"SDK 1.00 (Standard)", "SDK 2.00", "SDK 3.00", "SDK 4.00", "SDK 5.00",
+                          "SDK 6.00", "SDK 7.00", "SDK 8.00", "SDK 9.00", "SDK 10.00"},
+                         std::clamp(it.ps5_backport_level - 1, 0, 9));
+        form_.add_header("NUR BEI PS4-SPIELEN");
+        int split = 0;
+        for (int i = 0; i < 4; ++i)
+        {
+            if (kSplitValues[i] == it.ps4_split)
+                split = i;
+        }
+        form_.add_choice(kSetSplit, "Spiel und Update",
+                         {"getrennt", "nur Spiel", "nur Update", "in einem Ordner"}, split);
+        if (it.custom)
+            add_reset_row();
+        game_rows();
+        form_.set_active(true);
+        form_.focus_row(kSetDecrypt);
+        form_.enter();
+    }
+
+    void add_reset_row()
+    {
+        ui::FormRow &row = form_.add_action(kSetReset, "Wie die Dump-Einstellungen");
+        row.description = "Nimmt die eigenen Einstellungen dieses Spiels zurück.";
+    }
+
+    void game_rows()
+    {
+        const bool dec = form_.toggle_value(kSetDecrypt);
+        form_.set_disabled(kSetFself, !dec);
+        form_.set_disabled(kSetBackport, !dec);
+        const bool bp = dec && form_.toggle_value(kSetBackport);
+        form_.set_disabled(kSetBp4, !bp);
+        form_.set_disabled(kSetBp5, !bp);
+    }
+
+    void handle_game(const InputFrame &input, ui::Feedback &feedback)
+    {
+        const ui::Event ev = form_.handle(input, feedback);
+        if (ev == ui::Event::activated && form_.changed_id() == kSetReset)
+        {
+            // back to the dump settings: nothing of its own is left to send
+            game_dirty_ = false;
+            save_in_ = 0.0f;
+            source().disc_post("dump", "{\"action\":\"queue_set\",\"id\":" + json_text(game_id_) +
+                                           ",\"reset\":true}");
+            dialog_ = kNone;
+            feedback.play(audio::Cue::select);
+            return;
+        }
+        if (ev == ui::Event::changed)
+        {
+            game_rows();
+            game_dirty_ = true;
+            save_in_ = kSaveDelay;
+        }
+    }
+
+    // As the web app sends them: switches that need "Entschlüsseln" go off without it (the app
+    // does the same).
+    void save_game()
+    {
+        if (queue_item(game_id_) == nullptr || dump_.queue.active)
+            return;
+        const bool dec = form_.toggle_value(kSetDecrypt);
+        source().disc_post(
+            "dump",
+            "{\"action\":\"queue_set\",\"id\":" + json_text(game_id_) +
+                ",\"options\":{\"decrypt\":" + (dec ? "true" : "false") +
+                ",\"fself\":" + (dec && form_.toggle_value(kSetFself) ? "true" : "false") +
+                ",\"backport\":" + (dec && form_.toggle_value(kSetBackport) ? "true" : "false") +
+                ",\"ps4_backport_level\":" + std::to_string(form_.choice_index(kSetBp4) + 1) +
+                ",\"ps5_backport_level\":" + std::to_string(form_.choice_index(kSetBp5) + 1) +
+                ",\"ps4_split\":" +
+                std::to_string(kSplitValues[std::clamp(form_.choice_index(kSetSplit), 0, 3)]) +
+                "}}");
     }
 
     // ---------------------------------------------------------------- the list
@@ -1358,12 +1522,15 @@ class DiscPage final : public Page
             rows.push_back({"Titel-ID", it.id});
             rows.push_back({"Zustand", queue_state(it.state)});
             rows.push_back({"Einstellungen", it.custom ? "eigene" : "wie die Dump-Einstellungen"});
+            rows.push_back({"Spielbar", it.decrypt && it.fself ? "ja (entschlüsselt, FSELF)"
+                                                               : "nein (nur Sicherung)"});
             break;
         }
         case kDumps:
         {
             const DumpEntry &d = dumps_.dumps[i];
             rows.push_back({"Ordner", d.folder});
+            rows.back().middle = true; // a path: its end tells it apart
             rows.push_back({"Ort", d.mount + (d.dir.empty() ? "" : "/" + d.dir)});
             rows.push_back({"Art", d.kind == "dlc"     ? "DLC"
                                    : d.kind == "patch" ? "Patch"
@@ -1425,7 +1592,10 @@ class DiscPage final : public Page
     bool settings_shown_ = false;
     bool dump_dirty_ = false;
     bool queue_dirty_ = false;
+    bool game_dirty_ = false; // a game's own settings wait to be sent
     float save_in_ = 0.0f;
+    std::string game_id_;   // the game whose settings are open
+    std::string game_name_; // ... and its name, for the title
 
     DiscState disc_;
     DumpState dump_;

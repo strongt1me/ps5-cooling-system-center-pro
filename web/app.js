@@ -1208,7 +1208,9 @@
      nichts. askDelete() liefert true, wenn gelöscht werden soll. Der Dateimanager (fmAskDelete) und das Löschen von
      Spielen und Sicherungen (dlOpen) haben eigene Fenster, weil sie den Plan der Konsole zeigen.
        title  die Frage („Datei löschen?“)           lead   der Satz darunter (Standard: „Das wird endgültig gelöscht:“)
-       items  [{name, info}] – was weggeht            notes  Zeilen darunter (Ordner, Hinweise)
+       items  [{name, info, mono}] – was weggeht      notes  Zeilen darunter (Ordner, Hinweise)
+              mono: Datei- oder Ordnername in Festbreite; Spiel- und Profilnamen stehen fett in normaler Schrift (B-16),
+              beide unübersetzt (ein Spiel namens „Spiele“ bleibt so)
        warn   Warnzeile oder mehrere als Liste (Standard: „Das lässt sich nicht rückgängig machen.“, "" = keine) */
   const PL_OWN_DIR = "/data/PS5-Cooling-Center/payloads";      /* der eigene Payload-Ordner der App */
 
@@ -1274,7 +1276,7 @@
     const o = adShell();
     if (adDone) adDone(false);                          /* eine noch offene Frage gilt als abgelehnt */
     txt("#ad-title", title);
-    const rows = items.map((it) => `<li><code>${esc(it.name)}</code>${it.info ? ` <span class="muted">${esc(it.info)}</span>` : ""}</li>`).join("");
+    const rows = items.map((it) => `<li>${it.mono ? `<code>${esc(it.name)}</code>` : `<b data-no-i18n>${esc(it.name)}</b>`}${it.info ? ` <span class="muted">${esc(it.info)}</span>` : ""}</li>`).join("");
     $("#ad-body").innerHTML = `${lead ? `<p>${esc(lead)}</p>` : ""}
       ${rows ? `<ul class="fm-conflict-list fm-del-list">${rows}</ul>` : ""}
       ${notes.map((n) => `<p class="muted fm-del-in">${esc(n)}</p>`).join("")}
@@ -1346,7 +1348,9 @@
 
   const describe = (s) => {
     const hot = s.temperatures.hottest_c;
-    const fan = s.fan.measured_valid ? s.fan.measured_duty_pct : null;
+    /* Die Drehzahl wie in der Lüfterkachel daneben, mit einer Nachkommastelle (Prüfrunde 08.12.2026: dort „33,0 %“, hier „33 %“) */
+    const fanN = fanPctNum(s.fan);
+    const fan = fanN === null ? null : num(fanN, 1);       /* „33,0 %“ bricht nicht zwischen Zahl und Zeichen um (geschütztes Leerzeichen) */
     /* Das wirksame Ziel: eine Spielregel oder der Nachtmodus kann das Grundziel ersetzen. */
     const target = Number.isFinite(s.control.effective_target_c) ? s.control.effective_target_c : s.control.target_temp_c;
 
@@ -1372,16 +1376,16 @@
       return { cls: "warn", icon: "•", title: "Die PS5 regelt selbst",
                sub: `Die Automatik ist aus, die Konsole steuert den Lüfter mit ` +
                     `ihrer eigenen Kennlinie. Aktuell ${hot} °C bei ` +
-                    `${fan ?? "--"} % Drehzahl.` };
+                    `${fan ?? "--"}\u00a0% Drehzahl.` };
 
-    const quiet = fan !== null && fan <= 35;
+    const quiet = fanN !== null && fanN <= 35;
     if (quiet)
       return { cls: "", icon: "✓", title: "Alles in Ordnung",
                sub: `Die Konsole läuft bei ${hot} °C und der Lüfter ist mit ` +
-                    `${fan} % im leisen Bereich. Ziel: ${target} °C.` };
+                    `${fan}\u00a0% im leisen Bereich. Ziel: ${target} °C.` };
 
     return { cls: "", icon: "✓", title: "Kühlung arbeitet",
-             sub: `Bei ${hot} °C hält die Regelung mit ${fan ?? "--"} % ` +
+             sub: `Bei ${hot} °C hält die Regelung mit ${fan ?? "--"}\u00a0% ` +
                   `Lüfterdrehzahl gegen. Ziel: ${target} °C.` };
   };
 
@@ -2607,20 +2611,29 @@
   };
   const plDot = (on) => `<span class="pl-dot${on ? "" : " off"}" title="${on ? "geladen" : "nicht geladen"}"></span>`;
 
+  /* Die Zeile unter dem Namen: Pfad bzw. Dateiname wird vorne gekürzt (der Dateiname am Ende bleibt sichtbar), Größe und
+     Datum bzw. Kategorie und Datum nie (B-12, 08.12.2026; vorher fielen sie bei schmalen Karten hinten weg) */
+  const plRow = (file, fix, fixFirst) => {
+    const f = file ? `<span class="pl-file" data-no-i18n><bdi>${esc(file)}</bdi></span>` : "";
+    const x = fix ? `<span class="pl-fix">${esc(fix)}</span>` : "";
+    const sep = f && x ? `<span class="pl-sep">·</span>` : "";
+    return fixFirst ? x + sep + f : f + sep + x;
+  };
+
   /* Eine Karte; alles, was von außen kommt, geht durch esc(). */
-  const plCard = ({ icon, title, ver, bad, line, actions, cls, loaded }) => `
+  const plCard = ({ icon, title, ver, bad, path, meta, actions, cls, loaded }) => `
     <div class="pl-card${cls ? ` ${cls}` : ""}${bad ? " bad" : ""}">
       <div class="pl-ico">${icon}${loaded === undefined ? "" : plDot(loaded)}</div>
       <div class="pl-info">
         <b class="pl-name" title="${esc(title)}">${esc(title)}</b>
         ${bad ? `<span class="pl-badtxt">${esc(bad)}</span>`
               : ver ? `<span class="pl-ver">v${esc(ver)}</span>` : ""}
-        <small class="pl-path" title="${esc(line)}">${esc(line)}</small>
+        <small class="pl-path pl-row" title="${esc([path, meta].filter(Boolean).join(" · "))}">${plRow(path, meta)}</small>
       </div>
       <div class="pl-actions">${actions}</div>
     </div>`;
 
-  const plFileLine = (path, f) => [path, plSize(f.size), plDate(f.mtime)].filter(Boolean).join(" · ");
+  const plFileMeta = (f) => [plSize(f.size), plDate(f.mtime)].filter(Boolean).join(" · ");
 
   let plLast = { running: "", files: "" };
 
@@ -2684,7 +2697,7 @@
     $("#pl-stored").innerHTML = internal.length ? internal.map((f) => plCard({
       icon: PL_SVG.box, title: plTitle(f.name), ver: plVersion(f.name), loaded: plFileLoaded(f.name),
       bad: f.valid ? "" : `Nicht startbar: ${f.why || "kein gültiges ELF"}`,
-      line: plFileLine(`${dir}/${f.name}`, f),
+      path: `${dir}/${f.name}`, meta: plFileMeta(f),
       actions:
         `<button class="btn primary pl-act" data-pl-start data-src="internal" data-name="${esc(f.name)}"${f.valid ? "" : " disabled"}>${PL_SVG.play}Starten</button>`
         + `<button class="pl-trash" data-pl-del data-name="${esc(f.name)}" title="Aus dem Ordner löschen" aria-label="${esc(f.name)} löschen">${PL_SVG.trash}</button>`
@@ -2712,7 +2725,7 @@
           cls: "pl-wide",
           icon: PL_SVG.usb, title: plTitle(f.name), ver: plVersion(f.name), loaded: plFileLoaded(f.name),
           bad: f.valid ? "" : `Nicht startbar: ${f.why || "kein gültiges ELF"}`,
-          line: plFileLine(where, f),
+          path: where, meta: plFileMeta(f),
           actions:
             `<button class="btn primary pl-act" data-pl-start ${attrs}${f.valid ? "" : " disabled"}>${PL_SVG.play}Starten</button>`
             + `<button class="btn pl-act pl-copy" data-pl-copy ${attrs}${f.valid && (!mine || same) ? "" : " disabled"}`
@@ -2728,7 +2741,7 @@
 
     $$("#pl-stored [data-pl-del]").forEach((b) =>
       oneClick(b, async () => {
-        if (!(await askDelete({ title: "Datei löschen?", items: [{ name: b.dataset.name }],
+        if (!(await askDelete({ title: "Datei löschen?", items: [{ name: b.dataset.name, mono: true }],
                                 notes: [`Ordner: ${PL_OWN_DIR}`] }))) return;
         try {
           await plPost("delete", { name: b.dataset.name });
@@ -2866,7 +2879,8 @@
       const any = job.state === "running";
       /* „gespeichert", nicht „geladen": geladen heißt jetzt „läuft", das zeigt der Punkt (29.10.2026) */
       const state = ins ? (i.update ? `Update: ${esc(ins.version)} → ${esc(i.version)}` : `gespeichert · ${esc(ins.version)}`) : "";
-      const line = [psCat(i.category), i.last_update ? `vom ${i.last_update}` : "", i.filename].filter(Boolean).join(" · ");
+      /* Kategorie und Datum stehen fest, der Dateiname dahinter wird vorne gekürzt (B-12, 08.12.2026) */
+      const meta = [psCat(i.category), i.last_update ? `vom ${i.last_update}` : ""].filter(Boolean).join(" · ");
       const acts = (ins ? `<button class="btn pl-act" data-ps-start="${esc(i.id)}">${PL_SVG.play}Starten</button>` : "")
         + (!ins || i.update
           ? `<button class="btn ${ins ? "primary " : ""}pl-act" data-ps-install="${esc(i.id)}"${any ? " disabled" : ""}>${busy ? "lädt …" : ins ? "Aktualisieren" : "Herunterladen"}</button>`
@@ -2875,10 +2889,10 @@
       return `<div class="pl-card ps-card${i.update ? " ps-upd" : ""}${ins ? " ps-mine" : ""}">
         <div class="pl-ico ps-ico">${esc((i.name.match(/[A-Za-z0-9]/g) || ["?"]).slice(0, 2).join("").toUpperCase())}${ins ? plDot(plFileLoaded(ins.filename)) : ""}</div>
         <div class="pl-info">
-          <b class="pl-name" title="${esc(i.name)}">${esc(i.name)} <span class="pl-ver">${esc(i.version)}</span></b>
+          <b class="pl-name pl-name-row" title="${esc(i.name)} ${esc(i.version)}"><span class="pl-nm" data-no-i18n>${esc(i.name)}</span><span class="pl-ver">${esc(i.version)}</span></b>
           ${state ? `<span class="${i.update ? "pl-badtxt" : "pl-live"}">${state}</span>` : i.name_taken ? `<span class="pl-badtxt">Eine Datei gleichen Namens liegt schon im Ordner</span>` : ""}
           <small class="ps-desc" data-no-i18n title="${esc(i.description)}">${esc(i.description)}</small>
-          <small class="pl-path" title="${esc(line)}">${esc(line)}</small>
+          <small class="pl-path pl-row" title="${esc([meta, i.filename].filter(Boolean).join(" · "))}">${plRow(i.filename, meta, true)}</small>
         </div>
         <div class="pl-actions">${acts}</div>
       </div>`;
@@ -2910,7 +2924,7 @@
     } else if (st) {
       await psPost({ action: "start", id: st.dataset.psStart });
     } else if (del && !del.disabled) {
-      if (!(await askDelete({ title: "Datei löschen?", items: [{ name: del.dataset.name || del.dataset.psDel }],
+      if (!(await askDelete({ title: "Datei löschen?", items: [{ name: del.dataset.name || del.dataset.psDel, mono: true }],
                               notes: [`Ordner: ${PL_OWN_DIR}`] }))) return;
       del.disabled = true;
       await psPost({ action: "delete", id: del.dataset.psDel });
@@ -3168,6 +3182,10 @@
     const added = [];
     for (const f of files) {
       if (!/\.elf$/i.test(f.name)) { toast(`„${f.name}“ ist keine .elf-Datei.`, "error"); continue; }
+      /* nur anders geschrieben („Tool.elf“ neben „tool.elf“): an der Konsole eine zweite Datei, die die Profile nicht auseinanderhalten –
+         gesperrt wie beim Kopieren vom Stick (Prüfung 08.12.2026, U-12) */
+      const twin = (plInternal || []).find((x) => String(x.name || "").toLowerCase() === f.name.toLowerCase() && x.name !== f.name);
+      if (twin) { toast(`„${f.name}“ gibt es schon als „${twin.name}“. Bitte die Datei vorher gleich benennen.`, "error"); continue; }
       try {
         let taken = await plNameTaken(f, dir);          /* erst fragen, dann senden */
         for (;;) {
@@ -3727,11 +3745,11 @@
       } catch (e) { toast(e.message, "error"); }
     });
 
-    const setPreset = async (name, label) => {
+    const setPreset = async (name, done) => {      /* done: der ganze Satz, damit die Wörterbücher ihn als Ganzes übersetzen */
       const mask = PROBE_PRESETS[name];
       if (mask === undefined) return;
       try {
-        await applyProbeMaskToConfig(mask, `Preset ${label} übernommen.`);
+        await applyProbeMaskToConfig(mask, done);
       } catch (e) {
         toast(e.message, "error");
       }
@@ -3740,9 +3758,9 @@
     const pSafe = $("#probe-preset-safe");
     const pMonitor = $("#probe-preset-monitor");
     const pFull = $("#probe-preset-full");
-    if (pSafe) pSafe.addEventListener("click", () => setPreset("safe", "Sicher"));
-    if (pMonitor) pMonitor.addEventListener("click", () => setPreset("monitor", "Monitoring"));
-    if (pFull) pFull.addEventListener("click", () => setPreset("full", "Voll"));
+    if (pSafe) pSafe.addEventListener("click", () => setPreset("safe", "Voreinstellung Sicher übernommen."));
+    if (pMonitor) pMonitor.addEventListener("click", () => setPreset("monitor", "Voreinstellung Überwachung übernommen."));
+    if (pFull) pFull.addEventListener("click", () => setPreset("full", "Voreinstellung Voll übernommen."));
 
     const d2 = $("#probe-diag-2m");
     const d5 = $("#probe-diag-5m");
@@ -5837,7 +5855,7 @@
           <button type="button" class="btn gm-info" data-info="${esc(x.title_id)}" data-hint="Zeigt Titel-ID, Version, Format, Speicherort und weitere Angaben des Spiels."
             aria-expanded="${open ? "true" : "false"}">${gmIco("info")}<span class="gm-lbl">Infos &amp; Metadaten</span></button>
           <dl class="gm-meta" hidden>${rows.map(([k, v, cls, tip]) =>
-            `<dt>${esc(k)}</dt><dd${cls ? ` class="${cls}"` : ""}${tip ? ` title="${esc(tip)}"` : ""}>${esc(v)}</dd>`).join("")}</dl>
+            `<dt>${esc(k)}</dt><dd${cls ? ` class="${cls}"` : ""}${tip ? ` title="${esc(tip)}"` : ""}>${cls === "mono" ? esc(v).replace(/([/_-])/g, "$1<wbr>") : esc(v)}</dd>`).join("")}</dl>
           ${gmButtons(x, live)}
         </div>
       </div>
@@ -7401,9 +7419,13 @@
     clearTimeout(cv.ctimer);
     cv.ctimer = setTimeout(cvRefreshCheck, 250);
   };
+  /* The fields of the name template: the app takes the German and the English names ({titel}/{title}, {quelle}/{source});
+     a page in another language shows the English ones, so nothing German stands in the field (08.12.2026). */
+  const cvFields = () => (window.PS5_LANG || "de") === "de"
+    ? { title: "{titel}", source: "{quelle}" } : { title: "{title}", source: "{source}" };
   /* The template that names a result as the game is named on the console. */
   const cvTemplate = () => {
-    cv.name = "{titel} [{id}] v{version}";
+    cv.name = `${cvFields().title} [{id}] v{version}`;
     const i = $('#cp-body input[name="cv-name"]');
     if (i) i.value = cv.name;
     cvCheckSoon();
@@ -7625,7 +7647,7 @@
           placeholder="Leer: der Name des Ordners ({quelle})" aria-label="Name der Ausgabe">
         <button type="button" class="btn" data-cp="tpl">Vorlage einsetzen</button>
       </div>
-      <p class="muted cv-name-hint">Felder: <code>{titel}</code> <code>{id}</code> <code>{version}</code> <code>{quelle}</code>. Der Rest bleibt, wie du ihn schreibst.</p>
+      <p class="muted cv-name-hint">Felder: <code>${cvFields().title}</code> <code>{id}</code> <code>{version}</code> <code>${cvFields().source}</code>. Der Rest bleibt, wie du ihn schreibst.</p>
 
       <h4 class="cp-step">5. Prüfung danach</h4>
       <div class="cp-list">
@@ -9527,7 +9549,7 @@
     const del = e.target.closest("[data-disc-del]");
     if (del) {
       const meta = del.closest(".p4m-row") && del.closest(".p4m-row").querySelector(".p4m-meta");
-      askDelete({ title: "Abbild löschen?", items: [{ name: del.dataset.discDel, info: meta ? meta.textContent.trim().split(" · ")[0] : "" }] })
+      askDelete({ title: "Abbild löschen?", items: [{ name: del.dataset.discDel, mono: true, info: meta ? meta.textContent.trim().split(" · ")[0] : "" }] })
         .then((yes) => { if (yes) discPost({ action: "delete", name: del.dataset.discDel }); });
       return;
     }
@@ -10152,10 +10174,11 @@
         <button type="button" class="btn${i.can_build ? " primary" : ""}" data-apr-build ${i.can_build && !anyRunning ? "" : "disabled"}
           ${i.why ? `title="${esc(i.why)}"` : ""}>${idxRunning ? "Wird gebaut …" : i.has_index ? "Neu bauen" : "Bauen"}</button></div>
       ${i.why ? `<p class="muted apr-note">${esc(i.why)}</p>` : `<p class="muted apr-note">Ein alter Index bleibt als
-        <code>ampr_emu.index.bak</code> liegen. ${i.format === "folder" ? ""
+        <code>ampr_emu.index.bak</code> <span>liegen.</span> ${i.format === "folder" ? ""
           : i.index_place === "backport"
-            ? `Der Index kommt in den Backport-Ordner <code>${esc(i.backport_dir || "")}</code>; ShadowMountPlus legt ihn beim Spielstart über das Abbild. Das Abbild wird dafür nur zum Lesen eingehängt.`
-            : "Der Index wird direkt in die Abbilddatei geschrieben; ein eingehängtes Abbild gibt ShadowMountPlus dafür kurz frei. Ist es voll oder nur lesbar, kommt der Index in den Backport-Ordner daneben."}</p>`}`;
+            ? `<span>Der Index kommt in den Backport-Ordner</span> <code>${esc(i.backport_dir || "")}</code>; <span>ShadowMountPlus legt ihn beim Spielstart über das Abbild. Das Abbild wird dafür nur zum Lesen eingehängt.</span>`
+            : "<span>Der Index wird direkt in die Abbilddatei geschrieben; ein eingehängtes Abbild gibt ShadowMountPlus dafür kurz frei. Ist es voll oder nur lesbar, kommt der Index in den Backport-Ordner daneben.</span>"}</p>`}`;
+    /* every sentence in a node of its own: glued to "liegen." it was found in no dictionary (review 08.12.2026, U-5) */
 
     /* APR-EMU und PlayGo im Spiel: welche libSceAmpr.sprx und libScePlayGo.sprx das Spiel lädt */
     const emuRow = aprLibRow("ampr", apr.emu, j, anyRunning) + aprLibRow("playgo", apr.pgo, j, anyRunning);
@@ -11098,7 +11121,7 @@
         ? `<button type="button" class="btn ghost fm-goto" data-fm-goto="${i}" title="Öffnet den Ordner und zeigt den Eintrag"><span class="fm-goto-long">Ordner öffnen</span><span class="fm-goto-short">Öffnen</span></button>`
         : `<button type="button" class="fm-dots" data-fm-menu="${i}" aria-label="${esc(e.name)} Menü" title="Aktionen">···</button>`;
       return `<div class="fm-row${selected ? " sel" : ""}${fm.flash && fm.flash === fmFull(e) ? " fm-flash" : ""}" role="listitem">
-          <input type="checkbox" class="fm-check" data-fm-sel="${i}" aria-label="${esc(e.name)} auswählen"${selected ? " checked" : ""}${canSel ? "" : " disabled"}>
+          <label class="fm-checkhit"><input type="checkbox" class="fm-check" data-fm-sel="${i}" aria-label="${esc(e.name)} auswählen"${selected ? " checked" : ""}${canSel ? "" : " disabled"}></label>
           <span class="fm-ico${isDir ? " dir" : ""}">${ico}</span>
           <div class="fm-main">${name}${game}${where}<small class="muted">${[sizeText, fmWhen(e.mtime), kind].filter(Boolean).map(esc).join(" · ")}</small></div>
           <div class="fm-more">${more}</div>
@@ -12739,6 +12762,24 @@
     }
     return id;
   };
+  /* What „behalten“ takes away at the next automatic backup of each game (U-28, 08.12.2026). The app (savebackup.c, sa_prune) keeps the
+     newest `keep` automatic backups of a game - of this console, on the target drive, holding that game alone (ProsperoEden's two ids are
+     one series) - and the new backup counts as one of them. Lowering the number deletes nothing at once: the page names beforehand what
+     will go. Backups of accounts the app does not know stay; the list does not say whose they are, so this is the most that can go. */
+  const svAutoLosses = (keepN) => {
+    const a = sv.data && sv.data.auto;
+    if (!a || !(keepN > 0)) return [];
+    const series = (id) => (id === "PPSA99016" ? "PPSA99008" : id);
+    const count = new Map();
+    for (const b of (sv.data.backups || [])) {
+      const titles = b.titles || [];
+      if (b.kind !== "auto" || !b.this_console || b.mount !== a.target || !titles.length) continue;
+      const id = series(titles[0].id);
+      if (!titles.every((t) => series(t.id) === id)) continue;
+      count.set(id, (count.get(id) || 0) + 1);
+    }
+    return [...count].map(([id, n]) => ({ id, n: n + 1 - keepN })).filter((x) => x.n > 0);
+  };
   const svRenderAuto = () => {
     const a = sv.data && sv.data.auto;
     const on = $("#sv-auto-on"), sel = $("#sv-auto-target"), keep = $("#sv-auto-keep");
@@ -12757,9 +12798,14 @@
       ? `an · ${tgt ? tgt[1].split(" · ")[0] : a.target} · ${a.keep ? `die neuesten ${a.keep} je Spiel` : "alle behalten"}`
       : "aus");
     const parts = [];
-    if (a.enabled && a.watching) parts.push(`Läuft gerade: ${svTitleName(a.watching)}. Nach dem Ende wird gesichert, wenn sich etwas geändert hat.`);
+    /* watching_known false: the game ran already when the backup began; with nothing to compare with, its end backs it up in any case */
+    if (a.enabled && a.watching) parts.push(`Läuft gerade: ${svTitleName(a.watching)}. ${a.watching_known === false
+      ? "Es lief schon, als die Sicherung begann: Nach dem Ende wird auf jeden Fall gesichert."
+      : "Nach dem Ende wird gesichert, wenn sich etwas geändert hat."}`);
     if (a.enabled && Array.isArray(a.pending) && a.pending.length) parts.push(`Wartet auf die Sicherung: ${a.pending.map(svTitleName).join(", ")}.`);
     if (a.last && a.last.when) parts.push(`Zuletzt (${svWhen(a.last.when)}, ${svTitleName(a.last.id)}): ${a.last.text}`);
+    const loss = a.enabled ? svAutoLosses(a.keep) : [];
+    if (loss.length) parts.push(`Bei der nächsten Sicherung dieser Spiele löscht die App ältere automatische: ${loss.map((x) => `${svTitleName(x.id)} (${x.n})`).join(", ")}.`);
     const st = $("#sv-auto-state");
     /* je Satz ein eigener Knoten: die Übersetzung erkennt nur ganze Sätze als Muster (Prüfrunde 08.12.2026) */
     st.innerHTML = parts.map((p) => `<span>${esc(p)}</span>`).join(" ");
@@ -13219,7 +13265,7 @@
     }
     if (b.dataset.svExdel) {
       const name = b.dataset.svExdel;
-      const yes = await askDelete({ title: "ZIP-Datei löschen?", lead: "Das wird gelöscht:", items: [{ name, info: "ZIP-Datei" }],
+      const yes = await askDelete({ title: "ZIP-Datei löschen?", lead: "Das wird gelöscht:", items: [{ name, mono: true, info: "ZIP-Datei" }],
                                     notes: ["Der Spielstand an der Konsole bleibt unverändert."], warn: "" });
       if (!yes) return;
       try {
@@ -13307,7 +13353,7 @@
     const row = del.closest(".p4m-row");
     const nm = row && row.querySelector(".p4m-name");
     const dumpWhere = `${del.dataset.mount}${del.dataset.dir ? "/" + del.dataset.dir : ""}`;
-    if (!(await askDelete({ title: "Dump löschen?", items: [{ name: del.dataset.folder, info: nm && nm.textContent.trim() !== del.dataset.folder ? nm.textContent.trim() : "" }],
+    if (!(await askDelete({ title: "Dump löschen?", items: [{ name: del.dataset.folder, mono: true, info: nm && nm.textContent.trim() !== del.dataset.folder ? nm.textContent.trim() : "" }],
                             notes: [`Ordner: ${dumpWhere}`] }))) return;
     del.disabled = true;
     try {
@@ -13378,14 +13424,21 @@
   /* Das laufende Spiel hat gewechselt (renderStatus). Ob ein Disc-Spiel läuft („läuft“, Knopf „Dumpen“), sagt die Bibliothek (dump_mounted)
      und der Stand des Dumpens (title.mounted); beide wurden dafür nicht neu geholt, die Zeile blieb bis zu einer Minute oder bis zum nächsten
      Öffnen des Reiters stehen. Ein paar Sekunden gewartet, weil das System den Bereich des Spiels erst nach dem Ende wegräumt. */
-  let dgLiveTimer = 0;
+  let dgLiveTimer = 0, svLiveTimer = 0;
   gm.liveChanged = () => {
     clearTimeout(dgLiveTimer);
     dgLiveTimer = setTimeout(async () => {
       if (state.page !== "games") return;
       await loadGames(true);
       if (pt.tab === "disc") { await dmLoad(); dmSync(); }
+      if (pt.tab === "saves") loadSaves();
     }, 4000);
+    /* Spielstände: Die automatische Sicherung beginnt 20 s nach dem Spielende. Ohne erneutes Laden stand weiter
+       „Läuft gerade: …“, die Sicherung lief unsichtbar, und „Sichern“ bekam „belegt“ (Prüfrunde 08.12.2026). */
+    clearTimeout(svLiveTimer);
+    svLiveTimer = setTimeout(() => {
+      if (state.page === "games" && pt.tab === "saves" && !document.hidden && !svActive()) loadSaves();
+    }, 25000);
   };
   /* Start und Dump in einem Zug (src/dump_queue.c, „queue_launch“); sagt die Konsole nein (zum Beispiel: kein Disc-Spiel, Platz fehlt), startet das Spiel wie sonst. */
   const dgLaunchDump = async (id, btn) => {
@@ -15278,6 +15331,10 @@
   });
 
   $("#hist-reset").addEventListener("click", async () => {
+    /* it deletes the stored readings and peaks for good: asked like every delete (review 08.12.2026, U-1) */
+    if (!(await askDelete({ title: "Temperaturverlauf löschen?", lead: "Der gespeicherte Langzeitverlauf wird gelöscht:",
+      items: [{ name: "history.csv", mono: true, info: "Messwerte der letzten 24 Stunden (CPU, SoC, Lüfter) und Höchstwerte" }],
+      warn: ["Das lässt sich nicht rückgängig machen.", "Die Lüftereinstellungen bleiben."] }))) return;
     try {
       await api("/api/v1/history", { method: "POST" });
       toast("Verlauf zurückgesetzt.");
@@ -16264,28 +16321,38 @@
     try { c = await api("/api/v1/fan/curve"); } catch { return; }
     const pts = c.points || [];
     if (pts.length < 2) return;
-    const X0 = 46, X1 = 700, Y0 = 206, Y1 = 12;                         /* the plot, in picture units */
+    /* Am Handy wird das Bild (720 Einheiten breit) etwa auf die Hälfte verkleinert, die Schrift mit: 11 Einheiten waren 5–6 px
+       (Prüfrunde 08.12.2026, B-4). Schmal bekommt sie größere Einheiten und die Prozentspalte mehr Platz. */
+    const small = svg.getBoundingClientRect().width < 480;
+    svg.classList.toggle("fc-small", small);
+    const X0 = small ? 84 : 46, X1 = 700, Y0 = 206, Y1 = 12;           /* the plot, in picture units */
     const t0 = pts[0].c, t1 = pts[pts.length - 1].c;
     const px = (t) => X0 + (X1 - X0) * (t - t0) / Math.max(1, t1 - t0);
     const py = (p) => Y0 - (Y0 - Y1) * Math.max(0, Math.min(100, p)) / 100;
     const grid = $("#fc-grid");
-    const gridKey = `${t0}-${t1}`;
+    const tx = px(c.target_c), sx = px(c.safety_c);
+    const k = small ? 2 : 1, ly = small ? 232 : 226;                  /* font scale and baseline of the labels under the plot */
+    const gridKey = `${t0}-${t1}-${k}-${Math.round(tx)}-${Math.round(sx)}`;
     let g = "";
-    for (let p = 0; p <= 100; p += 25) g += `<path d="M${X0} ${py(p).toFixed(1)}H${X1}" class="fc-g"></path><text class="fc-ax" data-no-i18n x="${X0 - 6}" y="${(py(p) + 4).toFixed(1)}" text-anchor="end">${p} %</text>`;
-    for (let t = Math.ceil(t0 / 10) * 10; t <= t1; t += 10) g += `<text class="fc-ax" data-no-i18n x="${px(t).toFixed(1)}" y="${Y0 + 16}" text-anchor="middle">${t}°</text>`;
+    for (let p = 0; p <= 100; p += 25) g += `<path d="M${X0} ${py(p).toFixed(1)}H${X1}" class="fc-g"></path><text class="fc-ax" data-no-i18n x="${X0 - 6}" y="${(py(p) + (small ? 8 : 4)).toFixed(1)}" text-anchor="end">${p} %</text>`;
+    for (let t = Math.ceil(t0 / 10) * 10; t <= t1; t += 10) {
+      const x = px(t);
+      /* a degree mark under „Ziel“ or „Notfallgrenze“ (end-anchored at its line) is left out: the two ran into each other */
+      if (Math.abs(x - tx) < 42 * k || (x > sx - 120 * k && x < sx + 16 * k)) continue;
+      g += `<text class="fc-ax" data-no-i18n x="${x.toFixed(1)}" y="${small ? ly : Y0 + 16}" text-anchor="middle">${t}°</text>`;
+    }
     if (grid.dataset.k !== gridKey) { grid.dataset.k = gridKey; grid.innerHTML = g; }      /* the grid only when the range moved: not every 5 s (the translator watches every change) */
     const drawn = pts.filter((p) => p.pct > 0);                       /* where nothing is asked for there is no curve: the console runs by itself */
     if (drawn.length < 2) return;
     const d = drawn.map((p, i) => `${i ? "L" : "M"}${px(p.c).toFixed(1)} ${py(p.pct).toFixed(1)}`).join("");
     $("#fc-line").setAttribute("d", d);
     $("#fc-area").setAttribute("d", `${d}L${px(drawn[drawn.length - 1].c).toFixed(1)} ${Y0}L${px(drawn[0].c).toFixed(1)} ${Y0}Z`);
-    const tx = px(c.target_c), sx = px(c.safety_c);
     const tl = $("#fc-target"), sl = $("#fc-safety");
     tl.setAttribute("x1", tx); tl.setAttribute("x2", tx);
     sl.setAttribute("x1", sx); sl.setAttribute("x2", sx);
     const lt = $("#fc-lbl-target"), ls = $("#fc-lbl-safety");
-    lt.setAttribute("x", tx); lt.setAttribute("text-anchor", "middle");
-    ls.setAttribute("x", sx); ls.setAttribute("text-anchor", "end");
+    lt.setAttribute("x", tx); lt.setAttribute("y", ly); lt.setAttribute("text-anchor", "middle");
+    ls.setAttribute("x", sx); ls.setAttribute("y", ly); ls.setAttribute("text-anchor", "end");
     const now = c.now_c10 >= 0 ? c.now_c10 / 10 : null;
     const dot = $("#fc-now");
     let curveAt = null;

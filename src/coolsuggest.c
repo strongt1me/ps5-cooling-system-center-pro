@@ -411,7 +411,7 @@ ps5tm_cs_hide(const char *title_id) {
     rc = -errno;
   } else {
     for(unsigned i = 0; i < w; i++) fprintf(f, "%s %d\n", h[i].title, h[i].kind);
-    if(fflush(f) != 0 || ferror(f)) rc = -EIO;
+    if(fflush(f) != 0 || ferror(f) || fsync(fileno(f)) != 0) rc = -EIO;   /* on the drive before the rename (review 08.12.2026, K-12) */
     if(fclose(f) != 0 && !rc) rc = -EIO;
     if(!rc && rename(tmp, CS_HIDDEN_PATH) != 0) rc = -errno;
     if(rc) unlink(tmp);

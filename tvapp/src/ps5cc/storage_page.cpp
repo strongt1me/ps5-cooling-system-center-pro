@@ -440,6 +440,7 @@ class StoragePage final : public Page
         if (const Volume *v = focused())
         {
             rows.push_back({"Ordner", v->path});
+            rows.back().middle = true; // a path: its end tells it apart
             rows.push_back({"Belegt", format_bytes(v->used_bytes)});
             rows.push_back({"Frei", format_bytes(v->free_bytes)});
             rows.push_back({"Gesamt", format_bytes(v->total_bytes)});

@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "cvpack.h"
@@ -1215,7 +1216,7 @@ int           ps5tm_disc_cam_wait(unsigned max_ms);
 void          ps5tm_disc_boot(void);
 
 /* ShadowMountPlus's own interface on 127.0.0.1:10101 — see smp.c. */
-#define PS5TM_SMP_MAX_GAMES 256
+#define PS5TM_SMP_MAX_GAMES 4096        /* the list is as long as the answer, up to this */
 typedef struct {
   char title_id[12];
   char path[256];          /* the real image file or folder             */
@@ -2153,6 +2154,18 @@ int  ps5tm_dump_action(const struct cJSON *body, char *msg, size_t msg_len);
 /* The folder that holds a dump of the list in the Disc tab (dest) and its state, named by the list entry's three fields. 200, else an HTTP status. */
 int  ps5tm_dumplib_locate(const char *mount, const char *dir, const char *folder, char *dest, size_t dest_len, char *state,
                           size_t state_len, char *err, size_t err_len);
+int  ps5tm_dumplib_is_ours(const char *dest, const char *folder);   /* 1: its info file says Disc tab, a real folder (or none) */
+
+/* "12,3": a number with the decimal comma of the app's German texts, for sizes in messages the
+   person reads (audit 08.12.2026: "48.8 GB" stood next to the app's "596,0 GB"). The English
+   dictionaries put a point back (web/i18n.js, tvapp i18n.cpp). */
+static inline const char *
+ps5tm_decimal(char *buf, size_t n, double v, int decimals) {
+  snprintf(buf, n, "%.*f", decimals, v);
+  for(char *p = buf; *p; p++)
+    if(*p == '.') *p = ',';
+  return buf;
+}
 int  ps5tm_dump_delete(const char *mount, const char *dir, const char *folder, char *msg, size_t msg_len);   /* HTTP status */
 int  ps5tm_dump_source_busy(void);             /* 1 while a dump reads the running game (not while one is deleted): no game is closed then */
 int  ps5tm_game_switching(void);               /* 1 while the app closes a game and perhaps starts another (api.c) */

@@ -240,8 +240,10 @@ struct Config
     int warning_cpu_c = 85; // 40..110; the chip's own limit is 5 °C more (config.c)
     // the limit is never below the target + 2 °C (automatic mode)
     bool warning_follows_target = true;
-    int fan_cap_pct = 100;         // 30..100: the fan's ceiling in normal operation, 100 = none
-    int warning_countdown_s = 120; // 30..900
+    int fan_cap_pct = 100;             // 30..100: the fan's ceiling in normal operation, 100 = none
+    int warning_countdown_s = 120;     // 30..900
+    int fan_reapply_sec = 15;          // 1..300: the fan value is set again this often
+    int telemetry_retention_days = 90; // 7..365: the long-term history keeps so many days
     // The over-temperature shutdown (off from the factory). The limits come from the app, which
     // keeps them (config.c); these are its defaults.
     bool overheat_shutdown = false;
@@ -252,6 +254,9 @@ struct Config
     bool lightbar_enabled = false;
     // a game waiting in the background is paused at the home screen (bgpause.c)
     bool bg_pause = true;
+    // the microphone key pressed twice shows CPU temperature and fan speed (micbutton.c); the key
+    // keeps its old name ps_button_status
+    bool mic_status = true;
     int lightbar_warn_c = 70; // 55..90: yellow from here
     int lightbar_hot_c = 80;  // 56..95: red from here, always above yellow
     // The fullscreen app's language: "" follows the console, else de, en, es, fr, it, ru.
@@ -615,6 +620,7 @@ struct SaveBackup
 {
     std::int64_t created = 0;
     std::string path;
+    std::string mount; // the drive's mount, as the automatic backup's target names it
     std::string label; // the drive
     std::string kind;  // backup, auto (after a game ended), undo (the state before a restore)
     std::uint64_t bytes = 0;
@@ -689,13 +695,23 @@ struct SaveAuto
     std::string target = "/user";
     int keep = 10; // the newest automatic backups of a game that stay; 0 = all
     int keep_max = 100;
-    std::string watching;             // the game running now, backed up when it ends
+    std::string watching;       // the game running now, backed up when it ends
+    bool watching_known = true; // false: it ran already when the backup began, backed up anyway
     std::vector<std::string> pending; // ended, waiting for their backup
     std::int64_t last_when = 0;
     std::string last_id;
     std::string last_result; // done, unchanged, failed, cancelled, waiting (a game started
                              // meanwhile: queued again)
     std::string last_text;
+};
+
+// The automatic backups of one game on one drive (save_auto.hpp): what a lower "keep" thins out.
+struct AutoSeries
+{
+    std::string mount;
+    std::string id;
+    std::string name;
+    int count = 0;
 };
 
 struct Saves
@@ -712,6 +728,8 @@ struct Saves
     SaveImportPlan plan;             // the last answer; kept across polls
     SaveJob job;
     SaveAuto automatic;
+    // counted from every backup the app lists, before the list above is cut to the newest
+    std::vector<AutoSeries> auto_series;
 };
 
 // A game backup of the app (GET /api/v1/library/backups, folder PS5-Sicherung/Spiele).
@@ -1177,6 +1195,14 @@ struct DumpQueueItem
     bool disc_out = false; // a disc game whose disc is not in the drive
     bool custom = false;   // settings of its own
     bool dumped = false;   // a finished dump of it lies on a drive
+    // What this game is dumped with: its own settings, or the dump settings when it has none
+    // (dump_queue.c sends both the same way; 08.12.2026, U-10).
+    bool decrypt = false;
+    bool fself = false;
+    bool backport = false;
+    int ps4_backport_level = 4; // 1..6: SDK 5.05 .. 11.00
+    int ps5_backport_level = 1; // 1..10: SDK 1.00 .. 10.00
+    int ps4_split = 3;          // 3 apart, 1 game only, 2 update only, 0 one folder
 };
 
 struct DumpQueue
@@ -1282,6 +1308,7 @@ enum class Watch : std::uint8_t
     files,
     profile,
     curve,
+    history, // Kühlung -> Verlauf (08.12.2026)
 };
 
 // GET /api/v1/fan/curve (16.11.2026): what the automatic mode asks of the fan at each temperature,
@@ -1298,6 +1325,22 @@ struct FanCurve
     int fan_pct = -1;       // what the fan really runs at, -1 = unknown
     std::vector<int> temps; // one per degree
     std::vector<int> wish;  // percent asked for at that temperature, 0 = nothing
+};
+
+// GET /api/v1/history (08.12.2026, U-8): the long-term history the app keeps, one reading a minute
+// for up to 24 hours, and the highest values since the last reset; the page Kühlung -> Verlauf
+// draws it, as the browser's card "Langzeitverlauf".
+struct LongHistory
+{
+    bool loaded = false;
+    std::vector<std::int64_t> t_ms; // ms since 1970, oldest first
+    std::vector<int> cpu_c;         // -1 = no reading
+    std::vector<int> soc_c;
+    std::vector<int> fan_pct;
+    int peak_cpu = -1; // -1 = none yet
+    int peak_soc = -1;
+    int peak_fan = -1;
+    std::int64_t peak_cpu_at_ms = 0; // when the processor was hottest, 0 = unknown
 };
 
 // GET /api/v1/system "user" and the console: the Profil page.
@@ -1484,6 +1527,7 @@ struct Snapshot
     std::map<std::string, FsSize> fs_sizes; // by path
     Playtime playtime;
     FanCurve fan_curve;
+    LongHistory long_history;
     Saves saves;
     GameBackups game_backups;
     std::vector<Volume> volumes;

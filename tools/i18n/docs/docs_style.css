@@ -12,7 +12,7 @@ a{color:#7fb0ff}
 border-bottom:1px solid var(--hair);margin-bottom:34px;page-break-after:always;break-after:page}
 .cover img.mark{width:120px;height:120px;border-radius:26px;box-shadow:0 0 0 6px rgba(59,130,246,.16),0 20px 60px rgba(0,0,0,.5)}
 .kicker{letter-spacing:.32em;text-transform:uppercase;font-size:12px;color:#8fb7ff}
-.cover h1{font-size:52px;line-height:1.05;margin:0;background:linear-gradient(120deg,#fff,#a9c8ff 60%,#b9a6ff);
+.cover h1{font-size:52px;line-height:1.2;padding-bottom:.08em;margin:0;background:linear-gradient(120deg,#fff,#a9c8ff 60%,#b9a6ff);
 -webkit-background-clip:text;background-clip:text;color:transparent}
 .cover p.lead{font-size:19px;color:var(--ink2);max-width:640px;margin:0}
 .badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}

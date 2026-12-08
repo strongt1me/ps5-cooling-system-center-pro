@@ -254,7 +254,8 @@ void ProgressBar::draw(Canvas &canvas) const
 
     char number[8] = "";
     if (style.percent && !busy)
-        std::snprintf(number, sizeof(number), "%d%%", static_cast<int>(std::lround(value * 100)));
+        std::snprintf(number, sizeof(number), style.percent_space ? "%d %%" : "%d%%",
+                      static_cast<int>(std::lround(value * 100)));
 
     const float size = style.text_size;
     Rect bar{bounds_.x, bounds_.cy() - style.height * 0.5f, bounds_.w, style.height};
@@ -281,7 +282,7 @@ void ProgressBar::draw(Canvas &canvas) const
         if (number[0] != '\0')
         {
             paint.label(number, right, baseline, size, theme.text, gfx::Align::right);
-            reserve = paint.label_width("100%", size);
+            reserve = paint.label_width(style.percent_space ? "100 %" : "100%", size);
             right -= reserve + 12.0f;
         }
         if (!label.empty())

@@ -222,6 +222,7 @@ class PayloadsPage final : public Page
         bar_.style.height = 14.0f;
         bar_.style.sheen = true;
         bar_.style.text_size = 20.0f;
+        bar_.style.percent_space = true;
         bar_.set_bounds({kRightX + 30.0f, kBottom - 150.0f, kRightW - 60.0f, 48.0f});
 
         // Under at most two lines of title and four of text.
@@ -399,6 +400,25 @@ class PayloadsPage final : public Page
             menu_.open({kRightX + 360.0f, kBottom - 80.0f, 140.0f, 44.0f}, feedback);
             return;
         }
+        if (view_ == kStore && input.is_pressed(Action::north))
+        {
+            // a downloaded entry goes after a question that names its file; the store deletes only
+            // what it put there and takes it out of its index (as the browser's bin, U-11)
+            if (item.store == nullptr || item.store->installed_file.empty() ||
+                job_.state == "running")
+            {
+                feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+                return;
+            }
+            feedback.play(audio::Cue::select);
+            delete_store_ = item.store->id;
+            delete_file_ = PayloadFile{};
+            delete_profile_.clear();
+            replace_file_ = PayloadFile{};
+            ask_.open("Datei löschen?", {DeleteAsk::line(item.store->installed_file)},
+                      {"Ordner: /data/PS5-Cooling-Center/payloads"}, feedback);
+            return;
+        }
         if (input.is_pressed(Action::west))
         {
             if (view_ == kStore)
@@ -416,13 +436,17 @@ class PayloadsPage final : public Page
                     feedback.play(audio::Cue::select);
                     delete_file_ = *item.file;
                     delete_profile_.clear();
+                    delete_store_.clear();
                     replace_file_ = PayloadFile{};
                     ask_.open("Datei löschen?", {DeleteAsk::line(item.file->name)},
                               {"Ordner: /data/PS5-Cooling-Center/payloads"}, feedback);
                 }
                 else if (internal_has(item.file->name))
                 {
-                    if (!item.file->valid) // what cannot be started replaces nothing
+                    // what cannot be started replaces nothing; a name written otherwise ("Tool.elf"
+                    // beside "tool.elf") would be a second file at the console: refused, as in the
+                    // browser (review 08.12.2026, U-3)
+                    if (!item.file->valid || !internal_exact(item.file->name))
                     {
                         feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
                         return;
@@ -524,6 +548,9 @@ class PayloadsPage final : public Page
                                     : item.file->why;
             if (item.file->source == "internal")
                 text += " Die Quadrat-Taste löscht die Datei nach einer Rückfrage.";
+            else if (internal_has(item.file->name) && !internal_exact(item.file->name))
+                text += " Im internen Ordner gibt es sie schon, anders geschrieben. Bitte die "
+                        "Datei vorher gleich benennen.";
             else if (internal_has(item.file->name))
                 text += item.file->valid
                             ? " Die Quadrat-Taste ersetzt damit die Fassung im internen "
@@ -567,11 +594,24 @@ class PayloadsPage final : public Page
         }
         float y = card.y + 64.0f;
         int lines = 0;
-        for (const std::string &line : fonts.display.font->wrap(title, 32.0f, title_w))
+        // A file name has no spaces: the wrap would break it at its dot ("….7beta7." / "elf"),
+        // so it stays on one line, a little smaller if need be.
+        float title_size = 32.0f;
+        std::vector<std::string> title_lines;
+        if (title.find(' ') == std::string::npos)
+        {
+            const float wide = fonts.display.font->measure(title, title_size);
+            if (wide > title_w)
+                title_size = std::max(24.0f, title_size * title_w / wide);
+            title_lines.push_back(fonts.display.font->fit(title, title_size, title_w));
+        }
+        else
+            title_lines = fonts.display.font->wrap(title, title_size, title_w);
+        for (const std::string &line : title_lines)
         {
             if (++lines > 2)
                 break;
-            ui::text(list, fonts.display, line, card.x + 30.0f, y, 32.0f, kInk);
+            ui::text(list, fonts.display, line, card.x + 30.0f, y, title_size, kInk);
             y += 42.0f;
         }
         y += 4.0f;
@@ -661,7 +701,7 @@ class PayloadsPage final : public Page
                 out[n++] = {ui::Button::square, "Löschen"};
             else if (!internal_has(item.file->name))
                 out[n++] = {ui::Button::square, "Intern kopieren"};
-            else if (item.file->valid)
+            else if (item.file->valid && internal_exact(item.file->name))
                 out[n++] = {ui::Button::square, "Intern ersetzen"};
             return n;
         }
@@ -677,6 +717,9 @@ class PayloadsPage final : public Page
                                     !(!item.store->installed_version.empty() && !item.store->update)
                                 ? "Abbrechen"
                                 : store_verb(*item.store)};
+            if (item.store != nullptr && !item.store->installed_file.empty() &&
+                job_.state != "running")
+                out[n++] = {ui::Button::triangle, "Löschen"};
             out[n++] = {ui::Button::square, "Liste neu laden"};
         }
         return n;
@@ -791,6 +834,7 @@ class PayloadsPage final : public Page
                 open_editor(fresh);
                 naming_ = true;
                 name_ = fresh.name;
+                keys_.set_layouts(german_layouts()); // the language may have changed
                 keys_.set_layout(0);
                 keys_.set_length(static_cast<int>(name_.size()));
                 keys_.set_active(true);
@@ -1079,6 +1123,7 @@ class PayloadsPage final : public Page
             rows.push_back({"Version", item.store->version});
             rows.push_back({"Kategorie", store_category(item.store->category)});
             rows.push_back({"Datei", item.store->filename});
+            rows.back().middle = true; // a path: its end tells it apart
             rows.push_back({"Geladen", item.store->installed_version.empty()
                                            ? "nein"
                                            : item.store->installed_version});
@@ -1168,6 +1213,14 @@ class PayloadsPage final : public Page
 
     // Case does not count, as in the browser: the console's internal folder keeps one file per name
     // in any case.
+    // The very name in the internal folder: only that one is replaced (the console looks for it
+    // exactly).
+    bool internal_exact(const std::string &name) const
+    {
+        return std::any_of(files_.begin(), files_.end(), [&](const PayloadFile &f)
+                           { return f.source == "internal" && f.name == name; });
+    }
+
     bool internal_has(const std::string &name) const
     {
         const auto same = [](const std::string &a, const std::string &b)
@@ -1301,6 +1354,7 @@ class PayloadsPage final : public Page
         {
             naming_ = true;
             name_ = draft_.name;
+            keys_.set_layouts(german_layouts()); // the language may have changed
             keys_.set_layout(0);
             keys_.set_length(static_cast<int>(name_.size()));
             keys_.set_active(true);
@@ -1378,6 +1432,7 @@ class PayloadsPage final : public Page
             // asks first (06.11.2026): the profile's name and how many entries it has
             delete_profile_ = it->id;
             delete_file_ = PayloadFile{};
+            delete_store_.clear();
             replace_file_ = PayloadFile{};
             const std::size_t n = it->items.size();
             ask_.open("Profil löschen?",
@@ -1422,6 +1477,7 @@ class PayloadsPage final : public Page
         replace_file_ = usb;
         delete_file_ = PayloadFile{};
         delete_profile_.clear();
+        delete_store_.clear();
         ask_.open("Payload ersetzen?", {DeleteAsk::line(usb.name)}, notes, feedback,
                   "Die vorhandene Datei wird überschrieben:",
                   "Das lässt sich nicht rückgängig machen.", "Ersetzen");
@@ -1431,7 +1487,12 @@ class PayloadsPage final : public Page
     // file or the profile the question was opened for goes.
     void ask_confirmed()
     {
-        if (!replace_file_.name.empty())
+        if (!delete_store_.empty())
+        {
+            source().store_action("delete", delete_store_);
+            delete_store_.clear();
+        }
+        else if (!replace_file_.name.empty())
         {
             source().copy_payload_file(replace_file_, true);
             replace_file_ = PayloadFile{};
@@ -1492,6 +1553,7 @@ class PayloadsPage final : public Page
     PayloadFile delete_file_;    // what the question is about (a file) ...
     PayloadFile replace_file_;   // ... or a USB file that replaces the internal one of its name ...
     std::string delete_profile_; // ... or a profile's id
+    std::string delete_store_;   // ... or a downloaded store entry's id
     ui::Keyboard keys_;
     bool naming_ = false;
     std::string name_;

@@ -306,8 +306,20 @@ void TabBar::draw(Canvas &canvas) const
         {
             const Color hair =
                 theme.border > 0.0f ? theme.outline : theme.text_muted.with_alpha(0.3f);
+            // A tab that whole_only hides (cut by the edge) takes its dividers with it: they
+            // stood alone in the gap (ps5cc audit 08.12.2026, French and Russian tab rows).
+            const auto hidden = [&](int i)
+            {
+                const Rect &tab = at.tabs[static_cast<std::size_t>(i)];
+                const float weight =
+                    tween::clamp01(1.0f - std::fabs(value_.value - static_cast<float>(i)));
+                return at.overflow && style.whole_only && weight <= 0.0f &&
+                       (tab.x < bounds_.x - 0.5f || tab.x + tab.w > bounds_.x + bounds_.w + 0.5f);
+            };
             for (int i = 0; i + 1 < count; ++i)
             {
+                if (hidden(i) || hidden(i + 1))
+                    continue;
                 // A divider next to the raised piece would double its edge.
                 const float near = std::max(
                     tween::clamp01(1.0f - std::fabs(value_.value - static_cast<float>(i))),

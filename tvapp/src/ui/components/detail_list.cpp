@@ -468,8 +468,9 @@ void DetailList::draw(Canvas &canvas) const
         }
         else if (one_line)
         {
-            paint.body(fit_body(paint, item.value, style.value_size, room), at, first,
-                       style.value_size, value_ink, align);
+            paint.body(item.middle ? fit_body_middle(paint, item.value, style.value_size, room)
+                                   : fit_body(paint, item.value, style.value_size, room),
+                       at, first, style.value_size, value_ink, align);
         }
         else
         {
