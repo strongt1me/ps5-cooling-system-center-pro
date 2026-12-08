@@ -1105,7 +1105,8 @@ ai_thread(void *arg) {
   /* the full-screen app and the console itself see it too, not only the browser window */
   if(ng_warn) ps5tm_notify("AMPR EMU NG eingebaut: In ShadowMountPlus %s=0 setzen, sonst wird die Datei beim Spielstart ersetzt.", warn_key);
   ps5tm_library_forget();
-  if(a->emu) PS5TM_INFO("ampr_emu_changed", "%s-Datei von %s geändert (%s %s).", !strcmp(a->lib, "playgo") ? "PlayGo" : "APR-EMU", a->id, a->op, a->store);
+  if(a->emu) PS5TM_INFO("ampr_emu_changed", "%s-Datei von %s geändert (%s%s%s).", !strcmp(a->lib, "playgo") ? "PlayGo" : "APR-EMU", a->id, a->op,
+                         a->store[0] ? " " : "", a->store);
   else PS5TM_INFO("ampr_index_built", "AMPR-Index für %s gebaut: %u Dateien%s.", a->id, ctx.files, ctx.coll ? " (Namen, die sich nur in Groß-/Kleinschreibung unterscheiden, einmal genommen)" : "");
   finish(AI_DONE, NULL);
 out:

@@ -35,6 +35,7 @@ im Demo-Modus in sieben Sprachen. Am Auswerfen selbst ist nichts geändert (`usb
 - **Werkzeuge:** `tools/deploy.sh` hält die alte App nicht mehr für die neue, wenn deren Prozess schon weg ist. Die Demo-Daten nennen die USB-Temperatur wie die App.
 - **Neue Prüfungen:** `test/imgjournal` (33 Prüfungen: Zurückspielen, durchgeschriebener Lauf, gewachsenes Abbild, fremdes, abgeschnittenes und gerade unlesbares Journal, `.undo.neu`, neues Journal neben altem); `test/dumpdest` +6 (Platz in Clustern); `test/saveauto` +1 (Auswurf betrifft die interne SSD nicht). 60 Host-Tests, 426 Tests der Vollbild-App.
 - Wörterbücher ×6 für alle neuen Meldungen; Handbuch ×7 und `docs/HANDBUCH.md` (automatische Sicherung).
+- **An der Konsole erprobt (Slim, 08.12.2026):** automatische Sicherung (unveränderte Spielstände → nichts gesichert; eingeschaltet bei laufendem Spiel → Sicherung „automatisch“, Prüfen fehlerfrei) und AMPR EMU NG 0.5.2 samt Index direkt in ein `.ffpkg` (nicht eingehängt und von ShadowMountPlus eingehängt: aus-, einhängen, kein Journal bleibt liegen; das Spiel startet danach; Entfernen). Die Protokollzeile nach „Entfernen“ hatte ein Leerzeichen vor der Klammer („remove )“).
 - **Nur gemeldet, nicht geändert:** ein Befund bei Kraken Mount (gehört zum Auswerfen); ein Abbild, dessen Journal beim Konsolenstart liegt, wird erst beim nächsten Auftrag zurückgespielt (SMP kann es beim Start schon eingehängt haben).
 
 ### Browser der Konsole: die O-Taste geht zurück, der Browser schließt nur bei langem Druck (08.12.2026, Wunsch des Users)
