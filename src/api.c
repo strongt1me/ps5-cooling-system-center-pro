@@ -4167,14 +4167,14 @@ handle_saves_backup(int fd, const ps5tm_request_t *req) {
   if(cJSON_IsString(jt)) snprintf(target, sizeof(target), "%s", jt->valuestring);
 
   /* users and titles: strings, a handful of them; anything else is not a name */
-  const char *users[16], *titles[400];
+  const char *users[17], *titles[400];                    /* the sixteen accounts and the emulator ProsperoEden */
   unsigned nu = 0, nt = 0;
   const cJSON *ju = body ? cJSON_GetObjectItem(body, "users") : NULL;
   const cJSON *jl = body ? cJSON_GetObjectItem(body, "titles") : NULL;
   const cJSON *x;
   int bad_list = (ju && !cJSON_IsArray(ju)) || (jl && !cJSON_IsArray(jl));
   cJSON_ArrayForEach(x, ju) {
-    if(!cJSON_IsString(x) || nu >= 16) { bad_list = 1; break; }
+    if(!cJSON_IsString(x) || nu >= 17) { bad_list = 1; break; }
     users[nu++] = x->valuestring;
   }
   cJSON_ArrayForEach(x, jl) {
@@ -4184,7 +4184,7 @@ handle_saves_backup(int fd, const ps5tm_request_t *req) {
   if(bad_list) {
     /* a list that is silently cut or has other things in it would turn into "everything" */
     cJSON_Delete(body);
-    ps5tm_http_send_error(fd, 400, "bad_request", "Benutzer und Titel müssen Listen aus Texten sein (höchstens 16 Benutzer, 400 Titel).");
+    ps5tm_http_send_error(fd, 400, "bad_request", "Benutzer und Titel müssen Listen aus Texten sein (höchstens 17 Benutzer, 400 Titel).");
     return;
   }
 

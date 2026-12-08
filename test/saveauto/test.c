@@ -26,6 +26,8 @@ static const uint64_t ACC = 0x1122334455667788ull;
 
 /* ------------------------------------------------------------------ what the app expects of the rest of the program */
 static volatile int g_game;
+static int g_asked;                                                /* how often the running game was asked for */
+void ps5tm_saves_auto_test_restart(void);
 static char g_game_id[16] = "PPSA04242";
 static char g_vol[40] = "/user";
 static int g_hist_auto;
@@ -41,7 +43,7 @@ void ps5tm_powerguard_release(void) {}
 int ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)self; (void)flags; (void)why; (void)n; return 0; }
 int ps5tm_procmgr_appinfo_ready(void) { return 0; }
 int ps5tm_procmgr_game_title(uint32_t id, char *out, size_t n) { (void)id; (void)out; (void)n; return -1; }
-void ps5tm_gamestate_get(ps5tm_gamestate_t *o) { memset(o, 0, sizeof(*o)); if(g_game) snprintf(o->title_id, sizeof(o->title_id), "%s", g_game_id); }
+void ps5tm_gamestate_get(ps5tm_gamestate_t *o) { g_asked++; memset(o, 0, sizeof(*o)); if(g_game) snprintf(o->title_id, sizeof(o->title_id), "%s", g_game_id); }
 struct cJSON *ps5tm_library_json(void) { return NULL; }
 void ps5tm_sysinfo_get(ps5tm_sysinfo_t *o) {
   memset(o, 0, sizeof(*o));
@@ -177,9 +179,45 @@ change_pe(void) {
   snprintf(p, sizeof(p), "%s/0100ABCD00000000/1/save.bin", PESAVE);
   wfile(p, "zweiter Stand, laenger");
 }
+static void
+change_pe3(void) {
+  char p[700];
+  snprintf(p, sizeof(p), "%s/0100ABCD00000000/1/save.bin", PESAVE);
+  wfile(p, "dritter Stand, noch etwas laenger");
+}
+
+/* a game runs and ends; the app is restarted before the backup could start */
+static void
+play_restart(const char *id, void (*during)(void)) {
+  snprintf(g_game_id, sizeof(g_game_id), "%s", id);
+  g_game = 1;
+  ps5tm_saves_auto_tick(g_t += 4000);
+  if(during) during();
+  ps5tm_saves_auto_tick(g_t += 4000);
+  g_game = 0;
+  ps5tm_saves_auto_tick(g_t += 4000);
+  CHECK(auto_pending() == 1);
+  ps5tm_saves_auto_test_restart();
+  CHECK(auto_pending() == 0);
+  ps5tm_saves_auto_tick(g_t += 4000);                             /* read back */
+  CHECK(auto_pending() == 1);
+  ps5tm_saves_auto_tick(g_t += 5000);                             /* waits for its time to settle again */
+  CHECK(!ps5tm_saves_busy());
+  ps5tm_saves_auto_tick(g_t += 20000);
+}
+
+/* the "backups" of /saves as text */
+static char *
+backups_text(void) {
+  cJSON *j = ps5tm_saves_json();
+  char *s = cJSON_PrintUnformatted(cJSON_GetObjectItem(j, "backups"));
+  cJSON_Delete(j);
+  return s;
+}
 
 int
 main(int argc, char **argv) {
+  umask(022);                                                       /* as a shell has it: the restore of the emulator's folders must not rely on it */
   snprintf(ROOT, sizeof(ROOT), "%s", argc > 1 ? argv[1] : "/tmp/ps5tm-saveauto");
   snprintf(HOME_, sizeof(HOME_), "%s/home", ROOT);
   snprintf(INT_, sizeof(INT_), "%s/int", ROOT);
@@ -209,12 +247,16 @@ main(int argc, char **argv) {
     CHECK(ps5tm_saves_auto_set(-1, "/data/x", -1, err, sizeof(err)) == 400);
     CHECK(ps5tm_saves_auto_set(-1, "/mnt/../etc", -1, err, sizeof(err)) == 400);
     CHECK(ps5tm_saves_auto_set(-1, NULL, 101, err, sizeof(err)) == 400);
+    CHECK(ps5tm_saves_auto_set(-1, "/mnt/usb0\",\"enabled\":true", -1, err, sizeof(err)) == 400);   /* the file is JSON */
+    CHECK(ps5tm_saves_auto_set(-1, "/mnt/usb0\n", -1, err, sizeof(err)) == 400);
   }
 
-  /* ---- off: a game that ends leaves nothing */
+  /* ---- off: a game that ends leaves nothing, and the watcher does not even ask which game runs */
+  g_asked = 0;
   play("PPSA04242", change_game);
   CHECK(count_dirs("_auto_") == 0);
   CHECK(auto_pending() == 0);
+  CHECK(g_asked == 0);
 
   /* ---- on, while the game already runs: not watched from its start, so it is backed up when it ends even without a change seen */
   snprintf(g_game_id, sizeof(g_game_id), "PPSA04242");
@@ -401,8 +443,75 @@ main(int argc, char **argv) {
   snprintf(p, sizeof(p), "%s/SLOT0/param.sfo", G1META);
   CHECK(rfile_is(p, "sfo"));
 
+  /* the game's folders the restore made again: open for the emulator and with the owner of its folder, though the umask is 022 */
+  {
+    struct stat base, g, s1;
+    snprintf(p, sizeof(p), "%s/0100EEEE00000000", PESAVE);
+    CHECK(stat(PE, &base) == 0 && stat(p, &g) == 0);
+    CHECK((g.st_mode & 0777) == 0777 && g.st_uid == base.st_uid && g.st_gid == base.st_gid);
+    snprintf(p, sizeof(p), "%s/0100EEEE00000000/1", PESAVE);
+    CHECK(stat(p, &s1) == 0 && (s1.st_mode & 0777) == 0777);
+  }
+
   /* a path outside the emulator's folder is not taken from a backup: the user 00000000 only has PPSA99008 */
   CHECK(ps5tm_saves_restore_start(pe_bk, "00000000", "PPSA04242", err, sizeof(err)) != 200);
+
+  /* the emulator as PPSA99008 and as its mirror PPSA99016 is one series for "keep": with keep 1 the mirror's backup goes */
+  CHECK(count_dirs("_auto_PPSA99016") == 1);
+  sleep(1);
+  play("PPSA99008", change_pe3);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+  CHECK(count_dirs("_auto_PPSA99008") == 1);
+  CHECK(count_dirs("_auto_PPSA99016") == 0);
+
+  /* ---- the app restarts in the seconds after a game ended: the waiting backup is not lost (the queue is in a file) */
+  snprintf(p, sizeof(p), "%s/data/saves-auto-pending.json", ROOT);
+  CHECK(!exists(p));
+  sleep(1);
+  play_restart("PPSA04242", change_game);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+  auto_last(res, sizeof(res));
+  CHECK(!strcmp(res, "done"));
+  CHECK(count_dirs("_auto_PPSA04242") == 1);                       /* keep 1 */
+  CHECK(!exists(p));
+  /* the state of the game's start came back too: without a change there is nothing to back up */
+  play_restart("PPSA04242", NULL);
+  wait_job(state, sizeof(state), NULL, 0);
+  auto_last(res, sizeof(res));
+  CHECK(!strcmp(res, "unchanged"));
+  CHECK(!exists(p));
+
+  /* ---- the list of backups: the same on a second look (from the kept summaries), as many as there are folders */
+  {
+    char *a1 = backups_text(), *a2 = backups_text();
+    CHECK(a1 && a2 && !strcmp(a1, a2));
+    cJSON *b = cJSON_Parse(a1);
+    CHECK(b && (unsigned)cJSON_GetArraySize(b) == count_dirs("20"));
+    CHECK(a1 && !strstr(a1, "\"sha\""));                         /* no file lists */
+    cJSON_Delete(b);
+    free(a1);
+    free(a2);
+  }
+
+  /* ---- "all" with sixteen users on the console: the emulator's saves come along all the same */
+  for(int i = 1; i < 16; i++) {
+    snprintf(p, sizeof(p), "%s/%08x/username.dat", HOME_, 0x30000000u + (unsigned)i);
+    wfile(p, "Weiterer");
+  }
+  CHECK(ps5tm_saves_backup_start("/user", NULL, 0, NULL, 0, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), path, sizeof(path));
+  CHECK(!strcmp(state, "done"));
+  snprintf(p, sizeof(p), "%s/manifest.json", path);
+  {
+    FILE *f = fopen(p, "rb");
+    char *b = calloc(1, 1 << 20);
+    size_t n = f && b ? fread(b, 1, (1 << 20) - 1, f) : 0;
+    if(f) fclose(f);
+    CHECK(n > 0 && strstr(b, "\"PPSA99008\"") && strstr(b, "\"PPSA04242\""));
+    free(b);
+  }
 
   /* ---- off again: no watching */
   CHECK(ps5tm_saves_auto_set(0, NULL, -1, err, sizeof(err)) == 200);

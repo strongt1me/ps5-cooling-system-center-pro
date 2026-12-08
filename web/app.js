@@ -12653,7 +12653,7 @@
     on.checked = !!a.enabled;
     const drives = sv.data.drives || [];
     const opts = drives.map((x) => [x.mount, `${x.label} · ${bytes(x.free_bytes)} frei`]);
-    if (a.target && !drives.some((x) => x.mount === a.target)) opts.push([a.target, `${a.target === "/user" ? "Interner Speicher" : a.target} (nicht da)`]);
+    if (a.target && !drives.some((x) => x.mount === a.target)) opts.push([a.target, `${a.target === "/user" ? "Interne SSD" : a.target} (nicht da)`]);
     const html = opts.map(([v, l]) => `<option value="${esc(v)}"${v === a.target ? " selected" : ""}>${esc(l)}</option>`).join("");
     if (sel.innerHTML !== html && document.activeElement !== sel) sel.innerHTML = html;
     if (document.activeElement !== keep) keep.value = String(a.keep);

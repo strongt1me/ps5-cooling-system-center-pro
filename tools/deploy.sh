@@ -7,7 +7,8 @@
 #   1. ELF to port 9021 (tools/lib/send_elf.ps1, own process), wait ~12 s, then poll http://<IP>:8086/api/v1/status until another
 #      process answers than before the send (the old app goes on answering until the new one has taken over, up to ~25 s seen), and
 #      read app_version from /api/v1/system;
-#      before it: not while the app works on a job, and not while a title starts at the console (kernel log, waits up to 90 s)
+#      before it: not while the app works on a job, not while a game is loaded at the console (game of /api/v1/status), and not while
+#      a title starts at the console (kernel log, waits up to 90 s)
 #   2. tiles by curl over FTP (port 2121) to /data/homebrew/<tile>/, eboot.bin last
 #   3. size of every eboot.bin locally and on the console (Content-Length of the FTP file)
 #   4. summary
@@ -33,8 +34,8 @@ Aufruf: tools/deploy.sh <IP> [Optionen]
   --nur-elf            nur die ELF senden (Schritt 1)
   --nur-kacheln        nur die Kacheln senden (Schritte 2 und 3)
   --trotzdem-kacheln   Kacheln auch senden, wenn die ELF in Schritt 1 nicht lief
-  --trotzdem           die ELF auch senden, wenn die App gerade arbeitet (ein Vorgang wird dann mitten im Lauf beendet)
-                       oder an der Konsole 90 s lang immer wieder ein Titel startete
+  --trotzdem           die ELF auch senden, wenn die App gerade arbeitet (ein Vorgang wird dann mitten im Lauf beendet),
+                       an der Konsole ein Spiel geladen ist oder 90 s lang immer wieder ein Titel startete
   --dry-run           nur ausgeben, was getan würde
   -h, --help           diese Hilfe
 USAGE
@@ -112,6 +113,28 @@ api_busy() {
   fi
   if printf '%s' "$o" | grep -Eq '"active"[[:space:]]*:[[:space:]]*true'; then echo "eine Wahl für ein Original (löschen oder verschieben) ist offen"; return 0; fi
   return 1
+}
+
+# Is a game loaded at the console (running, paused on the home screen, or resident)? An ELF was sent to the Slim while a homebrew
+# title was loaded (08.12.2026): nothing broke, but the app's watchers (saves, play time, cooling profiles) restart under a running
+# game, and a new app must not meet a game in the middle of what the old one did with it. The app's own two tiles do not count (they
+# are its pages). Prints "name (id, state)" and returns 0 then; 1 when none is loaded; 2 when the app does not answer.
+game_loaded() {
+  local s g state id name
+  s="$(curl -s -m 4 "http://$IP:$API_PORT/api/v1/status" 2>/dev/null | tr -d '\r')"
+  [ -n "$s" ] || return 2
+  g="$(printf '%s' "$s" | sed -n 's/.*"game"[[:space:]]*:[[:space:]]*{\([^}]*\)}.*/\1/p' | head -n 1)"
+  [ -n "$g" ] || return 2
+  state="$(printf '%s' "$g" | sed -n 's/.*"state"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  id="$(printf '%s' "$g" | sed -n 's/.*"title_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  name="$(printf '%s' "$g" | sed -n 's/.*"title_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  case "$id" in FAKE86921|FAKE86922) return 1 ;; esac
+  case "$state" in
+    "läuft"|"pausiert"|"geladen") ;;
+    *) [ -n "$id" ] || return 1 ;;
+  esac
+  printf '%s' "${name:-ein Titel} (${id:-ohne Kennung}, ${state:-?})"
+  return 0
 }
 
 # Is a title starting on the console right now? An ELF that arrived while an app was being started at the console brought the Slim
@@ -218,11 +241,14 @@ if [ "$DO_ELF" = 1 ]; then
     dry "würde dabei bis zu $WAIT_PID_MAX s warten, bis eine andere Prozessnummer antwortet als vor dem Senden (/api/v1/status)"
     dry "würde app_version lesen${EXPECT_VER:+ und mit $EXPECT_VER vergleichen}"
     dry "würde vorher fragen, ob die App gerade arbeitet (jobs/active, orig/status); dann nicht senden, außer mit --trotzdem"
+    dry "würde vorher fragen, ob an der Konsole ein Spiel geladen ist (game in /api/v1/status); dann nicht senden, außer mit --trotzdem"
     dry "würde vorher im Kernel-Log nachsehen, ob an der Konsole gerade ein Titel startet, und bis zu $START_WAIT_MAX s warten; startet es so lange immer wieder, nicht senden, außer mit --trotzdem"
   else
     BUSY_WHAT="$(api_busy)" || BUSY_WHAT=""
     if [ -n "$BUSY_WHAT" ] && [ "$FORCE_SEND" = 0 ]; then
       err "Die App arbeitet gerade (${BUSY_WHAT}): Eine neue ELF würde den Vorgang mitten im Lauf beenden. Erst warten, bis er fertig ist, oder mit --trotzdem senden."
+    elif GAME_WHAT="$(game_loaded)" && [ "$FORCE_SEND" = 0 ]; then
+      err "An der Konsole ist ein Spiel geladen: ${GAME_WHAT}. ELF nicht gesendet. Erst das Spiel beenden (auch ein pausiertes), oder mit --trotzdem senden."
     elif ! wait_title_start && [ "$FORCE_SEND" = 0 ]; then
       err "An der Konsole startete $START_WAIT_MAX s lang immer wieder ein Titel: ELF nicht gesendet (eine ELF mitten in einem Start hat die Konsole abstürzen lassen). Später noch einmal, oder mit --trotzdem senden."
     else

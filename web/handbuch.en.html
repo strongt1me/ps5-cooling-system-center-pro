@@ -491,7 +491,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 </ul>
 <div class='warn'>Backing up, restoring, deleting, reading out and importing only work when <b>no game is running – not even a paused one</b>. Otherwise close the game (“Close game” on its card).</div>
 <h3>Automatic backup</h3>
-<p>When switched on, the app backs up a game’s saved data by itself as soon as the game ends – but only if the data has changed. It waits 20 seconds after the end so the game can finish saving. It is the same backup as one made by hand (encrypted, read back and verified); it carries the mark “automatic” in the list and can be restored the same way. It is off by default.</p>
+<p>When switched on, the app backs up a game’s saved data by itself as soon as the game ends – but only if the data has changed. It waits 20 seconds after the end so the game can finish saving. It is the same backup as one made by hand (encrypted, read back and verified); it carries the mark “automatic” in the list and can be restored the same way. If the app is restarted during that time (for example because a new version was sent), it makes the backup afterwards. It is off by default.</p>
 <ul>
 <li><b>Target:</b> one of the drives you also back up to by hand (the internal SSD included). If it is not there when the game ends, nothing is backed up; the history says so.</li>
 <li><b>Keep per game:</b> on the target, the app keeps only the newest automatic backups of a game and deletes older ones by itself (0 = keep all). Backups made by hand and the state before restoring always stay.</li>

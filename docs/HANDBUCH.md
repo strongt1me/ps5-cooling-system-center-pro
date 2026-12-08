@@ -958,6 +958,8 @@ Sicherung wie „Spielstände sichern“ (Ordner `<Zeit>_auto_<Titel-ID>`, ohne 
   angelegte Sicherungen und die Stände vor dem Zurückspielen oder Löschen bleiben immer.
 - Ein Spiel, das schon lief, als die App startete oder die Sicherung eingeschaltet wurde, wird an seinem Ende auf jeden Fall
   gesichert (es gibt keinen Stand zum Vergleichen).
+- Die wartenden Spiele stehen in `/data/PS5-Cooling-Center/saves-auto-pending.json`: Wird die App in den 20 s nach dem
+  Spielende neu gestartet (eine neue ELF, ein Absturz), holt sie die Sicherung nach; jedes Spiel wartet dann noch einmal 20 s.
 - Einstellung in `/data/PS5-Cooling-Center/saves-auto.json`; Schnittstelle `GET/POST /api/v1/saves/auto` (siehe `docs/API.md`).
 - **Vollbild-App:** Zeile „Nach dem Spielende sichern“ über den Sicherungen; die X-Taste schaltet sie an oder aus, die
   Quadrat-Taste öffnet Ziel und „Je Spiel“.
