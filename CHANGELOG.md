@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.7.0 – 08.12.2026
 
 ### Spielstände: automatisch sichern nach dem Spielende und ProsperoEden-Spielstände (07.12.2026, Wunsch des Users nach Garlic SaveMgr 2.0.4)
 
