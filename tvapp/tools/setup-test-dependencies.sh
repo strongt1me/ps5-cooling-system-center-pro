@@ -8,13 +8,13 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-version="1.17.0"
+version="1.18.0"
 directory="$root/.deps/test/googletest"
 source="$directory/googletest-$version"
 archive="$directory/googletest-$version.tar.gz"
 stamp="$directory/.source-sha256"
 url="https://github.com/google/googletest/archive/refs/tags/v$version.tar.gz"
-hash="65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c"
+hash="6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5"
 
 for command in wget sha256sum tar; do
     command -v "$command" >/dev/null || {

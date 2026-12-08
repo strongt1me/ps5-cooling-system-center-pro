@@ -36,6 +36,8 @@ unsigned upd_dns_rotation(void);
 #ifdef PS5TM_HOST_TEST
 /* host tests: these servers instead of the public ones (NULL ends; port for UDP and TCP), DoH off when doh is 0 */
 void     upd_dns_test_servers(const char *const *udp, const char *const *tcp, int port, int doh);
+/* host tests: these as the DNS servers of the console's network settings (NULL ends, at most two used) */
+void     upd_dns_test_console(const char *const *servers);
 #endif
 
 #endif

@@ -12,7 +12,7 @@ cache="$root/.deps/native"
 sdk="$cache/ps5-payload-sdk"
 zlib_directory="$cache/zlib"
 zlib_root="$zlib_directory/root"
-zlib_version="1.3.2"
+zlib_version="1.4"
 zlib_source="$zlib_directory/zlib-$zlib_version"
 zlib_archive="$zlib_directory/zlib-$zlib_version.tar.gz"
 zlib_stamp="$zlib_root/.source-version"
@@ -24,7 +24,7 @@ zlib_urls=(
     "https://github.com/madler/zlib/releases/download/v$zlib_version/zlib-$zlib_version.tar.gz"
     "https://zlib.net/fossils/zlib-$zlib_version.tar.gz"
 )
-zlib_hash="bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16"
+zlib_hash="02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
 skip_sdk=false
 
 if [[ ${1:-} == "--skip-sdk" ]]; then

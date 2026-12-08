@@ -42,6 +42,7 @@ Die Vollbild-App für die Konsole (die Kachel von „PS5 Cooling & System Center
   `2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2` (die Prüfsumme, die GitHub für die Datei angibt;
   das Kit hatte v0.42 mit `8cfbc7cd5811e719eb4f0c47eea668d3dc7b40bc8ab11c4a5031d40c23ec02da`, v0.45 `5fac6409…1a2c`). Ein zwischengespeichertes SDK
   anderer Fassung wird ersetzt (Markierung `.deps/native/ps5-payload-sdk/.pinned-sha256`).
+- Werkzeug-Abhängigkeiten am 08.12.2026 nachgezogen (nur PC-Werkzeuge, nichts davon steckt in der Kachel): **zlib 1.4** statt 1.3.2 in `tools/setup-native-dependencies.sh` (nur das Packwerkzeug `ps5-native-tool` entpackt damit; 1.4 behebt mehrere Sicherheitslücken, `inflate` meldet ein exakt volles Ausgabefeld jetzt richtig als `Z_STREAM_END`), **GoogleTest 1.18.0** statt 1.17.0 in `tools/setup-test-dependencies.sh`, **stb_truetype 1.28** und **stb_image_write 1.19** (vorher 1.26/1.16) in `third_party/stb/` vom stb-Commit `6b5799ba` (Schriften-Backer und PC-Vorschau). stb_image in der Kachel bleibt bei 2.30 (siehe oben). Danach `assets/fonts` neu gebacken (Inter jetzt mit Klassen-Unterschneidung aus GPOS, 27 634/30 609 Paare) und `third_party/fonts/Montserrat-Medium.ttf` auf Montserrat 7.222 gehoben (github.com/JulietaUla/Montserrat, Tag v7.222, SHA-256 `7ce96811…ff879cbc`, Lizenztext unverändert).
 
 ## Bauen
 

@@ -1252,6 +1252,9 @@ Der Bereich **Payloads herunterladen** zeigt zwei Listen zusammen: die des Paylo
 strongt1me (`https://raw.githubusercontent.com/strongt1me/ps5-payload-source/main/payloads.json`). Beide werden zusammen
 geladen und in `/data/PS5-Cooling-Center/payload-store/catalog.json` bzw. `catalog-strongt1me.json` gespeichert; ist eine nicht
 erreichbar, bleibt ihre gespeicherte Kopie. Bei gleicher Kennung oder Datei gilt die Liste von itsPLK.
+Namen löst die App selbst auf (`src/upd_dns.c`): erst über öffentliche DNS-Server (1.1.1.1, 8.8.8.8, 9.9.9.9, 1.0.0.1), dann
+über die an der Konsole eingestellten DNS-Server (z. B. Router oder Pi-hole; wie Payload Manager 0.6.6), dann über TCP und
+DNS über HTTPS; Antworten wie 0.0.0.0 oder private Adressen (Sperrlisten) zählen nicht.
 
 - **Liste laden** geht als Einziges ins Internet (beim Öffnen höchstens alle drei Stunden erneuert). Suche und Kategorien
   filtern, „Geladen“ und „Mit Update“ zeigen, was schon da ist.

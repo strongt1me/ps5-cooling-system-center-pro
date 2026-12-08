@@ -36,7 +36,7 @@ project adds.
 | Typeface | Files | Copyright | Licence |
 | --- | --- | --- | --- |
 | Inter Regular, SemiBold | `third_party/fonts/Inter-*.ttf` | (c) 2016 The Inter Project Authors | SIL Open Font License 1.1 (`Inter-LICENSE.txt`) |
-| Montserrat Medium | `third_party/fonts/Montserrat-Medium.ttf` | (c) 2011 The Montserrat Project Authors | SIL Open Font License 1.1 (`Montserrat-LICENSE.txt`) |
+| Montserrat Medium 7.222 | `third_party/fonts/Montserrat-Medium.ttf` | (c) 2011 The Montserrat Project Authors | SIL Open Font License 1.1 (`Montserrat-LICENSE.txt`) |
 | DejaVu Sans Mono | `third_party/fonts/DejaVuSansMono.ttf` | (c) 2003 Bitstream, Inc.; DejaVu changes are public domain | Bitstream Vera licence (`DejaVu-LICENSE.txt`) |
 | Press Start 2P | `third_party/fonts/PressStart2P-Regular.ttf` | (c) 2012 The Press Start 2P Project Authors | SIL Open Font License 1.1 (`PressStart2P-LICENSE.txt`) |
 | Patrick Hand | `third_party/fonts/PatrickHand-Regular.ttf` | (c) 2010-2012 Patrick Wagesreiter | SIL Open Font License 1.1 (`PatrickHand-LICENSE.txt`) |
@@ -44,9 +44,10 @@ project adds.
 `assets/fonts/*.huifont` are distance-field renderings of these typefaces
 produced by `tools/bake-fonts.sh`; the licence texts ship beside them.
 
-The baker uses [stb_truetype](https://github.com/nothings/stb)
+The baker uses [stb_truetype](https://github.com/nothings/stb) v1.28
 (`third_party/stb/stb_truetype.h`, public domain or MIT) and the host snapshot
-tool uses stb_image_write (`third_party/stb/stb_image_write.h`, same terms).
+tool uses stb_image_write v1.19 (`third_party/stb/stb_image_write.h`, same
+terms; both from the stb commit in `third_party/stb/UPSTREAM`).
 Both are host-only and are not linked into the PS5 application.
 
 ## Sound effects and music
@@ -84,12 +85,12 @@ stored in this repository; its license texts ship inside the SDK archive.
 
 ## Native build dependencies
 
-The application build uses LLVM/Clang/lld, zlib 1.3.2, and the public
+The application build uses LLVM/Clang/lld, zlib 1.4, and the public
 [PS5 payload SDK](https://github.com/ps5-payload-dev/sdk). The bootstrapper
-downloads SDK v0.42 after verifying SHA-256
-`8cfbc7cd5811e719eb4f0c47eea668d3dc7b40bc8ab11c4a5031d40c23ec02da`.
-It downloads zlib 1.3.2 from the upstream source archive after verifying
-SHA-256 `bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16`
+downloads SDK v0.50 after verifying SHA-256
+`2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2`.
+It downloads zlib 1.4 from the upstream source archive after verifying
+SHA-256 `02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584`
 and compiles its static archive locally. Both dependencies remain under ignored
 `.deps/native/`, retain their upstream licenses, and are not distributed by
 this repository. No Sony SDK file is included.
@@ -106,8 +107,8 @@ SvenGDK, GPL-3.0, and were translated to C++ and modified by BlackBearReloaded.
 ## Host test dependency
 
 The host unit-test target downloads
-[GoogleTest](https://github.com/google/googletest) 1.17.0 after verifying
-SHA-256 `65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c`.
+[GoogleTest](https://github.com/google/googletest) 1.18.0 after verifying
+SHA-256 `6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5`.
 It remains under ignored `.deps/test/`, retains its BSD-3-Clause license, and
 is not linked into any PS5 application, runtime, or package artifact.
 

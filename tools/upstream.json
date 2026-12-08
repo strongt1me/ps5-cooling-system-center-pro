@@ -25,7 +25,7 @@
     {"id": "dlc_emu", "repo": "drakmor/dlc_emu", "current": "0.3", "prereleases": false,
      "where": "third_party/dlc_emu/*, tools/gen_emu_blob.py dlc",
      "how": "wie ampr_emu; Kennung dlc_emu"},
-    {"id": "payload-manager", "repo": "itsPLK/ps5-payload-manager", "current": "v0.6.5", "prereleases": false,
+    {"id": "payload-manager", "repo": "itsPLK/ps5-payload-manager", "current": "v0.6.6", "prereleases": false,
      "where": "src/paystore.c, src/payloads.c (Regeln: welche Prozesse als Payload gelten, Versionsvergleich)",
      "how": "Release-Notizen lesen, Regeln in paystore.c nachziehen"},
     {"id": "payload-sdk", "repo": "ps5-payload-dev/sdk", "current": "v0.50", "prereleases": false,
@@ -49,7 +49,7 @@
      "where": "src/third_party/lz4/ (lz4.c, lz4.h, lz4hc.c, lz4hc.h; seit 10.11.2026 1.11.1 (08.11. 1.11.0), die APR-EMU hat ihren eigenen Entpacker 1.10.0)", "how": "Nur mit Absprache: die APR-EMU liest LZ4-Daten (Blockformat gleich). Archiv der Veröffentlichung laden und SHA-256 mit der .sha256 vergleichen (v1.11.1 hatte keine Anhänge: die vier Dateien per `gh api repos/lz4/lz4/contents/lib/<datei>?ref=<tag>` holen und `git hash-object` mit dem `sha` der Antwort vergleichen), die vier Dateien tauschen, README.PS5TM nachziehen und sh test/lz4cross/run.sh <Ordner der anderen Fassung> laufen lassen (beide Richtungen)"},
     {"id": "cjson", "repo": "DaveGamble/cJSON", "current": "v1.7.19", "prereleases": false,
      "where": "src/third_party/cJSON.c/.h", "how": "Dateien tauschen"},
-    {"id": "ps5upload", "repo": "phantomptr/ps5upload", "current": "v13.0.22", "prereleases": false, "watch": true,
+    {"id": "ps5upload", "repo": "phantomptr/ps5upload", "current": "v13.1.18", "prereleases": false, "watch": true,
      "where": "nur Wissen (Starten über eine Meldung, caller-pid-Prüfung); wird nicht ausgeliefert", "how": "Nur lesen, bei sicherheits- oder startrelevanten Änderungen melden"}
   ]
 }

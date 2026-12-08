@@ -710,6 +710,8 @@ int  ps5tm_sysinfo_gpu_channel_known(const ps5tm_sysinfo_t *info);
 void ps5tm_netdisp_fill(ps5tm_sysinfo_t *info);
 /* 1 connected to a network (an address obtained), 0 not, -1 not known (netdisp.c). */
 int  ps5tm_net_connected(void);
+/* The DNS servers in the console's network settings, up to two IPv4 addresses as text; returns how many (netdisp.c). */
+int  ps5tm_net_dns_servers(char out[2][16]);
 
 
 /* ------------------------------------------------------------- game state */

@@ -30,8 +30,8 @@
 #define UPD_DNS_DIR       PS5TM_DATA_DIR "/updates"
 #define UPD_DNS_SAVE_FILE UPD_DNS_DIR "/dns_cache.txt"
 
-/* Worst case with everything blocked: 4 x 1.2 s UDP, 2 x 2 s TCP, 3 x 4 s DoH; about 21 s, once per host, then the failure
-   is cached. */
+/* Worst case with everything blocked: 4 x 1.2 s UDP, up to 2 x 1.2 s to the console's own DNS servers, 2 x 2 s TCP, 3 x 4 s
+   DoH; about 23 s, once per host, then the failure is cached. */
 #define UDP_TIMEOUT_MS   1200
 #define TCP_TIMEOUT_MS   2000
 #define DOH_TIMEOUT_MS   4000
@@ -50,6 +50,10 @@ static const char *const k_tcp[]   = { "1.1.1.1", "8.8.8.8", NULL };
 static const char *const *g_plain = k_plain, *const *g_tcp = k_tcp;
 static int g_port = 53, g_doh = 1;
 
+/* The DNS servers of the console's own network settings (netdisp.c); the tests set their own. */
+static int
+console_servers(char out[2][16]);
+
 /* DoH endpoints by name, pinned to an address so no DNS is needed to reach them. The certificate is checked against the
    name (the public roots of upd_ca.h). HTTP/1.1 only. */
 static const struct { const char *name, *ip; } DOH_SERVERS[] = {
@@ -66,6 +70,25 @@ upd_dns_test_servers(const char *const *udp, const char *const *tcp, int port, i
   g_tcp = tcp ? tcp : k_tcp;
   g_port = port > 0 ? port : 53;
   g_doh = doh;
+}
+
+static const char *const *g_test_console;
+
+void
+upd_dns_test_console(const char *const *servers) {
+  g_test_console = servers;
+}
+
+static int
+console_servers(char out[2][16]) {
+  int n = 0;
+  for(int i = 0; g_test_console && g_test_console[i] && n < 2; i++) snprintf(out[n++], 16, "%s", g_test_console[i]);
+  return n;
+}
+#else
+static int
+console_servers(char out[2][16]) {
+  return ps5tm_net_dns_servers(out);
 }
 #endif
 
@@ -372,7 +395,7 @@ query_doh(const char *name, const char *ip, const char *host, upd_dns_answer_t *
     else snprintf(code, sizeof code, "%s", !strcmp(res.step, "tls") ? "certificate rejected" : res.step);
     trail_add(trail, trail_sz, "%s: %s", label, code);
   } else if(!finish((const uint8_t *)body, blen, id, q, (size_t)qlen, out, label, trail, trail_sz, NULL)) {
-    snprintf(out->source, sizeof out->source, "%s", label);
+    snprintf(out->source, sizeof out->source, "%.39s", label);   /* "doh " + a name: only shown, may be cut */
     rc = 0;
   }
   free(body);
@@ -462,6 +485,23 @@ resolve_fresh(const char *host, upd_dns_answer_t *out) {
     truncated = 0;
     if(!query_udp(g_plain[i], host, out, trail, tsz, &truncated)) return 0;
     if(truncated && !query_tcp(g_plain[i], host, out, trail, tsz)) return 0;
+  }
+  /* Then the DNS servers set in the console's network settings, asked directly (after Payload Manager 0.6.6, itsPLK, #183/#186;
+     08.12.2026): a network that lets DNS through only to its own router (or a DNS payload on the console, 127.0.0.2 with
+     NanoDNS) still finds GitHub. A filtering server there is no risk: a blocked name comes back as a sinkhole address or not at
+     all, and the chain goes on. Only the payload store and the developer pictures use this resolver, not the system. */
+  char cons[2][16];
+  int ncons = console_servers(cons);
+  for(int i = 0; i < ncons; i++) {
+    int dup = 0;
+    for(int k = 0; g_plain[k] && !dup; k++) dup = !strcmp(g_plain[k], cons[i]);
+    if(dup) continue;
+    truncated = 0;
+    if(!query_udp(cons[i], host, out, trail, tsz, &truncated) ||
+       (truncated && !query_tcp(cons[i], host, out, trail, tsz))) {
+      snprintf(out->source, sizeof out->source, "console %s", cons[i]);
+      return 0;
+    }
   }
   for(int i = 0; g_tcp[i]; i++)
     if(!query_tcp(g_tcp[i], host, out, trail, tsz)) return 0;

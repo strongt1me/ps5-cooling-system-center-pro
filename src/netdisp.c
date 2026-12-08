@@ -23,6 +23,9 @@
  * A symbol that is not there leaves a null pointer and the feature reports
  * nothing, which is a far better failure than a dead dashboard. */
 
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -67,6 +70,8 @@ typedef union {
 #define NETCTL_INFO_RSSI_PERCENT  9
 #define NETCTL_INFO_CHANNEL      10
 #define NETCTL_INFO_IP_ADDRESS   14
+#define NETCTL_INFO_PRIMARY_DNS  17  /* the DNS servers of the network settings, as text */
+#define NETCTL_INFO_SECONDARY_DNS 18
 #define NETCTL_STATE_DISCONNECTED 0
 
 typedef int (*fn_netctl_init_t)(void);
@@ -220,6 +225,29 @@ ps5tm_net_connected(void) {
   if(sceNetCtlGetState(&state) != 0) return -1;
   return state == 3 ? 1 : 0;
 #endif
+}
+
+/* The DNS servers in the console's network settings (codes 17 and 18), for upd_dns.c: when none of the public DNS servers
+   answers, the app asks these directly (after Payload Manager 0.6.6, itsPLK, #183/#186: there the system lookup stayed broken
+   with 127.0.0.2 as the second server, NanoDNS). Up to two different IPv4 addresses into out; returns how many. */
+int
+ps5tm_net_dns_servers(char out[2][16]) {
+  if(!sceNetCtlGetInfo) return 0;
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  pthread_once(&once, net_init_once);
+  static const int codes[2] = { NETCTL_INFO_PRIMARY_DNS, NETCTL_INFO_SECONDARY_DNS };
+  int n = 0;
+  for(int i = 0; i < 2; i++) {
+    netctl_info_t v;   /* 512 bytes: see the union above */
+    memset(&v, 0, sizeof v);
+    if(sceNetCtlGetInfo(codes[i], &v) != 0) continue;
+    v.str[sizeof v.str - 1] = 0;
+    struct in_addr a;
+    if(inet_pton(AF_INET, v.str, &a) != 1 || a.s_addr == htonl(INADDR_ANY) || a.s_addr == htonl(INADDR_BROADCAST)) continue;
+    if(n && !strcmp(out[0], v.str)) continue;
+    snprintf(out[n++], 16, "%s", v.str);
+  }
+  return n;
 }
 
 static void
@@ -443,6 +471,12 @@ ps5tm_netdisp_fill(ps5tm_sysinfo_t *info) {
 }
 
 #else  /* host test */
+
+int
+ps5tm_net_dns_servers(char out[2][16]) {
+  (void)out;
+  return 0;
+}
 
 void
 ps5tm_netdisp_fill(ps5tm_sysinfo_t *info) {
