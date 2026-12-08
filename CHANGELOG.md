@@ -2,7 +2,14 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.8.0 – 08.12.2026
+
+### An der Konsole erprobt vor dem Release (08.12.2026 abends, Auftrag des Users)
+
+- **Selbst-Aktualisierung an der Slim:** Test-App 2.6.9 fand v2.7.0, lud, prüfte und ersetzte beide Kacheln; Abbrechen während des Ladens (keine Reste, Kacheln unverändert); Klick bei laufendem Auftrag → Ablehnung; Auftrag beginnt während des Ladens → die App wartet und startet danach neu; Vollbild-App offen → Fenster „Jetzt aktualisieren“ an der Konsole gedrückt, die Vollbild-Kachel wurde vorgemerkt und nach dem Schließen ersetzt.
+- **Meldung bei laufendem Auftrag** (Wunsch des Users): „… Bitte danach noch einmal auf „Jetzt aktualisieren“ drücken.“ statt „Die Aktualisierung geht, sobald er fertig ist.“ (klang, als ginge es von selbst weiter).
+- **Dump Forge 0.6.2 an der Slim:** FPKG aus einem 1,7-GB-Spiel (785 MB, 94 s, Prüfung vollständig bestanden); die Selbstkopie meldet „up to date“.
+
 
 ### Neu: Selbst-Aktualisierung aus den GitHub-Releases, in Browser und Vollbild-App (08.12.2026 abends, Entscheidungen des Users)
 
