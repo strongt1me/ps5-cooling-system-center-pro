@@ -249,6 +249,31 @@ describe_native(int code, char *out, size_t n) {
   case 0x80A30001u: t = "Die Konsole meldet einen unbekannten Fehler bei der Installation"; break;
   case 0x80A30002u: t = "Auf der Konsole ist nicht genug Speicherplatz frei"; break;
   case 0x80A30003u: t = "Die Konsole lehnt die Angaben zum Paket ab"; break;
+  case 0x80A30004u:
+  case 0x80A3000Eu:
+  case 0x80A3000Au: t = "Das Spiel zu diesem Paket ist auf der Konsole nicht installiert"; break;
+  case 0x80A3000Cu: t = "Das Spiel läuft gerade; bitte es zuerst beenden"; break;
+  case 0x80A3000Du: t = "Die Systemversion der Konsole ist für dieses Paket zu alt"; break;
+  case 0x80A30008u: t = "Das installierte Spiel ist beschädigt"; break;
+  case 0x80A3000Bu: t = "Ein installierter Zusatzinhalt ist beschädigt"; break;
+  case 0x80A30006u:
+  case 0x80A30009u: t = "Die Art oder der Kopierschutz des Pakets wird von der Konsole nicht angenommen"; break;
+  case 0x80A30007u: t = "Der Konsole fehlt Arbeitsspeicher für die Installation"; break;
+  case 0x80A30013u: t = "Die Installation wurde abgebrochen"; break;
+  case 0x80A30014u: t = "Das Paket ist beschädigt: eine Prüfsumme stimmt nicht"; break;
+  case 0x80A30016u: t = "Dieses Spiel ist schon installiert"; break;
+  case 0x80A30017u: t = "Dafür muss zuerst ein Zusatzinhalt installiert werden"; break;
+  case 0x80A30021u: t = "Dieser Zusatzinhalt wird gerade installiert"; break;
+  case 0x80A30022u: t = "Dieser Zusatzinhalt ist schon installiert"; break;
+  case 0x80A3002Du: t = "Das Paket ist unvollständig"; break;
+  case 0x80A3002Eu: t = "Auf dem externen Laufwerk ist nicht genug Speicherplatz frei"; break;
+  case 0x80A30012u: t = "Die Datenbank der Konsole ist gerade nicht verfügbar"; break;
+  case 0x80A30018u: t = "Das Spiel ist durch ein anderes Werkzeug eingehängt"; break;
+  case 0x80A30015u: t = "Die Konsole ist noch mit einer anderen Installation beschäftigt"; break;
+  case 0x80A3000Fu: t = "Die Inhalts-ID des Pakets passt nicht zum installierten Spiel"; break;
+  case 0x80A30011u: t = "Die Version des Pakets passt nicht zum installierten Stand"; break;
+  case 0x80A30019u: t = "Dieses Update-Paket ist fehlerhaft oder passt nicht zum installierten Spiel"; break;
+  case 0x80A30010u: t = "Auf der Konsole ist nicht genug Speicherplatz frei"; break;
   case 0x80B21121u: t = "Die Konsole hat keine Netzwerkverbindung. Ein Paket in einer Datei auf einem Laufwerk liest sie dann selbst; dieses hier (geteilt oder aus dem Browser) nimmt sie nur über das Netzwerk an: bitte mit LAN oder WLAN verbinden (Internet ist nicht nötig)"; break;
   case 0x80B21164u: t = "Die Inhalts-ID des Pakets ist der Konsole unbekannt"; break;
   case 0x80B21167u: t = "Die Inhalts-ID des Pakets passt nicht zum installierten Spiel"; break;

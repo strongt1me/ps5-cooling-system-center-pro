@@ -2,6 +2,14 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Handbuch: Lüfter zusammen mit etaHEN (09.12.2026, nach Prüfung von etaHEN-NG 2.5C)
+
+- Neuer Abschnitt „Zusammen mit etaHEN“ im Kapitel Kühlung (×7 Sprachen) und in `docs/HANDBUCH.md`: etaHEN kann in seiner Toolbox ebenfalls einen Lüfter-Schwellwert schreiben (bei jeder Änderung und beim Start eines Spiels); bei laufender Automatik setzt die App ihre Schwelle binnen etwa 2 s wieder durch. Nur ein Programm soll den Lüfter führen.
+- **Paket installieren: verständlichere Fehlermeldungen.** Aus dem Writeup von etaHEN-NG (`PS5 technical writeups/pkg-writeup.md`, Liste der `SCE_APP_INSTALLER_ERROR_*`) kennt die App jetzt 22 weitere Fehlercodes `0x80A3xxxx` der Installation mit Klartext (`describe_native` in `src/pkginstall.c`): Spiel läuft gerade, Systemversion zu alt, Spiel nicht installiert oder schon installiert, Paket unvollständig oder mit falscher Prüfsumme, beschädigtes Spiel oder Zusatzinhalt, Zusatzinhalt fehlt, schon installiert oder wird gerade installiert, abgebrochen, zu wenig Platz auf dem externen Laufwerk, Datenbank nicht verfügbar, durch ein anderes Werkzeug eingehängt. Gleiche Codes mit schon vorhandenem Sinn (belegt, Inhalts-ID, Version, Update-Paket, Platz) nutzen die vorhandenen Texte. 17 neue Texte in den sechs Wörterbüchern. Am Ablauf der Installation (Wiederholen bei „belegt“ usw.) ist nichts geändert.
+- Sonst nichts übernommen: Lüfter- und Temperaturabfragen von etaHEN-NG sind dieselben wie in der App (`sceKernelGetCurrentFanDuty`, `/dev/icc_fan` mit `0xC01C8F07`); das Installieren von Paketen (`sceAppInstUtilInstallByPackage`, gleiche Strukturen wie `src/helper/pkginst_helper.c`) war schon gleich.
+
 ## v2.8.0 – 08.12.2026
 
 ### An der Konsole erprobt vor dem Release (08.12.2026 abends, Auftrag des Users)

@@ -215,6 +215,8 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>Emergency limit</b> (same place; 72 to 95 °C, 78 °C by default; in the full-screen app “Safety limit” under Cooling → Settings): from here full speed regardless of loudness. A last resort – best left as it is.</li>
 <li><b>Set the fan value again</b> (Expert view → Advanced settings, “Reapply interval”; full-screen app: Cooling → Settings → Expert; 1 to 300 s, 15 s by default): only if the fan control cannot be read back: how often the app sends its value again (otherwise it reads back every 2 s and corrects at once). <b>Keep cooling performance</b> (“Assistant and integrations” card, “Retention”; 7 to 365 days, 90 by default): how long the weekly cooling performance values stay, at least 4 weeks.</li>
 </ul>
+<h3>Together with etaHEN</h3>
+<p>etaHEN can also set a fan threshold in its Toolbox. It writes it the same way as the app, on every change and at every game start, as long as that setting is on there. If the app's <b>Automatic</b> mode is running, it puts its own threshold back within about 2 seconds (log: override), so the value from etaHEN only has an effect briefly. Please let only one program lead the fan: if you want etaHEN's value, turn Automatic off in the app – or turn the fan setting off in etaHEN.</p>
 <h3>Fan curve, control recording and fan test</h3>
 <ul>
 <li><b>Fan curve</b> (full-screen app: Fan curve tab): shows what speed automatic mode asks for at which temperature, with a dot for right now.</li>

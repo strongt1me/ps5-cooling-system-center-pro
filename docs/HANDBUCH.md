@@ -224,6 +224,11 @@ Schwelle des Lüfterbausteins (`/dev/icc_fan`), aber verschieden:
 binnen etwa 2 s wieder durch (Protokoll: Überschreibung). Wer den Wert von ShadowMountPlus will, schaltet die Automatik aus
 oder lässt ShadowMountPlus auf `system`.
 
+**Mit etaHEN ebenso:** etaHEN kann in seiner Toolbox einen Lüfter-Schwellwert setzen (über denselben Weg, bei jeder Änderung und
+beim Start eines Spiels, solange die Einstellung dort an ist). Läuft hier die Automatik, setzt die App ihre Schwelle binnen
+etwa 2 s wieder durch; der Wert von etaHEN wirkt dann nur kurz. Nur ein Programm sollte den Lüfter führen: in der App die
+Automatik ausschalten oder die Lüfter-Einstellung in etaHEN.
+
 ### Die Ring-Anzeige
 
 Die Lüfter-Kachel zeigt die **gemessene** Drehzahl als Ring (0 % leer, 100 % voll, Zahl in der Mitte). Die Farbe zeigt die
