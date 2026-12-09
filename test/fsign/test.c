@@ -23,7 +23,8 @@ main(int argc, char **argv) {
 
   /* --- names and heads */
   CHECK(ps5tm_fsign_name_ok("eboot.bin") && ps5tm_fsign_name_ok("EBOOT.BIN") && ps5tm_fsign_name_ok("a/b/eboot_x.bin"));
-  CHECK(!ps5tm_fsign_name_ok("data/blob.bin") && !ps5tm_fsign_name_ok("level.bin") && !ps5tm_fsign_name_ok("noext") && !ps5tm_fsign_name_ok("a.dat"));
+  CHECK(!ps5tm_fsign_name_ok("data/blob.bin") && !ps5tm_fsign_name_ok("data/level.bin") && !ps5tm_fsign_name_ok("noext") && !ps5tm_fsign_name_ok("a.dat"));
+  CHECK(ps5tm_fsign_name_ok("tllr-boot.bin") && ps5tm_fsign_name_ok("Level.BIN") && !ps5tm_fsign_name_ok("x/tllr-boot.bin"));   /* a .bin at the game root (0.6.3) */
   CHECK(ps5tm_fsign_name_ok("x.elf") && ps5tm_fsign_name_ok("x.SELF") && ps5tm_fsign_name_ok("sce_module/libc.prx") && ps5tm_fsign_name_ok("fakelib/a.SPRX"));
   uint8_t *exec = make_elf(0xFE10), *dyn = make_elf(0xFE18), *oth = make_elf(0xFE00);
   CHECK(ps5tm_fsign_head_unsigned(exec, 0x40) && ps5tm_fsign_head_unsigned(dyn, 0x12));
@@ -62,6 +63,7 @@ main(int argc, char **argv) {
   snprintf(p, sizeof(p), "%s/fakelib", G); mk(p);
   snprintf(p, sizeof(p), "%s/data/deep/er", G); mk(p);
   snprintf(p, sizeof(p), "%s/eboot.bin", G); put_file(p, exec, ELF_LEN);
+  snprintf(p, sizeof(p), "%s/tllr-boot.bin", G); put_file(p, exec, ELF_LEN);                     /* a .bin at the root, not named eboot (0.6.3) */
   snprintf(p, sizeof(p), "%s/fakelib/libSceFoo.sprx", G); put_file(p, dyn, ELF_LEN);
   snprintf(p, sizeof(p), "%s/data/deep/er/Mod.PRX", G); put_file(p, dyn, ELF_LEN);
   { size_t n; snprintf(p, sizeof(p), "%s/self_dyn.bin", W); uint8_t *s = get_file(p, &n);
@@ -81,11 +83,11 @@ main(int argc, char **argv) {
 
   fsign_list_t l;
   CHECK(ps5tm_fsign_scan(G, NULL, &l) == 0);
-  CHECK(l.n == 3);
-  if(l.n == 3) {
-    CHECK(!strcmp(l.it[0].rel, "data/deep/er/Mod.PRX") && !strcmp(l.it[1].rel, "eboot.bin") && !strcmp(l.it[2].rel, "fakelib/libSceFoo.sprx"));
+  CHECK(l.n == 4);
+  if(l.n == 4) {
+    CHECK(!strcmp(l.it[0].rel, "data/deep/er/Mod.PRX") && !strcmp(l.it[1].rel, "eboot.bin") && !strcmp(l.it[2].rel, "fakelib/libSceFoo.sprx") && !strcmp(l.it[3].rel, "tllr-boot.bin"));
     CHECK(l.it[1].elf_size == ELF_LEN && l.it[1].self_size == 18917);
-    CHECK(l.elf_bytes == 3ull * ELF_LEN && l.self_bytes == 3ull * 18917);
+    CHECK(l.elf_bytes == 4ull * ELF_LEN && l.self_bytes == 4ull * 18917);
   }
   CHECK(l.refused == 2 && l.refused_rel[0] && l.refused_why[0]);
   CHECK(ps5tm_fsign_find(&l, "eboot.bin") && ps5tm_fsign_find(&l, "fakelib/libSceFoo.sprx") && !ps5tm_fsign_find(&l, "data/blob.bin"));
@@ -131,8 +133,9 @@ main(int argc, char **argv) {
     unsigned rs = 99;
     uint64_t done = 0;
     CHECK(ps5tm_fsign_stage(G, S, &l, NULL, prog, &done, &rs, err, sizeof(err)) == 0 && rs == 2);
-    CHECK(done == 2 * 3 * (0x4321ull + 0x123 + 0x25 + 0));    /* the segments copied, written and read back (PT_LOAD, RELRO, VERSION) */
+    CHECK(done == 2 * 4 * (0x4321ull + 0x123 + 0x25 + 0));    /* the segments copied, written and read back (PT_LOAD, RELRO, VERSION) */
     snprintf(p, sizeof(p), "%s/eboot.bin", S); CHECK(fsize(p) == 18917);
+    snprintf(p, sizeof(p), "%s/tllr-boot.bin", S); CHECK(fsize(p) == 18917);
     snprintf(p, sizeof(p), "%s/fakelib/libSceFoo.sprx", S); CHECK(fsize(p) == 18917);
     snprintf(p, sizeof(p), "%s/data/deep/er/Mod.PRX", S); CHECK(fsize(p) == 18917);
     snprintf(p, sizeof(p), "%s/ampr_emu.index", S); CHECK(exists(p));

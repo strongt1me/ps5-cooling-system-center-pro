@@ -4,6 +4,14 @@
 
 ## Unveröffentlicht
 
+### Fremdbaustein: Dump Forge v0.6.3 (quer3q, 09.12.2026; Hinweis des Users, 09.12.2026)
+
+- **Eingebettet ist jetzt 0.6.3** statt 0.6.2 (Prüfsumme aus der `SHA256SUMS` der Veröffentlichung in `tools/fetch-dumpforge.sh`, Rahmen `third_party/dump_forge/ps5-dump-forge-0.6.3-ps5.elf.zst`, 8,4 MiB; die ELF der App wächst um rund 0,05 MiB). Die Selbstkopie des Programms ist mitgeändert, ihre Summe erneuert; `tools/patch_dumpforge.py` brauchte keine neue Regel (12 Wörterbücher und 13 Textstücke geändert, `--check` findet außer dem Zertifikat keine Stelle).
+- **Neu in 0.6.3 laut Veröffentlichung:** Ein `.pkg` enthält `fakelib/libScePlayGo.sprx` wieder (0.6.2 ließ sie weg, manche Pakete starteten dadurch nicht mehr, #90/#102; das Baulog sagt, ob die Datei drakmors pgo_stub ist; an einer Konsole noch nicht bestätigt). Eine `.bin` im Spielordner selbst (zum Beispiel `tllr-boot.bin` bei Uncharted) wird wie die `eboot.bin` fake-signiert (#103). „Restore metadata“ für DLC nimmt zuerst das Manifest der eigenen Inhalts-ID (#99, #101, Korrektur von strongt1me).
+- **Schnittstelle geprüft (Quelltext v0.6.2 gegen v0.6.3):** Server, Auftragsfelder, Stufen und Fortschritt sind nicht geändert (die Änderungen liegen in `backport.rs`, `fself.rs`, `metadata.rs`, `package.rs` und im Paketbauer). Der Fix für DLC nur mit Lizenz (#86) bleibt enthalten, `dlc_df_old()` (Schwelle „älter als 0.6.2“) bleibt richtig.
+- **Mitgezogen in der App:** Das eigene Fake-Signieren (`src/fsign.c`, nach `fself.rs`) nimmt jetzt auch eine `.bin` direkt im Spielordner mit (Namensprüfung am Pfad unter der Wurzel, nicht nur am Dateinamen; Datendateien `.bin` in Unterordnern bleiben unberührt). `test/fsign` um den Fall erweitert (3073 Prüfungen, e2e 18, alle grün).
+- Handbuch ×7 und `docs/HANDBUCH.md` (Fassung, Satz zu den unsignierten Programmdateien), `third_party/dump_forge/ORIGIN.md`, `THIRD_PARTY_NOTICES.md`, `tools/upstream.json`, Probe-Daten der Vollbild-App. **An der Konsole noch nicht erprobt** (FPKG-Auftrag mit kleinem Spiel, Selbstkopie im Protokoll `/data/dumpforge/serve-*.txt`).
+
 ### Handbuch: Lüfter zusammen mit etaHEN (09.12.2026, nach Prüfung von etaHEN-NG 2.5C)
 
 - Neuer Abschnitt „Zusammen mit etaHEN“ im Kapitel Kühlung (×7 Sprachen) und in `docs/HANDBUCH.md`: etaHEN kann in seiner Toolbox ebenfalls einen Lüfter-Schwellwert schreiben (bei jeder Änderung und beim Start eines Spiels); bei laufender Automatik setzt die App ihre Schwelle binnen etwa 2 s wieder durch. Nur ein Programm soll den Lüfter führen.

@@ -16,7 +16,8 @@
  * longer meta area, and it has not been tried on the console. This one is what the community's tools write and what the
  * conversion tool of quer3q has people's games started from.
  *
- * Which files: the extensions .bin (only a name that starts with "eboot"), .elf, .self, .prx and .sprx, of at least 0x40 bytes,
+ * Which files: the extensions .bin (only a name that starts with "eboot", or any .bin at the game root: Dump Forge 0.6.3, issue #103,
+ * Uncharted's tllr-boot.bin), .elf, .self, .prx and .sprx, of at least 0x40 bytes,
  * whose first bytes are an ELF with e_type 0xFE10 or 0xFE18 (fakelib/ too: the loader loads those as well). An executable with
  * headers that do not fit the script's rules is left as it is and counted (refused). */
 
@@ -126,7 +127,8 @@ ps5tm_fsign_name_ok(const char *rel) {
   const char *dot = strrchr(name, '.');
   if(!dot) return 0;
   const char *ext = dot + 1;
-  if(!strcasecmp(ext, "bin")) return strlen(name) >= 5 && !strncasecmp(name, "eboot", 5);
+  /* a .bin: named eboot*, or at the game root (Dump Forge 0.6.3); data .bin files in folders are not opened */
+  if(!strcasecmp(ext, "bin")) return name == rel || (strlen(name) >= 5 && !strncasecmp(name, "eboot", 5));
   return !strcasecmp(ext, "elf") || !strcasecmp(ext, "self") || !strcasecmp(ext, "prx") || !strcasecmp(ext, "sprx");
 }
 
@@ -356,7 +358,7 @@ scan_dir(fs_scan_t *s, size_t plen, int depth) {
     if(plen + 1 + n >= PATH_MAX - 8) continue;
     s->path[plen] = '/';
     memcpy(s->path + plen + 1, e->d_name, n + 1);
-    int cand = ps5tm_fsign_name_ok(e->d_name);
+    int cand = ps5tm_fsign_name_ok(s->path + s->rootlen + 1);   /* the path below the root: a .bin counts at the root */
     int dir = 0, file = 0;
     uint64_t size = 0;
     if(e->d_type == DT_DIR) dir = 1;
