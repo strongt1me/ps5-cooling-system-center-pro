@@ -16,6 +16,7 @@
 #include "ps4m.h"
 #include "ioerr.h"
 #include "ps5tm.h"
+#include "emustore.h"
 #include "selfupdate.h"
 #include "titleid.h"
 #include "third_party/cJSON.h"
@@ -2040,6 +2041,54 @@ launch_reread_ok(const char *id) {
   if(last && now - last < 5000) return 0;
   __atomic_store_n(&last_ms, now, __ATOMIC_RELAXED);
   return 1;
+}
+
+
+/* GET /api/v1/emu?refresh=N: the emulators of the catalog and what lies on the drives (emustore.c). refresh 1 reads the catalog when it is old,
+   2 reads it now. */
+static void
+handle_emu_get(int fd, const ps5tm_request_t *req) {
+  char r[8] = "";
+  query_param(req->query, "refresh", r, sizeof(r));
+  cJSON *o = ps5tm_emustore_json(atoi(r));
+  if(!o) { ps5tm_http_send_error(fd, 503, "alloc_failed", "Kein Speicher."); return; }
+  send_cjson(fd, 200, o);
+}
+
+/* POST /api/v1/emu {"action":"refresh|place|load|cancel|start|delete","id":"<record>"}. "start" answers with the title ID of the installed
+   emulator ("launch"): the page then starts it with /api/v1/library/launch like any game. */
+static void
+handle_emu_post(int fd, const ps5tm_request_t *req) {
+  cJSON *body = req->body ? cJSON_Parse(req->body) : NULL;
+  if(!body) { ps5tm_http_send_error(fd, 400, "bad_json", "Der Auftrag ist nicht lesbar."); return; }
+  const cJSON *ja = cJSON_GetObjectItemCaseSensitive(body, "action");
+  const cJSON *ji = cJSON_GetObjectItemCaseSensitive(body, "id");
+  char msg[420] = "", tid[16] = "", name[96] = "";
+  int status;
+  if(cJSON_IsString(ja) && !strcmp(ja->valuestring, "start"))
+    status = ps5tm_emustore_start(cJSON_IsString(ji) ? ji->valuestring : "", tid, sizeof(tid), name, sizeof(name), msg, sizeof(msg));
+  else
+    status = ps5tm_emustore_action(body, msg, sizeof(msg));
+  cJSON_Delete(body);
+  if(status != 200) { ps5tm_http_send_error(fd, status, "emu_refused", msg); return; }
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddBoolToObject(o, "ok", 1);
+  cJSON_AddStringToObject(o, "message", msg);
+  if(tid[0]) {
+    cJSON_AddStringToObject(o, "launch", tid);
+    cJSON_AddStringToObject(o, "name", name);
+  }
+  send_cjson(fd, 200, o);
+}
+
+/* GET /api/v1/emu/icon?id=<record>: the catalog's picture, kept on the console. */
+static void
+handle_emu_icon(int fd, const ps5tm_request_t *req) {
+  char id[64] = "", path[256];
+  query_param(req->query, "id", id, sizeof(id));              /* record ids are plain letters, digits and dashes */
+  const char *ctype = "image/png";
+  if(ps5tm_emustore_icon(id, path, sizeof(path), &ctype) != 0 || ps5tm_http_send_file(fd, path, ctype, 512 * 1024, 86400) != 0)
+    ps5tm_http_send_error(fd, 404, "no_icon", "Kein Bild vorhanden.");
 }
 
 static void
@@ -6026,6 +6075,19 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     if(!is_get) { ps5tm_http_send_error(fd, 405, "method_not_allowed",
                                         "Nur GET erlaubt."); return; }
     handle_library_cover(fd, req);
+    return;
+  }
+
+  if(!strcmp(req->path, "/api/v1/emu")) {
+    if(is_get)  { handle_emu_get(fd, req); return; }
+    if(is_post) { handle_emu_post(fd, req); return; }
+    ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur GET und POST.");
+    return;
+  }
+
+  if(!strcmp(req->path, "/api/v1/emu/icon")) {
+    if(!is_get) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur GET erlaubt."); return; }
+    handle_emu_icon(fd, req);
     return;
   }
 

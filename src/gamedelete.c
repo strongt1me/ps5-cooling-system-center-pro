@@ -49,6 +49,7 @@
 #include "ps4m.h"
 #include "smpunreg.h"
 #include "ps5tm.h"
+#include "emustore.h"
 #include "titleid.h"
 #include "third_party/cJSON.h"
 
@@ -1276,6 +1277,11 @@ delete_thread(void *arg) {
   else if(!strcmp(kind, "kraken")) run_kraken(a);
   else if(!strcmp(kind, "ps4mount")) run_ps4mount(a);
   else run_backup(a);
+  /* the "Emulatoren" area kept the old version and its record of an emulator: gone with the game */
+  pthread_mutex_lock(&g_lock);
+  const int deleted = g_job.state == DL_DONE;
+  pthread_mutex_unlock(&g_lock);
+  if(deleted && !orig && strcmp(kind, "backup")) ps5tm_emustore_forget(a->id);
   ps5tm_powerguard_release();
   /* one line in the history (jobhist.c) */
   pthread_mutex_lock(&g_lock);

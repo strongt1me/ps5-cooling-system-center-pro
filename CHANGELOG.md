@@ -4,6 +4,15 @@
 
 ## Unveröffentlicht
 
+### Neu: Bereich „Emulatoren“ in Browser und Vollbild-App (09.12.2026, Wunsch des Users)
+
+- **Die Emulatoren aus dem Katalog des ProsperoStore** (Kategorie `emulators`) laden, starten, aktualisieren und löschen. Der Emulator kommt in den Ordner `homebrew` des gewählten Speicherorts (interne SSD, M.2, USB; mit eigenen Suchordnern von ShadowMountPlus in einen davon), **ShadowMountPlus legt die Kachel an**. Starten geht über die Kachel oder auf der Seite, löschen auf der Seite (Kachel und Ordner, mit Rückfrage; derselbe Weg wie das Löschen eines Spiels). Voraussetzung ist ShadowMountPlus.
+- **Katalog und Download** (`src/emucat.c`, `src/emuzip.c`, `src/emustore.c`, nach dem Vorbild des ProsperoStore in C neu geschrieben): Signaturprüfung mit zwei Ed25519-Schlüsseln (Monocypher), Rückschritt der Katalog-Nummer wird abgelehnt, jede Datei mit SHA-256 und Größe geprüft, Fortsetzen nach Abbruch, ZIP mit ZIP64 und Deflate im Strom (miniz `tinfl`), Pfadangriffe, Links und doppelte Namen abgelehnt, höchstens 64 MB Arbeitsspeicher.
+- **Aktualisieren** behält Dateien, die es nur im Ordner gibt; die alte Fassung liegt bis zum nächsten Update unter `PS5-Cooling-Center/emulators/.previous`.
+- **Auswerfen:** Läuft oder lädt ein Emulator, wird sein Laufwerk nicht ausgeworfen (bestehende Prüfungen, am Auswerfen-Code ist nichts geändert).
+- Neue Routen `GET/POST /api/v1/emu`, `GET /api/v1/emu/icon` (docs/API.md); Handbuch ×7, FAQ, Wörterbücher ×6; Verlaufsarten `emu_load`, `emu_delete`.
+- Tests: `test/emustore` (Katalog, Signatur), `test/emuzip` (Archive), Vollbild-Unit-Tests.
+
 ### Fremdbaustein: Dump Forge v0.6.3 (quer3q, 09.12.2026; Hinweis des Users, 09.12.2026)
 
 - **Eingebettet ist jetzt 0.6.3** statt 0.6.2 (Prüfsumme aus der `SHA256SUMS` der Veröffentlichung in `tools/fetch-dumpforge.sh`, Rahmen `third_party/dump_forge/ps5-dump-forge-0.6.3-ps5.elf.zst`, 8,4 MiB; die ELF der App wächst um rund 0,05 MiB). Die Selbstkopie des Programms ist mitgeändert, ihre Summe erneuert; `tools/patch_dumpforge.py` brauchte keine neue Regel (12 Wörterbücher und 13 Textstücke geändert, `--check` findet außer dem Zertifikat keine Stelle).

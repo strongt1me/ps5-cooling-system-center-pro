@@ -16,6 +16,7 @@
 #include "instlock.h"
 #include "ntfsvol.h"
 #include "ps4m.h"
+#include "emustore.h"
 #include "ps5tm.h"
 #include "selfupdate.h"
 #include "sha256.h"
@@ -301,6 +302,7 @@ stopper_thread(void *arg) {
       }
     }
     (void)ps5tm_pkgqueue_cancel();                   /* the package that runs and the queue behind it */
+    ps5tm_emustore_shutdown();                       /* a running download stops; its part stays for the next try */
     /* NTFS sticks once now, after every cancel went out: the end of the process may come before the waiting below is through
        (audit 23.11.2026) */
     ps5tm_ntfs_sync_idle();
@@ -473,6 +475,9 @@ main(int argc, char **argv) {
     ps5tm_saves_recover();
     ps5tm_saves_auto_init();             /* the automatic backup after a game: only one copy of the app watches */
   }
+
+  /* "Emulatoren": half unpacked folders go (only by the one copy of the app) */
+  if(lock != 0) ps5tm_emustore_init();
 
   ps5tm_api_tile_refresh();
   /* The log already says why when the regulating thread cannot be started

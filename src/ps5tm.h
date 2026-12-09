@@ -2018,6 +2018,7 @@ typedef enum {
   PS5TM_JOB_IMGJOB, PS5TM_JOB_DISC, PS5TM_JOB_USBEJECT, PS5TM_JOB_GAMECONVERT, PS5TM_JOB_GAMECOPY, PS5TM_JOB_ORIGAFTER, PS5TM_JOB_FILEREAD,
   PS5TM_JOB_DUMPLIB, PS5TM_JOB_DUPIMG,
   PS5TM_JOB_GAMEMOVE,
+  PS5TM_JOB_EMU,
   PS5TM_JOB_COUNT
 } ps5tm_job_t;
 #define PS5TM_JOBS_READERS 1     /* also count the jobs that only read a drive (the package search): for ejecting a drive */
@@ -2579,7 +2580,6 @@ ps5tm_tile_state_t ps5tm_tile_ensure(char *msg, size_t msg_len);
 /* sceAppInstUtilInitialize on a thread of its own, waited for at most 10 s (it can block for good while the installer service
    is not up): 0 or a Sony code, -0xDEAD when it timed out, -0xBADD when the firmware lacks the calls (tile.c). */
 int  ps5tm_appinst_init(void);
-
 /* Queued by a web request, performed by the background thread. */
 void ps5tm_tile_request_install(void);
 void ps5tm_tile_service(void);

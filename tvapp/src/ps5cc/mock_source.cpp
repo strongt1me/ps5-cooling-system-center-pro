@@ -317,6 +317,7 @@ class MockSource final : public Source
         fill_packages();
         fill_ps4mount();
         fill_kraken();
+        fill_emulators();
         fill_disc();
         fill_volumes();
         fill_phase4();
@@ -1702,6 +1703,56 @@ class MockSource final : public Source
         }
         if (!msg.empty())
             notice(Notice::Kind::success, "KrakenMount", msg);
+        changed();
+    }
+
+    // Emulatoren: what the page does with an answer from the console app, as far as the preview shows it
+    void emu_post(const std::string &json) override
+    {
+        EmuState &e = data_.emu;
+        const auto has = [&](const std::string &text) { return json.find(text) != std::string::npos; };
+        EmuApp *app = nullptr;
+        for (EmuApp &a : e.apps)
+            if (has("\"" + a.id + "\""))
+                app = &a;
+        std::string msg;
+        if (has("\"load\"") && app != nullptr)
+        {
+            app->state = "downloading";
+            app->progress = 0.05f;
+            app->drive = e.place;
+            msg = app->name + " wird geladen.";
+        }
+        else if (has("\"cancel\"") && app != nullptr)
+        {
+            app->state = "none";
+            app->progress = 0.0f;
+            app->drive.clear();
+            msg = "Das Laden ist abgebrochen.";
+        }
+        else if (has("\"start\"") && app != nullptr)
+        {
+            app->state = "running";
+            msg = app->name + " wird gestartet.";
+        }
+        else if (has("\"delete\"") && app != nullptr)
+        {
+            app->state = "deleting";
+            msg = app->name + " wird gelöscht.";
+        }
+        else if (has("\"place\""))
+        {
+            for (const EmuPlace &p : e.places)
+                if (has("\"" + p.name + "\""))
+                {
+                    e.place = p.name;
+                    e.free_bytes = p.free_bytes;
+                }
+        }
+        else if (has("\"refresh\""))
+            msg = "Der Katalog ist gelesen.";
+        if (!msg.empty())
+            notice(Notice::Kind::success, "Emulatoren", msg);
         changed();
     }
 
@@ -3689,6 +3740,81 @@ class MockSource final : public Source
         k.log = {"[10:12:01] scan: 3 games, 0 errors",
                  "[10:12:02] build PPSA07720: pkg 8.1 GB, extracting sce_sys ...",
                  "[10:12:08] PPSA01325 registered", "[10:12:09] ready"};
+    }
+
+    // Emulatoren: real entries of the catalog (names, makers, sizes as listed), their texts shortened and cleaned of foreign brands
+    void fill_emulators()
+    {
+        EmuState &e = data_.emu;
+        e.loaded = true;
+        e.catalog_date = "09.12.2026";
+        e.places = {{"Interne SSD", 312ull * 1000000000ull},
+                    {"USB 1", 118ull * 1000000000ull},
+                    {"M.2", 412ull * 1000000000ull}};
+        e.place = "Interne SSD";
+        e.free_bytes = e.places[0].free_bytes;
+        struct Seed
+        {
+            const char *id, *name, *author, *version, *installed, *sandbox, *state, *drive, *text;
+            std::uint64_t size;
+            float progress;
+        };
+        static const Seed kSeeds[] = {
+            {"PPSA99131", "PSP5", "tsuramatsu1", "v1.000.100", "v1.000.100", "leaves", "ready",
+             "Interne SSD", "Native PSP port for the ps5 based on PPSSPP.", 39569154ull, 0.0f},
+            {"PPSA99203", "PS5SX2", "Sword", "vk-285-355", "vk-285-340", "leaves", "update",
+             "USB 1",
+             "PCSX2 port for PS5 that runs PS2 games natively with a Vulkan renderer, up to 6x "
+             "resolution and settings from your phone. Bring your own BIOS and games.",
+             32199065ull, 0.0f},
+            {"PPSA92280", "Capy Mobile", "Khalifa Al-Khatri", "0.5.0", "0.5.0", "stays", "running",
+             "Interne SSD", "Java phone games (J2ME) on the PS5: a native homebrew emulator app.",
+             1040281ull, 0.0f},
+            {"PPSA99169", "RetroArch", "Mihawk", "4.7.0-beta-4", "", "leaves", "downloading",
+             "M.2",
+             "Native RetroArch port for PS5 with cores for NES, SNES, GBA, Genesis, arcade, PSP, "
+             "GameCube/Wii and PS2.",
+             1558895879ull, 0.42f},
+            {"PPSA99922", "Snes9x PS5", "MisterTemaki", "v2.12", "v2.12", "unclear", "pending",
+             "Interne SSD",
+             "Snes9x (SNES) as a native PS5 app.", 26644290ull, 0.0f},
+            {"PPSA68091", "Ruffle Flash", "AZiZ", "v1.3.0", "", "stays", "none", "",
+             "PS5 Port of Ruffle Flash Emulator.", 13652893ull, 0.0f},
+            {"PPSA99808", "PICO-8 for PS5", "RafaelNGP", "0.1.2", "", "leaves", "none", "",
+             "Unofficial loader that runs your own copy of the PICO-8 Linux build as a native PS5 "
+             "app.",
+             1558254ull, 0.0f},
+            {"PPSA98510", "SwanStationPS5", "AngelXex", "1.6.6", "", "leaves", "none", "",
+             "SwanStationPS5 is a PlayStation 1 emulator that runs all games using SwanStation "
+             "core.",
+             19486774ull, 0.0f},
+            {"PPSA99064", "Mupen64Plus PS5", "TheRealRetro", "0.7.5", "", "unclear", "none", "",
+             "N64 emulator (mupen64plus-core 2.6.0) as a native PS5 home-screen app: "
+             "dynarec, DualSense rumble, cover shelf, save states, auto-updates.",
+             22729542ull, 0.0f},
+            {"PPSA99186", "ForgeNX", "KernelForgeLabs", "v6.000.000", "", "leaves", "none", "",
+             "An independent emulator for PS5 based on ProsperoEden, featuring a redesigned "
+             "launcher, customizable themes, and game library navigation.",
+             35136245ull, 0.0f},
+        };
+        std::size_t seed = 40;
+        for (const Seed &s : kSeeds)
+        {
+            EmuApp a;
+            a.id = s.id;
+            a.name = s.name;
+            a.author = s.author;
+            a.version = s.version;
+            a.installed_version = s.installed;
+            a.sandbox = s.sandbox;
+            a.state = s.state;
+            a.drive = s.drive;
+            a.description = s.text;
+            a.size = s.size;
+            a.progress = s.progress;
+            e.apps.push_back(a);
+            covers().deliver(emu_key(a.id), invented_cover(seed++));
+        }
     }
 
     void fill_ps4mount()

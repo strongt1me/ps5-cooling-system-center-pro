@@ -2415,6 +2415,20 @@ button.apr-drive:disabled { cursor: default; }
 :root[data-theme="hell"] .hv-res.stop { color: #8e640b; }
 /* <<< Hell: Statusfarben */
 
+/* Emulatoren (09.12.2026): die Karten sind die des Payload-Stores; dazu das Symbol aus dem Katalog, die Sandbox-Marke und der Balken in der Karte */
+.em-lead { max-width: 760px; margin: 0; }
+.em-place { display: inline-flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 13px; }
+.em-place select { min-width: 220px; }
+.em-ico { position: relative; overflow: hidden; }
+.em-ico img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.em-sb { margin-left: 8px; padding: 1px 7px; border: 1px solid rgba(250,178,25,.55); border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+.em-bar { margin: 6px 0 2px; }
+.em-card.em-busy { border-color: rgba(59,130,246,.45); }
+/* the buttons under the text: beside it, two of them left the name no room (PS5SX2 with an update showed none) */
+.pl-card.em-card { flex-wrap: wrap; align-content: space-between; }
+.pl-card.em-card .pl-actions { width: 100%; max-width: none; justify-content: flex-start; padding-left: 58px; }
+.pl-card.em-card .pl-actions .pl-trash { margin-left: auto; }
+
 /* Payloads herunterladen (paystore.c, 19.10.2026) */
 .ps-tools { margin: 0 0 14px; }
 .ps-err { margin: 0 0 10px; }

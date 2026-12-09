@@ -461,6 +461,11 @@ void HttpSource::kraken_post(const std::string &json)
 {
     engine_post("kraken", json);
 }
+// Emulatoren: through the tool thread, a deletion counts the folder first, which can take a while.
+void HttpSource::emu_post(const std::string &json)
+{
+    engine_post("emu", json);
+}
 void HttpSource::dumpforge_fetch()
 {
     engine_post("dumpforge", "{\"action\":\"fetch\"}");
@@ -1166,6 +1171,12 @@ std::string HttpSource::game_name(const std::string &id)
         if (g.id == id)
             return g.name;
     }
+    // an emulator started from its page is not in the games list; its record id begins with the title ID
+    for (const EmuApp &a : data_.emu.apps)
+    {
+        if (a.id.compare(0, id.size(), id) == 0)
+            return a.name;
+    }
     return id;
 }
 
@@ -1333,6 +1344,8 @@ void HttpSource::run()
     std::int64_t last_ps4mount = 0;
     std::int64_t last_kraken = 0;
     bool kraken_open = false;
+    std::int64_t last_emu = 0;
+    bool emu_open = false, emu_busy = false;
     bool ps4_open = false;
     std::int64_t last_storage = 0;
     bool storage_open = false;
@@ -1922,6 +1935,20 @@ void HttpSource::run()
         else
         {
             kraken_open = false;
+        }
+        // Emulatoren: at once when it opens (an old catalog is read again then), every 2 s while something loads or runs, else every 10 s.
+        if (page == Watch::emulators)
+        {
+            if (!emu_open || now - last_emu >= (emu_busy ? 2000000 : 10000000))
+            {
+                last_emu = now;
+                emu_busy = poll_emu(emu_open ? 0 : 1);
+            }
+            emu_open = true;
+        }
+        else
+        {
+            emu_open = false;
         }
         // PS4 PKG von USB: every 5 s while it is open, as the web page; at once when it opens.
         if (page == Watch::ps4mount)
@@ -3926,6 +3953,17 @@ void HttpSource::fetch_cover()
                 games.push_back(std::move(g));
             }
         }
+        // The emulators' pictures from the catalog, only while that page is open.
+        if (watching_.load() == Watch::emulators)
+        {
+            for (const EmuApp &a : data_.emu.apps)
+            {
+                Game g;
+                g.id = emu_key(a.id);
+                g.cover = "/api/v1/emu/icon?id=" + url_encoded(a.id);
+                games.push_back(std::move(g));
+            }
+        }
         // The PS4Mount games' pictures, only while that page is open.
         if (watching_.load() == Watch::ps4mount)
         {
@@ -5327,6 +5365,31 @@ void HttpSource::handle_engine_now(const ToolRequest &request)
 {
     int status = 0;
     std::string body;
+    if (request.id == "emu")
+    {
+        const bool erase = request.body.find("\"action\":\"delete\"") != std::string::npos;
+        const Net net = exchange("POST", "/api/v1/emu", request.body, &status, &body, erase ? 120 : 40);
+        if (net != Net::ok || status >= 300)
+        {
+            notice(Notice::Kind::error, "Emulatoren", message_of(body, "Die App hat nicht geantwortet."));
+        }
+        else
+        {
+            cJSON *reply = cJSON_Parse(body.c_str());
+            const std::string title = reply != nullptr ? str(reply, "launch") : "";
+            cJSON_Delete(reply);
+            // "start": the title ID of the installed emulator; it is started like any game
+            if (!title.empty())
+                launch(title);
+            else if (!message_of(body, "").empty())
+                notice(Notice::Kind::success, "Emulatoren", message_of(body, ""));
+            // a deletion runs as a job: watched, so the app can close itself when ShadowMountPlus waits for that
+            if (erase)
+                jobs_wanted_ = true;
+        }
+        poll_emu(0);
+        return;
+    }
     if (request.id == "kraken")
     {
         // A download of a newer release can take minutes (up to three files of three minutes each
@@ -5427,6 +5490,59 @@ void HttpSource::poll_dumpforge()
     d.epoch = data_.dumpforge.epoch + 1;
     data_.dumpforge = std::move(d);
     ++data_.serial;
+}
+
+bool HttpSource::poll_emu(int refresh)
+{
+    std::lock_guard<std::mutex> poll_lock(emu_poll_mutex_);
+    int status = 0;
+    std::string body;
+    // refresh 1 may read the catalog (over the internet) before it answers
+    const std::string route = "/api/v1/emu?refresh=" + std::to_string(refresh);
+    if (exchange("GET", route.c_str(), {}, &status, &body, refresh != 0 ? 60 : 12) != Net::ok || status != 200)
+        return false;
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (root == nullptr)
+        return false;
+    EmuState e;
+    e.loaded = flag(root, "loaded");
+    e.offline = flag(root, "offline");
+    e.catalog_date = str(root, "catalog_date");
+    e.place = str(root, "place_name");
+    e.free_bytes = static_cast<std::uint64_t>(num(root, "free_bytes"));
+    bool busy = flag(root, "fetching");
+    const cJSON *item = nullptr;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "places"))
+    {
+        EmuPlace p;
+        p.name = str(item, "name");
+        p.free_bytes = static_cast<std::uint64_t>(num(item, "free_bytes"));
+        e.places.push_back(std::move(p));
+    }
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "apps"))
+    {
+        EmuApp a;
+        a.id = str(item, "id");
+        a.name = str(item, "name");
+        a.author = str(item, "author");
+        a.version = str(item, "version");
+        a.installed_version = str(item, "installed_version");
+        a.description = str(item, "description");
+        a.sandbox = str(item, "sandbox");
+        a.state = str(item, "state");
+        a.drive = str(item, "drive");
+        a.error = str(item, "error");
+        a.size = static_cast<std::uint64_t>(num(item, "size"));
+        a.progress = static_cast<float>(num(item, "progress"));
+        busy = busy || a.state == "downloading" || a.state == "unpacking" || a.state == "queued" || a.state == "running" ||
+               a.state == "pending" || a.state == "deleting";
+        e.apps.push_back(std::move(a));
+    }
+    cJSON_Delete(root);
+    std::lock_guard<std::mutex> lock(mutex_);
+    data_.emu = std::move(e);
+    ++data_.serial;
+    return busy;
 }
 
 void HttpSource::poll_kraken()

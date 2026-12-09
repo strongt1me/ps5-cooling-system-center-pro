@@ -17,6 +17,7 @@ Nach dem Start: Browser auf **`http://<PS5-IP>:8086`**. Der Port ist fest, weil 
   Spiel. Die Expertenansicht ergänzt Regelzustand, Lüfterdiagnose, Verläufe und erweiterte Parameter.
 - **Spiele** — die Spiele des Startbildschirms (starten, kopieren, konvertieren, packen, löschen) und die Reiter
   **Spielzeit**, **Spielstände**, **Pakete**, **PS4 PKG von USB**, **KrakenMount**, **Disc**, **Sicherungen** und **Verlauf**.
+- **Emulatoren** — die Emulatoren aus dem Katalog des ProsperoStore laden, starten und löschen (siehe [Emulatoren](#emulatoren)).
 - **Dateimanager** — die Ordner der Konsole, der Laufwerke und NTFS-Laufwerke.
 - **Payloads** — laufende, gespeicherte und auf USB liegende Payloads, Profile (Abläufe) und „Payloads herunterladen“.
 - **System** — ShadowMountPlus, Konsole, Firmware, Netzwerk, Bildschirm, QR-Code „Am Handy öffnen“, Speicherplatz (mit
@@ -1238,6 +1239,34 @@ Tabelle, MBR samt logischen, GPT) wird ein Ort `ntfs0` … `ntfs7` mit Pfaden `/
 - **Auswerfen** (`POST /api/v1/files/eject`, ohne ShadowMountPlus): schreibt Offenes aus, schließt das Gerät und meldet
   „ntfs0 kann jetzt abgezogen werden.“; abgelehnt, solange die App das Laufwerk benutzt.
 
+## Emulatoren
+
+Die Seite **Emulatoren** (Browser und Vollbild-App) zeigt die Spiele-Emulatoren und Spielemaschinen aus dem Katalog des
+ProsperoStore (`prosperostore.net`, Kategorie „emulators“). Du lädst einen Emulator hier herunter, **ShadowMountPlus** legt
+dafür eine Kachel auf dem Startbildschirm an. Starten kannst du ihn über die Kachel oder auf dieser Seite; löschen auf dieser
+Seite.
+
+- **Voraussetzung:** ShadowMountPlus läuft. Ohne es entsteht keine Kachel, und der Emulator lässt sich nicht starten.
+- **Speicherort:** interne SSD, M.2 oder USB. Der Emulator liegt im Ordner `homebrew` des Laufwerks (intern
+  `/data/homebrew/<Titel-ID>`). Hast du ShadowMountPlus eigene Suchordner gegeben, nimmt die App einen davon auf dem gewählten
+  Laufwerk; durchsucht es dort keinen, sagt die App das und lädt nicht.
+  Auf einem langsamen USB-Stick kann das Entpacken großer Emulatoren (oft Tausende kleiner Dateien) sehr lange dauern;
+  interne SSD und M.2 sind deutlich schneller.
+- **Katalog:** Er ist signiert (Ed25519, zwei Schlüssel); jede Datei wird vor dem Entpacken mit ihrer SHA-256-Prüfsumme
+  geprüft. Ein älterer Katalog als der zuletzt gesehene wird abgelehnt. Ist er nicht erreichbar, zeigt die Seite den letzten.
+- **Herunterladen:** Bricht der Download ab, macht der nächste Versuch weiter; „Abbrechen“ verwirft ihn. Während eines
+  Downloads läuft kein zweiter. Die Kachel erscheint danach innerhalb von etwa einer halben Minute; bis dahin steht
+  „Kachel wird angelegt“ an der Karte.
+- **Starten:** wie ein Spiel aus der Liste (ein laufendes Spiel wird beendet), über die Kachel oder „Starten“ auf der Seite.
+- **Auswerfen:** Läuft ein Emulator oder wird er geladen, lässt sich sein Laufwerk nicht auswerfen.
+- **Aktualisieren:** Dateien, die es nur in deinem Ordner gibt, wandern in die neue Fassung; der Rest der alten liegt bis zum
+  nächsten Update unter `PS5-Cooling-Center/emulators/.previous` desselben Laufwerks.
+- **Löschen:** fragt zuerst und entfernt Kachel und Ordner des Emulators samt allem darin, wie das Löschen eines Spiels;
+  Spielstände und Dateien in anderen Ordnern bleiben. Ist die Vollbild-App offen, schließt sie sich dafür.
+
+Die Emulatoren stammen von ihren jeweiligen Entwicklern, die Beschreibungen vom Katalog; Spiele und BIOS-Dateien liefert die App
+nicht. Ein Emulator mit der Marke „Sandbox“ verlässt laut Katalog die Sandbox der Konsole.
+
 ## Payloads
 
 Die Seite **Payloads** zeigt, was gerade läuft (mit „Beenden“), was in `/data/PS5-Cooling-Center/payloads` liegt, und die
@@ -1491,7 +1520,7 @@ die Weboberfläche kann; beide sprechen mit derselben laufenden App über `127.0
   Übertemperaturschutz, Experte, Selbsttest, Hintergrund-Pause; Reiter Lüfterkurve mit Regelaufzeichnung; Reiter Verlauf mit
   den letzten 24 Stunden), Spiele (Bibliothek mit Aktionen – Kopieren, Konvertieren,
   Verschieben, Entpacken, Abbild prüfen, Löschen, Extras, Aus-/Einhängen, Spiel beenden –, Spielzeit, Spielstände, Pakete,
-  PS4 PKG von USB, KrakenMount, Disc, Sicherungen, Aufträge), Dateimanager, Payloads (eigene, geladene, Store, Profile mit
+  PS4 PKG von USB, KrakenMount, Disc, Sicherungen, Aufträge), Emulatoren, Dateimanager, Payloads (eigene, geladene, Store, Profile mit
   Editor), System (Konsole, ShadowMountPlus, Speicher, Kühlleistung, Zusatzabfragen, Experte), Profil (Profil, Konto,
   Danke) und Protokoll (App-Protokoll, Kernel-Log live, Gespeicherte).
 - **Sprache:** wie die Systemsprache der Konsole (sonst Englisch); Options → „Sprache / Language“ wählt eine der sieben

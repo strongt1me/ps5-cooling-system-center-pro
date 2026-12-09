@@ -59,6 +59,7 @@ class HttpSource final : public Source
     void ps4mount_post(const std::string &route, const std::string &json) override;
     void ps4mount_fetch(const std::string &what, const std::string &id) override;
     void kraken_post(const std::string &json) override;
+    void emu_post(const std::string &json) override;
     void dumpforge_fetch() override;
     void disc_post(const std::string &route, const std::string &json) override;
     void usb_eject(const std::string &mount) override;
@@ -218,6 +219,9 @@ class HttpSource final : public Source
     void poll_package_queue();
     void poll_ps4mount();
     void poll_kraken();
+    // Emulatoren: GET /api/v1/emu into data_.emu (refresh 1 at the page's opening reads an old catalog again); true while something loads
+    // or runs there.
+    bool poll_emu(int refresh);
     void poll_dumpforge();
     void poll_storage();
     bool read_usb_eject(UsbEject &out); // GET /api/v1/storage/eject; false when it did not answer
@@ -257,6 +261,7 @@ class HttpSource final : public Source
     std::deque<Notice> notices_;
     std::deque<Request> requests_;
     std::string extras_id_; // the game whose extras window is open (under mutex_)
+    std::mutex emu_poll_mutex_; // the data thread and the tool thread both ask
     std::deque<ToolRequest> tool_requests_;
     std::uint64_t next_ticket_ = 0;
     // ShadowMountPlus keeps reporting its last job for ever: one that ended is shown only when it

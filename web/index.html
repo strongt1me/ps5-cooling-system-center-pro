@@ -34,6 +34,10 @@
           <button class="tab" data-page="games" role="tab">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7.5 10.5v3M6 12h3"/><path d="M15.5 11h.01M17.5 13h.01"/></svg>Spiele
           </button>
+          <!-- Seit 09.12.2026: Emulatoren aus dem Katalog des ProsperoStore: laden, starten, löschen (emustore.c). -->
+          <button class="tab" data-page="emulators" role="tab">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><rect x="9" y="5" width="6" height="5" rx=".8"/><path d="M8.8 15.5h3M10.3 14v3"/><path d="M14.5 14.6h.01M16 16.6h.01"/></svg>Emulatoren
+          </button>
           <!-- Seit 06.10.2026: der Dateimanager (filemgr.c). -->
           <button class="tab" data-page="files" role="tab">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>Dateimanager
@@ -828,6 +832,50 @@
              Seit 1.46.0 an der Stelle der früheren „Übersicht“ (deren Inhalt steht
              jetzt auf der Kühlungsseite). Laufende, gespeicherte und auf USB liegende
              Payloads; app.js (loadPayloadsPage) füllt die Listen. -->
+        <!-- ══════════════════════ EMULATOREN (09.12.2026) ══════════════════════
+             Der Katalog des ProsperoStore (Kategorie „emulators“); ein Emulator kommt in den Ordner homebrew, ShadowMountPlus legt die Kachel
+             an. Starten und Löschen gehen von hier. -->
+        <section class="page" id="page-emulators">
+          <div class="card pl-top pl-hero">
+            <h2 class="pl-title">Emulatoren <span>laden, starten, löschen</span></h2>
+            <p class="pl-where em-lead">Ein Emulator kommt in den Ordner <code>homebrew</code> des gewählten Speicherorts. ShadowMountPlus legt dafür eine Kachel auf dem
+              Startbildschirm an; starten kannst du ihn über die Kachel oder hier.</p>
+            <div class="pl-hero-btns">
+              <label class="em-place" for="em-place">Neue Emulatoren laden nach
+                <select id="em-place" aria-label="Speicherort für neue Emulatoren"></select>
+              </label>
+              <button class="btn" id="em-refresh" type="button">Katalog lesen</button>
+            </div>
+          </div>
+
+          <section class="pl-sec" aria-labelledby="em-h-mine">
+            <header class="pl-sec-head">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><rect x="9" y="5" width="6" height="5" rx=".8"/><path d="M8.8 15.5h3M10.3 14v3"/><path d="M14.5 14.6h.01M16 16.6h.01"/></svg>
+              <h3 id="em-h-mine">Auf der Konsole</h3>
+              <span class="pl-count" id="em-count-mine">–</span>
+            </header>
+            <div class="pl-grid" id="em-mine"><p class="muted">wird gelesen …</p></div>
+          </section>
+
+          <section class="pl-sec" aria-labelledby="em-h-store">
+            <header class="pl-sec-head">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 17.5v2h15v-2"/></svg>
+              <h3 id="em-h-store">Emulatoren herunterladen</h3>
+              <span class="pl-count" id="em-count-store">–</span>
+            </header>
+            <p class="pl-where">Der Katalog stammt vom ProsperoStore (<code>prosperostore.net</code>), Kategorie „Emulatoren“. Er wird mit einer Signatur geprüft, und jede
+              Datei vor dem Entpacken mit ihrer SHA-256-Prüfsumme. Die Emulatoren stammen von ihren jeweiligen Entwicklern; die Beschreibungen sind die des Katalogs.</p>
+            <p class="pl-badtxt ps-err" id="em-err" hidden></p>
+            <div class="gm-tools ps-tools" id="em-tools" hidden>
+              <input type="search" id="em-q" placeholder="Name oder Beschreibung" autocomplete="off" spellcheck="false" aria-label="Emulatoren durchsuchen">
+            </div>
+            <div class="pl-grid" id="em-list"><p class="muted">wird gelesen …</p></div>
+          </section>
+
+          <p class="note pl-help">Ein Emulator mit der Marke „Sandbox“ verlässt laut Katalog die Sandbox der Konsole. Läuft ein Emulator oder wird er geladen, lässt sich das
+            Laufwerk, auf dem er liegt, nicht auswerfen. „Löschen“ entfernt die Kachel und den Ordner; Spielstände bleiben erhalten.</p>
+        </section>
+
         <section class="page" id="page-payloads">
           <div class="card pl-top pl-hero">
             <h2 class="pl-title">Payload <span>Verwaltung</span></h2>
@@ -2680,6 +2728,7 @@
             slopmaster33 (GPL-3.0) und die Bauweise der Starter-Kachel nach ps5-native-app-boilerplate von BlackBearReloaded
             (GPL-3.0). Vorbilder waren außerdem PS4FFPFSC (was ein PS4-Spielordner für ein Abbild braucht) und Transmission
             für die PS5 (zwei Sicherungen beim Auswerfen). Danke!</p>
+          <p class="muted cr-outro">Der Bereich „Emulatoren“ folgt dem ProsperoStore von BlackBearReloaded (GPL-3.0-or-later) und nutzt dessen Katalog; die Signatur prüft Monocypher, entpackt wird mit miniz.</p>
           <div class="cr-links cr-outro-links">
             <a href="https://github.com/lz4/lz4" target="_blank" rel="noopener noreferrer">LZ4</a>
           </div>

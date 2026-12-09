@@ -79,13 +79,23 @@ enum Area
 {
     kAreaCooling = 0,
     kAreaGames = 1,
-    kAreaFiles = 2,
-    kAreaPayloads = 3,
-    kAreaSystem = 4,
-    kAreaProfile = 5,
-    kAreaLogs = 6,
-    kAreas = 7,
+    kAreaEmulators = 2, // Emulatoren (09.12.2026), directly under Spiele
+    kAreaFiles = 3,
+    kAreaPayloads = 4,
+    kAreaSystem = 5,
+    kAreaProfile = 6,
+    kAreaLogs = 7,
+    kAreas = 8,
 };
+
+// The picture behind an area is stored per slot of the browser app's seven areas (backdrops.hpp); Emulatoren has none of its own yet and shows
+// the one of Spiele.
+constexpr int backdrop_slot(int area)
+{
+    return area == kAreaEmulators ? static_cast<int>(kAreaGames)
+           : area > kAreaEmulators ? area - 1
+                                   : area;
+}
 
 // What the content area shows: an area and, where it has sub-tabs, which one.
 enum View
@@ -98,6 +108,7 @@ enum View
     kPackages,
     kPs4,
     kKraken,
+    kEmulators, // Emulatoren (09.12.2026)
     kDisc,
     kJobs,
     kPayloads,
@@ -129,7 +140,8 @@ enum PageIndex
     kPageKraken = 12,
     kPageCurve = 13,
     kPageHistory = 14,
-    kPageCount = 15,
+    kPageEmulators = 15,
+    kPageCount = 16,
 };
 
 // The sidebar's icons, drawn with the kit's shapes (no artwork files): one per area.
@@ -165,6 +177,16 @@ void draw_area_icon(gfx::DrawList &list, int area, const Rect &box, Color ink)
         list.line(x + s * 0.3f, cy - s * 0.09f, x + s * 0.3f, cy + s * 0.11f, t, ink);
         list.circle(x + s * 0.68f, cy - s * 0.05f, s * 0.06f, ink);
         list.circle(x + s * 0.8f, cy + s * 0.07f, s * 0.06f, ink);
+        break;
+    case kAreaEmulators: // a handheld: the body, its screen, a d-pad and two buttons below
+        list.bordered_rect({x + s * 0.2f, y + s * 0.02f, s * 0.6f, s * 0.96f}, s * 0.12f, clear, t,
+                           ink);
+        list.bordered_rect({x + s * 0.3f, y + s * 0.12f, s * 0.4f, s * 0.34f}, s * 0.04f, clear,
+                           t * 0.8f, ink);
+        list.line(x + s * 0.3f, y + s * 0.68f, x + s * 0.46f, y + s * 0.68f, t * 0.9f, ink);
+        list.line(x + s * 0.38f, y + s * 0.6f, x + s * 0.38f, y + s * 0.76f, t * 0.9f, ink);
+        list.circle(x + s * 0.6f, y + s * 0.62f, s * 0.045f, ink);
+        list.circle(x + s * 0.69f, y + s * 0.72f, s * 0.045f, ink);
         break;
     case kAreaFiles: // two folders: one outlined behind, one in front
         list.bordered_rect({x + s * 0.24f, y + s * 0.1f, s * 0.72f, s * 0.54f}, s * 0.09f, clear,
@@ -424,8 +446,8 @@ class Ps5cc final : public app::Concept
         nav_.icon = [](ui::Canvas &canvas, const Rect &box, const ui::NavEntry &entry, int, float,
                        Color ink) { draw_area_icon(canvas.list, entry.tag, box, ink); };
         {
-            const char *const labels[kAreas] = {"Kühlung", "Spiele", "Dateimanager", "Payloads",
-                                                "System",  "Profil", "Protokoll"};
+            const char *const labels[kAreas] = {"Kühlung", "Spiele",  "Emulatoren", "Dateimanager",
+                                                "Payloads", "System", "Profil",     "Protokoll"};
             std::vector<ui::NavEntry> entries;
             for (int i = 0; i < kAreas; ++i)
             {
@@ -452,7 +474,8 @@ class Ps5cc final : public app::Concept
             ps5cc::make_packages_page(), ps5cc::make_ps4mount_page(), ps5cc::make_disc_page(),
             ps5cc::make_system_page(),   ps5cc::make_playtime_page(), ps5cc::make_saves_page(),
             ps5cc::make_backups_page(),  ps5cc::make_files_page(),    ps5cc::make_profile_page(),
-            ps5cc::make_kraken_page(),   ps5cc::make_fancurve_page(), ps5cc::make_history_page()};
+            ps5cc::make_kraken_page(),   ps5cc::make_fancurve_page(), ps5cc::make_history_page(),
+            ps5cc::make_emulators_page()};
         for (const std::unique_ptr<ps5cc::Page> &page : pages_)
             page->init(theme_);
 
@@ -1627,6 +1650,39 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
             {0.8f, 0, Direction::none, "ausschalten"},
+            // Emulatoren (09.12.2026), directly under Spiele: the catalog's list in two sections, one that needs an update, one that loads (the
+            // bar), one whose tile is still being made, one to load, △ with the places, and the question before a delete.
+            {0.5f, action_bit(Action::page_next)},
+            {5.0f}, // the notices of the step before fade out
+            {1.0f, 0, Direction::none, "emulatoren"},
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "emulatoren-update"},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "emulatoren-laedt"},
+            {0.3f, action_bit(Action::west)},
+            {0.7f, 0, Direction::none, "emulatoren-aktionen"},
+            {0.3f, action_bit(Action::back)},
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "emulatoren-wartet"},
+            {0.3f, action_bit(Action::west)},
+            {0.7f, 0, Direction::none, "emulatoren-wartet-aktionen"},
+            {0.3f, action_bit(Action::back)},
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "emulatoren-katalog"},
+            {0.4f, action_bit(Action::north)},
+            {0.7f, 0, Direction::none, "emulatoren-mehr"},
+            {0.3f, action_bit(Action::back)},
+            {0.2f, 0, Direction::up},
+            {0.2f, 0, Direction::up},
+            {0.2f, 0, Direction::up},
+            {0.2f, 0, Direction::up},
+            {0.2f, 0, Direction::up},
+            {0.3f, action_bit(Action::west)},
+            {0.2f, 0, Direction::down},
+            {0.3f, action_bit(Action::confirm)},
+            {0.8f, 0, Direction::none, "emulatoren-loeschen"},
+            {0.3f, action_bit(Action::back)},
             {0.5f, action_bit(Action::page_next)},
             {0.9f, 0, Direction::none, "dateien"},
             // the games of folders named after a title ID (25.11.2026): usb0, then homebrew, the
@@ -2137,6 +2193,8 @@ class Ps5cc final : public app::Concept
         case kAreaGames:
             return game_views_[static_cast<std::size_t>(
                 std::clamp(games_tabs_.active(), 0, static_cast<int>(game_views_.size()) - 1))];
+        case kAreaEmulators:
+            return kEmulators;
         case kAreaPayloads:
             return kPayloads;
         case kAreaLogs:
@@ -2182,6 +2240,8 @@ class Ps5cc final : public app::Concept
             return pages_[kPagePs4].get();
         case kKraken:
             return pages_[kPageKraken].get();
+        case kEmulators:
+            return pages_[kPageEmulators].get();
         case kDisc:
             return pages_[kPageDisc].get();
         case kStorage:
@@ -2921,6 +2981,7 @@ class Ps5cc final : public app::Concept
                               : v == kPackages ? ps5cc::Watch::packages
                               : v == kPs4      ? ps5cc::Watch::ps4mount
                               : v == kKraken   ? ps5cc::Watch::kraken
+                              : v == kEmulators ? ps5cc::Watch::emulators
                               : v == kDisc     ? ps5cc::Watch::disc
                               : v == kStorage  ? ps5cc::Watch::storage
                               : v == kPlaytime ? ps5cc::Watch::playtime
@@ -3209,7 +3270,7 @@ class Ps5cc final : public app::Concept
     // picture showing most on the right.
     void draw_area_picture(ui::Canvas &canvas) const
     {
-        const std::uint32_t tex = ps5cc::backdrops().texture(nav_.current());
+        const std::uint32_t tex = ps5cc::backdrops().texture(backdrop_slot(nav_.current()));
         if (tex == 0)
             return;
         gfx::DrawList &list = canvas.list;

@@ -7,6 +7,7 @@
 
 #include <stdio.h>
 
+#include "emustore.h"
 #include "ps5tm.h"
 
 typedef struct {
@@ -36,6 +37,7 @@ static const job_t k_jobs[PS5TM_JOB_COUNT] = {
   [PS5TM_JOB_DUMPLIB]     = { ps5tm_dumplib_busy,     "Die Dumps werden gerade gesucht", 1 },
   [PS5TM_JOB_DUPIMG]      = { ps5tm_dupimg_busy,      "Es wird nach doppelten Abbildern gesucht", 1 },
   [PS5TM_JOB_GAMEMOVE]    = { ps5tm_gamemove_busy,    "ShadowMountPlus verschiebt oder entpackt gerade ein Spiel für die App", 0 },
+  [PS5TM_JOB_EMU]         = { ps5tm_emustore_busy,    "Es wird ein Emulator geladen", 0 },
 };
 
 int

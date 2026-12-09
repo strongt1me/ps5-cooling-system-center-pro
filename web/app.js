@@ -2454,7 +2454,7 @@
           <small>Vorschlag: ${esc(profileLabel[s.profile] || s.profile)} bei ${esc(s.target_c)} °C</small>
           ${why.map((t) => `<p class="sg-why">${esc(t)}</p>`).join("")}</div>
         <div class="sg-act">
-          <button class="btn primary" data-sg-take="${esc(g.id)}">Übernehmen</button>
+          <button class="btn primary" data-sg-take="${esc(g.id)}">Kachel übernehmen</button>
           <button class="btn ghost" data-sg-hide="${esc(g.id)}">Ausblenden</button></div>
       </div>`;
     }).join("");
@@ -2933,6 +2933,157 @@
   });
 
   const loadPayloadsPage = () => { loadPayloads(); loadPayloadFiles(); loadProfiles(); psLoad(1); };
+
+  /* ── Emulatoren (09.12.2026) ─────────────────────────────────────────
+     Der Katalog des ProsperoStore (emustore.c), Kategorie „emulators“. Ein Emulator kommt in den Ordner homebrew des gewählten Speicherorts,
+     ShadowMountPlus legt dafür die Kachel auf dem Startbildschirm an. Starten geht von hier oder über die Kachel, Löschen von hier (die Kachel
+     und der Ordner gehen weg). Die Seite fragt, solange sie offen ist und sich etwas ändern kann, alle zwei Sekunden. */
+  const em = { data: null, q: "", timer: 0 };
+  const EM_STATE = { downloading: "wird geladen …", unpacking: "wird entpackt …", queued: "wartet …", running: "läuft", error: "fehlgeschlagen",
+                     pending: "Kachel wird angelegt …", deleting: "wird gelöscht …" };
+  /* Größen bis in die GB: Emulatoren sind bis 1,5 GB groß, der freie Platz geht in die Hunderte */
+  const emSize = (b) => (b >= 1073741824 ? `${num(b / 1073741824, 1)} GB` : plSize(b));
+  const emBusy = (a) => a.state === "downloading" || a.state === "unpacking" || a.state === "queued";
+  const emOnDrive = (a) => a.state === "ready" || a.state === "update" || a.state === "running" || a.state === "pending" || a.state === "deleting";
+  const emLoad = async (mode) => {
+    try { em.data = await api(`/api/v1/emu?refresh=${mode || 0}`, { timeoutMs: 60000 }); }
+    catch (e) { em.data = em.data || null; txt("#em-count-store", "nicht verfügbar"); setHtml($("#em-list"), `<p class="muted">${esc(e.message)}</p>`); $("#em-refresh").disabled = false; return; }
+    emRender();
+    emSync();
+  };
+  const emSync = () => {
+    clearTimeout(em.timer);
+    em.timer = 0;
+    const apps = em.data && Array.isArray(em.data.apps) ? em.data.apps : [];
+    const moving = (a) => emBusy(a) || a.state === "running" || a.state === "pending" || a.state === "deleting";
+    if (state.page === "emulators" && !document.hidden && ((em.data && em.data.fetching) || apps.some(moving)))
+      em.timer = setTimeout(() => emLoad(0), 2000);
+    /* a deletion that was under way and is not any more: did it work? */
+    const del = apps.find((a) => a.state === "deleting");
+    if (del) em.deleting = del.name;
+    else if (em.deleting) { const name = em.deleting; em.deleting = ""; emDeleted(name); }
+  };
+  const emDeleted = async (name) => {
+    let j = null;
+    try { j = await api("/api/v1/library/delete"); } catch { return; }
+    if (j.state === "failed") toast(j.error || "Das Löschen ist gescheitert.", "error");
+    else if (j.state === "done") toast(`„${name}“ ist gelöscht.`);
+    loadGames();
+  };
+  const emPost = async (body) => {
+    try {
+      /* a deletion counts the folder first: like the game list's plan, two minutes at most */
+      const r = await api("/api/v1/emu", { method: "POST", body: JSON.stringify(body), timeoutMs: body.action === "delete" ? 120000 : 60000 });
+      if (r.message) toast(r.message);
+      return true;
+    } catch (e) {
+      toast(e.message, "error");
+      return false;
+    } finally {
+      await emLoad(0);
+    }
+  };
+  /* „Starten“: die App sagt die Titel-ID, dann startet derselbe Weg wie bei jedem Spiel (library/launch): ein laufendes Spiel wird dabei beendet. */
+  const emStart = async (id, btn) => {
+    btn.disabled = true;
+    try {
+      const r = await api("/api/v1/emu", { method: "POST", body: JSON.stringify({ action: "start", id }) });
+      if (r.launch) await gmLaunch(r.launch, btn, null, r.name);
+      else if (r.message) toast(r.message);
+    } catch (e) {
+      toast(e.message, "error");
+      btn.disabled = false;
+    }
+    await emLoad(0);
+  };
+  const emCard = (a, anyBusy) => {
+    const busy = emBusy(a);
+    const mine = emOnDrive(a);
+    const startable = a.state === "ready" || a.state === "update" || a.state === "running";
+    const sb = a.sandbox === "leaves" ? `<span class="pl-badtxt em-sb" title="Laut Katalog verlässt dieser Emulator die Sandbox der Konsole">Sandbox</span>` : "";
+    /* ein Ordner, den die App nicht selbst geladen hat, nennt nur seine contentVersion (00.007.001): neben der Katalogfassung sagte der Pfeil nichts */
+    const had = /^\d\d\.\d{3}\.\d{3}$/.test(a.installed_version || "") ? "" : a.installed_version;
+    const state = a.state === "update" ? `<span class="pl-badtxt">${had ? `Update: ${esc(had)} → ${esc(a.version)}` : `Update auf ${esc(a.version)}`}</span>`
+      : a.state === "running" ? `<span class="pl-live">läuft</span>`
+      : a.state === "ready" ? `<span class="pl-live">${a.installed_version ? `bereit · ${esc(a.installed_version)}` : "bereit"}</span>`
+      : a.state === "pending" ? `<span class="pl-badtxt">${esc(EM_STATE.pending)}</span>`
+      : a.state === "deleting" ? `<span class="pl-badtxt">${esc(a.error || EM_STATE.deleting)}</span>`
+      : a.state === "error" ? `<span class="pl-badtxt">${esc(a.error || EM_STATE.error)}</span>`
+      : busy ? `<span class="pl-badtxt">${esc(EM_STATE[a.state])}</span>` : "";
+    const meta = [a.author, `Version ${a.version}`, emSize(a.size), a.drive].filter(Boolean).join(" · ");
+    const acts = (startable ? `<button class="btn primary pl-act" data-em-start="${esc(a.id)}"${a.state === "running" ? " disabled" : ""}>${PL_SVG.play}Starten</button>` : "")
+      + (a.state === "update" ? `<button class="btn pl-act" data-em-load="${esc(a.id)}"${anyBusy ? " disabled" : ""}>Aktualisieren</button>` : "")
+      + (!mine && !busy ? `<button class="btn pl-act" data-em-load="${esc(a.id)}"${anyBusy ? " disabled" : ""}>Herunterladen</button>` : "")
+      + (busy ? `<button class="btn pl-act" data-em-cancel="${esc(a.id)}">Abbrechen</button>` : "")
+      + (mine && a.state !== "deleting" ? `<button class="pl-trash" data-em-del="${esc(a.id)}" data-name="${esc(a.name)}" data-size="${a.size}" data-path="${esc(a.path || "")}" title="Löschen" aria-label="${esc(a.name)} löschen"${a.state === "running" ? " disabled" : ""}>${PL_SVG.trash}</button>` : "");
+    const bar = busy ? `<div class="cp-bar em-bar" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(a.progress * 100)}"><div style="width:${Math.round(a.progress * 100)}%"></div></div>` : "";
+    return `<div class="pl-card ps-card em-card${a.state === "update" ? " ps-upd" : ""}${mine ? " ps-mine" : ""}${busy ? " em-busy" : ""}">
+      <div class="pl-ico ps-ico em-ico"><img src="/api/v1/emu/icon?id=${esc(a.id)}" alt="" width="44" height="44" loading="lazy">${esc((a.name.match(/[A-Za-z0-9]/g) || ["?"]).slice(0, 2).join("").toUpperCase())}</div>
+      <div class="pl-info">
+        <b class="pl-name pl-name-row" title="${esc(a.name)} ${esc(a.version)}"><span class="pl-nm" data-no-i18n>${esc(a.name)}</span><span class="pl-ver">${esc(a.version)}</span>${sb}</b>
+        ${state}
+        <small class="ps-desc" data-no-i18n title="${esc(a.description)}">${esc(a.description)}</small>
+        <small class="pl-path" title="${esc(meta)}" data-no-i18n>${esc(meta)}</small>
+        ${bar}
+      </div>
+      <div class="pl-actions">${acts}</div>
+    </div>`;
+  };
+  const emRender = () => {
+    const d = em.data;
+    if (!d) return;
+    const apps = Array.isArray(d.apps) ? d.apps : [];
+    const err = $("#em-err");
+    err.hidden = !d.error;
+    err.textContent = d.error || "";
+    $("#em-refresh").disabled = !!d.fetching;
+    /* Speicherort: die Auswahl nur neu schreiben, wenn sich die Liste geändert hat (sonst klappt ein offenes Menü zu) */
+    const sel = $("#em-place");
+    const places = Array.isArray(d.places) ? d.places : [];
+    const sig = JSON.stringify(places.map((p) => [p.id, p.name, p.free])) + d.place;
+    if (sel.__sig !== sig) {
+      sel.__sig = sig;
+      sel.innerHTML = places.map((p) => `<option value="${esc(p.id)}"${p.id === d.place ? " selected" : ""}>${esc(p.name)} · ${emSize(p.free)} frei</option>`).join("");
+    }
+    const any = apps.some(emBusy);
+    const isMine = (a) => emOnDrive(a) || emBusy(a);
+    const mine = apps.filter(isMine);
+    const rest = apps.filter((a) => !isMine(a));
+    const upd = apps.filter((a) => a.state === "update").length;
+    txt("#em-count-mine", [plCount(mine.length, "Emulator", "Emulatoren"), upd ? `${upd} mit Update` : ""].filter(Boolean).join(" · "));
+    const age = d.offline ? "Katalog nicht erreichbar, der letzte wird gezeigt" : d.catalog_date ? `Katalog vom ${d.catalog_date}` : "";
+    txt("#em-count-store", d.loaded ? [plCount(rest.length, "Emulator", "Emulatoren"), age].filter(Boolean).join(" · ") : "noch nicht gelesen");
+    $("#em-tools").hidden = !d.loaded;
+    setHtml($("#em-mine"), mine.length ? mine.map((a) => emCard(a, any)).join("")
+      : `<p class="muted">Noch nichts geladen. Wähle unten einen Emulator und drücke „Herunterladen“.</p>`);
+    if (!d.loaded) { setHtml($("#em-list"), `<p class="muted">Der Katalog wird gelesen …</p>`); return; }
+    const q = em.q.trim().toLowerCase();
+    const shown = rest.filter((a) => !q || `${a.name} ${a.description} ${a.author}`.toLowerCase().includes(q));
+    setHtml($("#em-list"), shown.length ? shown.map((a) => emCard(a, any)).join("") : `<p class="muted">Nichts in dieser Auswahl.</p>`);
+  };
+  $("#em-refresh").addEventListener("click", async () => {
+    $("#em-refresh").disabled = true;
+    await emPost({ action: "refresh" });
+  });
+  $("#em-place").addEventListener("change", (e) => emPost({ action: "place", id: e.target.value }));
+  $("#em-q").addEventListener("input", (e) => { em.q = e.target.value; emRender(); });
+  $("#page-emulators").addEventListener("error", (e) => { if (e.target && e.target.tagName === "IMG") e.target.remove(); }, true);   /* ohne Bild bleiben die Buchstaben */
+  $("#page-emulators").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-em-start],[data-em-load],[data-em-cancel],[data-em-del]");
+    if (!b || b.disabled) return;
+    if (b.dataset.emStart) await emStart(b.dataset.emStart, b);
+    else if (b.dataset.emLoad) { b.disabled = true; await emPost({ action: "load", id: b.dataset.emLoad }); }
+    else if (b.dataset.emCancel) await emPost({ action: "cancel", id: b.dataset.emCancel });
+    else if (b.dataset.emDel) {
+      const items = [{ name: `${b.dataset.name} · ${emSize(+b.dataset.size)}` }];
+      if (b.dataset.path) items.push({ name: b.dataset.path, mono: true });
+      if (!(await askDelete({ title: "Emulator löschen?", items,
+                              notes: ["Die Kachel verschwindet vom Startbildschirm.", "Der Ordner des Emulators und seine Dateien gehen weg.",
+                                      "Spielstände und Dateien in anderen Ordnern bleiben."] }))) return;
+      await emPost({ action: "delete", id: b.dataset.emDel });
+    }
+  });
+  const loadEmulatorsPage = () => emLoad(1);
 
   const plPost = (route, body, timeoutMs) =>
     api(`/api/v1/payload-files/${route}`, { method: "POST", body: JSON.stringify(body), timeoutMs });
@@ -6035,9 +6186,9 @@
     if (btn && btn.isConnected) btn.disabled = false;      /* der Streifen baut sich bei gleichem Spiel nicht neu: der Knopf bliebe sonst gesperrt */
   };
 
-  const gmLaunch = async (id, btn, close) => {
+  const gmLaunch = async (id, btn, close, hint) => {
     const g = gm.list.find((x) => x.title_id === id);
-    const name = g ? g.name : id;
+    const name = g ? g.name : hint || id;
     btn.disabled = true;
     try {
       /* up to two more launcher calls 3 s apart when ShadowMountPlus is busy for a moment (api.c start_retrying_busy): longer
@@ -6072,7 +6223,7 @@
         /* Nichts muss doppelt bestätigt werden (Wunsch vom 27.10.2026): „Starten“ schließt das laufende Spiel und
            startet das neue in einem Zug – die Konsole tut das nur, wenn die Anfrage genau dieses Spiel nennt (close). */
         const run = e.data.running;
-        return gmLaunch(id, btn, { id: run.id, name: run.name || run.id });
+        return gmLaunch(id, btn, { id: run.id, name: run.name || run.id }, hint);
       } else {
         toast(e.message, "error");
       }
@@ -9739,6 +9890,7 @@
     files_copy: ["📁", "Dateimanager: kopiert"], files_move: ["📁", "Dateimanager: verschoben"], files_delete: ["📁", "Dateimanager: gelöscht"],
     saves_backup: ["💾", "Spielstände gesichert"], saves_restore: ["💾", "Spielstände zurückgespielt"],
     saves_auto: ["💾", "Spielstände automatisch gesichert"], saves_verify: ["💾", "Spielstände geprüft"], saves_delete: ["💾", "Spielstände gelöscht"], saves_export: ["💾", "Spielstand als ZIP ausgelesen"], saves_import: ["💾", "Spielstand eingespielt"],
+    emu_load: ["🕹", "Emulator heruntergeladen"], emu_delete: ["🕹", "Emulator gelöscht"],
     img_lz4pack: ["🗜", "LZ4 gepackt"], img_lz4copy: ["🗜", "LZ4-Kopie gemacht"], img_lz4verify: ["🔍", "LZ4-Pakete geprüft"], img_lz4unpack: ["📂", "LZ4 entpackt"], ampr_emu: ["🧩", "APR-EMU geändert"], playgo: ["🧩", "PlayGo geändert"], img_check: ["🔍", "Abbild geprüft"], img_unpack: ["📂", "Abbild entpackt"], img_repair: ["🛠", "Abbild repariert"]
   };
   const HV_RES = { done: ["ok", "Fertig"], failed: ["bad", "Fehler"], cancelled: ["stop", "Abgebrochen"], partial: ["stop", "Teilweise"] };
@@ -14838,6 +14990,7 @@
     }
     if (state.page === "cooling") { loadRules(); renderCharts(); loadHistory(); fcLoad(); }
     if (state.page === "payloads") loadPayloadsPage();
+    if (state.page === "emulators") loadEmulatorsPage();
     if (state.page === "profile") loadProfile();
     if (state.page === "games") {
       loadGames(); cpPoll(); mvPoll(); cvPoll(); discProbeTab();

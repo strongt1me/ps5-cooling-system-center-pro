@@ -1118,6 +1118,52 @@ struct KrakenState
     int smp_in_s = -1;
 };
 
+// One emulator of the catalog (Emulatoren, 09.12.2026; GET /api/v1/emu: "apps":[...]). The catalog is the one of the ProsperoStore
+// (category "emulators"); an emulator is loaded into the homebrew folder, ShadowMountPlus puts its tile on the home screen, and it is
+// started from this page or from the tile.
+struct EmuApp
+{
+    std::string id; // the title ID, PPSAxxxxx
+    std::string name;
+    std::string author;
+    std::string version;           // the catalog's
+    std::string installed_version; // what lies on the drive, "" when nothing does
+    std::string description;
+    std::string sandbox; // "stays", "leaves" (the emulator leaves the sandbox: it needs a service) or "unclear"
+    // "none" (not installed), "queued", "downloading", "unpacking", "pending" (loaded, the tile not made yet), "ready", "update" (a newer
+    // one is in the catalog), "running", "deleting", "error"
+    std::string state = "none";
+    std::string drive; // where it lies: "Interne SSD", "USB 1", "M.2" ... ("" when not loaded)
+    std::string error;
+    std::uint64_t size = 0;
+    float progress = 0.0f; // 0..1 while it downloads or unpacks
+};
+
+// A place new emulators can be loaded to: the internal SSD, a USB drive, M.2.
+struct EmuPlace
+{
+    std::string name; // "Interne SSD", "USB 1", "M.2"
+    std::uint64_t free_bytes = 0;
+};
+
+// Emulatoren: the catalog as the app read and verified it, and what lies on the drives.
+struct EmuState
+{
+    bool loaded = false;
+    bool offline = false;      // the catalog could not be reached: the last one is shown
+    std::string catalog_date;  // when it was read
+    std::string place;         // where new ones are loaded: "Interne SSD", "USB 1", ...
+    std::uint64_t free_bytes = 0; // free there
+    std::vector<EmuPlace> places;
+    std::vector<EmuApp> apps;
+};
+
+// The texture key of an emulator's picture in covers().
+inline std::string emu_key(const std::string &id)
+{
+    return "emu:" + id;
+}
+
 struct Ps4Update
 {
     std::string file;
@@ -1329,6 +1375,7 @@ enum class Watch : std::uint8_t
     packages,
     ps4mount,
     kraken,
+    emulators, // Emulatoren (09.12.2026)
     disc,
     storage,
     playtime,
@@ -1524,6 +1571,7 @@ struct Snapshot
     PackageQueue package_queue;
     Ps4Mount ps4mount;
     KrakenState kraken;
+    EmuState emu;
     DumpForgeState dumpforge;
     Ps4GameDetail ps4_detail; // the game last asked for with ps4mount_fetch("game", id)
     std::string ps4_log;      // the end of PS4Mount's log, after ps4mount_fetch("log")
@@ -1664,6 +1712,12 @@ class Source
     // KrakenMount: a JSON body for POST /api/v1/kraken (start, stop, rescan, rebuild, rebuild_all,
     // playgo, delete, fetch); the answer's message comes back as a notice.
     virtual void kraken_post(const std::string &json) = 0;
+    // Emulatoren: a JSON body for POST /api/v1/emu (load, cancel, start, delete, place, refresh); the answer's message comes back as a
+    // notice. "start" answers with the title ID, which the source then launches like a game.
+    virtual void emu_post(const std::string &json)
+    {
+        (void)json;
+    }
     // Dump Forge fetched from GitHub for the format "FPKG" (POST /api/v1/dumpforge
     // {"action":"fetch"}); it takes a while. The answer arrives as a notice and as
     // Snapshot::dumpforge.

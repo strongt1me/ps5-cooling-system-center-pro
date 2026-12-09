@@ -23,6 +23,7 @@ STUB(ps5tm_orig_busy, PS5TM_JOB_ORIGAFTER)
 STUB(ps5tm_filemgr_reading, PS5TM_JOB_FILEREAD)
 STUB(ps5tm_dumplib_busy, PS5TM_JOB_DUMPLIB)
 STUB(ps5tm_dupimg_busy, PS5TM_JOB_DUPIMG)
+STUB(ps5tm_emustore_busy, PS5TM_JOB_EMU)
 static int g_move_local;
 int ps5tm_gamemove_busy_local(void) { return g_move_local; }
 int ps5tm_gamemove_busy(void) { g_asked_move++; return g_move_local || g_busy[PS5TM_JOB_GAMEMOVE]; }
