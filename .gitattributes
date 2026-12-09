@@ -12,3 +12,6 @@ web/*.js    text eol=lf
 
 # The tested LZ4 profiles are embedded as text with their SHA-256 (tools/gen_lz4_profiles.py): byte for byte as upstream.
 third_party/lz4_profiles/* text eol=lf
+
+# The signed catalog fixtures of the emulator test: the signature is over their exact bytes.
+test/emustore/fixtures/* -text
