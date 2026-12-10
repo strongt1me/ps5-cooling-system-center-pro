@@ -200,5 +200,10 @@ for k in range(400):
         for n in names:
             check(not os.path.islink(os.path.join(root, n)), "fuzz made a link")
 
+# a small file the drive does not take is an error, not a finished download
+os.environ["FAIL_SMALL_SYNC"] = "1"
+bad("small file not synced", GOOD, "schreiben")
+del os.environ["FAIL_SMALL_SYNC"]
+
 print("%d checks, %d failed" % (checks, fails))
 sys.exit(1 if fails else 0)

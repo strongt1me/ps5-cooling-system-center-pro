@@ -476,9 +476,6 @@ main(int argc, char **argv) {
     ps5tm_saves_auto_init();             /* the automatic backup after a game: only one copy of the app watches */
   }
 
-  /* "Emulatoren": half unpacked folders go (only by the one copy of the app) */
-  if(lock != 0) ps5tm_emustore_init();
-
   ps5tm_api_tile_refresh();
   /* The log already says why when the regulating thread cannot be started
      (the console is short of memory, say); what it does not do is reach a
@@ -488,9 +485,7 @@ main(int argc, char **argv) {
   if(ps5tm_fan_init() != 0) {
     sleep(2);
     if(ps5tm_fan_init() != 0)
-      ps5tm_notify("Achtung: Die Lüftersteuerung konnte nicht gestartet "
-                   "werden.\nDer Lüfter bleibt bei der zuletzt gesetzten "
-                   "Schwelle.");
+      ps5tm_notify("Lüftersteuerung nicht gestartet, die letzte Schwelle bleibt.");   /* one line: the console's list shows no second one */
   }
   ps5tm_fanguard_start();
 
@@ -564,8 +559,7 @@ main(int argc, char **argv) {
                       "und die App nur einmal schicken. Die Lüftersteuerung "
                       "läuft hier weiter, nur die Weboberfläche bleibt aus.",
                       port);
-          ps5tm_notify("Port %u ist von einer älteren Ausführung dieser App "
-                       "belegt.\nPS5 neu starten.", port);
+          ps5tm_notify("Port %u von älterer App-Ausführung belegt. PS5 neu starten.", port);
         } else {
           PS5TM_ERROR("http_port_taken",
                       "Port %u ist von einem anderen Programm belegt. Die "
@@ -608,8 +602,7 @@ main(int argc, char **argv) {
       /* Without kstuff the fan cannot be driven at all — worth saying on the
          screen rather than burying it in the log. */
       if(!ps5tm_platform_fan_available()) {
-        ps5tm_notify("Achtung: Lüftersteuerung nicht verfügbar.\n"
-                     "Ist kstuff geladen?");
+        ps5tm_notify("Lüftersteuerung nicht verfügbar. Ist kstuff geladen?");
       }
     }
 

@@ -2947,7 +2947,16 @@
   const emOnDrive = (a) => a.state === "ready" || a.state === "update" || a.state === "running" || a.state === "pending" || a.state === "deleting";
   const emLoad = async (mode) => {
     try { em.data = await api(`/api/v1/emu?refresh=${mode || 0}`, { timeoutMs: 60000 }); }
-    catch (e) { em.data = em.data || null; txt("#em-count-store", "nicht verfügbar"); setHtml($("#em-list"), `<p class="muted">${esc(e.message)}</p>`); $("#em-refresh").disabled = false; return; }
+    catch (e) {
+      em.data = em.data || null;
+      txt("#em-count-store", "nicht verfügbar");
+      setHtml($("#em-list"), `<p class="muted">${esc(e.message)}</p>`);
+      $("#em-refresh").disabled = false;
+      /* eine verlorene Antwort darf den Fortschritt nicht stehen lassen: gleich noch einmal fragen */
+      clearTimeout(em.timer);
+      if (state.page === "emulators" && !document.hidden) em.timer = setTimeout(() => emLoad(0), 4000);
+      return;
+    }
     emRender();
     emSync();
   };
@@ -2989,7 +2998,7 @@
     try {
       const r = await api("/api/v1/emu", { method: "POST", body: JSON.stringify({ action: "start", id }) });
       if (r.launch) await gmLaunch(r.launch, btn, null, r.name);
-      else if (r.message) toast(r.message);
+      else { if (r.message) toast(r.message); btn.disabled = false; }
     } catch (e) {
       toast(e.message, "error");
       btn.disabled = false;
@@ -3010,18 +3019,24 @@
       : a.state === "deleting" ? `<span class="pl-badtxt">${esc(a.error || EM_STATE.deleting)}</span>`
       : a.state === "error" ? `<span class="pl-badtxt">${esc(a.error || EM_STATE.error)}</span>`
       : busy ? `<span class="pl-badtxt">${esc(EM_STATE[a.state])}</span>` : "";
+    /* ein Update, das scheiterte: der Emulator bleibt, wie er war, und die Karte sagt warum */
+    const failed = a.error && (a.state === "ready" || a.state === "update") ? `<span class="pl-badtxt">${esc(a.error)}</span>` : "";
+    /* Spiele oder Spielstände, die beim Update nicht mitkamen: die Karte sagt, wo sie liegen */
+    const kept = a.left && !busy ? `<span class="pl-badtxt">Eigene Dateien liegen noch in ${esc(a.left)}.</span>` : "";
+    /* gelöscht wird nur, was als Ordner da ist: ein als Paket installierter Titel bleibt, wie er ist */
+    const removable = mine && a.state !== "deleting" && (a.path || a.state === "pending");
     const meta = [a.author, `Version ${a.version}`, emSize(a.size), a.drive].filter(Boolean).join(" · ");
     const acts = (startable ? `<button class="btn primary pl-act" data-em-start="${esc(a.id)}"${a.state === "running" ? " disabled" : ""}>${PL_SVG.play}Starten</button>` : "")
       + (a.state === "update" ? `<button class="btn pl-act" data-em-load="${esc(a.id)}"${anyBusy ? " disabled" : ""}>Aktualisieren</button>` : "")
       + (!mine && !busy ? `<button class="btn pl-act" data-em-load="${esc(a.id)}"${anyBusy ? " disabled" : ""}>Herunterladen</button>` : "")
       + (busy ? `<button class="btn pl-act" data-em-cancel="${esc(a.id)}">Abbrechen</button>` : "")
-      + (mine && a.state !== "deleting" ? `<button class="pl-trash" data-em-del="${esc(a.id)}" data-name="${esc(a.name)}" data-size="${a.size}" data-path="${esc(a.path || "")}" title="Löschen" aria-label="${esc(a.name)} löschen"${a.state === "running" ? " disabled" : ""}>${PL_SVG.trash}</button>` : "");
+      + (removable ? `<button class="pl-trash" data-em-del="${esc(a.id)}" data-name="${esc(a.name)}" data-path="${esc(a.path || "")}" title="Löschen" aria-label="${esc(a.name)} löschen"${a.state === "running" ? " disabled" : ""}>${PL_SVG.trash}</button>` : "");
     const bar = busy ? `<div class="cp-bar em-bar" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(a.progress * 100)}"><div style="width:${Math.round(a.progress * 100)}%"></div></div>` : "";
     return `<div class="pl-card ps-card em-card${a.state === "update" ? " ps-upd" : ""}${mine ? " ps-mine" : ""}${busy ? " em-busy" : ""}">
       <div class="pl-ico ps-ico em-ico"><img src="/api/v1/emu/icon?id=${esc(a.id)}" alt="" width="44" height="44" loading="lazy">${esc((a.name.match(/[A-Za-z0-9]/g) || ["?"]).slice(0, 2).join("").toUpperCase())}</div>
       <div class="pl-info">
         <b class="pl-name pl-name-row" title="${esc(a.name)} ${esc(a.version)}"><span class="pl-nm" data-no-i18n>${esc(a.name)}</span><span class="pl-ver">${esc(a.version)}</span>${sb}</b>
-        ${state}
+        ${state}${failed}${kept}
         <small class="ps-desc" data-no-i18n title="${esc(a.description)}">${esc(a.description)}</small>
         <small class="pl-path" title="${esc(meta)}" data-no-i18n>${esc(meta)}</small>
         ${bar}
@@ -3040,7 +3055,7 @@
     /* Speicherort: die Auswahl nur neu schreiben, wenn sich die Liste geändert hat (sonst klappt ein offenes Menü zu) */
     const sel = $("#em-place");
     const places = Array.isArray(d.places) ? d.places : [];
-    const sig = JSON.stringify(places.map((p) => [p.id, p.name, p.free])) + d.place;
+    const sig = JSON.stringify(places.map((p) => [p.id, p.name, emSize(p.free)])) + d.place;
     if (sel.__sig !== sig) {
       sel.__sig = sig;
       sel.innerHTML = places.map((p) => `<option value="${esc(p.id)}"${p.id === d.place ? " selected" : ""}>${esc(p.name)} · ${emSize(p.free)} frei</option>`).join("");
@@ -3056,7 +3071,10 @@
     $("#em-tools").hidden = !d.loaded;
     setHtml($("#em-mine"), mine.length ? mine.map((a) => emCard(a, any)).join("")
       : `<p class="muted">Noch nichts geladen. Wähle unten einen Emulator und drücke „Herunterladen“.</p>`);
-    if (!d.loaded) { setHtml($("#em-list"), `<p class="muted">Der Katalog wird gelesen …</p>`); return; }
+    if (!d.loaded) {
+      setHtml($("#em-list"), `<p class="muted">${d.error && !d.fetching ? "Der Katalog ließ sich nicht lesen." : "Der Katalog wird gelesen …"}</p>`);
+      return;
+    }
     const q = em.q.trim().toLowerCase();
     const shown = rest.filter((a) => !q || `${a.name} ${a.description} ${a.author}`.toLowerCase().includes(q));
     setHtml($("#em-list"), shown.length ? shown.map((a) => emCard(a, any)).join("") : `<p class="muted">Nichts in dieser Auswahl.</p>`);
@@ -3072,14 +3090,18 @@
     const b = e.target.closest("[data-em-start],[data-em-load],[data-em-cancel],[data-em-del]");
     if (!b || b.disabled) return;
     if (b.dataset.emStart) await emStart(b.dataset.emStart, b);
-    else if (b.dataset.emLoad) { b.disabled = true; await emPost({ action: "load", id: b.dataset.emLoad }); }
+    else if (b.dataset.emLoad) {
+      b.disabled = true;
+      /* abgelehnt: die Karten bleiben gleich und werden nicht neu geschrieben, der Knopf muss selbst wieder frei werden */
+      if (!(await emPost({ action: "load", id: b.dataset.emLoad }))) b.disabled = false;
+    }
     else if (b.dataset.emCancel) await emPost({ action: "cancel", id: b.dataset.emCancel });
     else if (b.dataset.emDel) {
-      const items = [{ name: `${b.dataset.name} · ${emSize(+b.dataset.size)}` }];
+      const items = [{ name: b.dataset.name }];
       if (b.dataset.path) items.push({ name: b.dataset.path, mono: true });
       if (!(await askDelete({ title: "Emulator löschen?", items,
-                              notes: ["Die Kachel verschwindet vom Startbildschirm.", "Der Ordner des Emulators und seine Dateien gehen weg.",
-                                      "Spielstände und Dateien in anderen Ordnern bleiben."] }))) return;
+                              notes: ["Die Kachel verschwindet vom Startbildschirm.", "Der Ordner des Emulators geht weg, mit allem darin.",
+                                      "Auch Spiele und Spielstände, die dort liegen.", "Was in anderen Ordnern liegt, bleibt."] }))) return;
       await emPost({ action: "delete", id: b.dataset.emDel });
     }
   });
@@ -16916,6 +16938,7 @@
       pollSystem();
       if (state.cfg) loadConfig(true).catch(() => {}); else loadConfigUntilOk();
       if (state.page === "games" && pt.tab === "disc") { loadDumps().then(dpSync); dmOpen(); loadDisc().then(discSync); }   /* a running dump or disc image must not stay frozen */
+      if (state.page === "emulators") emLoad(0);                                          /* nor an emulator that is loading */
     }
     syncLogTail();
     syncKlog();

@@ -13,6 +13,6 @@ for f in src/third_party/cJSON.c src/third_party/miniz/miniz_tinfl.c src/third_p
         -Isrc/third_party -Isrc/third_party/libdeflate -Isrc/third_party/miniz -c -o "$o" "$f"
   fi
 done
-gcc -std=gnu11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -Isrc -Isrc/third_party \
+gcc -std=gnu11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -Isrc -Isrc/third_party -Wl,--wrap=fsync \
   -o "$OUT/emuzip" test/emuzip/cli.c src/emuzip.c "$OUT/obj"/*.o
 python3 -I test/emuzip/run.py "$OUT/emuzip" "$OUT/work"

@@ -4,6 +4,19 @@
 
 ## Unveröffentlicht
 
+### Emulatoren: Fehler nach der Prüfrunde behoben (10.12.2026, Auftrag des Users)
+
+- **Ein abgebrochenes oder fehlgeschlagenes Update konnte eigene Dateien löschen.** Beim Aktualisieren wurden Spiele und Spielstände aus dem Ordner des Emulators vor dem Tausch der Ordner in den halb fertigen neuen Ordner verschoben; ging der Tausch schief oder fiel dazwischen der Strom aus, nahm das Aufräumen sie mit. Jetzt wird erst getauscht und dann aus der alten Fassung übernommen; ein Vermerk neben `.previous` sorgt dafür, dass ein unterbrochener Tausch beim nächsten Öffnen der Seite zu Ende geführt wird. Solange noch etwas nicht übernommen ist, wird die alte Fassung nicht gelöscht. Neuer Test `test/emuupdate` (Absturz und Fehler an jeder Stelle des Tauschs, 111 Prüfungen; mit dem alten Stand schlägt er fehl).
+- **Herunterladen:** Ein vorübergehender Fehler des Servers (zum Beispiel 503) verwirft das schon Geladene nicht mehr; ein vollständig daliegendes Archiv wird vor dem Entpacken noch einmal geprüft; beim Platzbedarf zählt ein angefangener Download mit.
+- **Löschen:** Ein als Paket installierter Titel wird nicht mehr zum Löschen angeboten; der Dialog nennt, was wirklich weggeht (Ordner samt Spielen und Spielständen darin), ohne die irreführende Größe. Während eines Löschens lädt nichts, und umgekehrt.
+- **Anzeige:** Warum ein Update nicht ging, steht an der Karte; nach einer Ablehnung bleiben die Knöpfe bedienbar; die Seite fragt nach einem verlorenen Aufruf weiter und beim Zurückkehren in den Browser neu; „Titel-ID“ zeigt die Titel-ID; ein unlesbarer Katalog wird als solcher gemeldet.
+- **Mitteilungen der PS5 in einer Zeile:** die Lüftersteuerungs-, Port- und Kachel-Meldungen beim Start standen zur Hälfte in einer zweiten Zeile, die die Mitteilungsliste nicht zeigt.
+- **Ein fremdes Programm bleibt unberührt:** Liegt in einem Emulator-Ordner ein Programm mit anderer Titel-ID, gilt er nicht als dieser Emulator, und kein Download ersetzt ihn.
+- **Liegen gebliebene Dateien sieht man:** Ließ sich nach einem Update etwas nicht aus der alten Fassung übernehmen, nennt die Karte (Browser und Vollbild) den Ordner, die Mitteilung sagt es auch; die App versucht es beim Öffnen der Seite erneut.
+- **Entpacken wartet auf jede Datei:** Auch kleine Dateien sind auf dem Laufwerk, bevor der Download als fertig gilt.
+- Die CI lässt jetzt auch die Tests `emustore`, `emuzip`, `emuupdate`, `pkgerr`, `selfupdate` und `upddns` laufen.
+- Formatfehler der Vollbild-App aus 2.8.0 behoben (`ps5cc.cpp`, `settings_page.cpp`); eine Stelle im Auswerfen-Hinweis (`files_page.cpp`) bleibt, wie sie ist.
+
 ### Meldung zur Medien-Kachel nennt den Grund (10.12.2026, Rückmeldung eines Nutzers)
 
 - Legt die App ihre Medien-Kachel nicht an, weil ein anderer Titel noch auf die Anmeldung wartet, steht jetzt alles in einer Zeile, mit der Titel-ID: „Medien-Kachel nicht angelegt: … wartet auf Anmeldung.“ Bisher stand der Grund in einer zweiten Zeile, die in der Mitteilungsliste der PS5 fehlt. Lässt sich die App-Datenbank nicht prüfen, sagt die Meldung das jetzt auch so.

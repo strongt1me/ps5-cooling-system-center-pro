@@ -212,7 +212,6 @@ class EmulatorsPage final : public Page
             // what the row says: start what lies there, cancel what loads, load what does not
             menu_id_ = a->id;
             menu_name_ = a->name;
-            menu_size_ = a->size;
             if (busy(*a))
                 run(kEmuCancel, feedback);
             else if (startable(*a))
@@ -280,16 +279,22 @@ class EmulatorsPage final : public Page
             ui::text(list, fonts.semibold, st.text, card.x + 30.0f, card.y + 140.0f, 22.0f,
                      st.color);
             info_.draw(canvas);
+            // the note about files left behind needs room: the description gives way to it
+            const int shown = a->left.empty() ? 3 : a->error.empty() ? 2 : 0;
             float below = paragraph(canvas, a->description, card.x + 30.0f, card.y + 470.0f,
-                                    card.w - 60.0f, kMuted, 3);
+                                    card.w - 60.0f, kMuted, shown);
             if (a->sandbox == "leaves")
                 below = paragraph(canvas,
                                   "Laut Katalog verlässt dieser Emulator die Sandbox der Konsole.",
                                   card.x + 30.0f, below + 10.0f, card.w - 60.0f, kWarning, 2);
             // while it is deleted the field names the step it is in, which is no fault
             if (!a->error.empty())
-                paragraph(canvas, a->error, card.x + 30.0f, below + 10.0f, card.w - 60.0f,
-                          a->state == "deleting" ? kMuted : kCritical, 2);
+                below = paragraph(canvas, a->error, card.x + 30.0f, below + 10.0f, card.w - 60.0f,
+                                  a->state == "deleting" ? kMuted : kCritical, 2);
+            // games or save games an update could not take over: where they are
+            if (!a->left.empty() && !busy(*a))
+                paragraph(canvas, "Eigene Dateien liegen noch in " + a->left + ".", card.x + 30.0f,
+                          below + 10.0f, card.w - 60.0f, kWarning, 3);
             if (busy(*a))
                 bar_.draw(canvas);
         }
@@ -400,22 +405,26 @@ class EmulatorsPage final : public Page
     float paragraph(ui::Canvas &canvas, const std::string &text, float x, float y, float width,
                     Color ink, int max_lines) const
     {
-        int lines = 0;
-        for (const std::string &line : canvas.fonts.regular.font->wrap(text, 21.0f, width))
-        {
-            if (++lines > max_lines)
-                break;
-            ui::text(canvas.list, canvas.fonts.regular, line, x, y, 21.0f, ink);
-            y += 29.0f;
-        }
-        return y;
+        // the kit's paragraph ends a cut text with an ellipsis (it draws one line for 0, so not
+        // then)
+        if (max_lines <= 0)
+            return y;
+        return ui::paragraph(canvas.list, canvas.fonts.regular, text, x, y, 21.0f, width, 29.0f,
+                             ink, max_lines);
+    }
+
+    bool unreadable() const
+    {
+        return !state_.loaded && (state_.offline || !state_.error.empty());
     }
 
     std::string status_line() const
     {
         // parts divided by " · ": the translator looks each one up
         if (!state_.loaded)
-            return "Der Katalog wird gelesen …";
+            return unreadable()
+                       ? "Der Katalog ließ sich nicht lesen. · Unter „Mehr“ noch einmal lesen"
+                       : "Der Katalog wird gelesen …";
         std::string s = "Neue Emulatoren: " + state_.place;
         if (state_.free_bytes != 0)
             s += " · " + format_bytes(state_.free_bytes) + " frei";
@@ -430,7 +439,6 @@ class EmulatorsPage final : public Page
     {
         menu_id_ = a.id;
         menu_name_ = a.name;
-        menu_size_ = a.size;
         std::vector<ui::MenuItem> items;
         const auto add =
             [&](const std::string &label, int tag, bool disabled = false, bool danger = false)
@@ -450,7 +458,10 @@ class EmulatorsPage final : public Page
                 add("Starten", kEmuStart, a.state == "running");
             if (a.state == "update")
                 add("Aktualisieren", kEmuUpdate);
-            add("Löschen", kEmuDelete, a.state == "running" || a.state == "deleting", true);
+            // only what lies in a folder is deleted here: a title installed as a package stays as
+            // it is
+            if (!a.path.empty() || a.state == "pending" || a.state == "deleting")
+                add("Löschen", kEmuDelete, a.state == "running" || a.state == "deleting", true);
         }
         else if (busy(a))
             add("Abbrechen", kEmuCancel);
@@ -501,12 +512,14 @@ class EmulatorsPage final : public Page
         case kEmuDelete:
         {
             std::vector<std::string> names;
-            names.push_back(DeleteAsk::line(menu_name_, menu_size_ != 0 ? format_bytes(menu_size_)
-                                                                        : std::string()));
+            // no size: the catalog knows the download, not what the person put into the folder
+            // since
+            names.push_back(DeleteAsk::line(menu_name_, std::string()));
             std::vector<std::string> notes;
             notes.push_back("Die Kachel verschwindet vom Startbildschirm.");
-            notes.push_back("Der Ordner des Emulators und seine Dateien gehen weg.");
-            notes.push_back("Spielstände und Dateien in anderen Ordnern bleiben.");
+            notes.push_back("Der Ordner des Emulators geht weg, mit allem darin.");
+            notes.push_back("Auch Spiele und Spielstände, die dort liegen.");
+            notes.push_back("Was in anderen Ordnern liegt, bleibt.");
             ask_.open("Emulator löschen?", names, notes, feedback);
             break;
         }
@@ -569,7 +582,9 @@ class EmulatorsPage final : public Page
         if (out.empty())
         {
             ui::ListItem n;
-            n.title = state_.loaded ? "Der Katalog ist leer" : "Der Katalog wird gelesen …";
+            n.title = state_.loaded  ? "Der Katalog ist leer"
+                      : unreadable() ? "Der Katalog ließ sich nicht lesen."
+                                     : "Der Katalog wird gelesen …";
             n.disabled = true;
             n.tag = -1;
             out.push_back(n);
@@ -628,7 +643,7 @@ class EmulatorsPage final : public Page
         std::vector<ui::DetailItem> rows;
         if (const EmuApp *a = focused())
         {
-            rows.push_back({"Titel-ID", a->id});
+            rows.push_back({"Titel-ID", a->title_id.empty() ? a->id : a->title_id});
             rows.push_back({"Entwickler", a->author});
             rows.push_back({"Katalog", a->version});
             rows.push_back({"Geladen", a->installed_version.empty() ? "-" : a->installed_version});
@@ -656,7 +671,6 @@ class EmulatorsPage final : public Page
     std::string info_key_ = "\x01";
     std::string menu_id_;
     std::string menu_name_;
-    std::uint64_t menu_size_ = 0;
     HeldStep jumps_; // L2 / R2
     float dt_ = 0.0f;
 };

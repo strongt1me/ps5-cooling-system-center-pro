@@ -1033,7 +1033,7 @@ ps5tm_tile_service(void) {
       if(tile_installed()) {
         PS5TM_INFO("tile_installed",
                    "Kachel installiert — im Startmenü unter Medien.");
-        ps5tm_notify("Startmenü-Kachel installiert.\nZu finden unter Medien.");
+        ps5tm_notify("Startmenü-Kachel installiert, zu finden unter Medien.");
         if(auto_pending) note_write(PS5TM_TILE_AUTO_MARK, "ok\n");
         appeared = 1;
         break;

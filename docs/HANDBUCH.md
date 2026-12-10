@@ -1260,9 +1260,11 @@ Seite.
 - **Starten:** wie ein Spiel aus der Liste (ein laufendes Spiel wird beendet), über die Kachel oder „Starten“ auf der Seite.
 - **Auswerfen:** Läuft ein Emulator oder wird er geladen, lässt sich sein Laufwerk nicht auswerfen.
 - **Aktualisieren:** Dateien, die es nur in deinem Ordner gibt, wandern in die neue Fassung; der Rest der alten liegt bis zum
-  nächsten Update unter `PS5-Cooling-Center/emulators/.previous` desselben Laufwerks.
+  nächsten Update unter `PS5-Cooling-Center/emulators/.previous` desselben Laufwerks. Ließ sich etwas nicht übernehmen, sagt es
+  die Seite; die Dateien liegen dann noch dort.
 - **Löschen:** fragt zuerst und entfernt Kachel und Ordner des Emulators samt allem darin, wie das Löschen eines Spiels;
-  Spielstände und Dateien in anderen Ordnern bleiben. Ist die Vollbild-App offen, schließt sie sich dafür.
+  auch Spiele und Spielstände, die dort liegen, gehen mit; was in anderen Ordnern liegt, bleibt. Ist die Vollbild-App offen,
+  schließt sie sich dafür.
 
 Die Emulatoren stammen von ihren jeweiligen Entwicklern, die Beschreibungen vom Katalog; Spiele und BIOS-Dateien liefert die App
 nicht. Ein Emulator mit der Marke „Sandbox“ verlässt laut Katalog die Sandbox der Konsole.

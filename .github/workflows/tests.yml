@@ -1,6 +1,7 @@
 # All checks that need nothing of a console: the host tests (test/*/run.sh, built with gcc/clang and the sanitizers),
 # the fan simulation, a syntax check of the web scripts and a load check of the JSON files (languages, manual/FAQ sources).
-# Left out on purpose: test/lz4cross (needs the directory of a second LZ4 version as argument).
+# Left out on purpose: test/lz4cross (needs the directory of a second LZ4 version as argument) and test/fuzz (libFuzzer,
+# runs for as long as it is given: sh test/fuzz/run.sh <seconds per target>).
 name: Tests
 
 on:
@@ -27,7 +28,7 @@ jobs:
         run: |
           # every test runs even when an earlier one failed; the step fails at the end if any did
           failed=""
-          for t in account bgpause chives configoverheat configserial coolsuggest cvname cvpack cvsample convpfs dfcheck dlclist drivegate driveholders drivetemp dumpdest dumpdir ejectmark filemgr fpkgdup fpkgprogress fsign fskind fwimports httpserve imgjournal imgwalk indexlimit instlock jobreg klog krakenboot krakenmig loaderretry paycopy ntfsfm origafter paystore pngcheck probefail progressnote ps4m saveauto savebackup savedb saveimport savesfo savexport savezip sha256 smpcfg smphold smpunreg tilekeep tvname ufs2plan unpackfb usbeject vercmp zstdpack; do
+          for t in account bgpause chives configoverheat configserial coolsuggest cvname cvpack cvsample convpfs dfcheck dlclist drivegate driveholders drivetemp dumpdest dumpdir ejectmark emustore emuzip emuupdate filemgr fpkgdup fpkgprogress fsign fskind fwimports httpserve imgjournal imgwalk indexlimit instlock jobreg klog krakenboot krakenmig loaderretry paycopy ntfsfm origafter paystore pkgerr pngcheck probefail progressnote ps4m saveauto savebackup savedb saveimport savesfo savexport savezip selfupdate sha256 smpcfg smphold smpunreg tilekeep tvname ufs2plan unpackfb upddns usbeject vercmp zstdpack; do
             echo "::group::test/$t"
             if sh "test/$t/run.sh"; then echo "ok: $t"; else echo "::error::test/$t failed"; failed="$failed $t"; fi
             echo "::endgroup::"

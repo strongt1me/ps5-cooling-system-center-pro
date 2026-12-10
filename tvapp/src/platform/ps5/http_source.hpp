@@ -219,8 +219,8 @@ class HttpSource final : public Source
     void poll_package_queue();
     void poll_ps4mount();
     void poll_kraken();
-    // Emulatoren: GET /api/v1/emu into data_.emu (refresh 1 at the page's opening reads an old catalog again); true while something loads
-    // or runs there.
+    // Emulatoren: GET /api/v1/emu into data_.emu (refresh 1 at the page's opening reads an old
+    // catalog again); true while something loads or runs there.
     bool poll_emu(int refresh);
     void poll_dumpforge();
     void poll_storage();
@@ -260,7 +260,7 @@ class HttpSource final : public Source
     std::string pending_conflict_json_;
     std::deque<Notice> notices_;
     std::deque<Request> requests_;
-    std::string extras_id_; // the game whose extras window is open (under mutex_)
+    std::string extras_id_;     // the game whose extras window is open (under mutex_)
     std::mutex emu_poll_mutex_; // the data thread and the tool thread both ask
     std::deque<ToolRequest> tool_requests_;
     std::uint64_t next_ticket_ = 0;

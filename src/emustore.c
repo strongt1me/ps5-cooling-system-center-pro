@@ -65,6 +65,10 @@ static struct {
   char     error[220];
 } g_job;
 static volatile int g_abort, g_shutdown;
+static char            g_removing[12];                       /* title id of the emulator being deleted, empty none (guarded by g_lock) */
+static pthread_mutex_t g_sweep_lock = PTHREAD_MUTEX_INITIALIZER;   /* leftovers are cleared only while no download can start; before g_lock */
+#define EM_LEFT_MAX 8
+static struct { char tid[12]; char em[220]; } g_left[EM_LEFT_MAX];   /* old versions that still hold the person's files (g_lock) */
 
 /* ---------------------------------------------------------------- files */
 
@@ -463,9 +467,25 @@ place_of(const em_place_t *p, int np, const char *path) {
   return -1;
 }
 
-/* 1 when dir holds a PS5 program; its contentVersion goes to cv. Reads through the drive gate. */
+/* 1 when the program in dir names another title in its param.json: such a folder is not this emulator and is left alone. The caller holds the
+   drive gate. */
 static int
-app_in(const em_place_t *p, int np, const char *dir, char *cv, size_t cvn) {
+holds_other(const char *dir, const char *tid) {
+  char path[600];
+  snprintf(path, sizeof path, "%s/sce_sys/param.json", dir);
+  size_t n = 0;
+  char *t = read_file(path, 256 << 10, &n);
+  cJSON *j = t ? cJSON_ParseWithLength(t, n) : NULL;
+  const cJSON *id = cJSON_GetObjectItemCaseSensitive(j, "titleId");
+  const int other = cJSON_IsString(id) && strcmp(id->valuestring, tid);
+  cJSON_Delete(j);
+  free(t);
+  return other;
+}
+
+/* 1 when dir holds the PS5 program of this title; its contentVersion goes to cv. Reads through the drive gate. */
+static int
+app_in(const em_place_t *p, int np, const char *dir, const char *tid, char *cv, size_t cvn) {
   if(cv && cvn) cv[0] = 0;
   int at = place_of(p, np, dir);
   if(at < 0 || (!p[at].internal && ps5tm_usbeject_settling(p[at].base))) return 0;
@@ -475,7 +495,7 @@ app_in(const em_place_t *p, int np, const char *dir, char *cv, size_t cvn) {
   struct stat st;
   int found = 0;
   snprintf(path, sizeof path, "%s/eboot.bin", dir);
-  if(stat(path, &st) == 0 && S_ISREG(st.st_mode)) {
+  if(stat(path, &st) == 0 && S_ISREG(st.st_mode) && !holds_other(dir, tid)) {
     snprintf(path, sizeof path, "%s/sce_sys/param.json", dir);
     size_t n = 0;
     char *t = read_file(path, 256 << 10, &n);
@@ -497,20 +517,20 @@ app_in(const em_place_t *p, int np, const char *dir, char *cv, size_t cvn) {
 static int
 folder_of(const em_place_t *p, int np, const cJSON *inst, const char *tid, char *dir, size_t dn, char *cv, size_t cvn) {
   ps5tm_smp_game_t g;
-  if(ps5tm_smp_find(tid, &g) == 0 && !strcmp(g.source_type, "folder") && g.available && app_in(p, np, g.path, cv, cvn)) {
+  if(ps5tm_smp_find(tid, &g) == 0 && !strcmp(g.source_type, "folder") && g.available && app_in(p, np, g.path, tid, cv, cvn)) {
     snprintf(dir, dn, "%s", g.path);
     return 0;
   }
   const cJSON *rec = cJSON_GetObjectItemCaseSensitive(inst, tid);
   const cJSON *jd = cJSON_GetObjectItemCaseSensitive(rec, "dir");
-  if(cJSON_IsString(jd) && jd->valuestring[0] && app_in(p, np, jd->valuestring, cv, cvn)) {
+  if(cJSON_IsString(jd) && jd->valuestring[0] && app_in(p, np, jd->valuestring, tid, cv, cvn)) {
     snprintf(dir, dn, "%s", jd->valuestring);
     return 0;
   }
   for(int i = 0; i < np; i++) {
     char d[300];
     snprintf(d, sizeof d, "%s/homebrew/%s", p[i].base, tid);
-    if(app_in(p, np, d, cv, cvn)) { snprintf(dir, dn, "%s", d); return 0; }
+    if(app_in(p, np, d, tid, cv, cvn)) { snprintf(dir, dn, "%s", d); return 0; }
   }
   return -1;
 }
@@ -617,6 +637,8 @@ by_name(const void *a, const void *b) {
   return strcasecmp(((const emucat_entry_t *)a)->name, ((const emucat_entry_t *)b)->name);
 }
 
+static void sweep(const em_place_t *p, int np);
+
 cJSON *
 ps5tm_emustore_json(int refresh) {
   load_cached();
@@ -631,6 +653,21 @@ ps5tm_emustore_json(int refresh) {
 
   em_place_t p[16];
   int np = list_places(p, 16);
+
+  /* when the page is first opened, and again when a drive comes or goes: finish what a cut-off update left, before the folders are read */
+  static uint64_t swept;
+  uint64_t drives = 0;
+  for(int i = 0; i < np; i++)
+    for(const char *c = p[i].base; *c; c++) drives = drives * 131 + (unsigned char)*c;
+  int again = drives && __atomic_exchange_n(&swept, drives, __ATOMIC_ACQ_REL) != drives;
+  /* files that could not be taken over yet are tried again, at most once a minute */
+  static uint64_t tried;
+  pthread_mutex_lock(&g_lock);
+  for(int i = 0; i < EM_LEFT_MAX; i++)
+    if(g_left[i].tid[0] && ps5tm_mono_ms() - tried >= 60000) again = 1;
+  if(again) tried = ps5tm_mono_ms();
+  pthread_mutex_unlock(&g_lock);
+  if(again) sweep(p, np);
 
   emucat_entry_t *list = calloc(EMUCAT_MAX_ENTRIES, sizeof *list);
   if(!list) return NULL;
@@ -713,6 +750,7 @@ ps5tm_emustore_json(int refresh) {
       const cJSON *rcv = cJSON_GetObjectItemCaseSensitive(rec, "content_version");
       int same = cJSON_IsString(rcv) && !strcmp(rcv->valuestring, cv);
       iv = same && cJSON_IsString(rv) && rv->valuestring[0] ? rv->valuestring : cv;
+      if(jstate == EJ_FAILED && !strcmp(jid, e->id)) error = jerr;      /* an update that failed: the card keeps its state and says why */
       if(runs(e->title_id)) state = "running";
       else if(!tile) state = "pending";                        /* the folder is there, the tile not yet */
       else if(cv[0] && emucat_version_newer(e->content_version, cv)) state = "update";
@@ -729,6 +767,21 @@ ps5tm_emustore_json(int refresh) {
     cJSON_AddStringToObject(a, "path", mine && found ? dir : "");
     cJSON_AddStringToObject(a, "error", error);
     cJSON_AddBoolToObject(a, "tile", mine && tile);
+    /* the old version's folder while it still holds files of the person (on a drive that is there) */
+    char left[260] = "";
+    pthread_mutex_lock(&g_lock);
+    for(int k = 0; k < EM_LEFT_MAX && !left[0]; k++) {
+      if(strcmp(g_left[k].tid, e->title_id)) continue;
+      for(int q = 0; q < np; q++) {
+        const size_t bl = strlen(p[q].base);
+        if(!strncmp(g_left[k].em, p[q].base, bl) && g_left[k].em[bl] == '/') {
+          snprintf(left, sizeof left, "%s/.previous/%s", g_left[k].em, e->title_id);
+          break;
+        }
+      }
+    }
+    pthread_mutex_unlock(&g_lock);
+    cJSON_AddStringToObject(a, "left", mine ? left : "");
     cJSON_AddItemToArray(apps, a);
   }
   free(ids.ids);
@@ -787,6 +840,9 @@ dl_head(void *ctx, const upd_res_t *res) {
     ps5tm_sha256_init(&d->sha);
     return 0;
   }
+  /* a passing error of the server (429, 503, ...) says nothing about the part on the drive: it stays and the next try goes on (upd_http ends
+     with "http_status"). Only an answer that does not fit the part discards it. */
+  if(res->status >= 400 && res->status != 416) return 0;
   d->bad = 1;
   return 1;
 }
@@ -826,6 +882,31 @@ drop_archive(const char *zip) {
   unlink(side);
 }
 
+/* 1 the file has this size and SHA-256; 0 it does not, cannot be read, or the person cancelled */
+static int
+file_matches(const char *path, const char *sha256, uint64_t size) {
+  int fd = open(path, O_RDONLY | O_NOFOLLOW);
+  if(fd < 0) return 0;
+  unsigned char *buf = malloc(1 << 16);
+  ps5tm_sha256_t sha;
+  ps5tm_sha256_init(&sha);
+  uint64_t got = 0;
+  ssize_t r;
+  while(buf && !g_abort && (r = read(fd, buf, 1 << 16)) > 0) {
+    ps5tm_sha256_update(&sha, buf, (size_t)r);
+    got += (uint64_t)r;
+    job_set(EJ_LOADING, got < size ? got : size, size);
+  }
+  free(buf);
+  close(fd);
+  if(g_abort || got != size) return 0;
+  uint8_t dg[32];
+  char hex[65];
+  ps5tm_sha256_final(&sha, dg);
+  ps5tm_sha256_hex(dg, hex);
+  return !strcmp(hex, sha256);
+}
+
 /* The archive into zip (resumed where an earlier try stopped). 0, 1 cancelled, -1 failed (job_fail done). */
 static int
 download(const emucat_detail_t *d, const char *zip) {
@@ -845,7 +926,14 @@ download(const emucat_detail_t *d, const char *zip) {
     unlink(part);
     if(write_atomic(side, mine, strlen(mine)) != 0) { job_fail("Auf dem Laufwerk lässt sich nichts schreiben (%s).", strerror(errno)); return -1; }
   }
-  if(stat(zip, &st) == 0 && (uint64_t)st.st_size == d->size) return 0;      /* it is whole already */
+  if(stat(zip, &st) == 0 && (uint64_t)st.st_size == d->size) {      /* an earlier try fetched it whole: proven again, the drive was away since */
+    if(file_matches(zip, d->sha256, d->size)) return 0;
+    if(g_abort) {
+      if(!g_shutdown) drop_archive(zip);
+      return 1;
+    }
+    unlink(zip);
+  }
 
   dl_t dl;
   memset(&dl, 0, sizeof dl);
@@ -861,6 +949,11 @@ download(const emucat_detail_t *d, const char *zip) {
       dl.have += (uint64_t)r;
     }
     free(buf);
+  }
+  if(g_abort) {                                                 /* while the old part was read: it stays whole when only the app ends */
+    close(dl.fd);
+    if(!g_shutdown) { unlink(part); unlink(side); }
+    return 1;
   }
   if((off_t)dl.have != lseek(dl.fd, 0, SEEK_END)) {            /* the old part could not be read: from the start */
     if(ftruncate(dl.fd, 0) != 0 || lseek(dl.fd, 0, SEEK_SET) != 0) { close(dl.fd); job_fail("Der Rest des letzten Versuchs ließ sich nicht verwerfen."); return -1; }
@@ -918,30 +1011,179 @@ unz_tick(void *ctx, uint64_t done) {
 }
 
 /* Moves the files of the old folder that the new one does not have into the new one (the person's games, saves and settings inside the app's
-   folder); what both have stays with the old one, which goes to .previous. */
-static void
+   folder); what both have stays with the old one, which goes to .previous. Returns how many could not be moved. */
+static int
 keep_own_files(const char *from, const char *to, int depth) {
-  if(depth > 24) return;
+  if(depth > 24) return 1;
   DIR *d = opendir(from);
-  if(!d) return;
+  if(!d) return errno == ENOENT ? 0 : 1;
+  /* the names first: entries are taken out of the folder, and a folder must not be changed while it is read */
+  char **names = NULL;
+  size_t n = 0, cap = 0;
+  int left = 0;
+  const size_t fl = strlen(from);
+  const int in_sce_sys = fl >= 8 && !strcmp(from + fl - 8, "/sce_sys");
   struct dirent *e;
   while((e = readdir(d))) {
     if(!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    if(in_sce_sys && !strcmp(e->d_name, "param.json.old")) continue;           /* the app's own mark, see param_aside() */
+    if(n == cap) {
+      size_t c = cap ? cap * 2 : 64;
+      char **g = realloc(names, c * sizeof *g);
+      if(!g) { left++; break; }
+      names = g;
+      cap = c;
+    }
+    if(!(names[n] = strdup(e->d_name))) { left++; break; }
+    n++;
+  }
+  closedir(d);
+  for(size_t i = 0; i < n; i++) {
     char *a = NULL, *b = NULL;
-    if(asprintf(&a, "%s/%s", from, e->d_name) < 0) break;
-    if(asprintf(&b, "%s/%s", to, e->d_name) < 0) { free(a); break; }
+    if(asprintf(&a, "%s/%s", from, names[i]) < 0) a = NULL;
+    if(asprintf(&b, "%s/%s", to, names[i]) < 0) b = NULL;
     struct stat sa, sb;
-    if(lstat(a, &sa) == 0) {
-      if(lstat(b, &sb) != 0) {
-        if(rename(a, b) != 0) PS5TM_WARN("emu_keep", "Emulatoren: %s ließ sich nicht übernehmen (%s).", e->d_name, strerror(errno));
-      } else if(S_ISDIR(sa.st_mode) && S_ISDIR(sb.st_mode)) {
-        keep_own_files(a, b, depth + 1);
+    if(!a || !b || lstat(a, &sa) != 0) left++;
+    else if(lstat(b, &sb) != 0) {
+      if(errno != ENOENT || rename(a, b) != 0) {
+        PS5TM_WARN("emu_keep", "Emulatoren: %s ließ sich nicht übernehmen (%s).", names[i], strerror(errno));
+        left++;
       }
+    } else if(S_ISDIR(sa.st_mode) && S_ISDIR(sb.st_mode)) {
+      left += keep_own_files(a, b, depth + 1);
     }
     free(a);
     free(b);
+    free(names[i]);
   }
-  closedir(d);
+  free(names);
+  return left;
+}
+
+/* the old version must not look like a game: a scanner would find the title twice. back puts the file where it was. */
+static void
+param_aside(const char *dir, int back) {
+  char a[340], b[340];
+  snprintf(a, sizeof a, "%s/sce_sys/param.json", dir);
+  snprintf(b, sizeof b, "%s/sce_sys/param.json.old", dir);
+  struct stat st;
+  if(!back) (void)rename(a, b);
+  else if(lstat(a, &st) != 0) (void)rename(b, a);
+}
+
+/* An update changes the folders first and moves the person's files over from the old version afterwards. A note beside .previous says where the
+   emulator belongs while that is still to do, so that a cut in between (power, the app replaced, an error) is made up for later, and a folder that
+   may hold their files is not deleted before. 0 nothing left to do, -1 not yet. */
+static int
+swap_end(const char *em, const char *tid) {
+  char mark[320], prev[300];
+  snprintf(mark, sizeof mark, "%s/.previous/%s.merge", em, tid);
+  snprintf(prev, sizeof prev, "%s/.previous/%s", em, tid);
+  struct stat st;
+  if(lstat(mark, &st) != 0) return errno == ENOENT ? 0 : -1;
+  size_t n = 0;
+  char *target = read_file(mark, 320, &n);
+  if(!target) return -1;
+  int rc = 0;
+  if(!target[0]) {
+    /* an empty note: nothing it could say */
+  } else if(lstat(prev, &st) != 0) {
+    if(errno != ENOENT) rc = -1;                                 /* no old version: the exchange had not begun */
+  } else if(lstat(target, &st) != 0) {                           /* cut off between the two renames: the old version goes back */
+    if(errno != ENOENT || rename(prev, target) != 0) rc = -1;
+    else param_aside(target, 1);
+  } else {
+    param_aside(prev, 0);
+    if(keep_own_files(prev, target, 0) != 0) rc = -1;
+  }
+  free(target);
+  if(rc == 0) (void)unlink(mark);
+  return rc;
+}
+
+static void
+left_note(const char *em, const char *tid, int open) {
+  pthread_mutex_lock(&g_lock);
+  int spare = -1, at = -1;
+  for(int i = 0; i < EM_LEFT_MAX; i++) {
+    if(!g_left[i].tid[0]) { if(spare < 0) spare = i; }
+    else if(!strcmp(g_left[i].tid, tid) && !strcmp(g_left[i].em, em)) at = i;
+  }
+  if(open && at < 0) at = spare;
+  if(at >= 0) {
+    snprintf(g_left[at].tid, sizeof g_left[at].tid, "%s", open ? tid : "");
+    snprintf(g_left[at].em, sizeof g_left[at].em, "%s", em);
+  }
+  pthread_mutex_unlock(&g_lock);
+}
+
+static int
+finish_swap(const char *em, const char *tid) {
+  const int rc = swap_end(em, tid);
+  left_note(em, tid, rc != 0);
+  return rc;
+}
+
+static int
+removing_begin(const char *tid) {
+  pthread_mutex_lock(&g_lock);
+  const int ok = !g_removing[0];
+  if(ok) snprintf(g_removing, sizeof g_removing, "%s", tid);
+  pthread_mutex_unlock(&g_lock);
+  return ok;
+}
+
+static void
+removing_end(void) {
+  pthread_mutex_lock(&g_lock);
+  g_removing[0] = 0;
+  pthread_mutex_unlock(&g_lock);
+}
+
+/* What an earlier try left behind on the drives there are now: a cut-off exchange is finished, half unpacked folders go (partial downloads stay to
+   be resumed). Not while something is loading or being deleted. At the start of the app no drive is known yet, so this runs when the page is read
+   and when a download is asked for. */
+static void
+sweep(const em_place_t *p, int np) {
+  pthread_mutex_lock(&g_sweep_lock);
+  pthread_mutex_lock(&g_lock);
+  const int busy = g_job.running || g_removing[0];
+  pthread_mutex_unlock(&g_lock);
+  for(int i = 0; !busy && !ps5tm_gamedelete_busy() && i < np; i++) {
+    if(!p[i].internal && (ps5tm_usbeject_active() || ps5tm_usbeject_settling(p[i].base))) continue;
+    int gate = ps5tm_drive_enter(p[i].base);
+    if(gate == 0) continue;
+    char em[220], dir[260];
+    em_dir(em, sizeof em, p[i].base);
+    snprintf(dir, sizeof dir, "%s/.previous", em);
+    DIR *d = opendir(dir);
+    if(d) {
+      struct dirent *e;
+      while((e = readdir(d))) {
+        size_t l = strlen(e->d_name);
+        char tid[12];
+        if(l <= 6 || l - 6 >= sizeof tid || strcmp(e->d_name + l - 6, ".merge")) continue;
+        memcpy(tid, e->d_name, l - 6);
+        tid[l - 6] = 0;
+        if(finish_swap(em, tid) != 0) PS5TM_WARN("emu_keep", "Emulatoren: eigene Dateien von %s liegen noch in %s.", tid, dir);
+      }
+      closedir(d);
+    }
+    snprintf(dir, sizeof dir, "%s/.staging", em);
+    d = opendir(dir);
+    if(d) {
+      struct dirent *e;
+      while((e = readdir(d))) {
+        size_t l = strlen(e->d_name);
+        if(l <= 4 || strcmp(e->d_name + l - 4, ".new")) continue;
+        char *sub = NULL;
+        if(asprintf(&sub, "%s/%s", dir, e->d_name) >= 0) { rm_tree(sub, 0, 0); free(sub); }
+      }
+      closedir(d);
+    }
+    ps5tm_drive_leave(gate);
+  }
+  pthread_mutex_unlock(&g_sweep_lock);
 }
 
 static int
@@ -989,17 +1231,22 @@ load_run(load_args_t *a) {
   snprintf(prev, sizeof prev, "%s/%s", prevdir, e->title_id);
 
   const char *result = "failed";
-  int updated = 0;
+  int updated = 0, kept = 0;
   emucat_detail_t d;
   emuzip_t *z = NULL;
   char err[200] = "";
+  ps5tm_powerguard_hold();                             /* the console does not go to rest in the middle of a large download */
   if(fetch_detail(e, &d, err, sizeof err) != 0) { job_fail("%s", err); goto out; }
   bytes = d.size;
   mkdir(root, 0777);
   mkdir(em, 0777);
   if(mkdir(stage, 0777) != 0 && errno != EEXIST) { job_fail("Auf dem Laufwerk lässt sich nichts anlegen (%s).", strerror(errno)); goto out; }
   struct stat st;
+  /* what an earlier try fetched is not needed again (and if it belongs to another archive, download() deletes it, which frees the same) */
+  char part[320];
+  snprintf(part, sizeof part, "%s.part", zip);
   uint64_t have = stat(zip, &st) == 0 ? (uint64_t)st.st_size : 0;
+  if(stat(part, &st) == 0) have += (uint64_t)st.st_size;
   if(free_at(stage) + have < d.size + EM_SPACE_EXTRA) { job_fail("Auf dem Laufwerk ist nicht genug Platz."); goto out; }
 
   int rc = download(&d, zip);
@@ -1023,27 +1270,39 @@ load_run(load_args_t *a) {
   if(rc != 0) { rm_tree(udir, 0, 0); job_fail("%s", err); goto out; }
 
   if(mkdir(parent, 0777) != 0 && errno != EEXIST) { rm_tree(udir, 0, 0); job_fail("Der Ordner %.120s ließ sich nicht anlegen (%s).", parent, strerror(errno)); goto out; }
+  if(finish_swap(em, e->title_id) != 0) {             /* an earlier exchange is still open: the old version may hold the person's files */
+    int er = errno;
+    rm_tree(udir, 0, 0);
+    job_fail("Die alte Fassung ließ sich nicht ersetzen (%s).", strerror(er));
+    goto out;
+  }
+  if(holds_other(target, e->title_id)) {              /* put there while the download ran */
+    rm_tree(udir, 0, 0);
+    job_fail("Im Ordner %.120s liegt ein anderes Programm. Die App lässt es, wie es ist.", target);
+    goto out;
+  }
   if(lstat(target, &st) == 0) {
     if(runs(e->title_id)) { rm_tree(udir, 0, 0); job_fail("Der Emulator läuft gerade. Bitte erst beenden und dann noch einmal laden."); goto out; }
     int released = release_mount(e->title_id, err, sizeof err);
     if(released < 0) { rm_tree(udir, 0, 0); job_fail("ShadowMountPlus gibt den alten Ordner nicht frei (%.120s).", err); goto out; }
-    keep_own_files(target, udir, 0);
+    char mark[320];
+    snprintf(mark, sizeof mark, "%s/%s.merge", prevdir, e->title_id);
     mkdir(prevdir, 0777);
-    rm_tree(prev, 0, 0);
-    int moved = rename(target, prev) == 0 && rename(udir, target) == 0;
-    int er = errno;
+    /* the folders change places first, the person's files move over afterwards: whatever fails, nothing of theirs is in a folder that is deleted */
+    const int moved = rm_tree(prev, 0, 0) == 0 && write_atomic(mark, target, strlen(target)) == 0 && rename(target, prev) == 0 && rename(udir, target) == 0;
+    const int er = errno;
     if(!moved) {
       if(lstat(target, &st) != 0 && lstat(prev, &st) == 0) (void)rename(prev, target);
+      if(lstat(target, &st) == 0) (void)unlink(mark);          /* the old version is where it was */
       rm_tree(udir, 0, 0);
+    } else if(finish_swap(em, e->title_id) != 0) {
+      kept = 1;
+      PS5TM_WARN("emu_keep", "Emulatoren: eigene Dateien von %s liegen noch in %s; sie werden später übernommen.", e->name, prev);
     }
+    sync();
     if(released) (void)smp_game_call("/games/mount", e->title_id, err, sizeof err);
     ps5tm_smp_forget();
     if(!moved) { job_fail("Die alte Fassung ließ sich nicht ersetzen (%s).", strerror(er)); goto out; }
-    /* the old copy must not look like a game: a scanner would find the title twice */
-    char from[340], to[340];
-    snprintf(from, sizeof from, "%s/sce_sys/param.json", prev);
-    snprintf(to, sizeof to, "%s/sce_sys/param.json.old", prev);
-    (void)rename(from, to);
     updated = 1;
   } else if(rename(udir, target) != 0) {
     int er = errno;
@@ -1067,7 +1326,8 @@ out:
 
   if(!strcmp(result, "done")) {
     PS5TM_INFO("emu_loaded", "Emulator geladen: %s %s nach %s.", e->name, e->version, target);
-    if(updated) ps5tm_notify("„%s“ ist aktualisiert.", e->name);
+    if(updated && kept) ps5tm_notify("„%s“ ist aktualisiert. Eigene Dateien liegen noch in .previous.", e->name);
+    else if(updated) ps5tm_notify("„%s“ ist aktualisiert.", e->name);
     else if(ps5tm_smp_available(NULL, 0)) ps5tm_notify("„%s“ ist geladen. Die Kachel erscheint gleich auf dem Startbildschirm.", e->name);
     else ps5tm_notify("„%s“ ist geladen. ShadowMountPlus legt die Kachel an, sobald es läuft.", e->name);
   } else if(!strcmp(result, "failed")) {
@@ -1077,6 +1337,7 @@ out:
     PS5TM_INFO("emu_cancelled", "Emulator-Download abgebrochen: %s.", e->name);
   }
   ps5tm_hist_add("emu_load", e->name, e->version, result, !strcmp(result, "failed") ? error : NULL, bytes, ps5tm_mono_ms() - t0);
+  ps5tm_powerguard_release();
   free(a);
 }
 
@@ -1105,6 +1366,7 @@ action_load(const emucat_entry_t *e, char *msg, size_t n) {
   em_place_t p[16];
   int np = list_places(p, 16);
   if(!np) return say(msg, n, 409, "Es ist kein Speicherort verfügbar.");
+  sweep(p, np);                                      /* a cut-off update is finished before the folder is looked for */
   cJSON *inst = installed_load();
   const cJSON *rec = cJSON_GetObjectItemCaseSensitive(inst, e->title_id);
   const cJSON *rid = cJSON_GetObjectItemCaseSensitive(rec, "id");
@@ -1139,12 +1401,21 @@ action_load(const emucat_entry_t *e, char *msg, size_t n) {
   else snprintf(a->target, sizeof a->target, "%s/%s", folder, e->title_id);
   a->gate = ps5tm_drive_enter(p[at].base);
   if(a->gate == 0) { free(a); return say(msg, n, 409, "Das Laufwerk wird gerade ausgeworfen."); }
+  if(!found && holds_other(a->target, e->title_id)) {
+    ps5tm_drive_leave(a->gate);
+    const int st = say(msg, n, 409, "Im Ordner %.120s liegt ein anderes Programm. Die App lässt es, wie es ist.", a->target);
+    free(a);
+    return st;
+  }
+  pthread_mutex_lock(&g_sweep_lock);
   pthread_mutex_lock(&g_lock);
-  if(g_job.running) {
+  if(g_job.running || g_removing[0]) {
+    const int loading = g_job.running;
     pthread_mutex_unlock(&g_lock);
+    pthread_mutex_unlock(&g_sweep_lock);
     ps5tm_drive_leave(a->gate);
     free(a);
-    return say(msg, n, 409, "Es lädt schon ein Emulator.");
+    return loading ? say(msg, n, 409, "Es lädt schon ein Emulator.") : say(msg, n, 409, "Es wird gerade ein Emulator gelöscht. Bitte danach noch einmal.");
   }
   g_job.running = 1;
   g_job.state = EJ_LOADING;
@@ -1154,6 +1425,7 @@ action_load(const emucat_entry_t *e, char *msg, size_t n) {
   snprintf(g_job.id, sizeof g_job.id, "%s", e->id);
   g_abort = 0;
   pthread_mutex_unlock(&g_lock);
+  pthread_mutex_unlock(&g_sweep_lock);
 
   if(spawn(load_thread, a) != 0) {
     pthread_mutex_lock(&g_lock);
@@ -1175,13 +1447,15 @@ ps5tm_emustore_forget(const char *title_id) {
   int mine = cJSON_GetObjectItemCaseSensitive(inst, title_id) != NULL;
   cJSON_Delete(inst);
   if(!mine) return;
+  const int own = removing_begin(title_id);          /* from gamedelete.c: the job is done already, a new download must still wait */
   em_place_t p[16];
   int np = list_places(p, 16);
   for(int i = 0; i < np; i++) {
     if(!p[i].internal && (ps5tm_usbeject_active() || ps5tm_usbeject_settling(p[i].base))) continue;
     int gate = ps5tm_drive_enter(p[i].base);
     if(gate == 0) continue;
-    static const char *const k_left[] = { ".previous/%s", ".staging/%s.new", ".staging/%s.zip", ".staging/%s.zip.part", ".staging/%s.zip.id" };
+    /* the note first: an old version that goes must not be taken back for a cut-off update */
+    static const char *const k_left[] = { ".previous/%s.merge", ".previous/%s", ".staging/%s.new", ".staging/%s.zip", ".staging/%s.zip.part", ".staging/%s.zip.id" };
     char em[220], rest[300], path[560];
     em_dir(em, sizeof em, p[i].base);
     for(size_t k = 0; k < sizeof k_left / sizeof k_left[0]; k++) {
@@ -1189,9 +1463,11 @@ ps5tm_emustore_forget(const char *title_id) {
       snprintf(path, sizeof path, "%s/%s", em, rest);
       (void)rm_tree(path, 0, 0);
     }
+    left_note(em, title_id, 0);
     ps5tm_drive_leave(gate);
   }
   installed_set(title_id, NULL, NULL, NULL, NULL);
+  if(own) removing_end();
 }
 
 /* With the tile on the home screen it goes the way of a game in the game list (gamedelete.c: ShadowMountPlus lets it go, then the folder is
@@ -1205,6 +1481,12 @@ action_delete(const emucat_entry_t *e, char *msg, size_t n) {
   if(runs(e->title_id)) return say(msg, n, 409, "„%s“ läuft gerade. Bitte erst beenden.", e->name);
 
   if(on_system(e->title_id)) {
+    em_place_t pl[16];
+    int npl = list_places(pl, 16);
+    cJSON *rec = installed_load();
+    char at_dir[320] = "", at_cv[24] = "";
+    const int has_folder = folder_of(pl, npl, rec, e->title_id, at_dir, sizeof at_dir, at_cv, sizeof at_cv) == 0;
+    cJSON_Delete(rec);
     int http = 0;
     /* both lists afresh: one read before ShadowMountPlus listed the new title calls it "installed", and then the console takes only the tile
        off - the folder stays and the tile is back a quarter of a minute later (found on a USB stick, 10.12.2026) */
@@ -1226,6 +1508,10 @@ action_delete(const emucat_entry_t *e, char *msg, size_t n) {
       cJSON_Delete(plan);
       return say(msg, n, 409, "„%s“ lässt sich gerade nicht ganz löschen: ShadowMountPlus kennt den Emulator noch nicht. Bitte gleich noch einmal.", e->name);
     }
+    if(cJSON_IsString(kind) && !strcmp(kind->valuestring, "installed") && !has_folder) {   /* a package: not what this area loads or deletes */
+      cJSON_Delete(plan);
+      return say(msg, n, 409, "„%s“ ist schon auf der Konsole, aber nicht als Ordner. Die App lässt es, wie es ist.", e->name);
+    }
     char err[420] = "";
     int st = ps5tm_gamedelete_start("game", e->title_id, tok->valuestring, err, sizeof err);
     cJSON_Delete(plan);
@@ -1243,16 +1529,23 @@ action_delete(const emucat_entry_t *e, char *msg, size_t n) {
   int at = place_of(p, np, dir);
   if(at < 0 || (!p[at].internal && (ps5tm_usbeject_active() || ps5tm_usbeject_settling(p[at].base))))
     return say(msg, n, 409, "Ein Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal.");
+  char why[300] = "";
+  if(ps5tm_jobs_busy_except(PS5TM_JOB_EMU, 0, why, sizeof why)) return say(msg, n, 409, "%s. Bitte danach noch einmal.", why);
   int gate = ps5tm_drive_enter(p[at].base);
   if(gate == 0) return say(msg, n, 409, "Das Laufwerk wird gerade ausgeworfen.");
+  if(!removing_begin(e->title_id)) {                  /* no download into the folder and no other work on it while it goes */
+    ps5tm_drive_leave(gate);
+    return say(msg, n, 409, "Es wird gerade ein Emulator gelöscht. Bitte danach noch einmal.");
+  }
   char mark[360];
   snprintf(mark, sizeof mark, "%s/sce_sys/param.json", dir);   /* first: ShadowMountPlus must not take the half deleted rest for a game */
   (void)unlink(mark);
   int rc = rm_tree(dir, 0, 0);
   int er = errno;
   ps5tm_drive_leave(gate);
+  if(rc == 0) ps5tm_emustore_forget(e->title_id);
+  removing_end();
   if(rc != 0) return say(msg, n, 500, "„%s“ ließ sich nicht ganz löschen (%s).", e->name, strerror(er));
-  ps5tm_emustore_forget(e->title_id);
   ps5tm_hist_add("emu_delete", e->name, NULL, "done", NULL, e->size, 0);
   PS5TM_INFO("emu_deleted", "Emulator gelöscht: %s.", e->name);
   return say(msg, n, 200, "„%s“ ist gelöscht.", e->name);
@@ -1331,7 +1624,7 @@ ps5tm_emustore_action(const cJSON *body, char *msg, size_t n) {
 int
 ps5tm_emustore_busy(void) {
   pthread_mutex_lock(&g_lock);
-  int b = g_job.running;
+  int b = g_job.running || g_removing[0];
   pthread_mutex_unlock(&g_lock);
   return b;
 }
@@ -1362,34 +1655,7 @@ ps5tm_emustore_icon(const char *id, char *path, size_t pn, const char **ctype) {
   return rc;
 }
 
-/* ---------------------------------------------------------------- start and end of the app */
-
-void
-ps5tm_emustore_init(void) {
-  em_place_t p[16];
-  int np = list_places(p, 16);
-  for(int i = 0; i < np; i++) {
-    if(!p[i].internal && ps5tm_usbeject_settling(p[i].base)) continue;
-    int gate = ps5tm_drive_enter(p[i].base);
-    if(gate == 0) continue;
-    char dir[220], st[260];
-    em_dir(dir, sizeof dir, p[i].base);
-    snprintf(st, sizeof st, "%s/.staging", dir);
-    DIR *d = opendir(st);
-    if(d) {
-      struct dirent *e;
-      while((e = readdir(d))) {
-        size_t l = strlen(e->d_name);
-        if(l > 4 && !strcmp(e->d_name + l - 4, ".new")) {      /* half unpacked folders go, partial downloads stay to be resumed */
-          char *sub = NULL;
-          if(asprintf(&sub, "%s/%s", st, e->d_name) >= 0) { rm_tree(sub, 0, 0); free(sub); }
-        }
-      }
-      closedir(d);
-    }
-    ps5tm_drive_leave(gate);
-  }
-}
+/* ---------------------------------------------------------------- end of the app */
 
 void
 ps5tm_emustore_shutdown(void) {

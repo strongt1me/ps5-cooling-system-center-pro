@@ -88,11 +88,11 @@ enum Area
     kAreas = 8,
 };
 
-// The picture behind an area is stored per slot of the browser app's seven areas (backdrops.hpp); Emulatoren has none of its own yet and shows
-// the one of Spiele.
+// The picture behind an area is stored per slot of the browser app's seven areas (backdrops.hpp);
+// Emulatoren has none of its own yet and shows the one of Spiele.
 constexpr int backdrop_slot(int area)
 {
-    return area == kAreaEmulators ? static_cast<int>(kAreaGames)
+    return area == kAreaEmulators  ? static_cast<int>(kAreaGames)
            : area > kAreaEmulators ? area - 1
                                    : area;
 }
@@ -446,7 +446,7 @@ class Ps5cc final : public app::Concept
         nav_.icon = [](ui::Canvas &canvas, const Rect &box, const ui::NavEntry &entry, int, float,
                        Color ink) { draw_area_icon(canvas.list, entry.tag, box, ink); };
         {
-            const char *const labels[kAreas] = {"Kühlung", "Spiele",  "Emulatoren", "Dateimanager",
+            const char *const labels[kAreas] = {"Kühlung",  "Spiele", "Emulatoren", "Dateimanager",
                                                 "Payloads", "System", "Profil",     "Protokoll"};
             std::vector<ui::NavEntry> entries;
             for (int i = 0; i < kAreas; ++i)
@@ -867,9 +867,8 @@ class Ps5cc final : public app::Concept
     {
         const ps5cc::Page *page = current_page();
         return sheet_.is_open() || link_dialog_.is_open() || upd_dialog_.is_open() ||
-               tools_.modal() || extras_.modal() ||
-               history_ask_.is_open() || menu_.is_open() || language_menu_.is_open() ||
-               (page != nullptr && page->modal());
+               tools_.modal() || extras_.modal() || history_ask_.is_open() || menu_.is_open() ||
+               language_menu_.is_open() || (page != nullptr && page->modal());
     }
 
     void draw(app::Frame &frame) const override
@@ -878,8 +877,7 @@ class Ps5cc final : public app::Concept
         frame.backdrop.time = clock_;
         const ps5cc::Page *page = current_page();
         frame.glass = sheet_.visible() || link_dialog_.visible() || upd_dialog_.visible() ||
-                      tools_.visible() ||
-                      extras_.visible() || history_ask_.is_open() ||
+                      tools_.visible() || extras_.visible() || history_ask_.is_open() ||
                       (page != nullptr && page->modal());
 
         ui::Canvas canvas{frame.scene, context_.fonts, 0, clock_};
@@ -1653,8 +1651,9 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
             {0.8f, 0, Direction::none, "ausschalten"},
-            // Emulatoren (09.12.2026), directly under Spiele: the catalog's list in two sections, one that needs an update, one that loads (the
-            // bar), one whose tile is still being made, one to load, △ with the places, and the question before a delete.
+            // Emulatoren (09.12.2026), directly under Spiele: the catalog's list in two sections,
+            // one that needs an update, one that loads (the bar), one whose tile is still being
+            // made, one to load, △ with the places, and the question before a delete.
             {0.5f, action_bit(Action::page_next)},
             {5.0f}, // the notices of the step before fade out
             {1.0f, 0, Direction::none, "emulatoren"},
@@ -2776,10 +2775,10 @@ class Ps5cc final : public app::Concept
             upd_banner_.title = "Aktualisierung auf v" + u.latest;
             if (u.state == "downloading")
                 upd_banner_.body =
-                    u.total > 0.0 ? "Lädt " + u.file + " … " +
-                                        std::to_string(static_cast<int>(u.done * 100.0 / u.total)) +
-                                        " %"
-                                  : "Lädt …";
+                    u.total > 0.0
+                        ? "Lädt " + u.file + " … " +
+                              std::to_string(static_cast<int>(u.done * 100.0 / u.total)) + " %"
+                        : "Lädt …";
             else if (u.state == "checking_files")
                 upd_banner_.body = "Prüft die Dateien …";
             else if (u.state == "installing")
@@ -2979,24 +2978,24 @@ class Ps5cc final : public app::Concept
     void switched()
     {
         const View v = view();
-        ps5cc::source().watch(v == kJobs       ? ps5cc::Watch::jobs
-                              : v == kSettings ? ps5cc::Watch::settings
-                              : v == kCurve    ? ps5cc::Watch::curve
-                              : v == kHistory  ? ps5cc::Watch::history
-                              : v == kPayloads ? ps5cc::Watch::payloads
-                              : v == kLogs     ? ps5cc::Watch::logs
-                              : v == kPackages ? ps5cc::Watch::packages
-                              : v == kPs4      ? ps5cc::Watch::ps4mount
-                              : v == kKraken   ? ps5cc::Watch::kraken
+        ps5cc::source().watch(v == kJobs        ? ps5cc::Watch::jobs
+                              : v == kSettings  ? ps5cc::Watch::settings
+                              : v == kCurve     ? ps5cc::Watch::curve
+                              : v == kHistory   ? ps5cc::Watch::history
+                              : v == kPayloads  ? ps5cc::Watch::payloads
+                              : v == kLogs      ? ps5cc::Watch::logs
+                              : v == kPackages  ? ps5cc::Watch::packages
+                              : v == kPs4       ? ps5cc::Watch::ps4mount
+                              : v == kKraken    ? ps5cc::Watch::kraken
                               : v == kEmulators ? ps5cc::Watch::emulators
-                              : v == kDisc     ? ps5cc::Watch::disc
-                              : v == kStorage  ? ps5cc::Watch::storage
-                              : v == kPlaytime ? ps5cc::Watch::playtime
-                              : v == kSaves    ? ps5cc::Watch::saves
-                              : v == kBackups  ? ps5cc::Watch::backups
-                              : v == kFiles    ? ps5cc::Watch::files
-                              : v == kProfile  ? ps5cc::Watch::profile
-                                               : ps5cc::Watch::none);
+                              : v == kDisc      ? ps5cc::Watch::disc
+                              : v == kStorage   ? ps5cc::Watch::storage
+                              : v == kPlaytime  ? ps5cc::Watch::playtime
+                              : v == kSaves     ? ps5cc::Watch::saves
+                              : v == kBackups   ? ps5cc::Watch::backups
+                              : v == kFiles     ? ps5cc::Watch::files
+                              : v == kProfile   ? ps5cc::Watch::profile
+                                                : ps5cc::Watch::none);
         if (ps5cc::Page *page = current_page())
             page->enter();
         if (v == kGames)
@@ -3787,7 +3786,7 @@ class Ps5cc final : public app::Concept
     float leave_in_ = 0.0f; // seconds until the app ends itself for a booked launch
     ui::Dialog link_dialog_;
     ui::ToastStack toasts_;
-    ui::Banner oh_banner_; // the over-temperature countdown
+    ui::Banner oh_banner_;  // the over-temperature countdown
     ui::Dialog upd_dialog_; // "Neue Version": Aktualisieren / Später
     ui::Banner upd_banner_; // the update's progress
     std::string upd_asked_; // the version the window was shown for on its own

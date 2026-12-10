@@ -1,10 +1,26 @@
 /* Host test driver of src/emuzip.c: emuzip <zip> <title id> <empty folder> [stop after N bytes]. Prints one line:
  * "ok <content version> <total> <files>", "stopped" or "error <sentence>". See run.py. */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "emuzip.h"
+
+/* fsync is wrapped (run.sh): every file written has to be waited for once. FAIL_SMALL_SYNC makes that fail for the small ones. */
+static uint32_t g_synced;
+int __real_fsync(int fd);
+int __wrap_fsync(int fd);
+int
+__wrap_fsync(int fd) {
+  struct stat st;
+  if(fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+    if(st.st_size < (256 << 10) && getenv("FAIL_SMALL_SYNC")) { errno = EIO; return -1; }
+    g_synced++;
+  }
+  return __real_fsync(fd);
+}
 
 static uint64_t g_stop;
 
@@ -32,6 +48,7 @@ main(int argc, char **argv) {
   emuzip_close(z);
   if(rc == 1) printf("stopped\n");
   else if(rc != 0) printf("error %s\n", err);
+  else if(g_synced != files) printf("error %u of %u files waited for\n", g_synced, files);
   else printf("ok %s %llu %u\n", cv, (unsigned long long)total, files);
   return 0;
 }

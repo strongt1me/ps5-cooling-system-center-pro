@@ -1171,7 +1171,8 @@ std::string HttpSource::game_name(const std::string &id)
         if (g.id == id)
             return g.name;
     }
-    // an emulator started from its page is not in the games list; its record id begins with the title ID
+    // an emulator started from its page is not in the games list; its record id begins with the
+    // title ID
     for (const EmuApp &a : data_.emu.apps)
     {
         if (a.id.compare(0, id.size(), id) == 0)
@@ -1936,7 +1937,8 @@ void HttpSource::run()
         {
             kraken_open = false;
         }
-        // Emulatoren: at once when it opens (an old catalog is read again then), every 2 s while something loads or runs, else every 10 s.
+        // Emulatoren: at once when it opens (an old catalog is read again then), every 2 s while
+        // something loads or runs, else every 10 s.
         if (page == Watch::emulators)
         {
             if (!emu_open || now - last_emu >= (emu_busy ? 2000000 : 10000000))
@@ -5368,10 +5370,12 @@ void HttpSource::handle_engine_now(const ToolRequest &request)
     if (request.id == "emu")
     {
         const bool erase = request.body.find("\"action\":\"delete\"") != std::string::npos;
-        const Net net = exchange("POST", "/api/v1/emu", request.body, &status, &body, erase ? 120 : 40);
+        const Net net =
+            exchange("POST", "/api/v1/emu", request.body, &status, &body, erase ? 120 : 40);
         if (net != Net::ok || status >= 300)
         {
-            notice(Notice::Kind::error, "Emulatoren", message_of(body, "Die App hat nicht geantwortet."));
+            notice(Notice::Kind::error, "Emulatoren",
+                   message_of(body, "Die App hat nicht geantwortet."));
         }
         else
         {
@@ -5383,7 +5387,8 @@ void HttpSource::handle_engine_now(const ToolRequest &request)
                 launch(title);
             else if (!message_of(body, "").empty())
                 notice(Notice::Kind::success, "Emulatoren", message_of(body, ""));
-            // a deletion runs as a job: watched, so the app can close itself when ShadowMountPlus waits for that
+            // a deletion runs as a job: watched, so the app can close itself when ShadowMountPlus
+            // waits for that
             if (erase)
                 jobs_wanted_ = true;
         }
@@ -5499,7 +5504,8 @@ bool HttpSource::poll_emu(int refresh)
     std::string body;
     // refresh 1 may read the catalog (over the internet) before it answers
     const std::string route = "/api/v1/emu?refresh=" + std::to_string(refresh);
-    if (exchange("GET", route.c_str(), {}, &status, &body, refresh != 0 ? 60 : 12) != Net::ok || status != 200)
+    if (exchange("GET", route.c_str(), {}, &status, &body, refresh != 0 ? 60 : 12) != Net::ok ||
+        status != 200)
         return false;
     cJSON *root = cJSON_Parse(body.c_str());
     if (root == nullptr)
@@ -5508,6 +5514,7 @@ bool HttpSource::poll_emu(int refresh)
     e.loaded = flag(root, "loaded");
     e.offline = flag(root, "offline");
     e.catalog_date = str(root, "catalog_date");
+    e.error = str(root, "error");
     e.place = str(root, "place_name");
     e.free_bytes = static_cast<std::uint64_t>(num(root, "free_bytes"));
     bool busy = flag(root, "fetching");
@@ -5523,19 +5530,22 @@ bool HttpSource::poll_emu(int refresh)
     {
         EmuApp a;
         a.id = str(item, "id");
+        a.title_id = str(item, "title_id");
         a.name = str(item, "name");
         a.author = str(item, "author");
         a.version = str(item, "version");
         a.installed_version = str(item, "installed_version");
+        a.left = str(item, "left");
         a.description = str(item, "description");
         a.sandbox = str(item, "sandbox");
         a.state = str(item, "state");
         a.drive = str(item, "drive");
+        a.path = str(item, "path");
         a.error = str(item, "error");
         a.size = static_cast<std::uint64_t>(num(item, "size"));
         a.progress = static_cast<float>(num(item, "progress"));
-        busy = busy || a.state == "downloading" || a.state == "unpacking" || a.state == "queued" || a.state == "running" ||
-               a.state == "pending" || a.state == "deleting";
+        busy = busy || a.state == "downloading" || a.state == "unpacking" || a.state == "queued" ||
+               a.state == "running" || a.state == "pending" || a.state == "deleting";
         e.apps.push_back(std::move(a));
     }
     cJSON_Delete(root);

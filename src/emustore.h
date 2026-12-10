@@ -16,7 +16,7 @@ struct cJSON *ps5tm_emustore_json(int refresh);
 /* POST /api/v1/emu with any action but "start". The HTTP status; msg says what happened or why not. */
 int  ps5tm_emustore_action(const struct cJSON *body, char *msg, size_t n);
 
-/* 1 while a download or an unpacking runs (src/jobreg.c). */
+/* 1 while a download, an unpacking or a deletion of this area runs (src/jobreg.c). */
 int  ps5tm_emustore_busy(void);
 
 /* POST /api/v1/emu "start": 200 with the title id and name of the installed emulator (the page then starts it like a game), else why not. */
@@ -28,8 +28,6 @@ void ps5tm_emustore_forget(const char *title_id);
 /* The cached picture of a catalog entry: 0 with the file and its type, -1 not there (yet). */
 int  ps5tm_emustore_icon(const char *id, char *path, size_t pn, const char **ctype);
 
-/* At the start of the app: unfinished downloads are cleared away. */
-void ps5tm_emustore_init(void);
 /* At the end of the app: a running download is asked to stop. */
 void ps5tm_emustore_shutdown(void);
 

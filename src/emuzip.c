@@ -24,7 +24,7 @@
 #define EZ_MAX_TOTAL   (16ull << 30)        /* unpacked */
 #define EZ_IN          (64u << 10)
 #define EZ_PARAM_MAX   (256u << 10)
-#define EZ_SYNC_FROM   (256u << 10)         /* a file this large is written through at once; the small ones go with one sync() at the end */
+#define EZ_SYNC_FROM   (256u << 10)         /* a file this large is written through at once; the small ones after one sync() at the end */
 
 typedef struct {
   uint32_t name;                            /* offset into names; directory names end in '/' */
@@ -470,6 +470,16 @@ write_error(int e) {
   return "Die Dateien ließen sich nicht schreiben.";
 }
 
+/* 0 once what was written under path is on the drive, else the errno */
+static int
+wait_for(const char *path) {
+  const int fd = open(path, O_RDONLY | O_NOFOLLOW);
+  if(fd < 0) return errno;
+  const int bad = fsync(fd) != 0 ? errno : 0;
+  (void)close(fd);
+  return bad;
+}
+
 int
 emuzip_extract(emuzip_t *z, const char *dest, emuzip_tick_t tick, void *ctx, char *err, size_t en) {
   if(!z->found) { say(err, en, "Das Archiv wurde nicht geprüft."); return -1; }
@@ -499,7 +509,28 @@ emuzip_extract(emuzip_t *z, const char *dest, emuzip_tick_t tick, void *ctx, cha
       return -1;
     }
   }
+  /* the small files: sync() hands them to the drive in one go but does not wait on this system, so each is waited for afterwards, and the folder
+     it lies in once (a file system that cannot do that for folders is no fault) */
   sync();
+  char last[1200] = "";
+  for(uint32_t i = 0; i < z->n; i++) {
+    const ez_entry_t *e = &z->e[i];
+    const char *n = z->names + e->name;
+    if(e->dir || strncmp(n, z->prefix, pl) || !n[pl]) continue;
+    if(tick && tick(ctx, o.done)) return 1;
+    char path[1200];
+    if((size_t)snprintf(path, sizeof path, "%s/%s", dest, n + pl) >= sizeof path) { say(err, en, "Ein Dateiname ist zu lang."); return -1; }
+    if(e->usize < EZ_SYNC_FROM) {
+      const int bad = wait_for(path);
+      if(bad) { say(err, en, write_error(bad)); return -1; }
+    }
+    char *slash = strrchr(path, '/');
+    if(slash) *slash = 0;
+    if(strcmp(path, last)) {
+      (void)wait_for(path);
+      snprintf(last, sizeof last, "%s", path);
+    }
+  }
   if(err && en) err[0] = 0;
   return 0;
 }

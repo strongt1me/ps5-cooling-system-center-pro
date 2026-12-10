@@ -1118,23 +1118,29 @@ struct KrakenState
     int smp_in_s = -1;
 };
 
-// One emulator of the catalog (Emulatoren, 09.12.2026; GET /api/v1/emu: "apps":[...]). The catalog is the one of the ProsperoStore
-// (category "emulators"); an emulator is loaded into the homebrew folder, ShadowMountPlus puts its tile on the home screen, and it is
-// started from this page or from the tile.
+// One emulator of the catalog (Emulatoren, 09.12.2026; GET /api/v1/emu: "apps":[...]). The catalog
+// is the one of the ProsperoStore (category "emulators"); an emulator is loaded into the homebrew
+// folder, ShadowMountPlus puts its tile on the home screen, and it is started from this page or
+// from the tile.
 struct EmuApp
 {
-    std::string id; // the title ID, PPSAxxxxx
+    std::string id;       // the catalog's record: the title ID, sometimes with a suffix
+    std::string title_id; // PPSAxxxxx
     std::string name;
     std::string author;
     std::string version;           // the catalog's
     std::string installed_version; // what lies on the drive, "" when nothing does
     std::string description;
-    std::string sandbox; // "stays", "leaves" (the emulator leaves the sandbox: it needs a service) or "unclear"
-    // "none" (not installed), "queued", "downloading", "unpacking", "pending" (loaded, the tile not made yet), "ready", "update" (a newer
-    // one is in the catalog), "running", "deleting", "error"
+    std::string sandbox; // "stays", "leaves" (the emulator leaves the sandbox: it needs a service)
+                         // or "unclear"
+    // "none" (not installed), "queued", "downloading", "unpacking", "pending" (loaded, the tile not
+    // made yet), "ready", "update" (a newer one is in the catalog), "running", "deleting", "error"
     std::string state = "none";
     std::string drive; // where it lies: "Interne SSD", "USB 1", "M.2" ... ("" when not loaded)
+    std::string
+        path; // its folder; "" for a title installed as a package, which this page does not delete
     std::string error;
+    std::string left; // the old version's folder while files of the person are still in it, else ""
     std::uint64_t size = 0;
     float progress = 0.0f; // 0..1 while it downloads or unpacks
 };
@@ -1150,9 +1156,10 @@ struct EmuPlace
 struct EmuState
 {
     bool loaded = false;
-    bool offline = false;      // the catalog could not be reached: the last one is shown
-    std::string catalog_date;  // when it was read
-    std::string place;         // where new ones are loaded: "Interne SSD", "USB 1", ...
+    bool offline = false;         // the catalog could not be reached: the last one is shown
+    std::string catalog_date;     // when it was read
+    std::string error;            // why it could not be read, "" when it could
+    std::string place;            // where new ones are loaded: "Interne SSD", "USB 1", ...
     std::uint64_t free_bytes = 0; // free there
     std::vector<EmuPlace> places;
     std::vector<EmuApp> apps;
@@ -1712,8 +1719,9 @@ class Source
     // KrakenMount: a JSON body for POST /api/v1/kraken (start, stop, rescan, rebuild, rebuild_all,
     // playgo, delete, fetch); the answer's message comes back as a notice.
     virtual void kraken_post(const std::string &json) = 0;
-    // Emulatoren: a JSON body for POST /api/v1/emu (load, cancel, start, delete, place, refresh); the answer's message comes back as a
-    // notice. "start" answers with the title ID, which the source then launches like a game.
+    // Emulatoren: a JSON body for POST /api/v1/emu (load, cancel, start, delete, place, refresh);
+    // the answer's message comes back as a notice. "start" answers with the title ID, which the
+    // source then launches like a game.
     virtual void emu_post(const std::string &json)
     {
         (void)json;

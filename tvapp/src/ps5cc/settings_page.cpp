@@ -259,10 +259,10 @@ class SettingsPage final : public Page
         }
         {
             const SelfUpdate &u = data.selfupdate;
-            const std::string key = u.state + "|" + u.latest + "|" + u.current + "|" +
-                                    (u.newer ? "n" : "") + (u.checking ? "c" : "") + "|" +
-                                    u.check_error + "|" + std::to_string(u.checked_at) + "|" +
-                                    std::to_string(u.total > 0.0 ? (int)(u.done * 100.0 / u.total) : -1);
+            const std::string key =
+                u.state + "|" + u.latest + "|" + u.current + "|" + (u.newer ? "n" : "") +
+                (u.checking ? "c" : "") + "|" + u.check_error + "|" + std::to_string(u.checked_at) +
+                "|" + std::to_string(u.total > 0.0 ? (int)(u.done * 100.0 / u.total) : -1);
             if (key != update_key_)
             {
                 update_key_ = key;
@@ -1024,10 +1024,10 @@ class SettingsPage final : public Page
         else
         {
             row->label = "Jetzt suchen";
-            row->text = u.checking                ? "Sucht …"
-                        : !u.check_error.empty()  ? "Suche fehlgeschlagen"
-                        : u.checked_at > 0.0      ? "Aktuell (v" + u.current + ")"
-                                                  : "";
+            row->text = u.checking               ? "Sucht …"
+                        : !u.check_error.empty() ? "Suche fehlgeschlagen"
+                        : u.checked_at > 0.0     ? "Aktuell (v" + u.current + ")"
+                                                 : "";
         }
     }
 

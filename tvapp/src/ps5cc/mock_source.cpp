@@ -1706,11 +1706,13 @@ class MockSource final : public Source
         changed();
     }
 
-    // Emulatoren: what the page does with an answer from the console app, as far as the preview shows it
+    // Emulatoren: what the page does with an answer from the console app, as far as the preview
+    // shows it
     void emu_post(const std::string &json) override
     {
         EmuState &e = data_.emu;
-        const auto has = [&](const std::string &text) { return json.find(text) != std::string::npos; };
+        const auto has = [&](const std::string &text)
+        { return json.find(text) != std::string::npos; };
         EmuApp *app = nullptr;
         for (EmuApp &a : e.apps)
             if (has("\"" + a.id + "\""))
@@ -3742,7 +3744,8 @@ class MockSource final : public Source
                  "[10:12:08] PPSA01325 registered", "[10:12:09] ready"};
     }
 
-    // Emulatoren: real entries of the catalog (names, makers, sizes as listed), their texts shortened and cleaned of foreign brands
+    // Emulatoren: real entries of the catalog (names, makers, sizes as listed), their texts
+    // shortened and cleaned of foreign brands
     void fill_emulators()
     {
         EmuState &e = data_.emu;
@@ -3770,14 +3773,12 @@ class MockSource final : public Source
             {"PPSA92280", "Capy Mobile", "Khalifa Al-Khatri", "0.5.0", "0.5.0", "stays", "running",
              "Interne SSD", "Java phone games (J2ME) on the PS5: a native homebrew emulator app.",
              1040281ull, 0.0f},
-            {"PPSA99169", "RetroArch", "Mihawk", "4.7.0-beta-4", "", "leaves", "downloading",
-             "M.2",
+            {"PPSA99169", "RetroArch", "Mihawk", "4.7.0-beta-4", "", "leaves", "downloading", "M.2",
              "Native RetroArch port for PS5 with cores for NES, SNES, GBA, Genesis, arcade, PSP, "
              "GameCube/Wii and PS2, with a menu for the controller, save states and shaders.",
              1558895879ull, 0.42f},
             {"PPSA99922", "Snes9x PS5", "MisterTemaki", "v2.12", "v2.12", "unclear", "pending",
-             "Interne SSD",
-             "Snes9x (SNES) as a native PS5 app.", 26644290ull, 0.0f},
+             "Interne SSD", "Snes9x (SNES) as a native PS5 app.", 26644290ull, 0.0f},
             {"PPSA68091", "Ruffle Flash", "AZiZ", "v1.3.0", "", "stays", "none", "",
              "PS5 Port of Ruffle Flash Emulator.", 13652893ull, 0.0f},
             {"PPSA99808", "PICO-8 for PS5", "RafaelNGP", "0.1.2", "", "leaves", "none", "",
@@ -3809,6 +3810,9 @@ class MockSource final : public Source
             a.sandbox = s.sandbox;
             a.state = s.state;
             a.drive = s.drive;
+            a.title_id = s.id;
+            if (!a.drive.empty())
+                a.path = std::string("/data/homebrew/") + s.id;
             a.description = s.text;
             a.size = s.size;
             a.progress = s.progress;
