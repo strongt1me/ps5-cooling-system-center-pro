@@ -4785,6 +4785,13 @@
     await loadSelfUpdate();
     return r;
   };
+  /* „Neu in v…“ (10.12.2026, Wunsch des Users): die Highlights aus dem Release-Text auf GitHub, deutsch oder sonst englisch, vor dem Aktualisieren */
+  const suNews = () => {
+    const h = (su && su.highlights) || {};
+    const de = Array.isArray(h.de) ? h.de : [], en = Array.isArray(h.en) ? h.en : [];
+    const list = (window.PS5_LANG || "de") === "de" ? (de.length ? de : en) : (en.length ? en : de);
+    return list.length ? [`Neu in v${su.latest}:`, ...list.map((s) => `• ${s}`)] : [];
+  };
   $("#selfupd-later").addEventListener("click", () => suPost("later").catch((e) => toast(e.message, "error")));
   $("#selfupd-cancel").addEventListener("click", () => suPost("cancel").then((r) => toast(r.message)).catch((e) => toast(e.message, "error")));
   $("#selfupd-install").addEventListener("click", async () => {
@@ -4793,6 +4800,7 @@
     const ok = await askYesNo({
       title: `Auf v${su.latest} aktualisieren?`,
       paras: [
+        ...suNews(),
         "Die App lädt von GitHub:",
         ...files.map((f) => `${f.name} · ${SU_KIND[f.kind] || f.kind} · ${suMb(f.size)}`),
         "Jede Datei wird mit der Prüfsumme von GitHub verglichen. Erst wenn alle stimmen, werden die Kacheln ersetzt und die App startet neu (etwa 10 Sekunden).",

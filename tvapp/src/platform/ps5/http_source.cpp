@@ -6323,6 +6323,18 @@ void HttpSource::poll_selfupdate()
         file.install = flag(f, "install");
         u.files.push_back(file);
     }
+    const cJSON *hl = cJSON_GetObjectItemCaseSensitive(root, "highlights");
+    const cJSON *point = nullptr;
+    cJSON_ArrayForEach(point, cJSON_GetObjectItemCaseSensitive(hl, "de"))
+    {
+        if (cJSON_IsString(point) && point->valuestring[0] != '\0')
+            u.highlights_de.emplace_back(point->valuestring);
+    }
+    cJSON_ArrayForEach(point, cJSON_GetObjectItemCaseSensitive(hl, "en"))
+    {
+        if (cJSON_IsString(point) && point->valuestring[0] != '\0')
+            u.highlights_en.emplace_back(point->valuestring);
+    }
     const cJSON *tiles = cJSON_GetObjectItemCaseSensitive(root, "tiles");
     u.fullscreen_tile = flag(cJSON_GetObjectItemCaseSensitive(tiles, "FAKE86921"), "installed");
     const cJSON *job = cJSON_GetObjectItemCaseSensitive(root, "job");

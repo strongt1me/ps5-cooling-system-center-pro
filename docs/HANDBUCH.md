@@ -1566,8 +1566,9 @@ Kacheln löschen – ShadowMountPlus hielt eine offene PPSA-Kachel für ein lauf
   einmal ein Fenster, ihr Schalter steht unter Kühlung → Einstellungen → Aktualisierung. Findet die tägliche Suche eine neue Version, meldet
   die Konsole sie einmal oben links (`ps5tm_notify_plain`, gemerkt als `told_ver` in `update/check.json`; wer die App offen hat, sieht den Knopf und bekommt
   keine Meldung). Jede Suche schreibt eine Protokollzeile mit ihrem Anlass (täglich, beim Öffnen, Knopf): `update_available`, `update_none` oder
-  `update_check_failed`. Installiert wird nur nach **Jetzt aktualisieren** und der Rückfrage mit der
-  Dateiliste: die App-ELF und nur die Kacheln, deren `eboot.bin` schon in `/data/homebrew/FAKE8692x` liegt. Jede Datei wird beim
+  `update_check_failed`. Installiert wird nur nach **Jetzt aktualisieren** und der Rückfrage; sie nennt zuerst unter „Neu in v…“
+  die Punkte unter „## Highlights“ des Release-Textes (deutsch, in den anderen Sprachen englisch; Feld `highlights`, auch in
+  `update/check.json` gemerkt), dann die Dateiliste: die App-ELF und nur die Kacheln, deren `eboot.bin` schon in `/data/homebrew/FAKE8692x` liegt. Jede Datei wird beim
   Laden gegen die SHA-256-Prüfsumme der Release geprüft, die ELF und jede `eboot.bin` müssen die Marke der neuen Version tragen;
   zu wenig Platz, eine falsche Prüfsumme oder ein kaputtes ZIP brechen ab, ohne etwas zu ersetzen. Die Kacheln werden Datei für
   Datei ersetzt (andere Dateien im Ordner bleiben); die Vollbild-Kachel, solange sie läuft, erst nach ihrem Ende (auch durch die

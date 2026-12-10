@@ -15,6 +15,12 @@ int           ps5tm_selfupdate_action(const struct cJSON *body, char *msg, size_
 /* who started a search (the log line names it; only the daily one may put up a console notice) */
 enum { PS5TM_SU_DAILY = 0, PS5TM_SU_OPENED = 1, PS5TM_SU_BUTTON = 2 };
 
+/* "What is new": the points under "## Highlights" of the release text (10.12.2026). Part 0 is the German one (after a
+   <summary> naming "Deutsch"), part 1 the English one (before it). */
+#define PS5TM_SU_HL_MAX 4
+#define PS5TM_SU_HL_LEN 240
+int ps5tm_selfupdate_highlights(const char *body, int german, char out[][PS5TM_SU_HL_LEN], int max);
+
 /* for the host test */
 int ps5tm_selfupdate_newer(const char *a, const char *b);
 int ps5tm_selfupdate_tell(int newer, const char *latest, const char *told, int why);  /* 0 nothing, 1 count as told, 2 also a console notice */

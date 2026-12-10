@@ -287,6 +287,8 @@ struct SelfUpdate
     std::string current, latest, url, check_error;
     double checked_at = 0.0; // unix seconds, 0 = never
     std::vector<SelfUpdateFile> files;
+    // "what is new": the points under "Highlights" of the release text, German and English
+    std::vector<std::string> highlights_de, highlights_en;
     bool fullscreen_tile = false; // FAKE86921 is installed (it is replaced once this app has ended)
     std::string state = "idle";   // idle, downloading, checking_files, installing, waiting,
                                   // restarting, done, failed, cancelled

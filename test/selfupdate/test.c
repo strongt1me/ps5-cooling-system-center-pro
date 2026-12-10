@@ -76,6 +76,31 @@ main(int argc, char **argv) {
   CHECK(ps5tm_selfupdate_tell(0, "2.10.1", "", PS5TM_SU_DAILY) == 0, "nothing newer: nothing");
   CHECK(ps5tm_selfupdate_tell(1, "", "", PS5TM_SU_DAILY) == 0, "no version: nothing");
 
+  /* "what is new": the points under "## Highlights", English before the folded German part */
+  {
+    static char hl[PS5TM_SU_HL_MAX][PS5TM_SU_HL_LEN];
+    const char *body =
+      "# Title v2.10.1\r\n\r\n## Highlights\r\n- **\"Update now\" is easy to find:** it sits at the bottom left.\r\n"
+      "- **Opening the app looks** for a `new` version\r\n\r\n## New\r\n- not a highlight\r\n\r\n"
+      "<details>\r\n<summary><b>Deutsch</b></summary>\r\n\r\n# Titel\r\n\r\n## Highlights\r\n- **Leicht zu finden:** links unten.\r\n"
+      "- Zweiter Punkt\r\n- Dritter\r\n- Vierter\r\n- Fünfter\r\n\r\n## Neu\r\n- nein\r\n</details>\r\n";
+    int n = ps5tm_selfupdate_highlights(body, 0, hl, PS5TM_SU_HL_MAX);
+    CHECK(n == 2, "english: 2 points, got %d", n);
+    CHECK(!strcmp(hl[0], "\"Update now\" is easy to find: it sits at the bottom left."), "english 1: %s", hl[0]);
+    CHECK(!strcmp(hl[1], "Opening the app looks for a new version"), "english 2: %s", hl[1]);
+    n = ps5tm_selfupdate_highlights(body, 1, hl, PS5TM_SU_HL_MAX);
+    CHECK(n == 4, "german: at most 4 points, got %d", n);
+    CHECK(!strcmp(hl[0], "Leicht zu finden: links unten."), "german 1: %s", hl[0]);
+    CHECK(ps5tm_selfupdate_highlights("## Highlights\n- only english\n", 1, hl, 4) == 0, "no German part: none");
+    CHECK(ps5tm_selfupdate_highlights("## New\n- x\n", 0, hl, 4) == 0, "no highlights: none");
+    CHECK(ps5tm_selfupdate_highlights(NULL, 0, hl, 4) == 0, "no body: none");
+    char longb[1200] = "## Highlights\n- ";
+    for(int i = 0; i < 150; i++) strcat(longb, "\xC3\xA4");   /* 300 bytes of "ä" */
+    n = ps5tm_selfupdate_highlights(longb, 0, hl, 4);
+    size_t l = strlen(hl[0]);
+    CHECK(n == 1 && l < PS5TM_SU_HL_LEN && !strcmp(hl[0] + l - 3, "\xE2\x80\xA6") && (l - 3) % 2 == 0, "long point cut on a character with an ellipsis (%zu)", l);
+  }
+
   /* a good zip */
   snprintf(p, sizeof p, "%s/good.zip", z);
   CHECK(ps5tm_selfupdate_unzip(p, "FAKE86921", SU_STAGE_TEST, why, sizeof why) == 0, "good.zip: %s", why);

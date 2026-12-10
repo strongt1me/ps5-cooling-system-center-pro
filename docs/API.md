@@ -319,7 +319,8 @@ als IPv4-Adresse. Eine geänderte `bind_address` übernimmt die Weboberfläche s
 
 `GET` meldet `enabled` (Schalter `update_check`), `current` (laufende Version), `checking`, `checked_at` (Unix-Sekunden der
 letzten Suche, 0 = nie), `check_error` (`""` oder ein Satz), `latest` (Version der neuesten Release ohne „v“), `newer`, `url`
-(Seite der Release), `published`, `dismissed` („Später“ für diese Version, 24 h), `files` (je `name`, `kind` = `app` |
+(Seite der Release), `published`, `dismissed` („Später“ für diese Version, 24 h), `highlights` (seit 11.12.2026: `de` und `en`, je
+höchstens vier Punkte unter „## Highlights“ des Release-Textes, `**` und Backticks entfernt; die Rückfragen zeigen sie als „Neu in v…“), `files` (je `name`, `kind` = `app` |
 `tile_fullscreen` | `tile_browser`, `size`, `install`: wird geladen, weil die App bzw. die Kachel installiert ist), `tiles`
 (`FAKE86921`/`FAKE86922` je `installed`, `pending`: liegt fertig bereit und wartet auf das Ende der Kachel), `busy` (`""` oder der
 Auftrag, der gerade läuft) und `job` mit `state` (`idle`, `downloading`, `checking_files`, `installing`, `waiting`,

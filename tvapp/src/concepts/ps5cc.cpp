@@ -663,8 +663,8 @@ class Ps5cc final : public app::Concept
         // as a band at the top while it runs
         upd_dialog_.style.theme = ps5cc::solid_theme(theme_);
         upd_dialog_.style.frosted = false;
-        upd_dialog_.style.width = 920.0f; // the files and three notes: up to nine lines
-        upd_dialog_.style.body_lines = 10;
+        upd_dialog_.style.width = 1100.0f; // what is new, the files and three notes
+        upd_dialog_.style.body_lines = 17;
         upd_banner_.style.theme = ps5cc::solid_theme(theme_);
         upd_banner_.style.dismissable = false;
         upd_banner_.style.kind = ui::StatusKind::info;
@@ -2778,7 +2778,21 @@ class Ps5cc final : public app::Concept
         content.icon = ui::StatusKind::info;
         content.title = "Neue Version v" + u.latest;
         // short lines: the translation looks each drawn line up
-        std::string body = "Installiert ist v" + u.current + ".\n";
+        std::string body;
+        // "what is new" from the release text (user, 10.12.2026): German, else English, which no
+        // dictionary changes
+        const bool german = data_.language.empty() || data_.language == "de";
+        const std::vector<std::string> &news =
+            german ? (u.highlights_de.empty() ? u.highlights_en : u.highlights_de)
+                   : (u.highlights_en.empty() ? u.highlights_de : u.highlights_en);
+        if (!news.empty())
+        {
+            body += "Neu in v" + u.latest + ":\n";
+            for (const std::string &point : news)
+                body += "\xE2\x80\xA2 " + point + "\n";
+            body += "\n";
+        }
+        body += "Installiert ist v" + u.current + ".\n";
         for (const ps5cc::SelfUpdateFile &f : u.files)
         {
             if (!f.install)

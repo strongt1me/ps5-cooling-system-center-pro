@@ -80,6 +80,8 @@ static struct {
   int64_t    dismissed_s;     /* "Später": the hint stays away until this time */
   char       dismissed_ver[24];
   char       told_ver[24];    /* the newest version the user has been told about (console notice or the hint in an open app) */
+  char       hl[2][PS5TM_SU_HL_MAX][PS5TM_SU_HL_LEN];   /* "what is new" of the latest release: [0] German, [1] English */
+  int        nhl[2];
   /* the job */
   int        state;           /* su_state_t */
   int64_t    done, total;
@@ -210,6 +212,28 @@ set_job(int state, const char *fmt, ...) {
 
 /* ------------------------------------------------------------------ what is kept between runs */
 
+/* {"de": [...], "en": [...]}: "what is new" of the latest release (g_mu held) */
+static void
+hl_add(cJSON *o, const char *key) {
+  cJSON *h = cJSON_AddObjectToObject(o, key);
+  for(int k = 0; k < 2; k++) {
+    cJSON *a = cJSON_AddArrayToObject(h, k == 0 ? "de" : "en");
+    for(int i = 0; i < g.nhl[k]; i++) cJSON_AddItemToArray(a, cJSON_CreateString(g.hl[k][i]));
+  }
+}
+
+static void
+hl_load(const cJSON *o) {
+  for(int k = 0; k < 2; k++) {
+    g.nhl[k] = 0;
+    const cJSON *a = cJSON_GetObjectItem(o, k == 0 ? "de" : "en"), *s;
+    cJSON_ArrayForEach(s, a) {
+      if(g.nhl[k] >= PS5TM_SU_HL_MAX) break;
+      if(cJSON_IsString(s) && s->valuestring[0]) snprintf(g.hl[k][g.nhl[k]++], PS5TM_SU_HL_LEN, "%s", s->valuestring);
+    }
+  }
+}
+
 static void
 state_save(void) {
   cJSON *j = cJSON_CreateObject();
@@ -221,6 +245,7 @@ state_save(void) {
   cJSON_AddNumberToObject(j, "dismissed_s", (double)g.dismissed_s);
   cJSON_AddStringToObject(j, "dismissed_ver", g.dismissed_ver);
   cJSON_AddStringToObject(j, "told_ver", g.told_ver);
+  hl_add(j, "highlights");
   cJSON *a =cJSON_AddArrayToObject(j, "assets");
   for(int i = 0; i < g.nassets; i++) {
     cJSON *o = cJSON_CreateObject();
@@ -273,6 +298,7 @@ state_load(void) {
   g.dismissed_s = (int64_t)jnum(j, "dismissed_s");
   snprintf(g.dismissed_ver, sizeof g.dismissed_ver, "%s", jstr(j, "dismissed_ver"));
   snprintf(g.told_ver, sizeof g.told_ver, "%s", jstr(j, "told_ver"));
+  hl_load(cJSON_GetObjectItem(j, "highlights"));
   g.nassets = 0;
   const cJSON *a = cJSON_GetObjectItem(j, "assets"), *o;
   cJSON_ArrayForEach(o, a) {
@@ -324,6 +350,57 @@ ps5tm_selfupdate_tell(int newer, const char *latest, const char *told, int why) 
   return why == PS5TM_SU_DAILY ? 2 : 1;
 }
 
+/* One point of a list: "**" and "`" taken out, cut on a character boundary with "…" when it is too long. */
+static void
+hl_copy(char *out, const char *s, size_t len) {
+  size_t o = 0, i = 0;
+  while(i < len && (s[i] == ' ' || s[i] == '\t')) i++;
+  while(i < len) {
+    unsigned char c = (unsigned char)s[i];
+    if(c == '`') { i++; continue; }
+    if(c == '*' && i + 1 < len && s[i + 1] == '*') { i += 2; continue; }
+    size_t cl = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+    if(i + cl > len) break;
+    if(o + cl > PS5TM_SU_HL_LEN - 1 - 3) { memcpy(out + o, "\xE2\x80\xA6", 3); o += 3; break; }
+    memcpy(out + o, s + i, cl);
+    o += cl;
+    i += cl;
+  }
+  while(o && out[o - 1] == ' ') o--;
+  out[o] = 0;
+}
+
+int
+ps5tm_selfupdate_highlights(const char *body, int german, char out[][PS5TM_SU_HL_LEN], int max) {
+  if(!body || max <= 0) return 0;
+  const char *summ = NULL, *de = NULL;           /* the <summary> that names "Deutsch", and the text after it */
+  for(const char *p = strstr(body, "<summary"); p; p = strstr(p + 1, "<summary")) {
+    const char *e = strstr(p, "</summary>");
+    if(!e) break;
+    const char *d = strstr(p, "Deutsch");
+    if(d && d < e) { summ = p; de = e + 10; break; }
+  }
+  const char *p = german ? de : body, *end = german ? NULL : summ;
+  int n = 0, in = 0;
+  while(p && *p && (!end || p < end) && n < max) {
+    const char *nl = strchr(p, '\n');
+    size_t len = nl ? (size_t)(nl - p) : strlen(p);
+    if(end && p + len > end) len = (size_t)(end - p);
+    while(len && (p[len - 1] == '\r' || p[len - 1] == ' ')) len--;
+    if(len >= 3 && !strncmp(p, "## ", 3)) {
+      if(in) break;
+      in = len == 13 && !strncmp(p + 3, "Highlights", 10);
+    } else if(in && len > 2 && (p[0] == '-' || p[0] == '*') && p[1] == ' ') {
+      hl_copy(out[n], p + 2, len - 2);
+      if(out[n][0]) n++;
+    } else if(in && len && p[0] == '<') {
+      break;
+    }
+    p = nl ? nl + 1 : NULL;
+  }
+  return n;
+}
+
 /* Reads the newest release (not a draft, not a pre-release: GitHub's "latest"). 0, or -1 with check_err set. */
 static int
 do_check(int why) {
@@ -352,7 +429,10 @@ do_check(int why) {
   su_asset_t as[3];
   int nas = 0;
   char latest[24] = "", url[200] = "", pub[32] = "";
+  static char hl[2][PS5TM_SU_HL_MAX][PS5TM_SU_HL_LEN];   /* only one search runs at a time (g.checking) */
+  int nhl[2] = { 0, 0 };
   if(j) {
+    for(int k = 0; k < 2; k++) nhl[k] = ps5tm_selfupdate_highlights(jstr(j, "body"), k == 0, hl[k], PS5TM_SU_HL_MAX);
     const char *tag = jstr(j, "tag_name");
     snprintf(latest, sizeof latest, "%s", tag[0] == 'v' || tag[0] == 'V' ? tag + 1 : tag);
     if(!version_ok(latest)) { snprintf(err, sizeof err, "Die neueste Release hat keine lesbare Versionsnummer (%.40s).", tag); latest[0] = 0; }
@@ -388,6 +468,8 @@ do_check(int why) {
     snprintf(g.published, sizeof g.published, "%s", pub);
     memcpy(g.assets, as, sizeof as);
     g.nassets = nas;
+    memcpy(g.hl, hl, sizeof hl);
+    memcpy(g.nhl, nhl, sizeof nhl);
   }
   int newer = !err[0] && ps5tm_selfupdate_newer(latest, PS5TM_VERSION);
   /* a new version is told once: by a console notice when the daily search found it, or by the hint of the open app (10.12.2026) */
@@ -852,6 +934,7 @@ ps5tm_selfupdate_json(void) {
   cJSON_AddStringToObject(o, "url", g.html_url);
   cJSON_AddStringToObject(o, "published", g.published);
   cJSON_AddBoolToObject(o, "dismissed", newer && !strcmp(g.dismissed_ver, g.latest) && now < g.dismissed_s);
+  hl_add(o, "highlights");
   cJSON *files = cJSON_AddArrayToObject(o, "files");
   for(int i = 0; i < g.nassets; i++) {
     const su_asset_t *a = &g.assets[i];

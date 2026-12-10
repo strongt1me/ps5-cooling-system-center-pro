@@ -2705,6 +2705,12 @@ class MockSource final : public Source
             u.files = {{"PS5_Cooling_System_Center_v2.11.0.elf", "app", 24945600.0, true},
                        {"FAKE86921.zip", "tile_fullscreen", 83812352.0, true},
                        {"FAKE86922.zip", "tile_browser", 45704806.0, true}};
+            u.highlights_de = {"Lüfterkurve je Spiel: die App merkt sich die Einstellung für jedes Spiel.",
+                               "Schnellere Suche im Dateimanager, auch auf USB-Laufwerken.",
+                               "Die Kühlungsseite zeigt die Temperatur der letzten Stunde."};
+            u.highlights_en = {"Fan curve per game: the app remembers the setting for every game.",
+                               "Faster search in the file manager, also on USB drives.",
+                               "The cooling page shows the temperature of the last hour."};
             changed();
         }
         if (u.state == "downloading")
