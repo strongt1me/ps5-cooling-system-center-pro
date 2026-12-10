@@ -21,6 +21,7 @@ ps5tm_config_t g_config;
 void ps5tm_config_lock(void) {}
 void ps5tm_config_unlock(void) {}
 void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (void)level; (void)code; (void)fmt; }
+void ps5tm_notify_plain(const char *fmt, ...) { (void)fmt; }
 uint64_t ps5tm_now_ms(void) { return 1765000000000ull; }
 int ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)self; (void)flags; if(why && n) why[0] = 0; return 0; }
 int ps5tm_procmgr_title_running(const char *t) { (void)t; return 0; }
@@ -66,6 +67,14 @@ main(int argc, char **argv) {
   CHECK(ps5tm_selfupdate_open_due(1, 0, 1000, 999999), "clock set back: due");
   CHECK(!ps5tm_selfupdate_open_due(0, 0, 1000000, 0), "switched off: never");
   CHECK(!ps5tm_selfupdate_open_due(1, 1, 1000000, 0), "one runs: not another");
+  /* a new version is told once: a console notice only from the daily search, the open app counts as told */
+  CHECK(ps5tm_selfupdate_tell(1, "2.11.0", "", PS5TM_SU_DAILY) == 2, "daily, new: notice");
+  CHECK(ps5tm_selfupdate_tell(1, "2.11.0", "2.10.1", PS5TM_SU_DAILY) == 2, "daily, newer than the last told: notice");
+  CHECK(ps5tm_selfupdate_tell(1, "2.11.0", "2.11.0", PS5TM_SU_DAILY) == 0, "daily, told already: nothing");
+  CHECK(ps5tm_selfupdate_tell(1, "2.11.0", "", PS5TM_SU_OPENED) == 1, "opened: told, no notice");
+  CHECK(ps5tm_selfupdate_tell(1, "2.11.0", "", PS5TM_SU_BUTTON) == 1, "button: told, no notice");
+  CHECK(ps5tm_selfupdate_tell(0, "2.10.1", "", PS5TM_SU_DAILY) == 0, "nothing newer: nothing");
+  CHECK(ps5tm_selfupdate_tell(1, "", "", PS5TM_SU_DAILY) == 0, "no version: nothing");
 
   /* a good zip */
   snprintf(p, sizeof p, "%s/good.zip", z);

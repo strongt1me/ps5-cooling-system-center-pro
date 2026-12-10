@@ -15,8 +15,7 @@
 
 ## Notes
 - **Updating:** from v2.8.0 on, "Update now" in the app is enough (in v2.10.0 and older it is in the note at the top of the page). Otherwise send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that), then reload an open web page once.
-- **Tried on the console (firmware 12.00):** on two consoles the new page is delivered and opening it starts a search.
-- **Not tried on the console:** the button and the sidebar entry with a newer version waiting (seen in previews on the PC only).
+- **Tried on the console (firmware 12.00):** on two consoles the new page is delivered and opening it starts a search. On a console running v2.10.0, opening the app found v2.10.1 and "Update now" appeared in the web page and in the fullscreen app.
 
 ## Downloads
 | File | What it is for |

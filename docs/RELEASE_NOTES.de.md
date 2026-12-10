@@ -15,8 +15,7 @@
 
 ## Hinweise
 - **Aktualisieren:** Ab v2.8.0 genügt „Jetzt aktualisieren“ in der App (bis v2.10.0 steht der Knopf im Hinweis ganz oben auf der Seite). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
-- **An der Konsole erprobt (Firmware 12.00):** An zwei Konsolen wird die neue Seite ausgeliefert, und das Öffnen löst eine Suche aus.
-- **Nicht an der Konsole erprobt:** der Knopf und der Seitenleisten-Eintrag bei wartender neuer Version (nur in der Vorschau am PC gesehen).
+- **An der Konsole erprobt (Firmware 12.00):** An zwei Konsolen wird die neue Seite ausgeliefert, und das Öffnen löst eine Suche aus. An einer Konsole mit v2.10.0 fand das Öffnen v2.10.1, und „Jetzt aktualisieren“ erschien in der Weboberfläche und in der Vollbild-App.
 
 ## Downloads
 | Datei | Wofür |

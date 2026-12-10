@@ -79,6 +79,7 @@ static struct {
   int        nassets;
   int64_t    dismissed_s;     /* "Später": the hint stays away until this time */
   char       dismissed_ver[24];
+  char       told_ver[24];    /* the newest version the user has been told about (console notice or the hint in an open app) */
   /* the job */
   int        state;           /* su_state_t */
   int64_t    done, total;
@@ -219,7 +220,8 @@ state_save(void) {
   cJSON_AddStringToObject(j, "published", g.published);
   cJSON_AddNumberToObject(j, "dismissed_s", (double)g.dismissed_s);
   cJSON_AddStringToObject(j, "dismissed_ver", g.dismissed_ver);
-  cJSON *a = cJSON_AddArrayToObject(j, "assets");
+  cJSON_AddStringToObject(j, "told_ver", g.told_ver);
+  cJSON *a =cJSON_AddArrayToObject(j, "assets");
   for(int i = 0; i < g.nassets; i++) {
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "name", g.assets[i].name);
@@ -270,6 +272,7 @@ state_load(void) {
   snprintf(g.published, sizeof g.published, "%s", jstr(j, "published"));
   g.dismissed_s = (int64_t)jnum(j, "dismissed_s");
   snprintf(g.dismissed_ver, sizeof g.dismissed_ver, "%s", jstr(j, "dismissed_ver"));
+  snprintf(g.told_ver, sizeof g.told_ver, "%s", jstr(j, "told_ver"));
   g.nassets = 0;
   const cJSON *a = cJSON_GetObjectItem(j, "assets"), *o;
   cJSON_ArrayForEach(o, a) {
@@ -312,9 +315,18 @@ req_init(upd_req_t *r, const char *url, int total_ms) {
   r->range_to = -1;
 }
 
+/* Who started a search: it goes into the log line, and only the daily search in the background may put up a console notice. */
+static const char *const k_why[] = { "täglich", "beim Öffnen", "Knopf" };
+
+int
+ps5tm_selfupdate_tell(int newer, const char *latest, const char *told, int why) {
+  if(!newer || !latest[0] || !strcmp(latest, told)) return 0;
+  return why == PS5TM_SU_DAILY ? 2 : 1;
+}
+
 /* Reads the newest release (not a draft, not a pre-release: GitHub's "latest"). 0, or -1 with check_err set. */
 static int
-do_check(void) {
+do_check(int why) {
   pthread_mutex_lock(&g_mu);
   if(g.checking) { pthread_mutex_unlock(&g_mu); return 1; }
   g.checking = 1;
@@ -378,10 +390,16 @@ do_check(void) {
     g.nassets = nas;
   }
   int newer = !err[0] && ps5tm_selfupdate_newer(latest, PS5TM_VERSION);
+  /* a new version is told once: by a console notice when the daily search found it, or by the hint of the open app (10.12.2026) */
+  int tell = err[0] ? 0 : ps5tm_selfupdate_tell(newer, latest, g.told_ver, why);
+  if(tell) snprintf(g.told_ver, sizeof g.told_ver, "%s", latest);
   pthread_mutex_unlock(&g_mu);
-  if(err[0]) { PS5TM_INFO("update_check_failed", "Suche nach einer neuen Version: %s", err); return -1; }
+  const char *w = k_why[why >= 0 && why <= PS5TM_SU_BUTTON ? why : 0];
+  if(err[0]) { PS5TM_INFO("update_check_failed", "Suche nach einer neuen Version (%s): %s", w, err); return -1; }
   state_save();
-  if(newer) PS5TM_INFO("update_available", "Neue Version v%s auf GitHub (installiert ist v%s).", latest, PS5TM_VERSION);
+  if(newer) PS5TM_INFO("update_available", "Suche nach einer neuen Version (%s): v%s auf GitHub, installiert ist v%s.", w, latest, PS5TM_VERSION);
+  else PS5TM_INFO("update_none", "Suche nach einer neuen Version (%s): nichts Neues, v%s ist aktuell.", w, PS5TM_VERSION);
+  if(tell == 2) ps5tm_notify_plain(PS5TM_APP_NAME " v%s ist da – in der App „Jetzt aktualisieren“ wählen", latest);
   return 0;
 }
 
@@ -767,7 +785,7 @@ bg_thread(void *arg) {
       int64_t last = g.checked_s;
       pthread_mutex_unlock(&g_mu);
       int64_t now = (int64_t)(ps5tm_now_ms() / 1000);
-      if(on && (last <= 0 || now - last >= (int64_t)(SU_DAY_MS / 1000) || now < last)) do_check();
+      if(on && (last <= 0 || now - last >= (int64_t)(SU_DAY_MS / 1000) || now < last)) do_check(PS5TM_SU_DAILY);
     }
     sleep(10);
   }
@@ -862,8 +880,7 @@ ps5tm_selfupdate_json(void) {
 }
 
 static void *check_thread(void *arg) {
-  (void)arg;
-  (void)do_check();
+  (void)do_check((int)(intptr_t)arg);
   pthread_mutex_lock(&g_mu);
   g_check_queued = 0;
   pthread_mutex_unlock(&g_mu);
@@ -872,7 +889,7 @@ static void *check_thread(void *arg) {
 
 /* Starts a search on its own thread. 0 started, 1 one runs already, -1 the thread could not be made. */
 static int
-queue_check(void) {
+queue_check(int why) {
   pthread_mutex_lock(&g_mu);
   int running = g.checking || g_check_queued;
   if(!running) g_check_queued = 1;
@@ -883,7 +900,7 @@ queue_check(void) {
   pthread_attr_init(&at);
   pthread_attr_setstacksize(&at, 256 * 1024);
   pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-  int rc = pthread_create(&th, &at, check_thread, NULL);
+  int rc = pthread_create(&th, &at, check_thread, (void *)(intptr_t)why);
   pthread_attr_destroy(&at);
   if(rc != 0) {
     pthread_mutex_lock(&g_mu);
@@ -910,13 +927,13 @@ ps5tm_selfupdate_action(const cJSON *b, char *msg, size_t mn) {
        caller's only connection is not held while GitHub answers; GET shows "checking" and then the result */
     const cJSON *w = cJSON_GetObjectItemCaseSensitive(b, "wait");
     if(cJSON_IsFalse(w)) {
-      int q = queue_check();
+      int q = queue_check(PS5TM_SU_BUTTON);
       if(q > 0) { snprintf(msg, mn, "Die Suche läuft schon."); return 409; }
       if(q < 0) { snprintf(msg, mn, "Die Suche ließ sich nicht starten."); return 500; }
       snprintf(msg, mn, "Sucht auf GitHub …");
       return 200;
     }
-    int r = do_check();
+    int r = do_check(PS5TM_SU_BUTTON);
     if(r == 1) { snprintf(msg, mn, "Die Suche läuft schon."); return 409; }
     pthread_mutex_lock(&g_mu);
     if(r < 0) snprintf(msg, mn, "%s", g.check_err);
@@ -934,7 +951,7 @@ ps5tm_selfupdate_action(const cJSON *b, char *msg, size_t mn) {
     pthread_mutex_lock(&g_mu);
     int due = ps5tm_selfupdate_open_due(on, g.checking || g_check_queued, (int64_t)(ps5tm_now_ms() / 1000), g_tried_s);
     pthread_mutex_unlock(&g_mu);
-    if(due) (void)queue_check();
+    if(due) (void)queue_check(PS5TM_SU_OPENED);
     return 200;
   }
   if(!strcmp(a, "later")) {

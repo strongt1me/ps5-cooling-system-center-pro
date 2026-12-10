@@ -77,7 +77,9 @@ class Demo(BaseHTTPRequestHandler):
             self.shift_playtime(d, now_ms // 1000)
         elif route == "system" and VERSION:
             d["app_version"] = VERSION          # the sidebar shows the version of the sources, not the one the fixtures were recorded with
-        text = json.dumps(d, ensure_ascii=False)
+        elif route == "update" and VERSION and not d.get("newer"):
+            d["current"] = d["latest"] = VERSION  # "Die App ist aktuell (v…)" names the same version
+        text =json.dumps(d, ensure_ascii=False)
         word = GAME.get(self.lang, "Spiel")
         if word != "Spiel":
             text = text.replace("Spiel ", word + " ")

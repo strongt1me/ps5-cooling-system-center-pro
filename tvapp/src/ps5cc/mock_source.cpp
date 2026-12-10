@@ -295,7 +295,6 @@ class MockSource final : public Source
         {
             SelfUpdate &u = data_.selfupdate;
             u.valid = true;
-            u.current = u.latest = "2.10.0"; // as app_version below
             u.checked_at = 1765190000.0;
             u.fullscreen_tile = true;
             u.url = "https://github.com/strongt1me/ps5-cooling-system-center-pro/releases";
@@ -329,6 +328,8 @@ class MockSource final : public Source
         data_.console_language = 4; // German, as the owner's console
         data_.app_version = "2.10.1";
         data_.tile_version = "2.10.1";
+        // the update's own idea of the running version: the one above (tools/release.sh sets it)
+        data_.selfupdate.current = data_.selfupdate.latest = data_.app_version;
         load_language();
         // For a picture of the countdown banner: PS5CC_DEMO_OVERHEAT=1 counting, 2 the last
         // seconds, 3 shutting down.

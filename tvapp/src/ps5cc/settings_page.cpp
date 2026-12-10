@@ -705,7 +705,7 @@ class SettingsPage final : public Page
         // the app's own update from its GitHub releases (selfupdate.c, 08.12.2026)
         form_.add_header("AKTUALISIERUNG");
         form_.add_toggle(kUpdateCheck, "Nach neuen Versionen suchen", c.update_check).description =
-            "Einmal am Tag auf GitHub nachsehen. Installiert wird nur nach „Jetzt aktualisieren“.";
+            "Beim Öffnen und einmal am Tag auf GitHub nachsehen; eine neue Version meldet die Konsole einmal. Installiert wird nur nach „Jetzt aktualisieren“.";
         form_.add_action(kUpdateNow, "Jetzt suchen").description =
             "Ersetzt die App und nur die Kacheln, die auf der Konsole sind.";
         show_update();

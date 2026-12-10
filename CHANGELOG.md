@@ -2,6 +2,21 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Neue Version: Meldung der Konsole, Protokollzeile, Options-Menü der Vollbild-App (10.12.2026, Wunsch des Users)
+
+- Findet die tägliche Suche eine neue Version, meldet die Konsole sie einmal oben links („… v2.10.2 ist da – in der App „Jetzt
+  aktualisieren“ wählen“), auch wenn die App gerade nicht offen ist. Hat die offene App die Version schon gezeigt (Suche beim
+  Öffnen oder „Jetzt suchen“), kommt keine Meldung mehr; gemerkt wird das als `told_ver` in `update/check.json` (Test `test/selfupdate`).
+- Jede Suche schreibt eine Zeile ins Protokoll, mit ihrem Anlass (täglich, beim Öffnen, Knopf): `update_available`, neu
+  `update_none` („nichts Neues“) oder `update_check_failed`.
+- Vollbild-App: **Jetzt aktualisieren** ist auch der erste Eintrag im Options-Menü, also von jeder Seite aus ohne die Seitenleiste
+  erreichbar; im Kopf steht neben der neuen Version „(Options-Taste)“. Der Hinweistext des Schalters „Nach neuen Versionen suchen“
+  nennt die Suche beim Öffnen und die Meldung, jetzt auch übersetzt.
+- Bildschirmfotos neu: Handbuch (`docs/shots`, 7 Sprachen) und README (`docs/images`), mit der neuen Kühlungsseite und der
+  aktuellen Version; der Demo-Server setzt auch in der Versionssuche die Version aus `src/ps5tm.h` ein.
+
 ## v2.10.1 – 10.12.2026
 
 ### „Jetzt aktualisieren“ links in der Seitenleiste, Suche beim Öffnen (10.12.2026, Wunsch des Users)
@@ -17,8 +32,8 @@
 
 - „Anzeige per Mikrofon-Taste“, „Spiel im Hintergrund pausieren“ und „Nach neuen Versionen suchen“ stehen jetzt in der Karte
   „Zieltemperatur“ unter der Schnellwahl (Abschnitt „Weitere Einstellungen“). Beide Karten sind gleich hoch.
-- **Erprobt an Slim und Pro (Firmware 12.00):** Die neue Seite wird ausgeliefert, das Öffnen löst eine Suche aus. Knopf und Seitenleisten-Eintrag bei wartender
-  neuer Version nur in der Vorschau am PC gesehen.
+- **Erprobt an Slim und Pro (Firmware 12.00):** Die neue Seite wird ausgeliefert, das Öffnen löst eine Suche aus. Später an der Slim (v2.10.0): Das Öffnen fand
+  v2.10.1, „Jetzt aktualisieren“ erschien in beiden Apps (vom User bestätigt).
 
 ## v2.10.0 – 10.12.2026
 

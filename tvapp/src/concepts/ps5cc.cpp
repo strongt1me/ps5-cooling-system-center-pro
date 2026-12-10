@@ -262,6 +262,7 @@ enum MenuTag
     kMenuOff = 6,
     kMenuSafe = 7,
     kMenuLanguage = 8,
+    kMenuUpdate = 9,
 };
 
 // The languages the language list offers, in its order: "" follows the console's own setting.
@@ -987,6 +988,10 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::right},
             {0.3f, action_bit(Action::confirm)},
             {1.0f, 0, Direction::none, "aktualisierung-hinweis"},
+            // without the rail: Options, "Jetzt aktualisieren" is the first item
+            {0.3f, action_bit(Action::menu)},
+            {0.8f, 0, Direction::none, "aktualisierung-options"},
+            {0.3f, action_bit(Action::back)},
             {0.4f, action_bit(Action::touch)},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
@@ -2819,6 +2824,32 @@ class Ps5cc final : public app::Concept
         }
         if (shown)
             nav_.entry(kAreas).disabled = running; // no pill: the label needs the room
+        // The same entry heads the Options menu: the rail opens with the touchpad only, Options
+        // works from every page (user, 10.12.2026). Never changed while the menu is open.
+        const bool in_menu = !menu_.items().empty() && menu_.items().front().tag == kMenuUpdate;
+        if (shown != in_menu && !menu_.is_open())
+        {
+            std::vector<ui::MenuItem> items = menu_.items();
+            if (shown)
+            {
+                ui::MenuItem item;
+                item.label = "Jetzt aktualisieren";
+                item.shortcut = "v" + u.latest;
+                item.tag = kMenuUpdate;
+                ui::MenuItem line;
+                line.separator = true;
+                items.insert(items.begin(), {item, line});
+            }
+            else
+                items.erase(items.begin(), items.begin() + 2);
+            menu_.set_items(std::move(items));
+        }
+        if (shown && in_menu && !menu_.is_open())
+        {
+            ui::MenuItem &item = menu_.item(0);
+            item.disabled = running;
+            item.shortcut = "v" + u.latest;
+        }
     }
 
     void update_selfupdate(app::Feedback &feedback)
@@ -2920,7 +2951,9 @@ class Ps5cc final : public app::Concept
             if (menu_.handle(input, feedback) == ui::Event::activated)
             {
                 const int tag = menu_.items()[static_cast<std::size_t>(menu_.focus())].tag;
-                if (tag == kMenuWeb)
+                if (tag == kMenuUpdate)
+                    src.selfupdate_action("ask");
+                else if (tag == kMenuWeb)
                     src.open_web_ui();
                 else if (tag == kMenuReload)
                     src.reload();
@@ -3393,9 +3426,15 @@ class Ps5cc final : public app::Concept
         }
         // a newer version waits (10.12.2026): "v2.9.0 → v2.10.0", also with the rail closed
         if (!data_.app_version.empty() && data_.selfupdate.valid && data_.selfupdate.newer)
+        {
             ver += 8.0f + ui::text(list, fonts.semibold, "\xE2\x86\x92 v" + data_.selfupdate.latest,
                                    kMargin + brand + 14.0f + pro + ver + 20.0f, 53.0f, 18.0f,
                                    kWarning);
+            // where the button is without the rail: the Options menu (10.12.2026)
+            ver += 8.0f + ui::text(list, fonts.regular, "(Options-Taste)",
+                                   kMargin + brand + 14.0f + pro + ver + 20.0f, 53.0f, 18.0f,
+                                   kMuted);
+        }
         const int area = nav_.current();
         if (area >= 0 && area < static_cast<int>(nav_.entries().size()))
         {
