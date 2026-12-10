@@ -657,6 +657,9 @@ class Ps5cc final : public app::Concept
         toasts_.style.width = 560.0f;
         toasts_.style.anchor = ui::ToastAnchor::bottom_right;
         toasts_.style.margin = 0.0f;
+        // a refusal names its reason, and nothing of it may be cut: two lines were not enough
+        // (user, 10.12.2026: why a drive was not ejected could not be read)
+        toasts_.style.body_lines = 10;
         // Above the hint row, inside the safe area: the toasts never cover the page's titles.
         toasts_.set_bounds({kMargin, kTop, 1824.0f - kMargin, 940.0f - kTop});
         menu_.set_bounds({kMargin, 40.0f, 1824.0f - kMargin, 920.0f});
@@ -3238,7 +3241,9 @@ class Ps5cc final : public app::Concept
         const ui::StatusKind kind = n.kind == ps5cc::Notice::Kind::success ? ui::StatusKind::success
                                     : n.kind == ps5cc::Notice::Kind::error ? ui::StatusKind::danger
                                                                            : ui::StatusKind::info;
-        toasts_.push(kind, n.title, n.body);
+        // a long text stays long enough to be read
+        const float seconds = std::clamp(static_cast<float>(n.body.size()) / 18.0f, 4.0f, 15.0f);
+        toasts_.push(kind, n.title, n.body, seconds);
     }
 
     // ---------------------------------------------------------------- draw

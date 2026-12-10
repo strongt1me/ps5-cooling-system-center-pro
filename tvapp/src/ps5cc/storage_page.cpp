@@ -268,7 +268,7 @@ class StoragePage final : public Page
                               : eject_.state == "running" ? kWarning
                                                           : kCritical;
             paragraph(canvas, eject_.message, card.x + 30.0f, std::max(y + 30.0f, card.y + 600.0f),
-                      card.w - 60.0f, ink, 4);
+                      card.w - 60.0f, ink, 7);
         }
     }
 

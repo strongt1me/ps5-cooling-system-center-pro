@@ -14,6 +14,11 @@
 - Tests: `test/emustore` (Katalog, Signatur), `test/emuzip` (Archive), Vollbild-Unit-Tests.
 - **Vollbild-App (10.12.2026, Wunsch und Bildschirmfoto des Users):** L2 / R2 blättern die Liste um eine Seite, gehalten läuft sie weiter. Behoben: Der Sandbox-Hinweis lief in den Fortschrittsbalken; die Zeile eines geladenen Emulators war abgeschnitten (sie zeigt jetzt Entwickler und Laufwerk, die Version steht rechts in den Angaben); der Arbeitsschritt beim Löschen erschien in Rot.
 
+### Vollbild-App: Meldungen werden nicht mehr abgeschnitten (10.12.2026, Hinweis und Bildschirmfoto des Users)
+
+- **Der Grund, warum ein Laufwerk nicht ausgeworfen wird, ist jetzt ganz zu lesen.** Das Hinweisfenster unten rechts zeigte höchstens zwei Zeilen und ging nach 4 Sekunden; jetzt bricht es bis zu zehn Zeilen um und bleibt bei langem Text bis zu 15 Sekunden (gilt für alle Hinweise). Auf der Seite System → Speicher hat die Meldung des letzten Auswerfens sieben statt vier Zeilen. Am Auswerfen selbst ist nichts geändert.
+- **Vom User an der Konsole bestätigt (10.12.2026):** Während ein Emulator vom USB-Stick läuft, wird der Stick nicht ausgeworfen.
+
 ### Fremdbaustein: Dump Forge v0.6.3 (quer3q, 09.12.2026; Hinweis des Users, 09.12.2026)
 
 - **Eingebettet ist jetzt 0.6.3** statt 0.6.2 (Prüfsumme aus der `SHA256SUMS` der Veröffentlichung in `tools/fetch-dumpforge.sh`, Rahmen `third_party/dump_forge/ps5-dump-forge-0.6.3-ps5.elf.zst`, 8,4 MiB; die ELF der App wächst um rund 0,05 MiB). Die Selbstkopie des Programms ist mitgeändert, ihre Summe erneuert; `tools/patch_dumpforge.py` brauchte keine neue Regel (12 Wörterbücher und 13 Textstücke geändert, `--check` findet außer dem Zertifikat keine Stelle).
