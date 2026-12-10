@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.10.1 – 10.12.2026
 
 ### „Jetzt aktualisieren“ links in der Seitenleiste, Suche beim Öffnen (10.12.2026, Wunsch des Users)
 
@@ -17,6 +17,8 @@
 
 - „Anzeige per Mikrofon-Taste“, „Spiel im Hintergrund pausieren“ und „Nach neuen Versionen suchen“ stehen jetzt in der Karte
   „Zieltemperatur“ unter der Schnellwahl (Abschnitt „Weitere Einstellungen“). Beide Karten sind gleich hoch.
+- **Erprobt an Slim und Pro (Firmware 12.00):** Die neue Seite wird ausgeliefert, das Öffnen löst eine Suche aus. Knopf und Seitenleisten-Eintrag bei wartender
+  neuer Version nur in der Vorschau am PC gesehen.
 
 ## v2.10.0 – 10.12.2026
 

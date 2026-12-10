@@ -1,27 +1,27 @@
-# PS5 Cooling & System Center – Pro v2.10.0
+# PS5 Cooling & System Center – Pro v2.10.1
 
 ## Highlights
-- **AMPR EMU NG 0.5.3.**
-- **Kraken Mount 0.4.5.**
-- **Games run through KrakenMount get the app's newest AMPR EMU NG**, also without internet.
+- **"Update now" is easy to find:** it sits at the bottom left of the sidebar, where the version is shown.
+- **Opening the app looks for a new version** – no button press needed.
+- **Cooling page:** the large empty area next to the operating mode is gone.
 
 ## New
-- Before it starts Kraken Mount, the app puts AMPR EMU NG 0.5.3 into `/data/krakenmount/ampr/` (without internet Kraken Mount stayed on 0.5.1). A file you put there yourself and a newer version stay untouched.
+- If there is a newer version, the version number at the bottom left of the web page turns into the button **Update now** (with "old → new" version; during the download it shows the progress). It stays after "Later".
+- The fullscreen app has the same entry at the bottom of its sidebar and names the new version in the header.
+- Opening the web page or the fullscreen app starts a search on its own: at most every ten minutes, and only if "Check for new versions" is switched on.
 
 ## Improvements
-- **AMPR EMU NG 0.5.3** (0.5.3 and 0.5.2 are included): according to its release notes, some games stored as a folder no longer crash on every second start, and the debug build names the file when a read fails.
-- **Kraken Mount 0.4.5:** according to its release notes, leftover mounts that cannot be removed after quitting a game no longer block starting, quitting and scanning. It now appears as `kraken-mount.elf` in the process list.
+- Cooling page: the switches for the mute button display, for pausing a game in the background and for the search for new versions moved into the "Target temperature" card (section "More settings"). Both cards are now equally high.
 
 ## Notes
-- **Updating:** from v2.8.0 on, "Update now" in the app is enough. Otherwise send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that), then reload an open web page once.
-- **If Kraken Mount is running**, switch it off and on once in the KrakenMount tab: only then do 0.4.5 and AMPR EMU NG 0.5.3 take over.
-- **Tried on the console (firmware 12.00):** on two consoles the app put AMPR EMU NG 0.5.3 into Kraken Mount's folder and Kraken Mount 0.4.5 kept it; a PS5 game ran through KrakenMount with it.
-- **Not tried here:** the crash fix of AMPR EMU NG 0.5.3 itself.
+- **Updating:** from v2.8.0 on, "Update now" in the app is enough (in v2.10.0 and older it is in the note at the top of the page). Otherwise send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that), then reload an open web page once.
+- **Tried on the console (firmware 12.00):** on two consoles the new page is delivered and opening it starts a search.
+- **Not tried on the console:** the button and the sidebar entry with a newer version waiting (seen in previews on the PC only).
 
 ## Downloads
 | File | What it is for |
 |---|---|
-| `PS5_Cooling_System_Center_v2.10.0.elf` | The main program (send it to port 9021) |
+| `PS5_Cooling_System_Center_v2.10.1.elf` | The main program (send it to port 9021) |
 | `FAKE86921.zip` | Fullscreen tile: copy the folder to `/data/homebrew/` |
 | `FAKE86922.zip` | Browser tile: copy the folder to `/data/homebrew/` |
 | `LIESMICH.txt` | Instructions (German) |
@@ -40,4 +40,4 @@ To everyone whose work is in the app or makes it possible – the full list is i
 
 And to the testers who report bugs, send their logs and try test builds.
 
-**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.9.0...v2.10.0
+**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.10.0...v2.10.1

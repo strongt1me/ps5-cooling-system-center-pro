@@ -1,27 +1,27 @@
-# PS5 Cooling & System Center – Pro v2.10.0
+# PS5 Cooling & System Center – Pro v2.10.1
 
 ## Highlights
-- **AMPR EMU NG 0.5.3.**
-- **Kraken Mount 0.4.5.**
-- **Spiele über KrakenMount bekommen das neueste AMPR EMU NG der App**, auch ohne Internet.
+- **„Jetzt aktualisieren“ ist leicht zu finden:** links unten in der Seitenleiste, dort wo die Version steht.
+- **Beim Öffnen sucht die App selbst nach einer neuen Version** – ohne Knopfdruck.
+- **Seite Kühlung:** Die große leere Fläche neben der Betriebsart ist weg.
 
 ## Neu
-- Bevor die App Kraken Mount startet, legt sie AMPR EMU NG 0.5.3 nach `/data/krakenmount/ampr/` (ohne Internet blieb Kraken Mount bei 0.5.1). Eine selbst dort abgelegte Datei und eine neuere Fassung bleiben unangetastet.
+- Gibt es eine neuere Version, wird in der Weboberfläche aus der Versionsnummer links unten der Knopf **Jetzt aktualisieren** (mit „Version alt → neu“, während des Ladens mit dem Fortschritt). Er bleibt auch nach „Später“.
+- Die Vollbild-App hat denselben Eintrag unten in der Seitenleiste und nennt die neue Version oben neben ihrer eigenen.
+- Beim Öffnen der Weboberfläche oder der Vollbild-App startet die Suche von selbst: höchstens alle zehn Minuten und nur, wenn „Nach neuen Versionen suchen“ eingeschaltet ist.
 
 ## Verbesserungen
-- **AMPR EMU NG 0.5.3** (enthalten sind 0.5.3 und 0.5.2): laut dessen Versionshinweisen stürzen manche Spiele, die als Ordner vorliegen, nicht mehr bei jedem zweiten Start ab, und die Debug-Fassung nennt bei einem gescheiterten Lesezugriff die Datei.
-- **Kraken Mount 0.4.5:** laut dessen Versionshinweisen blockieren übrig gebliebene Einhängungen, die sich nach dem Beenden eines Spiels nicht lösen lassen, Starten, Beenden und die Suche nicht mehr. In der Prozessliste heißt er jetzt `kraken-mount.elf`.
+- Seite Kühlung: Die Schalter für die Anzeige per Mikrofon-Taste, das Pausieren eines Spiels im Hintergrund und die Versionssuche stehen jetzt in der Karte „Zieltemperatur“ (Abschnitt „Weitere Einstellungen“). Beide Karten sind gleich hoch.
 
 ## Hinweise
-- **Aktualisieren:** Ab v2.8.0 genügt „Jetzt aktualisieren“ in der App. Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
-- **Läuft Kraken Mount gerade**, im Reiter KrakenMount einmal aus- und wieder einschalten: erst dann arbeiten 0.4.5 und AMPR EMU NG 0.5.3.
-- **An der Konsole erprobt (Firmware 12.00):** An zwei Konsolen hat die App AMPR EMU NG 0.5.3 in den Ordner von Kraken Mount gelegt und Kraken Mount 0.4.5 hat sie behalten; ein PS5-Spiel lief damit über KrakenMount.
-- **Hier nicht erprobt:** die Absturzbehebung von AMPR EMU NG 0.5.3 selbst.
+- **Aktualisieren:** Ab v2.8.0 genügt „Jetzt aktualisieren“ in der App (bis v2.10.0 steht der Knopf im Hinweis ganz oben auf der Seite). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
+- **An der Konsole erprobt (Firmware 12.00):** An zwei Konsolen wird die neue Seite ausgeliefert, und das Öffnen löst eine Suche aus.
+- **Nicht an der Konsole erprobt:** der Knopf und der Seitenleisten-Eintrag bei wartender neuer Version (nur in der Vorschau am PC gesehen).
 
 ## Downloads
 | Datei | Wofür |
 |---|---|
-| `PS5_Cooling_System_Center_v2.10.0.elf` | Das Hauptprogramm (an Port 9021 senden) |
+| `PS5_Cooling_System_Center_v2.10.1.elf` | Das Hauptprogramm (an Port 9021 senden) |
 | `FAKE86921.zip` | Vollbild-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `FAKE86922.zip` | Browser-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `LIESMICH.txt` | Anleitung |
@@ -40,4 +40,4 @@ An alle, deren Arbeit in der App steckt oder sie möglich macht – die vollstä
 
 Und an die Tester, die Fehler melden, Protokolle schicken und Testfassungen ausprobieren.
 
-**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.9.0...v2.10.0
+**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.10.0...v2.10.1
