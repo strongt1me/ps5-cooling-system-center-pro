@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "upd_dns.h"
@@ -60,6 +61,47 @@ server(void *arg) {
     sendto(fd, r, pos, 0, (struct sockaddr *)&from, fl);
   }
   return NULL;
+}
+
+/* a "public server" that answers well but late (a distant network) */
+static void *
+slow_server(void *arg) {
+  int fd = *(int *)arg;
+  for(;;) {
+    uint8_t q[512], r[600];
+    struct sockaddr_in from;
+    socklen_t fl = sizeof from;
+    ssize_t n = recvfrom(fd, q, sizeof q, 0, (struct sockaddr *)&from, &fl);
+    if(n < 12) continue;
+    usleep(400 * 1000);
+    memcpy(r, q, (size_t)n);
+    r[2] = 0x81;
+    r[3] = 0x80;
+    r[6] = 0; r[7] = 1;
+    const uint8_t rr[] = { 0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 140, 82, 121, 9 };
+    memcpy(r + n, rr, sizeof rr);
+    sendto(fd, r, (size_t)n + sizeof rr, 0, (struct sockaddr *)&from, fl);
+  }
+  return NULL;
+}
+
+/* a socket at ip:g_port; nothing reads it unless a test does (DNS to the outside that is silently dropped) */
+static int
+bound(const char *ip) {
+  int fd = socket(AF_INET, SOCK_DGRAM, 0);
+  struct sockaddr_in sa = { 0 };
+  sa.sin_family = AF_INET;
+  sa.sin_port = htons((uint16_t)g_port);
+  inet_pton(AF_INET, ip, &sa.sin_addr);
+  if(fd < 0 || bind(fd, (struct sockaddr *)&sa, sizeof sa)) { perror(ip); exit(2); }
+  return fd;
+}
+
+static long
+ms_now(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (long)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
 }
 
 int
@@ -117,6 +159,45 @@ main(void) {
   upd_dns_test_console(cons_dup);
   rc = upd_dns_lookup("raw.githubusercontent.com", &a);
   CHECK(rc != 0 && __atomic_load_n(&g_queries, __ATOMIC_SEQ_CST) == before, "doppelt gefragt: rc %d", rc);
+
+  /* 6: the public servers drop the question without a word: the console's server is asked right after the head start, not after each of
+     them has timed out (10.12.2026: 4.8 s per name before the first byte of a download) */
+  int quiet2 = bound("127.0.0.2");
+  (void)bound("127.0.0.3");
+  memset(&a, 0, sizeof a);
+  upd_dns_test_console(cons);
+  memcpy(g_answer, (uint8_t[]){ 140, 82, 121, 6 }, 4);
+  long t0 = ms_now();
+  rc = upd_dns_lookup("objects.githubusercontent.com", &a);
+  long took = ms_now() - t0;
+  CHECK(rc == 0 && !strcmp(a.source, "console 127.0.0.1"), "stumme Server: rc %d src %s", rc, a.source);
+  CHECK(took >= 100 && took < 900, "stumme Server: %ld ms", took);
+
+  /* 7: a public server that answers at once wins; the console's server is not asked at all */
+  static const char *const pub_ok[] = { "127.0.0.1", NULL };
+  static const char *const cons_quiet[] = { "127.0.0.2", NULL };
+  upd_dns_test_servers(pub_ok, none, g_port, 0);
+  upd_dns_test_console(cons_quiet);
+  uint8_t drop[600];
+  while(recv(quiet2, drop, sizeof drop, MSG_DONTWAIT) > 0) { }
+  memset(&a, 0, sizeof a);
+  rc = upd_dns_lookup("codeload.github.com", &a);
+  CHECK(rc == 0 && !strcmp(a.source, "udp 127.0.0.1"), "schneller Server: rc %d src %s", rc, a.source);
+  usleep(300 * 1000);
+  CHECK(recv(quiet2, drop, sizeof drop, MSG_DONTWAIT) < 0, "Konsolen-DNS trotz Antwort gefragt");
+
+  /* 8: a filtering console server is faster than the good public one: its sinkhole does not count */
+  int slow = bound("127.0.0.4");
+  pthread_t th2;
+  pthread_create(&th2, NULL, slow_server, &slow);
+  static const char *const pub_slow[] = { "127.0.0.4", NULL };
+  upd_dns_test_servers(pub_slow, none, g_port, 0);
+  upd_dns_test_console(cons);
+  memcpy(g_answer, (uint8_t[]){ 0, 0, 0, 0 }, 4);
+  memset(&a, 0, sizeof a);
+  rc = upd_dns_lookup("prosperostore.net", &a);
+  CHECK(rc == 0 && a.n == 1 && !strcmp(a.ip[0], "140.82.121.9") && !strcmp(a.source, "udp 127.0.0.4"), "Sinkhole gegen langsamen Server: rc %d ip %s src %s", rc,
+        a.n ? a.ip[0] : "-", a.source);
 
   printf("%s (%d Fehler)\n", g_fail ? "FEHLGESCHLAGEN" : "ok", g_fail);
   return g_fail ? 1 : 0;

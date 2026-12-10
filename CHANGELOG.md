@@ -4,6 +4,10 @@
 
 ## Unveröffentlicht
 
+### Downloads beginnen schneller (10.12.2026, Auftrag des Users)
+
+- **Die Namensauflösung fragt alle DNS-Server gleichzeitig.** Bisher nacheinander: Lässt ein Netz keine Fragen an öffentliche DNS-Server durch, vergingen je Servername 4,8 s, bis der eigene Router gefragt wurde – ein 1-MB-Download brauchte 10 bis 15 s. Jetzt kommt der Router nach 0,15 s dazu, die erste brauchbare Antwort zählt. Das gilt für Emulatoren, Payload-Store, App-Update und Entwicklerbilder.
+
 ### Emulatoren: Fehler nach der Prüfrunde behoben (10.12.2026, Auftrag des Users)
 
 - **Ein abgebrochenes oder fehlgeschlagenes Update konnte eigene Dateien löschen.** Beim Aktualisieren wurden Spiele und Spielstände aus dem Ordner des Emulators vor dem Tausch der Ordner in den halb fertigen neuen Ordner verschoben; ging der Tausch schief oder fiel dazwischen der Strom aus, nahm das Aufräumen sie mit. Jetzt wird erst getauscht und dann aus der alten Fassung übernommen; ein Vermerk neben `.previous` sorgt dafür, dass ein unterbrochener Tausch beim nächsten Öffnen der Seite zu Ende geführt wird. Solange noch etwas nicht übernommen ist, wird die alte Fassung nicht gelöscht. Neuer Test `test/emuupdate` (Absturz und Fehler an jeder Stelle des Tauschs, 111 Prüfungen; mit dem alten Stand schlägt er fehl).

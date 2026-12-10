@@ -4,7 +4,8 @@
  * The resolver of the game updates. The console's DNS is often set up to block Sony's hosts (that is how people keep the
  * system from updating), so the app never asks it for them. A lookup tries, in this order, until one gives a usable answer:
  *
- *   1. plain DNS over UDP to 1.1.1.1, 8.8.8.8, 9.9.9.9, 1.0.0.1
+ *   1. plain DNS over UDP to 1.1.1.1, 8.8.8.8, 9.9.9.9, 1.0.0.1 at the same time; 150 ms later also to the console's own
+ *      DNS servers. The first usable answer wins.
  *   2. DNS over TCP to 1.1.1.1 and 8.8.8.8 (UDP/53 blocked or truncated)
  *   3. DNS over HTTPS to Cloudflare and Google (port 53 blocked or redirected to a filtering resolver)
  *   4. the addresses the last successful lookup saved to disk

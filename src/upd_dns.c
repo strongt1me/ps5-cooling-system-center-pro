@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Knutwurst (PatchDL 0.3.0, src/patchdl_dns.c), adapted for PS5 Cooling & System Center - Pro
  *
- * Taken over from PatchDL with its logic unchanged (the order of the servers, the timeouts, the sinkhole test, the cache
- * and the saved addresses). Changed: the prefix upd_, DNS over HTTPS goes through the app's own HTTP client (upd_http.c,
+ * Taken over from PatchDL (the order of the servers, the timeouts, the sinkhole test, the cache and the saved addresses).
+ * Changed: the UDP servers are asked at the same time instead of one after the other (10.12.2026), the prefix upd_, DNS over HTTPS goes through the app's own HTTP client (upd_http.c,
  * BearSSL) instead of libcurl, the saved addresses live in the app's data folder. See upd_dns.h. */
 
 #include "upd_dns.h"
@@ -30,9 +30,10 @@
 #define UPD_DNS_DIR       PS5TM_DATA_DIR "/updates"
 #define UPD_DNS_SAVE_FILE UPD_DNS_DIR "/dns_cache.txt"
 
-/* Worst case with everything blocked: 4 x 1.2 s UDP, up to 2 x 1.2 s to the console's own DNS servers, 2 x 2 s TCP, 3 x 4 s
-   DoH; about 23 s, once per host, then the failure is cached. */
+/* Worst case with everything blocked: 1.35 s UDP (all servers at once), 2 x 2 s TCP, 3 x 4 s DoH; about 17 s, once per host,
+   then the failure is cached. */
 #define UDP_TIMEOUT_MS   1200
+#define PUBLIC_HEAD_MS   150     /* the public servers' head start over the console's own */
 #define TCP_TIMEOUT_MS   2000
 #define DOH_TIMEOUT_MS   4000
 #define POSITIVE_TTL_S   600     /* CDN edges rotate; ask again after 10 min */
@@ -254,49 +255,6 @@ server_addr(struct sockaddr_in *sa, const char *server) {
   inet_pton(AF_INET, server, &sa->sin_addr);
 }
 
-static int
-query_udp(const char *server, const char *host, upd_dns_answer_t *out, char *trail, size_t trail_sz, int *truncated) {
-  uint8_t q[300], resp[1500];
-  struct sockaddr_in sa;
-  uint16_t id = next_query_id();
-  char label[32];
-  int qlen, fd;
-  ssize_t n = -1;
-
-  snprintf(label, sizeof label, "udp %s", server);
-  if((qlen = build_query(host, id, q, sizeof q)) < 0) return -1;
-  if((fd = socket(AF_INET, SOCK_DGRAM, 0)) < 0) {
-    trail_add(trail, trail_sz, "%s: socket %s", label, strerror(errno));
-    return -1;
-  }
-  server_addr(&sa, server);
-  /* Connected socket: replies from anyone but this server are dropped. */
-  if(connect(fd, (struct sockaddr *)&sa, sizeof sa) || send(fd, q, (size_t)qlen, 0) != qlen) {
-    trail_add(trail, trail_sz, "%s: %s", label, strerror(errno));
-    close(fd);
-    return -1;
-  }
-  /* Skip stray datagrams (an older query's late answer) until ours or the deadline. */
-  errno = EAGAIN;
-  for(long long deadline = now_ms() + UDP_TIMEOUT_MS, left; (left = deadline - now_ms()) > 0;) {
-    struct pollfd pfd = { fd, POLLIN, 0 };
-    if(poll(&pfd, 1, (int)left) != 1) { errno = EAGAIN; break; }
-    n = recv(fd, resp, sizeof resp, 0);
-    if(n < 0) break;
-    if(n >= 2 && ((resp[0] << 8) | resp[1]) == id) {
-      close(fd);
-      if(!finish(resp, (size_t)n, id, q, (size_t)qlen, out, label, trail, trail_sz, truncated)) {
-        snprintf(out->source, sizeof out->source, "%s", label);
-        return 0;
-      }
-      return -1;
-    }
-  }
-  trail_add(trail, trail_sz, "%s: %s", label, errno == EAGAIN || errno == EWOULDBLOCK ? "no answer" : strerror(errno));
-  close(fd);
-  return -1;
-}
-
 /* Send or receive exactly len bytes on a non-blocking socket before the deadline. A server trickling bytes can't stretch
    the exchange. */
 static int
@@ -359,6 +317,112 @@ query_tcp(const char *server, const char *host, upd_dns_answer_t *out, char *tra
   if(finish(resp, rlen, id, q + 2, (size_t)qlen, out, label, trail, trail_sz, NULL)) return -1;
   snprintf(out->source, sizeof out->source, "%s", label);
   return 0;
+}
+
+/* One server of a UDP race. */
+typedef struct {
+  const char *server;
+  int         console;          /* one of the console's own servers */
+  int         fd;               /* -1: not asked, or done */
+  uint16_t    id;
+  int         qlen;
+  uint8_t     q[300];
+} udp_race_t;
+
+static void
+udp_ask(udp_race_t *r, const char *host, char *trail, size_t trail_sz) {
+  struct sockaddr_in sa;
+  char label[32];
+
+  snprintf(label, sizeof label, "udp %s", r->server);
+  r->id = next_query_id();
+  if((r->qlen = build_query(host, r->id, r->q, sizeof r->q)) < 0) return;
+  if((r->fd = socket(AF_INET, SOCK_DGRAM, 0)) < 0) {
+    trail_add(trail, trail_sz, "%s: socket %s", label, strerror(errno));
+    return;
+  }
+  server_addr(&sa, r->server);
+  /* Connected socket: replies from anyone but this server are dropped. */
+  if(connect(r->fd, (struct sockaddr *)&sa, sizeof sa) || send(r->fd, r->q, (size_t)r->qlen, 0) != r->qlen) {
+    trail_add(trail, trail_sz, "%s: %s", label, strerror(errno));
+    close(r->fd);
+    r->fd = -1;
+  }
+}
+
+/* Plain DNS over UDP, the servers at the same time: the first usable answer wins. The public servers go first; the console's own
+   follow after PUBLIC_HEAD_MS, or at once when no public one is left. Asked one after the other, a network that drops DNS to the
+   outside cost 4.8 s per name before the router was asked (measured 10.12.2026: a 1 MB download took 15 s). */
+static int
+query_udp_race(const char *host, upd_dns_answer_t *out, char *trail, size_t trail_sz) {
+  udp_race_t r[8];
+  char cons[2][16];
+  int n = 0;
+  memset(r, 0, sizeof r);
+  for(int i = 0; g_plain[i] && n < 6; i++, n++) r[n].server = g_plain[i];
+  const int npub = n;
+  /* the DNS servers of the console's network settings, asked directly (after Payload Manager 0.6.6, itsPLK, #183/#186; 08.12.2026): a
+     network that lets DNS through only to its own router (or a DNS payload on the console, 127.0.0.2 with NanoDNS) still finds GitHub.
+     A filtering server there is no risk: a blocked name comes back as a sinkhole address or not at all, and neither counts. */
+  const int ncons = console_servers(cons);
+  for(int i = 0; i < ncons && n < 8; i++) {
+    int dup = 0;
+    for(int k = 0; k < npub && !dup; k++) dup = !strcmp(r[k].server, cons[i]);
+    if(dup) continue;
+    r[n].server = cons[i];
+    r[n++].console = 1;
+  }
+  for(int i = 0; i < n; i++) r[i].fd = -1;
+  for(int i = 0; i < npub; i++) udp_ask(&r[i], host, trail, trail_sz);
+
+  const long long console_at = now_ms() + PUBLIC_HEAD_MS;
+  long long deadline = now_ms() + UDP_TIMEOUT_MS;
+  int console_asked = n == npub, rc = -1;
+  while(rc != 0) {
+    struct pollfd p[8];
+    int who[8], np = 0;
+    for(int i = 0; i < n; i++)
+      if(r[i].fd >= 0) {
+        p[np].fd = r[i].fd;
+        p[np].events = POLLIN;
+        p[np].revents = 0;
+        who[np++] = i;
+      }
+    const long long now = now_ms();
+    if(!console_asked && (now >= console_at || !np)) {
+      for(int i = npub; i < n; i++) udp_ask(&r[i], host, trail, trail_sz);
+      console_asked = 1;
+      deadline = now + UDP_TIMEOUT_MS;
+      continue;
+    }
+    if(!np || (console_asked && now >= deadline)) break;
+    const int got = poll(p, (nfds_t)np, (int)((console_asked ? deadline : console_at) - now));
+    if(got < 0 && errno != EINTR) break;
+    if(got <= 0) continue;
+    for(int k = 0; k < np && rc != 0; k++) {
+      if(!p[k].revents) continue;
+      udp_race_t *s = &r[who[k]];
+      uint8_t resp[1500];
+      char label[32];
+      int truncated = 0;
+      const ssize_t len = recv(s->fd, resp, sizeof resp, 0);
+      snprintf(label, sizeof label, "udp %s", s->server);
+      if(len >= 0 && (len < 2 || ((resp[0] << 8) | resp[1]) != s->id)) continue;   /* a stray datagram: ours may still come */
+      if(len < 0) trail_add(trail, trail_sz, "%s: %s", label, strerror(errno));
+      else if(!finish(resp, (size_t)len, s->id, s->q, (size_t)s->qlen, out, label, trail, trail_sz, &truncated)) rc = 0;
+      else if(truncated && !query_tcp(s->server, host, out, trail, trail_sz)) rc = 0;
+      if(rc == 0 && s->console) snprintf(out->source, sizeof out->source, "console %s", s->server);
+      else if(rc == 0 && !truncated) snprintf(out->source, sizeof out->source, "%s", label);
+      close(s->fd);
+      s->fd = -1;
+    }
+  }
+  for(int i = 0; i < n; i++) {
+    if(r[i].fd < 0) continue;
+    if(rc != 0) trail_add(trail, trail_sz, "udp %s: %s", r[i].server, "no answer");
+    close(r[i].fd);
+  }
+  return rc;
 }
 
 static int
@@ -479,30 +543,8 @@ static int
 resolve_fresh(const char *host, upd_dns_answer_t *out) {
   char *trail = out->trail;
   size_t tsz = sizeof out->trail;
-  int truncated = 0;
   trail[0] = '\0';
-  for(int i = 0; g_plain[i]; i++) {
-    truncated = 0;
-    if(!query_udp(g_plain[i], host, out, trail, tsz, &truncated)) return 0;
-    if(truncated && !query_tcp(g_plain[i], host, out, trail, tsz)) return 0;
-  }
-  /* Then the DNS servers set in the console's network settings, asked directly (after Payload Manager 0.6.6, itsPLK, #183/#186;
-     08.12.2026): a network that lets DNS through only to its own router (or a DNS payload on the console, 127.0.0.2 with
-     NanoDNS) still finds GitHub. A filtering server there is no risk: a blocked name comes back as a sinkhole address or not at
-     all, and the chain goes on. Only the payload store and the developer pictures use this resolver, not the system. */
-  char cons[2][16];
-  int ncons = console_servers(cons);
-  for(int i = 0; i < ncons; i++) {
-    int dup = 0;
-    for(int k = 0; g_plain[k] && !dup; k++) dup = !strcmp(g_plain[k], cons[i]);
-    if(dup) continue;
-    truncated = 0;
-    if(!query_udp(cons[i], host, out, trail, tsz, &truncated) ||
-       (truncated && !query_tcp(cons[i], host, out, trail, tsz))) {
-      snprintf(out->source, sizeof out->source, "console %s", cons[i]);
-      return 0;
-    }
-  }
+  if(!query_udp_race(host, out, trail, tsz)) return 0;
   for(int i = 0; g_tcp[i]; i++)
     if(!query_tcp(g_tcp[i], host, out, trail, tsz)) return 0;
   for(int i = 0; g_doh && DOH_SERVERS[i].name; i++)
