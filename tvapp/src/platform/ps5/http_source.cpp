@@ -1341,6 +1341,8 @@ void HttpSource::run()
     std::int64_t last_backdrops = 0, last_packages = 0, last_pkg_install = 0, last_pkg_queue = 0;
     std::int64_t last_scan_try = 0;
     std::int64_t last_selfupdate = 0;
+    std::int64_t last_tick = 0;
+    bool look_wanted = false; // opening the app looks for a new version (selfupdate.c)
     bool packages_open = false;
     std::int64_t last_ps4mount = 0;
     std::int64_t last_kraken = 0;
@@ -1527,6 +1529,17 @@ void HttpSource::run()
         // The app's own update (selfupdate.c): once a minute, every 1.5 s while one runs or a
         // search is under way.
         {
+            // Opening the app looks for a new version without a button press (10.12.2026): at the
+            // start, and again when it comes back after being put aside (this loop stood still for
+            // minutes). The app asks GitHub at most every ten minutes and only with the search on.
+            if (last_tick == 0 || now - last_tick > 120000000)
+                look_wanted = true;
+            last_tick = now;
+            if (look_wanted && online_)
+            {
+                look_wanted = false;
+                selfupdate_action("opened");
+            }
             const bool updating = [&]
             {
                 std::lock_guard<std::mutex> lock(mutex_);
@@ -2689,7 +2702,7 @@ void HttpSource::handle(const Request &request)
             if (!msg.empty() && request.id != "later" && request.id != "check")
                 notice(Notice::Kind::success, "Aktualisierung", msg);
         }
-        else
+        else if (request.id != "opened") // the look at opening says nothing when it fails
             notice(Notice::Kind::error, "Aktualisierung",
                    message_of(body, "Die App hat nicht geantwortet."));
         poll_selfupdate();

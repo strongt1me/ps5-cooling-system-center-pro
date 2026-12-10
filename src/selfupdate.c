@@ -50,6 +50,7 @@
 #define SU_ELF_MAX   (96ll << 20)
 #define SU_ZIP_MAX   (512ll << 20)
 #define SU_DAY_MS    (24ull * 3600 * 1000)
+#define SU_OPEN_S    600                    /* opening the app searches at most every ten minutes (GitHub allows 60 questions an hour) */
 
 static const char *const k_tiles[2] = { PS5TM_TV_TITLE_ID, PS5TM_BROWSER_TITLE_ID };
 
@@ -65,6 +66,7 @@ typedef struct {
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_check_queued; /* a search started with "wait": false and not finished yet (guarded by g_mu) */
+static int64_t g_tried_s;  /* unix time of the last search that was started, successful or not (guarded by g_mu) */
 static struct {
   /* the last check */
   int        checking;
@@ -316,6 +318,7 @@ do_check(void) {
   pthread_mutex_lock(&g_mu);
   if(g.checking) { pthread_mutex_unlock(&g_mu); return 1; }
   g.checking = 1;
+  g_tried_s = (int64_t)(ps5tm_now_ms() / 1000);
   pthread_mutex_unlock(&g_mu);
 
   upd_req_t r;
@@ -867,6 +870,36 @@ static void *check_thread(void *arg) {
   return NULL;
 }
 
+/* Starts a search on its own thread. 0 started, 1 one runs already, -1 the thread could not be made. */
+static int
+queue_check(void) {
+  pthread_mutex_lock(&g_mu);
+  int running = g.checking || g_check_queued;
+  if(!running) g_check_queued = 1;
+  pthread_mutex_unlock(&g_mu);
+  if(running) return 1;
+  pthread_t th;
+  pthread_attr_t at;
+  pthread_attr_init(&at);
+  pthread_attr_setstacksize(&at, 256 * 1024);
+  pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+  int rc = pthread_create(&th, &at, check_thread, NULL);
+  pthread_attr_destroy(&at);
+  if(rc != 0) {
+    pthread_mutex_lock(&g_mu);
+    g_check_queued = 0;
+    pthread_mutex_unlock(&g_mu);
+    return -1;
+  }
+  return 0;
+}
+
+int
+ps5tm_selfupdate_open_due(int enabled, int busy, int64_t now_s, int64_t tried_s) {
+  if(!enabled || busy) return 0;
+  return tried_s <= 0 || now_s - tried_s >= SU_OPEN_S || now_s < tried_s;       /* a clock set back must not block it for hours */
+}
+
 int
 ps5tm_selfupdate_action(const cJSON *b, char *msg, size_t mn) {
   const cJSON *ja = cJSON_GetObjectItem(b, "action");
@@ -877,25 +910,9 @@ ps5tm_selfupdate_action(const cJSON *b, char *msg, size_t mn) {
        caller's only connection is not held while GitHub answers; GET shows "checking" and then the result */
     const cJSON *w = cJSON_GetObjectItemCaseSensitive(b, "wait");
     if(cJSON_IsFalse(w)) {
-      pthread_mutex_lock(&g_mu);
-      int running = g.checking || g_check_queued;
-      if(!running) g_check_queued = 1;
-      pthread_mutex_unlock(&g_mu);
-      if(running) { snprintf(msg, mn, "Die Suche läuft schon."); return 409; }
-      pthread_t th;
-      pthread_attr_t at;
-      pthread_attr_init(&at);
-      pthread_attr_setstacksize(&at, 256 * 1024);
-      pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-      int rc = pthread_create(&th, &at, check_thread, NULL);
-      pthread_attr_destroy(&at);
-      if(rc != 0) {
-        pthread_mutex_lock(&g_mu);
-        g_check_queued = 0;
-        pthread_mutex_unlock(&g_mu);
-        snprintf(msg, mn, "Die Suche ließ sich nicht starten.");
-        return 500;
-      }
+      int q = queue_check();
+      if(q > 0) { snprintf(msg, mn, "Die Suche läuft schon."); return 409; }
+      if(q < 0) { snprintf(msg, mn, "Die Suche ließ sich nicht starten."); return 500; }
       snprintf(msg, mn, "Sucht auf GitHub …");
       return 200;
     }
@@ -907,6 +924,18 @@ ps5tm_selfupdate_action(const cJSON *b, char *msg, size_t mn) {
     else snprintf(msg, mn, "Die App ist aktuell (v%s).", PS5TM_VERSION);
     pthread_mutex_unlock(&g_mu);
     return r < 0 ? 502 : 200;
+  }
+  /* the web page or the fullscreen app was just opened: look for a new version without a button press (10.12.2026). Nothing to report: the hint shows
+     itself when there is one. */
+  if(!strcmp(a, "opened")) {
+    ps5tm_config_lock();
+    int on = g_config.update_check != 0;
+    ps5tm_config_unlock();
+    pthread_mutex_lock(&g_mu);
+    int due = ps5tm_selfupdate_open_due(on, g.checking || g_check_queued, (int64_t)(ps5tm_now_ms() / 1000), g_tried_s);
+    pthread_mutex_unlock(&g_mu);
+    if(due) (void)queue_check();
+    return 200;
   }
   if(!strcmp(a, "later")) {
     pthread_mutex_lock(&g_mu);

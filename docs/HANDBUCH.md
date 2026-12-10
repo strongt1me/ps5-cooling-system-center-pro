@@ -1556,11 +1556,14 @@ Kacheln löschen – ShadowMountPlus hielt eine offene PPSA-Kachel für ein lauf
   gleicher Versionsnummer, aber anderem Bau „Neue Fassung der App läuft“) mit **Seite neu laden** (selbst lädt sie nicht neu,
   eine Eingabe ginge verloren). Ist die ELF in der Vollbild-Kachel älter als die
   laufende App, zeigt die Vollbild-App das gelb neben der Version und bittet einmal, die Kachel neu zu kopieren.
-- **Neue Version aus der App (seit 08.12.2026, `src/selfupdate.c`):** Einmal am Tag (zuerst 90 s nach dem Start) fragt die App
-  `api.github.com` nach der neuesten Release (Schalter **Nach neuen Versionen suchen** unter der Betriebsart, ab Werk an,
-  Feld `update_check`; **Jetzt suchen** fragt sofort). Ist sie neuer, steht oben ein Hinweis mit **Was ist neu?**, **Jetzt
-  aktualisieren** und **Später** (ein Tag Ruhe für diese Version); die Vollbild-App zeigt einmal ein Fenster, ihr Schalter steht
-  unter Kühlung → Einstellungen → Aktualisierung. Installiert wird nur nach **Jetzt aktualisieren** und der Rückfrage mit der
+- **Neue Version aus der App (seit 08.12.2026, `src/selfupdate.c`):** Beim Öffnen der Weboberfläche oder der Vollbild-App (seit
+  10.12.2026, höchstens alle zehn Minuten) und einmal am Tag (zuerst 90 s nach dem Start) fragt die App
+  `api.github.com` nach der neuesten Release (Schalter **Nach neuen Versionen suchen** in der Karte „Zieltemperatur“ unter
+  „Weitere Einstellungen“, ab Werk an, Feld `update_check`; **Jetzt suchen** fragt sofort). Ist sie neuer, wird in der
+  Seitenleiste links unten aus der Versionsnummer der Knopf **Jetzt aktualisieren** (Vollbild-App: ein Eintrag unten in der
+  Seitenleiste, dazu die neue Nummer neben der Version im Kopf); oben steht ein Hinweis mit **Was ist neu?**, **Jetzt
+  aktualisieren** und **Später** (blendet nur den Hinweis für einen Tag aus, der Knopf bleibt). Die Vollbild-App zeigt außerdem
+  einmal ein Fenster, ihr Schalter steht unter Kühlung → Einstellungen → Aktualisierung. Installiert wird nur nach **Jetzt aktualisieren** und der Rückfrage mit der
   Dateiliste: die App-ELF und nur die Kacheln, deren `eboot.bin` schon in `/data/homebrew/FAKE8692x` liegt. Jede Datei wird beim
   Laden gegen die SHA-256-Prüfsumme der Release geprüft, die ELF und jede `eboot.bin` müssen die Marke der neuen Version tragen;
   zu wenig Platz, eine falsche Prüfsumme oder ein kaputtes ZIP brechen ab, ohne etwas zu ersetzen. Die Kacheln werden Datei für

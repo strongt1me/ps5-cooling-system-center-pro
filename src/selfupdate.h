@@ -3,6 +3,7 @@
 #define PS5TM_SELFUPDATE_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 struct cJSON;
 
@@ -13,6 +14,7 @@ int           ps5tm_selfupdate_action(const struct cJSON *body, char *msg, size_
 
 /* for the host test */
 int ps5tm_selfupdate_newer(const char *a, const char *b);
+int ps5tm_selfupdate_open_due(int enabled, int busy, int64_t now_s, int64_t tried_s);  /* 1: opening the app starts a search now */
 int ps5tm_selfupdate_unzip(const char *zip, const char *tile, const char *stage, char *why, size_t wn);
 int ps5tm_selfupdate_apply(const char *tile);
 

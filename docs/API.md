@@ -326,6 +326,9 @@ Auftrag, der gerade läuft) und `job` mit `state` (`idle`, `downloading`, `check
 `restarting`, `done`, `failed`, `cancelled`), `done`/`total` (Bytes), `file` und `message`.
 
 `POST {"action": …}`:
+- `opened` (seit 10.12.2026): die Weboberfläche bzw. die Vollbild-App wurde geöffnet. Startet eine Suche auf einem eigenen Faden,
+  wenn die Suche eingeschaltet ist, keine läuft und die letzte gestartete mindestens zehn Minuten her ist; sonst passiert nichts.
+  Antwort immer `200` mit leerer `message`; das Ergebnis meldet `GET`.
 - `check`: sucht sofort (wartet auf GitHub; `502` mit `message`, wenn die Suche scheitert). Mit `"wait": false` läuft die Suche
   auf einem eigenen Faden und die Antwort kommt sofort (die Vollbild-App), `checking` ist bis zum Ende wahr. `409`, wenn schon
   eine Suche läuft.

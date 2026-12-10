@@ -4724,11 +4724,30 @@
   const suMb = (b) => `${(b / 1048576).toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
   const SU_KIND = { app: "App", tile_fullscreen: "Vollbild-Kachel", tile_browser: "Browser-Kachel" };
   const suRunning = (j) => ["downloading", "checking_files", "installing", "waiting", "restarting"].includes(j && j.state);
+  /* 10.12.2026 (Wunsch des Users): der Knopf links unten, dort wo die Version steht. Er bleibt auch nach „Später“, das nur den Hinweis oben
+     ausblendet. */
+  const suSide = (j, run) => {
+    const btn = $("#side-update"), badge = $("#side-version");
+    if (!btn || !badge) return;
+    const show = run || !!su.newer;
+    btn.hidden = !show;
+    badge.hidden = show;
+    if (!show) return;
+    btn.disabled = run;
+    let title = "Jetzt aktualisieren";
+    if (j.state === "downloading") title = j.total ? `Lädt … ${Math.floor((j.done / j.total) * 100)} %` : "Lädt …";
+    else if (j.state === "checking_files") title = "Prüft die Dateien …";
+    else if (j.state === "installing") title = "Ersetzt die Kacheln …";
+    else if (run) title = "Aktualisierung läuft …";
+    txt("#side-update-title", title);
+    txt("#side-update-ver", `Version ${su.current} → ${su.latest}`);
+  };
   const suDraw = () => {
     const note = $("#selfupd-note");
     if (!note || !su) return;
     const j = su.job || {};
     const run = suRunning(j);
+    suSide(j, run);
     // a failed or cancelled try shows its message in the same note (the version is still newer); "Später" hides it too
     const show = run || (su.newer && !su.dismissed);
     note.hidden = !show;
@@ -4759,7 +4778,7 @@
   const loadSelfUpdate = async () => {
     clearTimeout(suTimer);
     try { su = await api("/api/v1/update"); suDraw(); } catch { /* keine Verbindung: der Hinweis bleibt, wie er war */ }
-    suTimer = setTimeout(loadSelfUpdate, su && suRunning(su.job) ? 1500 : 60000);
+    suTimer = setTimeout(loadSelfUpdate, su && (suRunning(su.job) || su.checking) ? 1500 : 60000);
   };
   const suPost = async (action) => {
     const r = await api("/api/v1/update", { method: "POST", body: JSON.stringify({ action }), timeoutMs: 90000 });
@@ -4792,7 +4811,11 @@
     try { toast((await suPost("check")).message); } catch (err) { toast(err.message, "error"); await loadSelfUpdate(); }
     b.disabled = false;
   });
-  loadSelfUpdate();
+  if ($("#side-update")) $("#side-update").addEventListener("click", () => $("#selfupd-install").click());
+  /* Beim Öffnen suchen (10.12.2026): ohne Knopfdruck; die App fragt GitHub dafür höchstens alle zehn Minuten und nur bei eingeschalteter Suche. */
+  const suOpened = () => suPost("opened").catch(() => { loadSelfUpdate(); });
+  suOpened();
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") suOpened(); });
 
   const loadSystem = async () => {
     if (bdOn && state.page === "system" && !bd.once) bdLoad();

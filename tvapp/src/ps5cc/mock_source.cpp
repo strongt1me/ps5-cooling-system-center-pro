@@ -295,7 +295,7 @@ class MockSource final : public Source
         {
             SelfUpdate &u = data_.selfupdate;
             u.valid = true;
-            u.current = u.latest = "2.7.0";
+            u.current = u.latest = "2.10.0"; // as app_version below
             u.checked_at = 1765190000.0;
             u.fullscreen_tile = true;
             u.url = "https://github.com/strongt1me/ps5-cooling-system-center-pro/releases";
@@ -2659,7 +2659,7 @@ class MockSource final : public Source
         notice(Notice::Kind::info, "Beenden", "In der Vorschau am PC gibt es nichts zu beenden.");
     }
 
-    // The update as the app runs it (selfupdate.c), quicker: a search finds v2.8.0, an install
+    // The update as the app runs it (selfupdate.c), quicker: a search finds v2.11.0, an install
     // loads the three files, checks them and "restarts".
     void selfupdate_action(const std::string &action) override
     {
@@ -2697,11 +2697,11 @@ class MockSource final : public Source
         if (u.checking && (su_left_ -= dt) <= 0.0f)
         {
             u.checking = false;
-            u.latest = "2.8.0";
+            u.latest = "2.11.0";
             u.newer = true;
             u.dismissed = false;
             u.checked_at += 60.0;
-            u.files = {{"PS5_Cooling_System_Center_v2.8.0.elf", "app", 24945600.0, true},
+            u.files = {{"PS5_Cooling_System_Center_v2.11.0.elf", "app", 24945600.0, true},
                        {"FAKE86921.zip", "tile_fullscreen", 83812352.0, true},
                        {"FAKE86922.zip", "tile_browser", 45704806.0, true}};
             changed();

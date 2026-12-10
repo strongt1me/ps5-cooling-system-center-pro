@@ -2,6 +2,22 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### „Jetzt aktualisieren“ links in der Seitenleiste, Suche beim Öffnen (10.12.2026, Wunsch des Users)
+
+- Gibt es eine neuere Version, wird in der Weboberfläche aus dem Versionsschild links unten der Knopf **Jetzt aktualisieren**
+  (mit „Version alt → neu“, während des Ladens mit dem Fortschritt). Er bleibt auch nach „Später“.
+- Vollbild-App: derselbe Eintrag unten in der Seitenleiste (eingeklappt als oranges Symbol), die neue Nummer steht im Kopf neben
+  der Version.
+- Beim Öffnen sucht die App selbst (neue Aktion `opened` von `/api/v1/update`): höchstens alle zehn Minuten und nur, wenn
+  „Nach neuen Versionen suchen“ eingeschaltet ist (Test `test/selfupdate`).
+
+### Kühlung: keine leere Fläche mehr neben der Betriebsart (10.12.2026, Wunsch des Users)
+
+- „Anzeige per Mikrofon-Taste“, „Spiel im Hintergrund pausieren“ und „Nach neuen Versionen suchen“ stehen jetzt in der Karte
+  „Zieltemperatur“ unter der Schnellwahl (Abschnitt „Weitere Einstellungen“). Beide Karten sind gleich hoch.
+
 ## v2.10.0 – 10.12.2026
 
 ### Spiele über KrakenMount bekommen das neueste AMPR EMU NG der App (10.12.2026, Wunsch des Users)

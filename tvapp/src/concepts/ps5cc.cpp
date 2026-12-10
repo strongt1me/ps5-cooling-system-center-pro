@@ -88,6 +88,9 @@ enum Area
     kAreas = 8,
 };
 
+// The rail's bottom entry while a newer version of the app waits (it opens the update window).
+constexpr int kNavUpdate = 100;
+
 // The picture behind an area is stored per slot of the browser app's seven areas (backdrops.hpp);
 // Emulatoren has none of its own yet and shows the one of Spiele.
 constexpr int backdrop_slot(int area)
@@ -145,6 +148,20 @@ enum PageIndex
 };
 
 // The sidebar's icons, drawn with the kit's shapes (no artwork files): one per area.
+// An arrow down into a tray: "load the new version".
+void draw_update_icon(gfx::DrawList &list, const Rect &box, Color ink)
+{
+    const float s = std::min(box.w, box.h);
+    const float cx = box.cx();
+    const float y = box.cy() - s * 0.5f;
+    const float t = std::max(3.0f, s * 0.12f);
+    list.rounded_rect({cx - t * 0.5f, y + s * 0.04f, t, s * 0.5f}, t * 0.5f, ink);
+    list.triangle({cx - s * 0.26f, y + s * 0.42f, s * 0.52f, s * 0.28f}, ink, 0.0f, kPi);
+    list.rounded_rect({cx - s * 0.42f, y + s * 0.82f, s * 0.84f, t}, t * 0.5f, ink);
+    list.rounded_rect({cx - s * 0.42f, y + s * 0.64f, t, s * 0.28f}, t * 0.5f, ink);
+    list.rounded_rect({cx + s * 0.42f - t, y + s * 0.64f, t, s * 0.28f}, t * 0.5f, ink);
+}
+
 void draw_area_icon(gfx::DrawList &list, int area, const Rect &box, Color ink)
 {
     const float s = std::min(box.w, box.h);
@@ -443,8 +460,14 @@ class Ps5cc final : public app::Concept
         nav_.style.icon_size = 34.0f;
         nav_.style.text_size = 25.0f;
         nav_.style.expanded = false;
-        nav_.icon = [](ui::Canvas &canvas, const Rect &box, const ui::NavEntry &entry, int, float,
-                       Color ink) { draw_area_icon(canvas.list, entry.tag, box, ink); };
+        nav_.icon = [](ui::Canvas &canvas, const Rect &box, const ui::NavEntry &entry, int,
+                       float focus, Color ink)
+        {
+            if (entry.tag == kNavUpdate) // orange like the web page's button, unless it is lit
+                draw_update_icon(canvas.list, box, focus > 0.5f ? ink : ps5cc::kWarning);
+            else
+                draw_area_icon(canvas.list, entry.tag, box, ink);
+        };
         {
             const char *const labels[kAreas] = {"Kühlung",  "Spiele", "Emulatoren", "Dateimanager",
                                                 "Payloads", "System", "Profil",     "Protokoll"};
@@ -955,11 +978,27 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
-            // the app's own update (08.12.2026): "Jetzt suchen" finds v2.8.0, the question opens
+            // the app's own update (08.12.2026): "Jetzt suchen" finds a newer one, the question opens
             // on its own, "Aktualisieren" shows the band; then it has ended
             {0.6f, 0, Direction::none, "einstellungen-aktualisierung"},
             {0.3f, action_bit(Action::confirm)},
             {1.8f, 0, Direction::none, "aktualisierung-frage"},
+            // "Später": the header names the new version and the rail's bottom entry stays
+            {0.2f, 0, Direction::right},
+            {0.3f, action_bit(Action::confirm)},
+            {1.0f, 0, Direction::none, "aktualisierung-hinweis"},
+            {0.4f, action_bit(Action::touch)},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.9f, 0, Direction::none, "aktualisierung-seitenleiste"},
+            {0.3f, action_bit(Action::confirm)},
+            {1.0f},
             {0.3f, action_bit(Action::confirm)},
             {1.5f, 0, Direction::none, "aktualisierung-laeuft"},
             {8.0f},
@@ -2754,8 +2793,37 @@ class Ps5cc final : public app::Concept
         upd_asked_ = u.latest;
     }
 
+    // The rail's bottom entry while a newer version waits (10.12.2026), where the web page has its
+    // button; the rail's last entry is pinned to the bottom only while this one is it.
+    void update_nav_entry()
+    {
+        const ps5cc::SelfUpdate &u = data_.selfupdate;
+        const bool running = selfupdate_running(u);
+        const bool shown = u.valid && (u.newer || running);
+        const bool have = static_cast<int>(nav_.entries().size()) > kAreas;
+        if (shown != have)
+        {
+            std::vector<ui::NavEntry> entries = nav_.entries();
+            if (shown)
+            {
+                ui::NavEntry e;
+                e.label = "Jetzt aktualisieren";
+                e.action = true;
+                e.tag = kNavUpdate;
+                entries.push_back(e);
+            }
+            else
+                entries.pop_back();
+            nav_.style.footer = shown;
+            nav_.set_entries(std::move(entries));
+        }
+        if (shown)
+            nav_.entry(kAreas).disabled = running; // no pill: the label needs the room
+    }
+
     void update_selfupdate(app::Feedback &feedback)
     {
+        update_nav_entry();
         const ps5cc::SelfUpdate &u = data_.selfupdate;
         if (u.ask_round != upd_round_)
         {
@@ -2949,8 +3017,13 @@ class Ps5cc final : public app::Concept
         const ui::Event event = nav_.handle(input, feedback);
         if (event == ui::Event::activated)
         {
+            // read before the rail loses the focus: it then points at the current page again
+            const bool update = nav_.entries()[static_cast<std::size_t>(nav_.focus())].tag ==
+                                kNavUpdate;
             set_nav_focus(false, feedback);
-            if (nav_.current() != before)
+            if (update)
+                ps5cc::source().selfupdate_action("ask");
+            else if (nav_.current() != before)
                 switched();
         }
         else if (event == ui::Event::cancelled)
@@ -3318,6 +3391,11 @@ class Ps5cc final : public app::Concept
                                        kMargin + brand + 14.0f + pro + ver + 12.0f, 53.0f, 18.0f,
                                        kWarning);
         }
+        // a newer version waits (10.12.2026): "v2.9.0 → v2.10.0", also with the rail closed
+        if (!data_.app_version.empty() && data_.selfupdate.valid && data_.selfupdate.newer)
+            ver += 8.0f + ui::text(list, fonts.semibold, "\xE2\x86\x92 v" + data_.selfupdate.latest,
+                                   kMargin + brand + 14.0f + pro + ver + 20.0f, 53.0f, 18.0f,
+                                   kWarning);
         const int area = nav_.current();
         if (area >= 0 && area < static_cast<int>(nav_.entries().size()))
         {

@@ -59,6 +59,13 @@ main(int argc, char **argv) {
   CHECK(!ps5tm_selfupdate_newer("2.7", "2.7.0"), "2.7 = 2.7.0");
   CHECK(!ps5tm_selfupdate_newer("2.6.9", "2.7.0"), "2.6.9 < 2.7.0");
   CHECK(ps5tm_selfupdate_newer("3.0.0", "2.99.99"), "3.0.0 > 2.99.99");
+  /* opening the app: searches at once the first time, then at most every ten minutes, never with the search switched off or one running */
+  CHECK(ps5tm_selfupdate_open_due(1, 0, 1000000, 0), "never searched: due");
+  CHECK(!ps5tm_selfupdate_open_due(1, 0, 1000000, 999500), "500 s ago: not yet");
+  CHECK(ps5tm_selfupdate_open_due(1, 0, 1000000, 999400), "600 s ago: due");
+  CHECK(ps5tm_selfupdate_open_due(1, 0, 1000, 999999), "clock set back: due");
+  CHECK(!ps5tm_selfupdate_open_due(0, 0, 1000000, 0), "switched off: never");
+  CHECK(!ps5tm_selfupdate_open_due(1, 1, 1000000, 0), "one runs: not another");
 
   /* a good zip */
   snprintf(p, sizeof p, "%s/good.zip", z);
