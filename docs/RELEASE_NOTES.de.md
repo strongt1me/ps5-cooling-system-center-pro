@@ -4,7 +4,6 @@
 - **Neuer Bereich „Emulatoren“** (Browser und Vollbild-App): die Emulatoren aus dem Katalog des ProsperoStore laden, starten, aktualisieren und löschen. ShadowMountPlus legt die Kachel auf dem Startbildschirm an.
 - **Downloads beginnen viel schneller** in Netzen, die öffentliche DNS-Server sperren: Ein 1-MB-Download dauerte vorher 10,6 s und dauert jetzt 1,5 s.
 - **Dump Forge 0.6.3.**
-- **Am Auswerfen eines Laufwerks ist nichts geändert.**
 
 ## Neu
 ### Emulatoren (Browser und Vollbild-App)
@@ -28,7 +27,6 @@
 - Die Start-Meldungen zu Lüftersteuerung, Port und Kachel passen in eine Zeile, sodass die Mitteilungsliste der Konsole sie ganz zeigt.
 
 ## Hinweise
-- **Auswerfen:** Das Auswerfen und die Auswerfen-Knöpfe sind unverändert.
 - **Aktualisieren:** Ab v2.8.0 genügt „Jetzt aktualisieren“ in der App. Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
 - **An der Konsole erprobt (Firmware 12.00):** Laden, Starten, Aktualisieren und Löschen eines Emulators, auch ein Update mit eigenen Dateien und ein abgebrochenes Update (die Dateien blieben); der Stick wird nicht ausgeworfen, während ein Emulator von ihm läuft; Dump Forge 0.6.3 hat ein FPKG gebaut.
 - **Nur am PC erprobt:** dass ein Ordner mit einem anderen Programm unberührt bleibt, und der Hinweis auf Dateien, die sich nach einem Update nicht übernehmen ließen.

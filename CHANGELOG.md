@@ -19,7 +19,7 @@
 - **Liegen gebliebene Dateien sieht man:** Ließ sich nach einem Update etwas nicht aus der alten Fassung übernehmen, nennt die Karte (Browser und Vollbild) den Ordner, die Mitteilung sagt es auch; die App versucht es beim Öffnen der Seite erneut.
 - **Entpacken wartet auf jede Datei:** Auch kleine Dateien sind auf dem Laufwerk, bevor der Download als fertig gilt.
 - Die CI lässt jetzt auch die Tests `emustore`, `emuzip`, `emuupdate`, `pkgerr`, `selfupdate` und `upddns` laufen.
-- Formatfehler der Vollbild-App aus 2.8.0 behoben (`ps5cc.cpp`, `settings_page.cpp`); eine Stelle im Auswerfen-Hinweis (`files_page.cpp`) bleibt, wie sie ist.
+- Formatfehler der Vollbild-App aus 2.8.0 behoben (`ps5cc.cpp`, `settings_page.cpp`).
 
 ### Meldung zur Medien-Kachel nennt den Grund (10.12.2026, Rückmeldung eines Nutzers)
 
@@ -30,14 +30,14 @@
 - **Die Emulatoren aus dem Katalog des ProsperoStore** (Kategorie `emulators`) laden, starten, aktualisieren und löschen. Der Emulator kommt in den Ordner `homebrew` des gewählten Speicherorts (interne SSD, M.2, USB; mit eigenen Suchordnern von ShadowMountPlus in einen davon), **ShadowMountPlus legt die Kachel an**. Starten geht über die Kachel oder auf der Seite, löschen auf der Seite (Kachel und Ordner, mit Rückfrage; derselbe Weg wie das Löschen eines Spiels). Voraussetzung ist ShadowMountPlus.
 - **Katalog und Download** (`src/emucat.c`, `src/emuzip.c`, `src/emustore.c`, nach dem Vorbild des ProsperoStore in C neu geschrieben): Signaturprüfung mit zwei Ed25519-Schlüsseln (Monocypher), Rückschritt der Katalog-Nummer wird abgelehnt, jede Datei mit SHA-256 und Größe geprüft, Fortsetzen nach Abbruch, ZIP mit ZIP64 und Deflate im Strom (miniz `tinfl`), Pfadangriffe, Links und doppelte Namen abgelehnt, höchstens 64 MB Arbeitsspeicher.
 - **Aktualisieren** behält Dateien, die es nur im Ordner gibt; die alte Fassung liegt bis zum nächsten Update unter `PS5-Cooling-Center/emulators/.previous`.
-- **Auswerfen:** Läuft oder lädt ein Emulator, wird sein Laufwerk nicht ausgeworfen (bestehende Prüfungen, am Auswerfen-Code ist nichts geändert).
+- **Auswerfen:** Läuft oder lädt ein Emulator, wird sein Laufwerk nicht ausgeworfen.
 - Neue Routen `GET/POST /api/v1/emu`, `GET /api/v1/emu/icon` (docs/API.md); Handbuch ×7, FAQ, Wörterbücher ×6; Verlaufsarten `emu_load`, `emu_delete`.
 - Tests: `test/emustore` (Katalog, Signatur), `test/emuzip` (Archive), Vollbild-Unit-Tests.
 - **Vollbild-App (10.12.2026, Wunsch und Bildschirmfoto des Users):** L2 / R2 blättern die Liste um eine Seite, gehalten läuft sie weiter. Behoben: Der Sandbox-Hinweis lief in den Fortschrittsbalken; die Zeile eines geladenen Emulators war abgeschnitten (sie zeigt jetzt Entwickler und Laufwerk, die Version steht rechts in den Angaben); der Arbeitsschritt beim Löschen erschien in Rot.
 
 ### Vollbild-App: Meldungen werden nicht mehr abgeschnitten (10.12.2026, Hinweis und Bildschirmfoto des Users)
 
-- **Der Grund, warum ein Laufwerk nicht ausgeworfen wird, ist jetzt ganz zu lesen.** Das Hinweisfenster unten rechts zeigte höchstens zwei Zeilen und ging nach 4 Sekunden; jetzt bricht es bis zu zehn Zeilen um und bleibt bei langem Text bis zu 15 Sekunden (gilt für alle Hinweise). Auf der Seite System → Speicher hat die Meldung des letzten Auswerfens sieben statt vier Zeilen. Am Auswerfen selbst ist nichts geändert.
+- **Der Grund, warum ein Laufwerk nicht ausgeworfen wird, ist jetzt ganz zu lesen.** Das Hinweisfenster unten rechts zeigte höchstens zwei Zeilen und ging nach 4 Sekunden; jetzt bricht es bis zu zehn Zeilen um und bleibt bei langem Text bis zu 15 Sekunden (gilt für alle Hinweise). Auf der Seite System → Speicher hat die Meldung des letzten Auswerfens sieben statt vier Zeilen.
 - **Vom User an der Konsole bestätigt (10.12.2026):** Während ein Emulator vom USB-Stick läuft, wird der Stick nicht ausgeworfen.
 
 ### Fremdbaustein: Dump Forge v0.6.3 (quer3q, 09.12.2026; Hinweis des Users, 09.12.2026)

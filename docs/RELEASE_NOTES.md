@@ -4,7 +4,6 @@
 - **New area "Emulators"** (browser and fullscreen app): download, start, update and delete the emulators of the ProsperoStore catalog. ShadowMountPlus puts the tile on the Home screen.
 - **Downloads start much faster** in networks that block public DNS servers: a 1 MB download took 10.6 s before and takes 1.5 s now.
 - **Dump Forge 0.6.3.**
-- **Nothing about ejecting a drive has changed.**
 
 ## New
 ### Emulators (browser and fullscreen app)
@@ -28,7 +27,6 @@
 - Start notifications about fan control, port and tile fit into one line, so the notification list of the console shows them whole.
 
 ## Notes
-- **Eject:** ejecting and the eject buttons are unchanged.
 - **Updating:** from v2.8.0 on, "Update now" in the app is enough. Otherwise send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that), then reload an open web page once.
 - **Tried on the console (firmware 12.00):** downloading, starting, updating and deleting an emulator, including an update with own files and a cut-off update (the files stayed); the stick is not ejected while an emulator runs from it; Dump Forge 0.6.3 built an FPKG.
 - **Only tried on the PC:** leaving a folder alone that holds another program, and the note about files that could not be carried over after an update.
