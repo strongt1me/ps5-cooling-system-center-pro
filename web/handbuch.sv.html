@@ -352,7 +352,7 @@ Skapa <code>.ffpkg</code>-avbilder från appversioner före 1.48.0 på nytt (gam
 <div class='warn'>
 <b>Stäng PS4Mount-spel före viloläget:</b> Viloläget stänger av enheten, och ett öppet spel hänger sig då. Säkert är att stänga av PS4Mount först: det monterar av alla spel (körs ett avvisar appen och nämner det). Två eller fler enheter eller partitioner kan göra konsolen trög; anslut då bara en.</div>
 <h3>Spel med Kraken Mount (KrakenMount)</h3>
-<p>Fliken <b>KrakenMount</b> spelar debug-FPKG (<code>.pkg</code>), spelmappar (opackade, zstd, LZ4) och avbilder (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>) utan installation. För detta har appen med sig programmet <b>Kraken Mount</b> av quer3q (GPL-3.0-or-later, version 0.4.4), startar det och visar dess spel. Varje spel får en egen bricka. AMPR EMU NG, PlayGo-stubben och dlc_emu har Kraken Mount med sig och lägger dem i <code>fakelib</code> för ett spel som behöver dem; de räknas inte som backport.</p>
+<p>Fliken <b>KrakenMount</b> spelar debug-FPKG (<code>.pkg</code>), spelmappar (opackade, zstd, LZ4) och avbilder (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>) utan installation. För detta har appen med sig programmet <b>Kraken Mount</b> av quer3q (GPL-3.0-or-later, version 0.4.5), startar det och visar dess spel. Varje spel får en egen bricka. AMPR EMU NG, PlayGo-stubben och dlc_emu har Kraken Mount med sig och lägger dem i <code>fakelib</code> för ett spel som behöver dem; de räknas inte som backport.</p>
 <p><b>Bredvid ShadowMountPlus:</b> tre fall.</p>
 <table>
 <tr><th>Fall</th><th>Vad som gäller</th></tr>
@@ -395,7 +395,7 @@ Skapa <code>.ffpkg</code>-avbilder från appversioner före 1.48.0 på nytt (gam
 <p>Raden visar vilken <code>libSceAmpr.sprx</code> spelet laddar. Du kan välja en version och bygga in den, hämta tillbaka spelets fil med <b>Återställ original</b> (den säkerhetskopieras en gång som <code>libSceAmpr.sprx.orig</code> och skrivs aldrig över) eller med <b>Ta bort</b> bara ta bort APR-EMU-filen.</p>
 <table>
 <tr><th>Grupp i listan</th><th>Medföljande versioner</th></tr>
-<tr><td>AMPR EMU NG @quer3q</td><td>NG 0.5.2, NG 0.5.2 debug, NG 0.5.1, NG 0.5.1 debug; läser LZ4- och zstd-paket</td></tr>
+<tr><td>AMPR EMU NG @quer3q</td><td>NG 0.5.3, NG 0.5.3 debug, NG 0.5.2, NG 0.5.2 debug; läser LZ4- och zstd-paket</td></tr>
 <tr><td>AMPR EMU @Drakmor</td><td>0.4.2.1, utan paketstöd</td></tr>
 <tr><td>Version för LZ4-tillgångspaket</td><td>0.4.2.1 <code>test-pack</code> och <code>test-debug-pack</code>, bara för LZ4-paket</td></tr>
 </table>
@@ -490,7 +490,7 @@ Skapa <code>.ffpkg</code>-avbilder från appversioner före 1.48.0 på nytt (gam
 </ul>
 <p>Packa direkt vid konvertering till en <code>.exfat</code> eller <code>.ffpkg</code>: se kapitlet ”Spel”, avsnittet ”Packning vid konvertering”.</p>
 <h3>Ryms indexet i AMPR EMU NG?</h3>
-<p>AMPR EMU NG bygger tabeller av indexet som måste rymmas i dess indexminne (80 MiB för de medföljande versionerna 0.5.1 och 0.5.2). Ryms de inte levererar NG <b>ingen</b> packad fil, och spelet startar inte. Fönstret visar därför för ett packat spel raden <b>Ryms indexet i AMPR EMU NG?</b> med ”ryms”, ”knappt” (upp till 2 MiB kring gränsen) eller ”för stort” (helskärmsappen: ”INDEXTABELLER (AMPR EMU NG)”). Det är en uppskattning; det som gäller är NG:s meddelande vid starten. Är det för stort hjälper det att packa spelet med färre filer.</p>
+<p>AMPR EMU NG bygger tabeller av indexet som måste rymmas i dess indexminne (80 MiB för de medföljande versionerna 0.5.2 och 0.5.3). Ryms de inte levererar NG <b>ingen</b> packad fil, och spelet startar inte. Fönstret visar därför för ett packat spel raden <b>Ryms indexet i AMPR EMU NG?</b> med ”ryms”, ”knappt” (upp till 2 MiB kring gränsen) eller ”för stort” (helskärmsappen: ”INDEXTABELLER (AMPR EMU NG)”). Det är en uppskattning; det som gäller är NG:s meddelande vid starten. Är det för stort hjälper det att packa spelet med färre filer.</p>
 <h3>Gränser och anmärkningar</h3>
 <ul>
 <li><b>Osignerade programfiler:</b> Packar appen till en <b>ny mapp</b> skriver den vanliga ELF-filer som FSELF (se kapitlet ”Spel”); vid packning <b>i spelmappen</b> förblir de som de är. För zstd ersätter reglaget ”Signera körbara filer som FSELF” (på som förval) dem i spelmappen. Fönstret visar i förväg hur många de är.</li>

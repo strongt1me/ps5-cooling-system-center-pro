@@ -538,7 +538,7 @@ Datei entfernen. Die Versionen liegen in `/data/PS5-Cooling-Center/AMPR_EMU` (Na
 `libSceAmpr.sprx-0.4.2.1-test-pack`). Mitgeliefert sind sieben Fassungen; sie stehen in der Auswahl, auch wenn sie noch nicht
 im Ordner liegen:
 
-- **AMPR EMU NG @quer3q** (liest LZ4- und zstd-Packs, Marke „NG“): NG 0.5.2, NG 0.5.2 debug, NG 0.5.1, NG 0.5.1 debug;
+- **AMPR EMU NG @quer3q** (liest LZ4- und zstd-Packs, Marke „NG“): NG 0.5.3, NG 0.5.3 debug, NG 0.5.2, NG 0.5.2 debug;
 - **AMPR EMU @Drakmor**: 0.4.2.1 (ohne Paketunterstützung, `test-nopack`);
 - **LZ4 Asset Pack Version**: `0.4.2.1 test-pack` und `test-debug-pack`.
 
@@ -747,7 +747,7 @@ ein laufendes Spiel kann höchstens etwa 30 Pakete nutzen (Grenze der Konsole).
 
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren. Dafür bringt die App **Kraken Mount** von
-quer3q mit (GPL-3.0-or-later, Version 0.4.4; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+quer3q mit (GPL-3.0-or-later, Version 0.4.5; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
 **Neben ShadowMountPlus:** Drei Fälle.

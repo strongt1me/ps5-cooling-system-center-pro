@@ -38,10 +38,10 @@ ihrer Beiträge gibt es in der [README](README.de.md#credits-und-danksagung).
   kommen nur auf Wunsch in den Ordner `/data/PS5-Cooling-Center/AMPR_EMU` oder in ein Spiel
   (`src/amprlib.c`). Quelltext der Programme: das Projekt unten. Bauarten (`test-pack`,
   `test-nopack`, `test-debug-pack`) nach <https://github.com/drakmor/ampr_emu>.
-- **AMPR EMU NG** (quer3q, GPL-3.0-or-later, Projekt `ampr-emu-ng`): Je zwei Bauten der zwei neuesten Veröffentlichungen, 0.5.2 (vom 05.12.2026) und
-  0.5.1 (vom 23.11.2026) (`libSceAmpr.sprx`, `libSceAmpr-debug.sprx`, SHA-256 aus der `SHA256SUMS` der Veröffentlichung,
-  siehe `third_party/ampr_emu/ORIGIN.md`) sind wie die anderen gepackt eingebettet, als `libSceAmpr.sprx-0.5.2-ng`,
-  `libSceAmpr.sprx-0.5.1-ng` und je `-ng-debug`. Die App erkennt die Bauten dieser Weiterentwicklung von ampr_emu an ihrer Kennung und lädt auf Wunsch
+- **AMPR EMU NG** (quer3q, GPL-3.0-or-later, Projekt `ampr-emu-ng`): Je zwei Bauten der zwei neuesten Veröffentlichungen, 0.5.3 (vom 10.12.2026) und
+  0.5.2 (vom 05.12.2026) (`libSceAmpr.sprx`, `libSceAmpr-debug.sprx`, SHA-256 aus der `SHA256SUMS` der Veröffentlichung,
+  siehe `third_party/ampr_emu/ORIGIN.md`) sind wie die anderen gepackt eingebettet, als `libSceAmpr.sprx-0.5.3-ng`,
+  `libSceAmpr.sprx-0.5.2-ng` und je `-ng-debug`. Die App erkennt die Bauten dieser Weiterentwicklung von ampr_emu an ihrer Kennung und lädt auf Wunsch
   die Dateien einer neueren Veröffentlichung von <https://github.com/quer3q/ampr-emu-ng> in den Ordner
   `/data/PS5-Cooling-Center/AMPR_EMU` (`src/amprng.c`). Quelltext: das Projekt.
 - **pgo_stub** (drakmor, GPL-3.0): Zwei Bauten des PlayGo-Stubs (`libScePlayGo.sprx`, Fassung 0.6, mit und ohne
@@ -73,12 +73,12 @@ ihrer Beiträge gibt es in der [README](README.de.md#credits-und-danksagung).
 - **Transmission für die PS5** (GPL-3.0-or-later): Vorbild für zwei Sicherungen beim Auswerfen: die Frage über die Prozesstabelle
   (`sysctl kern.proc.filedesc`), wer Dateien auf einem Laufwerk offen hat (`src/driveholders.c`, eine eigene Fassung), und die Marke eines
   Auswerfens, das nicht zurückkam (`src/ejectmark.c`).
-- **Kraken Mount** (quer3q, GPL-3.0-or-later, Version 0.4.4 vom 02.12.2026, <https://github.com/quer3q/kraken-mount>, Tag `v0.4.4`):
+- **Kraken Mount** (quer3q, GPL-3.0-or-later, Version 0.4.5 vom 10.12.2026, <https://github.com/quer3q/kraken-mount>, Tag `v0.4.5`):
   Für den Reiter „KrakenMount“ liegt die veröffentlichte `kraken-mount.elf` (5 948 056 Bytes, SHA-256
-  `196d13b899063901ddad9fa0b9f571a6db9c363874feceb2bbada1ad7b91e820`, gleich der `SHA256SUMS` der Veröffentlichung) unverändert in
+  `aa60afbca183c9f3636a5a381e570af0feab6bb6d371f9acddd1220e8640460f`, gleich der `SHA256SUMS` der Veröffentlichung) unverändert in
   `third_party/kraken_mount/`; eingebettet wird sie mit den unten genannten Änderungen als zlib-Blob (`tools/patch_kraken.py`,
   `tools/gen_blob.py`) und bei „Kraken Mount starten“ an den ELF-Lader gesendet; die App bedient es über seine Schnittstelle auf
-  Port 8097 (`src/kraken.c`). **Geänderte Kopie:** Die eingebettete ELF (und eine von GitHub geladene Fassung) trägt vier Änderungen, jede an zwei Stellen: die Zeichenkette `shadowmountplus.elf` (Prozessname, auf den Kraken Mount seit v0.2.0 beim Start wartet, ein Byte), damit es neben ShadowMountPlus arbeitet, ab v0.3.2 die Adresse seiner eigenen Update-Abfrage (`https://` wird `xttps://`, ein Byte), damit seine Seite keine ungeänderte Fassung lädt, die auf ShadowMountPlus wartet, ab v0.4.1 der Port seiner Schnittstelle für Programme, die nur ShadowMountPlus kennen (10101 wird 18097, sonst bekäme es die Verbindungen der App an ShadowMountPlus), und ab v0.4.3 der Name des Lüfter-Geräts (`/dev/icc_fan` wird `/dev/icc_faX`, ein Byte), damit sein Reiter „Fan“ nicht gegen die Lüfterregelung der App schreibt (`tools/patch_kraken.py`, `src/kraken.c`, siehe `third_party/kraken_mount/ORIGIN.md`); Quelltext des Projekts: <https://github.com/quer3q/kraken-mount> (Tag `v0.4.4`). Aus seinem Quelltext ist nichts übernommen
+  Port 8097 (`src/kraken.c`). **Geänderte Kopie:** Die eingebettete ELF (und eine von GitHub geladene Fassung) trägt vier Änderungen, jede an zwei Stellen: die Zeichenkette `shadowmountplus.elf` (Prozessname, auf den Kraken Mount seit v0.2.0 beim Start wartet, ein Byte), damit es neben ShadowMountPlus arbeitet, ab v0.3.2 die Adresse seiner eigenen Update-Abfrage (`https://` wird `xttps://`, ein Byte), damit seine Seite keine ungeänderte Fassung lädt, die auf ShadowMountPlus wartet, ab v0.4.1 der Port seiner Schnittstelle für Programme, die nur ShadowMountPlus kennen (10101 wird 18097, sonst bekäme es die Verbindungen der App an ShadowMountPlus), und ab v0.4.3 der Name des Lüfter-Geräts (`/dev/icc_fan` wird `/dev/icc_faX`, ein Byte), damit sein Reiter „Fan“ nicht gegen die Lüfterregelung der App schreibt (`tools/patch_kraken.py`, `src/kraken.c`, siehe `third_party/kraken_mount/ORIGIN.md`); Quelltext des Projekts: <https://github.com/quer3q/kraken-mount> (Tag `v0.4.5`). Aus seinem Quelltext ist nichts übernommen
   (er ist in Rust geschrieben); der Quelltext dieser Fassung steht unter der genannten Adresse. Die ELF enthält ihrerseits ampr-emu-ng 0.5.1 (quer3q), dlc_emu 0.3 und
   pgo_stub 0.6 von drakmor (dlc_emu GPL-3.0-or-later, pgo_stub GPL-3.0; Quelltext: <https://github.com/drakmor/dlc_emu/tree/0.3>, <https://github.com/drakmor/pgo_stub/tree/0.6>)
   sowie die Fremdbausteine, die Kraken Mount in seiner Datei `THIRD_PARTY_NOTICES` nennt (unter anderem SQLite, gemeinfrei, und ab v0.4.2 die Abbild-Leser aus Dump Forge). Eine neuere Veröffentlichung lädt die

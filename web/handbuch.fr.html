@@ -337,7 +337,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p><b>Remettre les PKG en place :</b> d’anciennes versions de PS4Mount déplaçaient les PKG vers <code>ps4/CUSAxxxxx</code>. « Remettre les PKG en place » (par jeu), « Remettre en place la sélection » ou « Tout remettre en place » les replace à leur ancien emplacement sous leur nom d’origine ; le jeu reste dans la bibliothèque. Un jeu en cours est d’abord fermé. Aucun fichier n’est remplacé ni supprimé.</p>
 <div class='warn'><b>Fermez les jeux PS4Mount avant le mode repos :</b> le mode repos coupe le lecteur, un jeu ouvert se bloque alors. Le plus sûr est de désactiver PS4Mount avant : cela démonte tous les jeux (si l’un d’eux tourne, l’app refuse et le nomme). Deux lecteurs ou partitions ou plus peuvent ralentir la console ; n’en branchez alors qu’un seul.</div>
 <h3>Jeux avec Kraken Mount (KrakenMount)</h3>
-<p>L’onglet <b>KrakenMount</b> lance sans installation des FPKG debug (<code>.pkg</code>), des dossiers de jeux (non empaquetés, zstd, LZ4) et des images (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>). Pour cela, l’app embarque le programme <b>Kraken Mount</b> de quer3q (GPL-3.0-or-later, version 0.4.4), le démarre et affiche ses jeux. Chaque jeu reçoit sa propre vignette. Kraken Mount apporte lui-même AMPR EMU NG, le stub PlayGo et dlc_emu, et les place dans le <code>fakelib</code> d’un jeu qui en a besoin ; ils ne comptent pas comme backport.</p>
+<p>L’onglet <b>KrakenMount</b> lance sans installation des FPKG debug (<code>.pkg</code>), des dossiers de jeux (non empaquetés, zstd, LZ4) et des images (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>). Pour cela, l’app embarque le programme <b>Kraken Mount</b> de quer3q (GPL-3.0-or-later, version 0.4.5), le démarre et affiche ses jeux. Chaque jeu reçoit sa propre vignette. Kraken Mount apporte lui-même AMPR EMU NG, le stub PlayGo et dlc_emu, et les place dans le <code>fakelib</code> d’un jeu qui en a besoin ; ils ne comptent pas comme backport.</p>
 <p><b>À côté de ShadowMountPlus :</b> trois cas.</p>
 <table>
 <tr><th>Cas</th><th>Ce qui s’applique</th></tr>
@@ -379,7 +379,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p>La ligne indique quelle <code>libSceAmpr.sprx</code> le jeu charge. Vous pouvez choisir une version et l’installer, récupérer le fichier du jeu avec <b>Restaurer l’original</b> (il est sauvegardé une fois sous <code>libSceAmpr.sprx.orig</code> et jamais écrasé) ou supprimer seulement le fichier APR-EMU avec <b>Retirer</b>.</p>
 <table>
 <tr><th>Groupe dans la liste</th><th>Versions fournies</th></tr>
-<tr><td>AMPR EMU NG @quer3q</td><td>NG 0.5.2, NG 0.5.2 debug, NG 0.5.1, NG 0.5.1 debug ; lit les paquets LZ4 et zstd</td></tr>
+<tr><td>AMPR EMU NG @quer3q</td><td>NG 0.5.3, NG 0.5.3 debug, NG 0.5.2, NG 0.5.2 debug ; lit les paquets LZ4 et zstd</td></tr>
 <tr><td>AMPR EMU @Drakmor</td><td>0.4.2.1, sans prise en charge des paquets</td></tr>
 <tr><td>LZ4 Asset Pack Version</td><td>0.4.2.1 <code>test-pack</code> et <code>test-debug-pack</code>, uniquement pour les paquets LZ4</td></tr>
 </table>
@@ -475,7 +475,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 </ul>
 <p>Pour empaqueter directement lors de la conversion en <code>.exfat</code> ou <code>.ffpkg</code> : voir le chapitre « Jeux », section « Empaqueter lors de la conversion ».</p>
 <h3>L’index tient-il dans AMPR EMU NG ?</h3>
-<p>AMPR EMU NG construit à partir de l’index des tables qui doivent tenir dans sa mémoire d’index (80 MiB pour les versions fournies 0.5.1 et 0.5.2). Si elles ne tiennent pas, NG ne fournit <b>aucun</b> fichier empaqueté, et le jeu ne démarre pas. C’est pourquoi la fenêtre affiche, pour un jeu empaqueté, la ligne <b>L’index tient-il dans AMPR EMU NG ?</b> avec « tient », « juste » (jusqu’à 2 MiB autour de la limite) ou « trop grand » (app plein écran : « TABLES DE L’INDEX (AMPR EMU NG) »). C’est une estimation ; seul le message de NG au lancement fait foi. Si c’est trop grand, il aide d’empaqueter le jeu avec moins de fichiers.</p>
+<p>AMPR EMU NG construit à partir de l’index des tables qui doivent tenir dans sa mémoire d’index (80 MiB pour les versions fournies 0.5.2 et 0.5.3). Si elles ne tiennent pas, NG ne fournit <b>aucun</b> fichier empaqueté, et le jeu ne démarre pas. C’est pourquoi la fenêtre affiche, pour un jeu empaqueté, la ligne <b>L’index tient-il dans AMPR EMU NG ?</b> avec « tient », « juste » (jusqu’à 2 MiB autour de la limite) ou « trop grand » (app plein écran : « TABLES DE L’INDEX (AMPR EMU NG) »). C’est une estimation ; seul le message de NG au lancement fait foi. Si c’est trop grand, il aide d’empaqueter le jeu avec moins de fichiers.</p>
 <h3>Limites et remarques</h3>
 <ul>
 <li><b>Fichiers programme non signés :</b> si l’app empaquette dans un <b>nouveau dossier</b>, elle écrit les fichiers ELF simples en FSELF (voir le chapitre « Jeux ») ; lors de l’empaquetage <b>dans le dossier du jeu</b>, ils restent tels quels. Avec zstd, l’interrupteur « Signer les exécutables en FSELF » (activé par défaut) les remplace dans le dossier du jeu. La fenêtre indique au préalable combien il y en a.</li>

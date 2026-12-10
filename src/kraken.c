@@ -42,7 +42,7 @@
 #include "upd_http.h"
 
 #define KR_PORT              8097
-#define KR_EMBEDDED_VERSION  "0.4.4"
+#define KR_EMBEDDED_VERSION  "0.4.5"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"
@@ -1086,15 +1086,10 @@ start_kraken(char *msg, size_t n, int by_person) {
     pending_write(which);
   }
   const char *why = NULL;
-  int before[64];
-  const int nbefore = ps5tm_procmgr_unnamed_pids(before, 64);   /* the loader calls it "payload.elf": the list names it (procmgr.c) */
+  /* No label for it in the process list: from 0.4.5 on it names its process "kraken-mount.elf" itself, and every copy sent from here is at least
+     the embedded one. A naming job would take the next new "payload.elf" for it instead (Dump Forge, sent a moment later). */
   int rc = ps5tm_loader_inject_mem(elf, (unsigned long)elf_len, &why);
   free(elf);
-  if(rc == 0) {
-    char label[64];
-    snprintf(label, sizeof(label), "Kraken Mount %s", which);
-    ps5tm_procmgr_name_next(before, nbefore, label);
-  }
   if(!by_person) { pthread_mutex_lock(&g_lock); g_boot_sending = 0; if(rc == 0) g_boot_sent_ms = ps5tm_mono_ms(); pthread_mutex_unlock(&g_lock); }
   if(rc != 0) {
     pthread_mutex_lock(&g_lock); g_started_ms = 0; pthread_mutex_unlock(&g_lock);

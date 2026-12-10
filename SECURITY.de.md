@@ -67,7 +67,7 @@ Zum Beispiel:
   Fehlersuch-Modus und über einen Umweg (DNS-Rebinding). Der Reiter KrakenMount
   zeigt abweichende Suchordner an; die Prüfung von `Host` und `Origin` kann nur
   der Autor von Kraken Mount einbauen. Die App bringt inzwischen Kraken Mount
-  0.4.4 mit, dessen Schnittstelle ein Spiel auch über seine Titel-ID löscht und
+  0.4.5 mit, dessen Schnittstelle ein Spiel auch über seine Titel-ID löscht und
   dessen Reiter „Files“ Dateien auf den Laufwerken der Konsole umbenennt,
   verschiebt, kopiert und löscht; `web_ui = "loopback"` in seinen Einstellungen
   beschränkt seine Seite auf den Browser der Konsole. Solange ShadowMountPlus

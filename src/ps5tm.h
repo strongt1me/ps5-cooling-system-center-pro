@@ -1003,7 +1003,7 @@ int           ps5tm_amprlib_pack_check(const char *title_id, const char *root, i
                                        char *why, size_t why_len);
 /* zstd = 1: the check is for zstd packs (06.11.2026), which only ampr-emu-ng reads: the file must be an NG build, and repair puts the
    embedded NG release in (ps5tm_amprng_name()). */
-/* The name of the NG release the app carries, as it stands in the folder AMPR_EMU: "libSceAmpr.sprx-0.5.2-ng" (the newest of the two the app carries). */
+/* The name of the NG release the app carries, as it stands in the folder AMPR_EMU: "libSceAmpr.sprx-0.5.3-ng" (the newest of the two the app carries). */
 const char   *ps5tm_amprng_name(void);
 /* ampr-emu-ng builds in the folder AMPR_EMU (amprlib.c): only the two newest versions are offered; the newest plain build (name, version; 1, or 0 when there is none),
    what dropped out and that the app put there itself is deleted (the number), and a file the app fetched is written into the ledger. */
@@ -1715,8 +1715,8 @@ typedef struct {
 unsigned ps5tm_procmgr_list(ps5tm_process_t *out, unsigned max);
 /* The name of a process as the payload list shows it (a payload's label, else the kernel's name); 0, or -1 when there is none. */
 int      ps5tm_procmgr_name_of(int pid, char *out, size_t n);
-/* The loader calls every payload it starts without a name of its own "payload.elf"; the ones this app starts (Kraken Mount, Dump Forge) are
-   named in the list all the same. Before the send: the pids called "payload.elf" now (at most max). After a send that worked: the payload
+/* The loader calls every payload it starts without a name of its own "payload.elf"; Dump Forge, which this app starts, is
+   named in the list all the same (Kraken Mount names its process itself from 0.4.5 on). Before the send: the pids called "payload.elf" now (at most max). After a send that worked: the payload
    that appears next under that name is label (looked for on a thread of its own for up to 10 s; kept with its start time, so that a pid used
    again is not taken for it, and in a file, so that a restart of the app keeps it). */
 int      ps5tm_procmgr_unnamed_pids(int *pids, int max);

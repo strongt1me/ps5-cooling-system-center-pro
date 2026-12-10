@@ -111,7 +111,8 @@ ps5tm_lz4_need(uint64_t files, uint64_t chunks, uint64_t packs, uint64_t index_b
 }
 
 /* ---- ampr-emu-ng v0.4.1 (15.11.2026), also v0.5.0 (20.11.2026), v0.5.1 (24.11.2026: rt/index_view.rs unchanged, rt/index_memory.rs
- * only the debug pool 32 KiB smaller, which is cache, not index memory) and v0.5.2 (05.12.2026: neither file changed; only the fd cache) ----
+ * only the debug pool 32 KiB smaller, which is cache, not index memory) v0.5.2 (05.12.2026: neither file changed; only the fd cache)
+ * and v0.5.3 (10.12.2026: neither file changed; loose files stay read-only on a read-only /app0, a failed read names its file) ----
  *
  * v0.5.0 (compared with the source of the tag v0.5.0, rt/index_view.rs layout and rt/index_memory.rs): the same 80 MiB index ledger, the file rows are one
  * 32-byte block (hash, size, mtime, path_at, next: the same 32 bytes as the columns of 0.4.1), the chunk column 4 B per file with zstd packs, the file slots,

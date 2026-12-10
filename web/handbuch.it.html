@@ -336,7 +336,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p><b>Rimettere a posto i PKG:</b> le versioni precedenti di PS4Mount spostavano i PKG in <code>ps4/CUSAxxxxx</code>. «Rimetti a posto i PKG» (per gioco), «Rimetti a posto i selezionati» o «Rimetti a posto tutti» li riporta nella vecchia posizione con i loro nomi originali; il gioco resta nella libreria. Un gioco in esecuzione viene chiuso prima. Nessun file viene sostituito o eliminato.</p>
 <div class='warn'><b>Chiudi i giochi PS4Mount prima della modalità riposo:</b> la modalità riposo spegne l’unità e un gioco aperto si blocca. La cosa sicura è disattivare prima PS4Mount: smonta tutti i giochi (se uno è in esecuzione, l’app rifiuta e lo nomina). Due o più unità o partizioni possono rendere la console lenta; in quel caso collegane una sola.</div>
 <h3>Giochi con Kraken Mount (KrakenMount)</h3>
-<p>La scheda <b>KrakenMount</b> esegue FPKG di debug (<code>.pkg</code>), cartelle di gioco (non impacchettate, zstd, LZ4) e immagini (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>) senza installazione. Per questo l’app include il programma <b>Kraken Mount</b> di quer3q (GPL-3.0-or-later, versione 0.4.4), lo avvia e mostra i suoi giochi. Ogni gioco riceve un proprio riquadro. AMPR EMU NG, lo stub PlayGo e dlc_emu li porta Kraken Mount stesso e li mette nel <code>fakelib</code> di un gioco che ne ha bisogno; non contano come backport.</p>
+<p>La scheda <b>KrakenMount</b> esegue FPKG di debug (<code>.pkg</code>), cartelle di gioco (non impacchettate, zstd, LZ4) e immagini (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>) senza installazione. Per questo l’app include il programma <b>Kraken Mount</b> di quer3q (GPL-3.0-or-later, versione 0.4.5), lo avvia e mostra i suoi giochi. Ogni gioco riceve un proprio riquadro. AMPR EMU NG, lo stub PlayGo e dlc_emu li porta Kraken Mount stesso e li mette nel <code>fakelib</code> di un gioco che ne ha bisogno; non contano come backport.</p>
 <p><b>Accanto a ShadowMountPlus:</b> tre casi.</p>
 <table>
 <tr><th>Caso</th><th>Cosa vale</th></tr>
@@ -376,7 +376,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p>La riga mostra quale <code>libSceAmpr.sprx</code> carica il gioco. Puoi scegliere una versione e inserirla, con <b>Ripristina originale</b> rimettere il file del gioco (viene salvato una volta come <code>libSceAmpr.sprx.orig</code> e mai sovrascritto) oppure con <b>Rimuovi</b> eliminare solo il file APR-EMU.</p>
 <table>
 <tr><th>Gruppo nell’elenco</th><th>Versioni incluse</th></tr>
-<tr><td>AMPR EMU NG @quer3q</td><td>NG 0.5.2, NG 0.5.2 debug, NG 0.5.1, NG 0.5.1 debug; legge pacchetti LZ4 e zstd</td></tr>
+<tr><td>AMPR EMU NG @quer3q</td><td>NG 0.5.3, NG 0.5.3 debug, NG 0.5.2, NG 0.5.2 debug; legge pacchetti LZ4 e zstd</td></tr>
 <tr><td>AMPR EMU @Drakmor</td><td>0.4.2.1, senza supporto ai pacchetti</td></tr>
 <tr><td>Versione per asset pack LZ4</td><td>0.4.2.1 <code>test-pack</code> e <code>test-debug-pack</code>, solo per pacchetti LZ4</td></tr>
 </table>
@@ -470,7 +470,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 </ul>
 <p>Impacchettare subito durante la conversione in un <code>.exfat</code> o <code>.ffpkg</code>: vedi capitolo «Giochi», sezione «Impacchettare durante la conversione».</p>
 <h3>L’indice entra in AMPR EMU NG?</h3>
-<p>AMPR EMU NG crea dall’indice delle tabelle che devono entrare nella sua memoria per l’indice (80 MiB nelle versioni incluse 0.5.1 e 0.5.2). Se non entrano, NG non fornisce <b>nessun</b> file impacchettato e il gioco non si avvia. Per questo, per un gioco impacchettato, la finestra mostra la riga <b>L’indice entra in AMPR EMU NG?</b> con «ci sta», «al limite» (fino a 2 MiB intorno al limite) o «troppo grande» (app a schermo intero: «TABELLE DELL’INDICE (AMPR EMU NG)»). È una stima; vincolante è il messaggio di NG all’avvio. Se è troppo grande, aiuta impacchettare il gioco con meno file.</p>
+<p>AMPR EMU NG crea dall’indice delle tabelle che devono entrare nella sua memoria per l’indice (80 MiB nelle versioni incluse 0.5.2 e 0.5.3). Se non entrano, NG non fornisce <b>nessun</b> file impacchettato e il gioco non si avvia. Per questo, per un gioco impacchettato, la finestra mostra la riga <b>L’indice entra in AMPR EMU NG?</b> con «ci sta», «al limite» (fino a 2 MiB intorno al limite) o «troppo grande» (app a schermo intero: «TABELLE DELL’INDICE (AMPR EMU NG)»). È una stima; vincolante è il messaggio di NG all’avvio. Se è troppo grande, aiuta impacchettare il gioco con meno file.</p>
 <h3>Limiti e note</h3>
 <ul>
 <li><b>Eseguibili non firmati:</b> se l’app impacchetta in una <b>nuova cartella</b>, scrive i semplici file ELF come FSELF (vedi capitolo «Giochi»); impacchettando <b>nella cartella del gioco</b> restano come sono. Con zstd l’interruttore «Firma gli eseguibili come FSELF» (attivo di fabbrica) li sostituisce nella cartella del gioco. La finestra mostra prima quanti sono.</li>

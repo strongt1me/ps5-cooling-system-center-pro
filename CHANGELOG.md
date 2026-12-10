@@ -2,6 +2,21 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Fremdbaustein: AMPR EMU NG v0.5.3 (quer3q, 10.12.2026; Hinweis des Users, 10.12.2026)
+
+- **Eingebettet sind jetzt 0.5.3 und 0.5.2** (je normal und debug), 0.5.1 ist entfernt (Regel: die zwei neuesten). Die Vorschläge und die Prüfung „Passt der Index?“ nennen 0.5.3; an den Pack- und Index-Formaten und am Indexspeicher ist nichts anders (`rt/index_view.rs`, `rt/index_memory.rs` unverändert), die Rechnung bleibt.
+- **Neu in 0.5.3 laut Veröffentlichung:** Demon Slayer (The Hinokami Chronicles) und Scarlet Nexus stürzten als Ordner bei jedem zweiten Start ab, weil das Spiel eine eigene Einstellungsdatei löschte, bevor es sie las. Meldet sich `/app0` als nur lesbar, bleiben lose Dateien aus `ampr_emu.index` jetzt unveränderlich. Die Debug-Fassung nennt bei einem gescheiterten Lesezugriff Datei, Stelle, Länge und Dateigröße.
+- Handbuch ×7, `docs/HANDBUCH.md`, `docs/API.md` (dort standen noch die Fassungen von vor 0.5.2), READMEs ×7, Danksagung (sechs Wörterbücher), `third_party/ampr_emu/ORIGIN.md`, `THIRD_PARTY_NOTICES.md`, `tools/upstream.json`, Probe-Daten der Vollbild-App.
+
+### Fremdbaustein: Kraken Mount v0.4.5 (quer3q, 10.12.2026; Hinweis des Users, 10.12.2026)
+
+- **Eingebettet ist jetzt 0.4.5** (vorher 0.4.4). Die vier Änderungen der App greifen wie bisher an je zwei Stellen, die Schnittstelle auf Port 8097 ist unverändert.
+- **Neu in 0.4.5 laut Veröffentlichung:** Bleiben nach dem Beenden eines Spiels nur Einhängungen zurück, die sich nicht lösen lassen, blockieren sie Starten, Beenden und die Suche nicht mehr. Der Prozess heißt jetzt `kraken-mount.elf` statt `payload.elf`.
+- **Folge in der App:** Sie beschriftet Kraken Mount in der Prozessliste nicht mehr selbst, dort steht sein eigener Name. Sonst hätte sie das nächste neue `payload.elf` (etwa Dump Forge) fälschlich als Kraken Mount geführt.
+- Kraken Mount bringt weiterhin sein eigenes AMPR EMU NG 0.5.1 mit; die Korrektur aus 0.5.3 gilt für Spiele über KrakenMount also noch nicht.
+
 ## v2.9.0 – 10.12.2026
 
 ### Downloads beginnen schneller (10.12.2026, Auftrag des Users)

@@ -336,7 +336,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p><b>Move PKGs back:</b> older versions of PS4Mount moved PKGs to <code>ps4/CUSAxxxxx</code>. “Move PKGs back” (per game), “Move selected back” or “Move all back” puts them back in their old place with their original names; the game stays in the library. A running game is closed first. No file is replaced or deleted.</p>
 <div class='warn'><b>Close PS4Mount games before Rest Mode:</b> Rest Mode switches the drive off, and an open game then hangs. It is safe to switch PS4Mount off beforehand: that unmounts all games (if one is running, the app refuses and names it). Two or more drives or partitions can make the console sluggish; then connect only one.</div>
 <h3>Games with Kraken Mount (KrakenMount)</h3>
-<p>The <b>KrakenMount</b> tab plays debug FPKG (<code>.pkg</code>), game folders (unpacked, zstd, LZ4) and images (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>) without installing them. For this the app brings the program <b>Kraken Mount</b> by quer3q (GPL-3.0-or-later, version 0.4.4), starts it and shows its games. Every game gets a tile of its own. Kraken Mount brings AMPR EMU NG, the PlayGo stub and dlc_emu itself and puts them into the <code>fakelib</code> of a game that needs them; they do not count as a backport.</p>
+<p>The <b>KrakenMount</b> tab plays debug FPKG (<code>.pkg</code>), game folders (unpacked, zstd, LZ4) and images (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>) without installing them. For this the app brings the program <b>Kraken Mount</b> by quer3q (GPL-3.0-or-later, version 0.4.5), starts it and shows its games. Every game gets a tile of its own. Kraken Mount brings AMPR EMU NG, the PlayGo stub and dlc_emu itself and puts them into the <code>fakelib</code> of a game that needs them; they do not count as a backport.</p>
 <p><b>Next to ShadowMountPlus:</b> three cases.</p>
 <table>
 <tr><th>Case</th><th>What applies</th></tr>
@@ -376,7 +376,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p>The row shows which <code>libSceAmpr.sprx</code> the game loads. You can choose a version and put it in, bring the game's file back with <b>Restore original</b> (it is backed up once as <code>libSceAmpr.sprx.orig</code> and never overwritten) or delete only the APR-EMU file with <b>Remove</b>.</p>
 <table>
 <tr><th>Group in the list</th><th>Bundled versions</th></tr>
-<tr><td>AMPR EMU NG @quer3q</td><td>NG 0.5.2, NG 0.5.2 debug, NG 0.5.1, NG 0.5.1 debug; reads LZ4 and zstd packs</td></tr>
+<tr><td>AMPR EMU NG @quer3q</td><td>NG 0.5.3, NG 0.5.3 debug, NG 0.5.2, NG 0.5.2 debug; reads LZ4 and zstd packs</td></tr>
 <tr><td>AMPR EMU @Drakmor</td><td>0.4.2.1, without pack support</td></tr>
 <tr><td>LZ4 asset pack version</td><td>0.4.2.1 <code>test-pack</code> and <code>test-debug-pack</code>, for LZ4 packs only</td></tr>
 </table>
@@ -470,7 +470,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 </ul>
 <p>Packing right while converting into an <code>.exfat</code> or <code>.ffpkg</code>: see the chapter “Games”, section “Packing while converting”.</p>
 <h3>Does the index fit into AMPR EMU NG?</h3>
-<p>AMPR EMU NG builds tables from the index that must fit into its index memory (80 MiB with the bundled versions 0.5.1 and 0.5.2). If they do not fit, NG serves <b>no</b> packed file, and the game does not start. So for a packed game the window shows the row <b>Does the index fit into AMPR EMU NG?</b> with “fits”, “tight” (within 2 MiB of the limit) or “too large” (full-screen app: “INDEX TABLES (AMPR EMU NG)”). This is an estimate; NG's message at the start is the binding one. If it is too large, it helps to pack the game with fewer files.</p>
+<p>AMPR EMU NG builds tables from the index that must fit into its index memory (80 MiB with the bundled versions 0.5.2 and 0.5.3). If they do not fit, NG serves <b>no</b> packed file, and the game does not start. So for a packed game the window shows the row <b>Does the index fit into AMPR EMU NG?</b> with “fits”, “tight” (within 2 MiB of the limit) or “too large” (full-screen app: “INDEX TABLES (AMPR EMU NG)”). This is an estimate; NG's message at the start is the binding one. If it is too large, it helps to pack the game with fewer files.</p>
 <h3>Limits and notes</h3>
 <ul>
 <li><b>Unsigned executables:</b> if the app packs into a <b>new folder</b>, it writes plain ELF files as FSELF (see the chapter “Games”); when packing <b>in the game folder</b> they stay as they are. With zstd the switch “Sign executables as FSELF” (on by default) replaces them in the game folder. The window shows beforehand how many there are.</li>

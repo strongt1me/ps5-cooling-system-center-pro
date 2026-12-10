@@ -1,11 +1,11 @@
 # Kraken Mount
 
-**Version:** v0.4.4 (02.12.2026)
+**Version:** v0.4.5 (10.12.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.4.4`, Commit `49e0492bd73dec3fbf353527b6368f88b3636859`)
+**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.4.5`, Commit `acad8c62bd33def5e39f49521de9032c8c5e4278`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext und Hinweise zu Fremdbausteinen im Quellprojekt: `LICENSE`, `THIRD_PARTY_NOTICES`)
-**Datei:** `kraken-mount_v0.4.4.elf` (PS5-ELF, 5 948 056 Bytes), unverändert aus der Veröffentlichung
-**SHA-256:** `196d13b899063901ddad9fa0b9f571a6db9c363874feceb2bbada1ad7b91e820` (gleich `SHA256SUMS` der Veröffentlichung; am 03.12.2026 mit `gh release download v0.4.4` geladen, ELF-Kopf und Kennung `kraken-mount/0.4.4` geprüft)
+**Datei:** `kraken-mount_v0.4.5.elf` (PS5-ELF, 5 948 056 Bytes), unverändert aus der Veröffentlichung
+**SHA-256:** `aa60afbca183c9f3636a5a381e570af0feab6bb6d371f9acddd1220e8640460f` (gleich `SHA256SUMS` der Veröffentlichung; am 10.12.2026 mit `gh release download v0.4.5` geladen, ELF-Kopf und Kennung `kraken-mount/0.4.5` geprüft)
 
 ## Verwendung
 
@@ -26,7 +26,16 @@ Datei, und es entsteht keine Kachel (nur eine Zeile „not registered“ im Prot
 löscht die Markierung (`keep_tile_away` in `src/kraken.c`, `src/tilekeep.c`).
 
 Aus dem Quellcode von Kraken Mount ist nichts in diese App übernommen; die ELF wird nur weitergegeben. Den Quellcode zu dieser Fassung
-gibt es unter der oben genannten Adresse (Tag `v0.4.4`).
+gibt es unter der oben genannten Adresse (Tag `v0.4.5`).
+
+## Neu in v0.4.5 (10.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.4.4…v0.4.5)
+
+- **Prozessname:** Kraken Mount nennt seinen Prozess selbst `kraken-mount.elf` (`ps5/entry.c`, `thr_set_name`; die Fadennamen seiner Rust-Teile
+  ändern ihn nicht mehr). Vorher hieß er wie jede lose gesendete Datei `payload.elf`. Die App beschriftet ihn deshalb nach dem Senden nicht mehr
+  (`src/kraken.c`); sonst hätte sie das nächste neue `payload.elf` für ihn gehalten. Eine noch laufende ältere Fassung behält ihre Beschriftung.
+- **Hängende Sandbox** (`src/launch.rs`): Läuft kein Prozess des Titels mehr und lassen sich nur noch Einhängungen von `/data`, Schriften oder
+  Laufwerken nicht lösen, gilt die Sitzung als verwaist: Suche, Starten und Beenden gehen weiter, das Aushängen wird alle 5 s erneut versucht.
+- Schnittstelle, Zustandsfelder, mitgebrachte Bausteine (ampr-emu-ng 0.5.1) und die vier Stellen der App-Änderungen sind unverändert (je 2×).
 
 ## Neu in v0.4.4 (02.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.4.3…v0.4.4)
 
@@ -263,7 +272,7 @@ eine Portnummer und ab v0.4.3 den Namen eines Geräts (ein Byte), jede Änderung
    ampr-emu-ng hat eine eigene Adresse und bleibt.
 3. Ab v0.4.1: Der Port seiner Schnittstelle für Programme, die nur ShadowMountPlus kennen (`SMP_PORT` = 10101 in `src/web.rs`), wird 18097. Er steht
    als 16-Bit-Wert in einem Befehl vor dem Binden (`movw $0x2775, <d>(%rsp)`, Bytes `66 C7 44 24 <d> 75 27`, je Stufe einmal; `<d>` ist `70` bis
-   v0.4.3 und `60` in v0.4.4, deshalb wird jeder 8-Bit-Abstand genommen) und wird zu `66 C7 44 24 <d> B1 46`. Die Schnittstelle bleibt, aber auf
+   v0.4.3 und `60` seit v0.4.4, deshalb wird jeder 8-Bit-Abstand genommen) und wird zu `66 C7 44 24 <d> B1 46`. Die Schnittstelle bleibt, aber auf
    einem Port, den niemand fragt; ShadowMountPlus bleibt für diese App auf 127.0.0.1:10101 erreichbar. Seine eigene Schnittstelle auf 8097 bleibt
    unverändert. Hat eine spätere Fassung die Schnittstelle (Protokolltext „ShadowMount+ API on“), aber diesen Befehl nicht, bricht der Bau ab
    (`tools/patch_kraken.py`); eine von GitHub geladene Fassung meldet dann 0 Stellen (`kraken_patch`), und `src/smp.c` erkennt Kraken Mount auf 10101
@@ -275,9 +284,9 @@ eine Portnummer und ab v0.4.3 den Namen eines Geräts (ein Byte), jede Änderung
    (siehe „Neu in v0.4.3“). Derselbe Text steht noch in der Beschreibung von `fan_on` (Kommentar in seiner `config.toml`) und ändert sich dort mit;
    in der Datei sind es deshalb zwei Stellen je Stufe, vier insgesamt.
 
-Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.4.4.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
+Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.4.5.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
 oben); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
-`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.4.4`.
+`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.4.5`.
 
 ## Hinweise des Autors
 

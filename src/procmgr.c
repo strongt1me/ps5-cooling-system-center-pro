@@ -317,7 +317,7 @@ ps5tm_procmgr_name_next(const int *before, int nbefore, const char *label) {
   pthread_mutex_unlock(&g_named_lock);
 }
 
-/* The name of a process as the payload list shows it: the label of a payload this app sent (Kraken Mount, Dump Forge), else the kernel's name.
+/* The name of a process as the payload list shows it: the label of a payload this app sent (Dump Forge; a Kraken Mount before 0.4.5), else the kernel's name.
    0, or -1 when there is no such process. For the log lines that name a process by its number alone (cpu_hog, audit 30.11.2026, L6). */
 int
 ps5tm_procmgr_name_of(int pid, char *out, size_t n) {

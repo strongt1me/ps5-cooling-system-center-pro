@@ -1673,8 +1673,8 @@ class MockSource final : public Source
         {
             k.running = true;
             k.starting = false;
-            k.version = "0.4.4";
-            msg = "Kraken Mount 0.4.4 wird gestartet. Das dauert einige Sekunden.";
+            k.version = "0.4.5";
+            msg = "Kraken Mount 0.4.5 wird gestartet. Das dauert einige Sekunden.";
         }
         else if (has("\"stop\""))
         {
@@ -1886,10 +1886,10 @@ class MockSource final : public Source
                       (smp_update_off_ ? "false" : "true") +
                       R"(,"key":"update_emulators","format":"flat","warning":"","smp_version":")" +
                       data_.config.smp_version +
-                      R"("},"ng_release":{"version":"0.5.2","missing":0,"busy":false},"versions":[{"name":"libSceAmpr.sprx-0.5.2-ng","label":"NG 0.5.2","ng":true,"pack":true,)"
-                      R"("valid":true,"bundled":true,"sha256":"n3"},{"name":"libSceAmpr.sprx-0.5.2-ng-debug","label":"NG 0.5.2 debug","ng":true,"pack":true,)"
-                      R"("debug":true,"valid":true,"bundled":true,"sha256":"n4"},{"name":"libSceAmpr.sprx-0.5.1-ng","label":"NG 0.5.1","ng":true,"pack":true,)"
-                      R"("valid":true,"bundled":true,"sha256":"n1"},{"name":"libSceAmpr.sprx-0.5.1-ng-debug","label":"NG 0.5.1 debug","ng":true,"pack":true,)"
+                      R"("},"ng_release":{"version":"0.5.3","missing":0,"busy":false},"versions":[{"name":"libSceAmpr.sprx-0.5.3-ng","label":"NG 0.5.3","ng":true,"pack":true,)"
+                      R"("valid":true,"bundled":true,"sha256":"n3"},{"name":"libSceAmpr.sprx-0.5.3-ng-debug","label":"NG 0.5.3 debug","ng":true,"pack":true,)"
+                      R"("debug":true,"valid":true,"bundled":true,"sha256":"n4"},{"name":"libSceAmpr.sprx-0.5.2-ng","label":"NG 0.5.2","ng":true,"pack":true,)"
+                      R"("valid":true,"bundled":true,"sha256":"n1"},{"name":"libSceAmpr.sprx-0.5.2-ng-debug","label":"NG 0.5.2 debug","ng":true,"pack":true,)"
                       R"("debug":true,"valid":true,"bundled":true,"sha256":"n2"},{"name":"libSceAmpr.sprx-0.4.2.1-test-debug-pack","label":"0.4.2.1 test-debug-pack",)"
                       R"("pack":true,"debug":true,"valid":true,"bundled":true,"sha256":"a2"},{"name":"libSceAmpr.sprx-0.4.2.1-test-nopack","label":"0.4.2.1",)"
                       R"("valid":true,"bundled":true,"sha256":"a3"},{"name":"libSceAmpr.sprx-0.4.2.1-test-pack","label":"0.4.2.1 test-pack","pack":true,)"
@@ -3688,8 +3688,8 @@ class MockSource final : public Source
     {
         KrakenState &k = data_.kraken;
         k.loaded = k.running = true;
-        k.version = "0.4.4";
-        k.embedded_version = "0.4.4";
+        k.version = "0.4.5";
+        k.embedded_version = "0.4.5";
         struct Seed
         {
             const char *id, *name, *version, *kind, *packing, *drive, *status;
