@@ -2,7 +2,15 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.10.2 – 11.12.2026
+
+### Vor dem Aktualisieren: was neu ist (11.12.2026, Wunsch des Users)
+
+- Die Rückfrage von **Jetzt aktualisieren** nennt zuerst unter „Neu in v…“ die Punkte unter „Highlights“ des Release-Textes auf
+  GitHub, in der Weboberfläche und in der Vollbild-App: deutsch, in den anderen fünf Sprachen englisch. Die App liest sie bei jeder
+  Suche mit und merkt sie sich (`highlights` in `/api/v1/update` und `update/check.json`, Test `test/selfupdate`).
+- **Erprobt an der Slim (Firmware 12.00)** mit einer Test-ELF, die sich als v2.10.0 ausgab: Die tägliche Suche fand v2.10.1, die
+  Konsole meldete sie einmal oben links, und „Jetzt aktualisieren“ stand oben im Options-Menü der Vollbild-App (vom User bestätigt).
 
 ### Neue Version: Meldung der Konsole, Protokollzeile, Options-Menü der Vollbild-App (10.12.2026, Wunsch des Users)
 
