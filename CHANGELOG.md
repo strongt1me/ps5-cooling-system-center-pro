@@ -2,17 +2,18 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.10.0 – 10.12.2026
 
 ### Spiele über KrakenMount bekommen das neueste AMPR EMU NG der App (10.12.2026, Wunsch des Users)
 
 - Vor jedem Start von Kraken Mount legt die App ihr neuestes AMPR EMU NG (0.5.3) nach `/data/krakenmount/ampr/` und trägt es so ein, wie Kraken Mount es selbst tut (`ampr.bundled`): Kraken Mount behält es und kann es weiter selbst auf spätere Fassungen heben. Ohne Internet blieb es bisher bei 0.5.1.
 - Eine von Hand dort abgelegte `libSceAmpr.sprx` und eine neuere Fassung bleiben unangetastet (`src/krakenampr.h`, Test `test/krakenampr`).
+- **Erprobt an Slim und Pro (Firmware 12.00):** Die App legt 0.5.3 ab, Kraken Mount behält die Datei; an der Slim lief ein PS5-Spiel über KrakenMount mit 0.5.3 (vom User am Fernseher bestätigt).
 
 ### Fremdbaustein: AMPR EMU NG v0.5.3 (quer3q, 10.12.2026; Hinweis des Users, 10.12.2026)
 
 - **Eingebettet sind jetzt 0.5.3 und 0.5.2** (je normal und debug), 0.5.1 ist entfernt (Regel: die zwei neuesten). Die Vorschläge und die Prüfung „Passt der Index?“ nennen 0.5.3; an den Pack- und Index-Formaten und am Indexspeicher ist nichts anders (`rt/index_view.rs`, `rt/index_memory.rs` unverändert), die Rechnung bleibt.
-- **Neu in 0.5.3 laut Veröffentlichung:** Demon Slayer (The Hinokami Chronicles) und Scarlet Nexus stürzten als Ordner bei jedem zweiten Start ab, weil das Spiel eine eigene Einstellungsdatei löschte, bevor es sie las. Meldet sich `/app0` als nur lesbar, bleiben lose Dateien aus `ampr_emu.index` jetzt unveränderlich. Die Debug-Fassung nennt bei einem gescheiterten Lesezugriff Datei, Stelle, Länge und Dateigröße.
+- **Neu in 0.5.3 laut Veröffentlichung:** Zwei Spiele stürzten als Ordner bei jedem zweiten Start ab, weil das Spiel eine eigene Einstellungsdatei löschte, bevor es sie las. Meldet sich `/app0` als nur lesbar, bleiben lose Dateien aus `ampr_emu.index` jetzt unveränderlich. Die Debug-Fassung nennt bei einem gescheiterten Lesezugriff Datei, Stelle, Länge und Dateigröße.
 - Handbuch ×7, `docs/HANDBUCH.md`, `docs/API.md` (dort standen noch die Fassungen von vor 0.5.2), READMEs ×7, Danksagung (sechs Wörterbücher), `third_party/ampr_emu/ORIGIN.md`, `THIRD_PARTY_NOTICES.md`, `tools/upstream.json`, Probe-Daten der Vollbild-App.
 
 ### Fremdbaustein: Kraken Mount v0.4.5 (quer3q, 10.12.2026; Hinweis des Users, 10.12.2026)
