@@ -17,7 +17,7 @@
 
 ## Notes
 - **Updating:** from v2.8.0 on, "Update now" in the app is enough (in v2.10.0 and older it is in the note at the top of the page). Otherwise send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that), then reload an open web page once.
-- **Tried on the console (firmware 12.00):** with a test build that called itself v2.10.0, the daily search found v2.10.1, the console showed the notice once, and "Update now" headed the Options menu of the fullscreen app. The console reads the highlights from the release text on GitHub correctly (German and English). The window with "New in v…" was seen in the preview on the PC.
+- **Tried on the console (firmware 12.00):** with a test build that called itself v2.10.0, the daily search found v2.10.1, the console showed the notice once, and "Update now" headed the Options menu of the fullscreen app. The console reads the highlights from the release text on GitHub correctly (German and English). On the Slim, updating from v2.10.1 to v2.10.2 showed "New in v2.10.2".
 
 ## Downloads
 | File | What it is for |

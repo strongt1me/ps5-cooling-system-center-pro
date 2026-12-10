@@ -10,7 +10,8 @@
   GitHub, in der Weboberfläche und in der Vollbild-App: deutsch, in den anderen fünf Sprachen englisch. Die App liest sie bei jeder
   Suche mit und merkt sie sich (`highlights` in `/api/v1/update` und `update/check.json`, Test `test/selfupdate`).
 - **Erprobt an der Slim (Firmware 12.00)** mit einer Test-ELF, die sich als v2.10.0 ausgab: Die tägliche Suche fand v2.10.1, die
-  Konsole meldete sie einmal oben links, und „Jetzt aktualisieren“ stand oben im Options-Menü der Vollbild-App (vom User bestätigt).
+  Konsole meldete sie einmal oben links, und „Jetzt aktualisieren“ stand oben im Options-Menü der Vollbild-App (vom User bestätigt). Beim Aktualisieren von v2.10.1 auf v2.10.2
+  erschien „Neu in v2.10.2“ (vom User bestätigt).
 
 ### Neue Version: Meldung der Konsole, Protokollzeile, Options-Menü der Vollbild-App (10.12.2026, Wunsch des Users)
 

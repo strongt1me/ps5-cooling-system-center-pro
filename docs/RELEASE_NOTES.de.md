@@ -17,7 +17,7 @@
 
 ## Hinweise
 - **Aktualisieren:** Ab v2.8.0 genügt „Jetzt aktualisieren“ in der App (bis v2.10.0 steht der Knopf im Hinweis ganz oben auf der Seite). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
-- **An der Konsole erprobt (Firmware 12.00):** Mit einer Testfassung, die sich als v2.10.0 ausgab, fand die tägliche Suche v2.10.1, die Konsole meldete sie einmal, und „Jetzt aktualisieren“ stand oben im Options-Menü der Vollbild-App. Die Konsole liest die Highlights aus dem Release-Text auf GitHub richtig (deutsch und englisch). Das Fenster mit „Neu in v…“ wurde in der Vorschau am PC angesehen.
+- **An der Konsole erprobt (Firmware 12.00):** Mit einer Testfassung, die sich als v2.10.0 ausgab, fand die tägliche Suche v2.10.1, die Konsole meldete sie einmal, und „Jetzt aktualisieren“ stand oben im Options-Menü der Vollbild-App. Die Konsole liest die Highlights aus dem Release-Text auf GitHub richtig (deutsch und englisch). An der Slim erschien beim Aktualisieren von v2.10.1 auf v2.10.2 „Neu in v2.10.2“.
 
 ## Downloads
 | Datei | Wofür |
