@@ -750,6 +750,9 @@ Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) un
 quer3q mit (GPL-3.0-or-later, Version 0.4.5; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
+Kraken Mount bringt AMPR EMU NG für seine Spiele mit. Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.3)
+nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte `libSceAmpr.sprx` bleibt.
+
 **Neben ShadowMountPlus:** Drei Fälle.
 
 | Fall | Was gilt |

@@ -4,6 +4,11 @@
 
 ## Unveröffentlicht
 
+### Spiele über KrakenMount bekommen das neueste AMPR EMU NG der App (10.12.2026, Wunsch des Users)
+
+- Vor jedem Start von Kraken Mount legt die App ihr neuestes AMPR EMU NG (0.5.3) nach `/data/krakenmount/ampr/` und trägt es so ein, wie Kraken Mount es selbst tut (`ampr.bundled`): Kraken Mount behält es und kann es weiter selbst auf spätere Fassungen heben. Ohne Internet blieb es bisher bei 0.5.1.
+- Eine von Hand dort abgelegte `libSceAmpr.sprx` und eine neuere Fassung bleiben unangetastet (`src/krakenampr.h`, Test `test/krakenampr`).
+
 ### Fremdbaustein: AMPR EMU NG v0.5.3 (quer3q, 10.12.2026; Hinweis des Users, 10.12.2026)
 
 - **Eingebettet sind jetzt 0.5.3 und 0.5.2** (je normal und debug), 0.5.1 ist entfernt (Regel: die zwei neuesten). Die Vorschläge und die Prüfung „Passt der Index?“ nennen 0.5.3; an den Pack- und Index-Formaten und am Indexspeicher ist nichts anders (`rt/index_view.rs`, `rt/index_memory.rs` unverändert), die Rechnung bleibt.
@@ -15,7 +20,7 @@
 - **Eingebettet ist jetzt 0.4.5** (vorher 0.4.4). Die vier Änderungen der App greifen wie bisher an je zwei Stellen, die Schnittstelle auf Port 8097 ist unverändert.
 - **Neu in 0.4.5 laut Veröffentlichung:** Bleiben nach dem Beenden eines Spiels nur Einhängungen zurück, die sich nicht lösen lassen, blockieren sie Starten, Beenden und die Suche nicht mehr. Der Prozess heißt jetzt `kraken-mount.elf` statt `payload.elf`.
 - **Folge in der App:** Sie beschriftet Kraken Mount in der Prozessliste nicht mehr selbst, dort steht sein eigener Name. Sonst hätte sie das nächste neue `payload.elf` (etwa Dump Forge) fälschlich als Kraken Mount geführt.
-- Kraken Mount bringt weiterhin sein eigenes AMPR EMU NG 0.5.1 mit; die Korrektur aus 0.5.3 gilt für Spiele über KrakenMount also noch nicht.
+- Kraken Mount bringt selbst AMPR EMU NG 0.5.1 mit und lädt ab Werk bei jedem Start die neueste Fassung nach (nur mit Internet).
 
 ## v2.9.0 – 10.12.2026
 

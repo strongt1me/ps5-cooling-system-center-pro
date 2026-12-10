@@ -1264,6 +1264,19 @@ load_store(const al_kind_t *k, const char *store_name, al_ver_t *ver, uint8_t **
   return 0;
 }
 
+/* The newest ampr-emu-ng build offered (not the debug one), unpacked or read and checked against its SHA-256, and its version: the app gives it to
+   Kraken Mount (kraken.c). A built-in one is unpacked in memory only. 0, or an errno; the caller frees *data. */
+int
+ps5tm_amprlib_ng_data(uint8_t **data, size_t *dn, char *ver, size_t vn) {
+  char name[96], why[256];
+  if(!ps5tm_amprlib_ng_newest(name, sizeof(name), ver, vn)) return ENOENT;
+  const ps5tm_emu_blob_t *b = find_blob(&K_AMPR, name);
+  if(b) return ps5tm_blob_unpack(b, data, dn);
+  al_ver_t v;
+  memset(&v, 0, sizeof(v));
+  return load_store(&K_AMPR, name, &v, data, dn, why, sizeof(why));
+}
+
 /* op: "apply" (store_name), "restore" (the .orig back) or "remove" (the .orig back when there is one, else the file goes).
    root: the game's root (a folder, or an image mounted read-write) for the place "game"; NULL for the place "backport".
    0 on success (note says what else is worth knowing); an errno with why otherwise. */

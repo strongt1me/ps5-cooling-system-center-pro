@@ -32,6 +32,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include "krakenampr.h"
 #include "krakenboot.h"
 #include "krakenmig.h"
 #include "lhttp.h"
@@ -39,6 +40,7 @@
 #include "ps5tm.h"
 #include "sha256.h"
 #include "third_party/cJSON.h"
+#include "third_party/libdeflate/libdeflate.h"
 #include "upd_http.h"
 
 #define KR_PORT              8097
@@ -46,6 +48,10 @@
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"
+#define KR_AMPR_DIR          PS5TM_KRAKEN_DATA "/ampr"          /* Kraken Mount copies what is here into every game's fakelib */
+#define KR_AMPR              KR_AMPR_DIR "/libSceAmpr.sprx"
+#define KR_AMPR_MARK         PS5TM_KRAKEN_DATA "/ampr.bundled"  /* its record of the copy that was written there (krakenampr.h) */
+#define KR_AMPR_MAX          (16u * 1024 * 1024)
 #define KR_ELF               KR_DIR "/kraken-mount.elf"
 #define KR_VER               KR_DIR "/version.txt"
 #define KR_BAD               KR_DIR "/bad.txt"        /* a downloaded version that did not answer after its start: not used again */
@@ -816,6 +822,52 @@ seed_config(void) {
   PS5TM_INFO("kraken_config", "Suchordner für Kraken Mount angelegt: /data/%s und %s auf den Laufwerken.", KR_FPKG_FOLDER, KR_FPKG_FOLDER);
 }
 
+static int
+make_dir(const char *p);
+
+/* Writes n bytes to `path` over a temporary file outside Kraken Mount's ampr folder: everything in that folder goes into the games' fakelib. */
+static int
+put_ampr(const char *path, const uint8_t *d, size_t n) {
+  static const char tmp[] = PS5TM_KRAKEN_DATA "/ampr-from-app.tmp";
+  int rc = ps5tm_put_lib_file(tmp, d, n);
+  if(!rc && rename(tmp, path) != 0) { rc = errno ? errno : EIO; unlink(tmp); }
+  return rc;
+}
+
+/* Before Kraken Mount is sent: the newest AMPR EMU NG of the app goes into its folder, unless a build of the person's own or a newer one is there
+   (krakenampr.h). Kraken Mount brings an older build and fetches a newer one only with a network (wish of the user, 10.12.2026). */
+static void
+seed_ampr(void) {
+  uint8_t *ours = NULL;
+  size_t on = 0;
+  char ver[24] = "";
+  if(ps5tm_amprlib_ng_data(&ours, &on, ver, sizeof ver) != 0) return;
+  struct stat st;
+  const int exists = stat(KR_AMPR, &st) == 0;
+  unsigned char *cur = NULL, *mark = NULL;
+  size_t cn = 0, mn = 0;
+  /* a file that is there and cannot be read says nothing: it stays */
+  if((!exists && errno != ENOENT) || (exists && read_file(KR_AMPR, &cur, &cn, KR_AMPR_MAX) != 0)) { free(ours); return; }
+  if(read_file(KR_AMPR_MARK, &mark, &mn, 256) == 0) mark[mn] = 0;           /* read_file leaves room for it */
+  const uint32_t our_crc = libdeflate_crc32(0, ours, on);
+  const int what = ps5tm_krampr_decide(exists, cn, exists ? libdeflate_crc32(0, cur, cn) : 0, (const char *)mark, ver, on, our_crc);
+  free(cur);
+  free(mark);
+  if(what != PS5TM_KRAMPR_KEEP) {
+    int rc = 0;
+    if(what == PS5TM_KRAMPR_WRITE) {
+      make_dir(PS5TM_KRAKEN_DATA);
+      make_dir(KR_AMPR_DIR);
+      rc = put_ampr(KR_AMPR, ours, on);
+    }
+    char line[64];
+    if(!rc && ps5tm_krampr_mark(line, sizeof line, ver, on, our_crc) == 0) rc = put_ampr(KR_AMPR_MARK, (const uint8_t *)line, strlen(line));
+    if(rc) PS5TM_WARN("kraken_ampr", "AMPR EMU NG ließ sich nicht in den Ordner von Kraken Mount legen: %s", strerror(rc));
+    else if(what == PS5TM_KRAMPR_WRITE) PS5TM_INFO("kraken_ampr", "AMPR EMU NG %s in den Ordner von Kraken Mount gelegt.", ver);
+  }
+  free(ours);
+}
+
 /* ------------------------------------------------------------------ ShadowMountPlus's folders while it does not run */
 
 /* Wish of the user (28.11.2026): "wenn ShadowMountPlus nicht aktiv ist bzw. nicht auf der PS5 läuft, soll Kraken Mount auch Spiele im homebrew Ordner
@@ -1047,6 +1099,7 @@ start_kraken(char *msg, size_t n, int by_person) {
   smp_folders_reset();                                   /* without ShadowMountPlus's folders at first (28.11.2026) */
   migrate_folders(alive);                                /* FPKG-Games -> Kraken-Games, while it does not run (27.11.2026) */
   seed_config();
+  seed_ampr();                                           /* its AMPR EMU NG: the app's newest (10.12.2026) */
   unsigned char *elf = NULL;
   size_t elf_len = 0;
   char fv[48];

@@ -1008,6 +1008,7 @@ const char   *ps5tm_amprng_name(void);
 /* ampr-emu-ng builds in the folder AMPR_EMU (amprlib.c): only the two newest versions are offered; the newest plain build (name, version; 1, or 0 when there is none),
    what dropped out and that the app put there itself is deleted (the number), and a file the app fetched is written into the ledger. */
 int           ps5tm_amprlib_ng_newest(char *name, size_t nn, char *ver, size_t vn);
+int           ps5tm_amprlib_ng_data(uint8_t **data, size_t *dn, char *ver, size_t vn);   /* its bytes (kraken.c); the caller frees them */
 unsigned      ps5tm_amprlib_ng_prune(void);
 int           ps5tm_amprlib_ng_note(const char *name);
 /* A program the app carries as a zlib stream (tools/gen_blob.py): the bytes unpacked into a new buffer (free it), or NULL when the
