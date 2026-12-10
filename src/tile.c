@@ -509,9 +509,13 @@ stage_tile(char *why, size_t why_len) {
  * would take only the tile, else 0 with `why` saying what stands in the way. */
 #define BATCH_MAX_IDS 2048
 
+/* the title the last refusal was about, for the notification; empty when the database could not be checked */
+static char g_guard_waiting[12];
+
 static int
 batch_reach_ok(char *why, size_t why_len) {
   static char ids[BATCH_MAX_IDS][12];
+  g_guard_waiting[0] = 0;
   int n = ps5tm_library_installed_ids(ids, BATCH_MAX_IDS);
   if(n < 0) {
     snprintf(why, why_len, "die App-Datenbank der Konsole ließ sich nicht lesen");
@@ -553,6 +557,7 @@ batch_reach_ok(char *why, size_t why_len) {
       int listed = 0;
       for(int i = 0; i < n && !listed; i++) listed = !strcmp(ids[i], name);
       if(!listed) {
+        snprintf(g_guard_waiting, sizeof(g_guard_waiting), "%s", name);
         snprintf(why, why_len, "%s wartet unter %s ebenfalls auf eine "
                  "Anmeldung", name, roots[r]);
         closedir(d);
@@ -1012,7 +1017,12 @@ ps5tm_tile_service(void) {
     else if(st != PS5TM_TILE_INSTALLING && g_guard_refused) {
       /* nothing was touched: the next start tries again, once the title that waits is gone */
       unlink(PS5TM_TILE_AUTO_MARK);
-      ps5tm_notify("Die Medien-Kachel wurde nicht angelegt:\nein anderer Titel wartet unter /user/app (siehe Protokoll).");
+      /* one line, the reason in it: the console's notification list shows the first line only, so a user saw "wurde nicht
+         angelegt:" and nothing after it (10.12.2026) */
+      if(g_guard_waiting[0])
+        ps5tm_notify("Medien-Kachel nicht angelegt: %s wartet auf Anmeldung.", g_guard_waiting);
+      else
+        ps5tm_notify("Medien-Kachel nicht angelegt: Die App-Datenbank ließ sich nicht prüfen.");
     }
   }
 

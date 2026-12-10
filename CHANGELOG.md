@@ -4,6 +4,10 @@
 
 ## Unveröffentlicht
 
+### Meldung zur Medien-Kachel nennt den Grund (10.12.2026, Rückmeldung eines Nutzers)
+
+- Legt die App ihre Medien-Kachel nicht an, weil ein anderer Titel noch auf die Anmeldung wartet, steht jetzt alles in einer Zeile, mit der Titel-ID: „Medien-Kachel nicht angelegt: … wartet auf Anmeldung.“ Bisher stand der Grund in einer zweiten Zeile, die in der Mitteilungsliste der PS5 fehlt. Lässt sich die App-Datenbank nicht prüfen, sagt die Meldung das jetzt auch so.
+
 ### Neu: Bereich „Emulatoren“ in Browser und Vollbild-App (09.12.2026, Wunsch des Users)
 
 - **Die Emulatoren aus dem Katalog des ProsperoStore** (Kategorie `emulators`) laden, starten, aktualisieren und löschen. Der Emulator kommt in den Ordner `homebrew` des gewählten Speicherorts (interne SSD, M.2, USB; mit eigenen Suchordnern von ShadowMountPlus in einen davon), **ShadowMountPlus legt die Kachel an**. Starten geht über die Kachel oder auf der Seite, löschen auf der Seite (Kachel und Ordner, mit Rückfrage; derselbe Weg wie das Löschen eines Spiels). Voraussetzung ist ShadowMountPlus.
