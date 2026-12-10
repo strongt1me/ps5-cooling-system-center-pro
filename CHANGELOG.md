@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.9.0 – 10.12.2026
 
 ### Downloads beginnen schneller (10.12.2026, Auftrag des Users)
 
