@@ -12,6 +12,7 @@
 - **Auswerfen:** Läuft oder lädt ein Emulator, wird sein Laufwerk nicht ausgeworfen (bestehende Prüfungen, am Auswerfen-Code ist nichts geändert).
 - Neue Routen `GET/POST /api/v1/emu`, `GET /api/v1/emu/icon` (docs/API.md); Handbuch ×7, FAQ, Wörterbücher ×6; Verlaufsarten `emu_load`, `emu_delete`.
 - Tests: `test/emustore` (Katalog, Signatur), `test/emuzip` (Archive), Vollbild-Unit-Tests.
+- **Vollbild-App (10.12.2026, Wunsch und Bildschirmfoto des Users):** L2 / R2 blättern die Liste um eine Seite, gehalten läuft sie weiter. Behoben: Der Sandbox-Hinweis lief in den Fortschrittsbalken; die Zeile eines geladenen Emulators war abgeschnitten (sie zeigt jetzt Entwickler und Laufwerk, die Version steht rechts in den Angaben); der Arbeitsschritt beim Löschen erschien in Rot.
 
 ### Fremdbaustein: Dump Forge v0.6.3 (quer3q, 09.12.2026; Hinweis des Users, 09.12.2026)
 

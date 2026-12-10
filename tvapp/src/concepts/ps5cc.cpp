@@ -1683,6 +1683,10 @@ class Ps5cc final : public app::Concept
             {0.3f, action_bit(Action::confirm)},
             {0.8f, 0, Direction::none, "emulatoren-loeschen"},
             {0.3f, action_bit(Action::back)},
+            // L2 / R2 turn a page of the list
+            {0.3f, action_bit(Action::jump_next)},
+            {0.9f, 0, Direction::none, "emulatoren-geblaettert"},
+            {0.3f, action_bit(Action::jump_prev)},
             {0.5f, action_bit(Action::page_next)},
             {0.9f, 0, Direction::none, "dateien"},
             // the games of folders named after a title ID (25.11.2026): usb0, then homebrew, the

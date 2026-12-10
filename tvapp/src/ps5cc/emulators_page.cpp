@@ -2,12 +2,15 @@
 // Copyright (C) 2026 strongt1me
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// As the web app's tab of the same name (09.12.2026). The catalog is the one of the ProsperoStore (category "emulators"); the app loads an
-// emulator into the homebrew folder on the drive the user picked, ShadowMountPlus puts its tile on the home screen, and it is started from
-// there or from here. Cross loads, starts or cancels what the row says, square opens what one emulator allows (start, update, delete after
-// a question that names it: tile and folder go), triangle the rest (where new ones are loaded, read the catalog again). Nothing is asked
-// twice; only deleting asks first (user, 06.11.2026).
+// As the web app's tab of the same name (09.12.2026). The catalog is the one of the ProsperoStore
+// (category "emulators"); the app loads an emulator into the homebrew folder on the drive the user
+// picked, ShadowMountPlus puts its tile on the home screen, and it is started from there or from
+// here. L2 / R2 turn a page of the list. Cross loads, starts or cancels what the row says, square
+// opens what one emulator allows (start, update, delete after a question that names it: tile and
+// folder go), triangle the rest (where new ones are loaded, read the catalog again). Nothing is
+// asked twice; only deleting asks first (user, 06.11.2026).
 
+#include "core/held_step.hpp"
 #include "core/tween.hpp"
 #include "ps5cc/covers.hpp"
 #include "ps5cc/look.hpp"
@@ -26,6 +29,8 @@ namespace
 
 using gfx::Color;
 using gfx::Rect;
+
+constexpr int kJumpRows = 8; // L2 / R2: a page of rows, as in the file manager
 
 enum MenuTag
 {
@@ -77,7 +82,8 @@ bool busy(const EmuApp &a)
 
 bool installed(const EmuApp &a)
 {
-    return a.state == "ready" || a.state == "update" || a.state == "running" || a.state == "pending" || a.state == "deleting";
+    return a.state == "ready" || a.state == "update" || a.state == "running" ||
+           a.state == "pending" || a.state == "deleting";
 }
 
 bool startable(const EmuApp &a)
@@ -144,7 +150,9 @@ class EmulatorsPage final : public Page
         bar_.style.percent_space = true;
         bar_.style.mode = ui::ProgressMode::determinate;
         bar_.style.percent = true;
-        bar_.set_bounds({kRightX + 30.0f, kBottom - 214.0f, kRightW - 60.0f, 48.0f});
+        // below the longest text above it (three lines of description, two about the sandbox),
+        // above the footer line
+        bar_.set_bounds({kRightX + 30.0f, kBottom - 164.0f, kRightW - 60.0f, 48.0f});
 
         menu_.style.theme = solid_theme(theme);
         menu_.style.width = 620.0f;
@@ -182,6 +190,11 @@ class EmulatorsPage final : public Page
         {
             if (menu_.handle(input, feedback) == ui::Event::activated)
                 run(menu_.items()[static_cast<std::size_t>(menu_.focus())].tag, feedback);
+            return;
+        }
+        if (const int turn = jumps_.step(input, dt_); turn != 0)
+        {
+            jump(turn, feedback);
             return;
         }
         const int before = list_.focus();
@@ -224,6 +237,7 @@ class EmulatorsPage final : public Page
 
     void update(float dt) override
     {
+        dt_ = dt;
         list_.update(dt);
         info_.update(dt);
         bar_.update(dt);
@@ -272,19 +286,21 @@ class EmulatorsPage final : public Page
                 below = paragraph(canvas,
                                   "Laut Katalog verlässt dieser Emulator die Sandbox der Konsole.",
                                   card.x + 30.0f, below + 10.0f, card.w - 60.0f, kWarning, 2);
+            // while it is deleted the field names the step it is in, which is no fault
             if (!a->error.empty())
                 paragraph(canvas, a->error, card.x + 30.0f, below + 10.0f, card.w - 60.0f,
-                          kCritical, 2);
+                          a->state == "deleting" ? kMuted : kCritical, 2);
             if (busy(*a))
                 bar_.draw(canvas);
         }
         else
         {
-            paragraph(canvas,
-                      "Spiele-Emulatoren und Spielemaschinen aus dem Katalog des ProsperoStore. "
-                      "Du lädst einen Emulator hier herunter, ShadowMountPlus legt seine Kachel an. "
-                      "Starten und löschen kannst du ihn auf dieser Seite.",
-                      card.x + 30.0f, card.y + 130.0f, card.w - 60.0f, kMuted, 5);
+            paragraph(
+                canvas,
+                "Spiele-Emulatoren und Spielemaschinen aus dem Katalog des ProsperoStore. "
+                "Du lädst einen Emulator hier herunter, ShadowMountPlus legt seine Kachel an. "
+                "Starten und löschen kannst du ihn auf dieser Seite.",
+                card.x + 30.0f, card.y + 130.0f, card.w - 60.0f, kMuted, 5);
         }
         const float line_y = kBottom - 96.0f;
         list.line(card.x + 30.0f, line_y, card.x + card.w - 30.0f, line_y, 1.0f,
@@ -313,6 +329,7 @@ class EmulatorsPage final : public Page
             out[n++] = {ui::Button::square, "Aktionen"};
         }
         out[n++] = {ui::Button::triangle, "Mehr"};
+        out[n++] = {ui::Button::l2, "Blättern", ui::Button::r2};
         return n;
     }
 
@@ -332,7 +349,27 @@ class EmulatorsPage final : public Page
         return app_of(list_.items()[static_cast<std::size_t>(i)]);
     }
 
-    // The picture of the catalog; until it is there, a tile in a colour of the title with its first letters.
+    // L2 / R2: a page of rows up or down; held, the steps go on and get faster.
+    void jump(int direction, ui::Feedback &feedback)
+    {
+        const int count = static_cast<int>(list_.items().size());
+        const int from = list_.focus();
+        list_.set_focus(std::clamp(from + direction * kJumpRows, 0, std::max(count - 1, 0)), false);
+        if (list_.focus() == from)
+        {
+            if (!jumps_.repeating())
+                feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.4f);
+            return;
+        }
+        if (const EmuApp *now = focused())
+            focus_id_ = now->id;
+        refresh_info();
+        refresh_bar();
+        feedback.play(audio::Cue::focus);
+    }
+
+    // The picture of the catalog; until it is there, a tile in a colour of the title with its first
+    // letters.
     void draw_icon(ui::Canvas &canvas, const Rect &box, const EmuApp &a, float alpha) const
     {
         const CoverShown pic = covers().texture_of(emu_key(a.id));
@@ -395,8 +432,8 @@ class EmulatorsPage final : public Page
         menu_name_ = a.name;
         menu_size_ = a.size;
         std::vector<ui::MenuItem> items;
-        const auto add = [&](const std::string &label, int tag, bool disabled = false,
-                             bool danger = false)
+        const auto add =
+            [&](const std::string &label, int tag, bool disabled = false, bool danger = false)
         {
             ui::MenuItem m;
             m.label = label;
@@ -407,7 +444,8 @@ class EmulatorsPage final : public Page
         };
         if (installed(a))
         {
-            // not offered while there is no tile yet (or it goes): the menu opens on its first row, which must do something
+            // not offered while there is no tile yet (or it goes): the menu opens on its first row,
+            // which must do something
             if (startable(a) || a.state == "running")
                 add("Starten", kEmuStart, a.state == "running");
             if (a.state == "update")
@@ -511,8 +549,10 @@ class EmulatorsPage final : public Page
                 const StateText st = state_of(a);
                 ui::ListItem item;
                 item.title = a.name;
-                item.subtitle = a.author + " · Version " + a.version +
-                                (a.drive.empty() ? std::string() : " · " + a.drive);
+                // what lies on a drive says where (the version is in the details): with all three
+                // the row was cut off
+                item.subtitle = a.drive.empty() ? a.author + " · Version " + a.version
+                                                : a.author + " · " + a.drive;
                 item.value = format_bytes(a.size);
                 item.badge = st.badge;
                 if (a.sandbox == "leaves")
@@ -546,8 +586,10 @@ class EmulatorsPage final : public Page
         if (key != key_)
         {
             key_ = std::move(key);
-            // the focus stays on the same emulator (by its title id): the rows carry an index that shifts when the sections change
-            int focus = std::clamp(list_.focus(), 0, std::max(static_cast<int>(next.size()) - 1, 0));
+            // the focus stays on the same emulator (by its title id): the rows carry an index that
+            // shifts when the sections change
+            int focus =
+                std::clamp(list_.focus(), 0, std::max(static_cast<int>(next.size()) - 1, 0));
             if (!focus_id_.empty())
                 for (std::size_t i = 0; i < next.size(); ++i)
                 {
@@ -567,7 +609,8 @@ class EmulatorsPage final : public Page
         refresh_bar();
     }
 
-    // The bar of the focused emulator: how much of it is on the drive. The words of the state stand above it already.
+    // The bar of the focused emulator: how much of it is on the drive. The words of the state stand
+    // above it already.
     void refresh_bar()
     {
         const EmuApp *a = focused();
@@ -588,8 +631,7 @@ class EmulatorsPage final : public Page
             rows.push_back({"Titel-ID", a->id});
             rows.push_back({"Entwickler", a->author});
             rows.push_back({"Katalog", a->version});
-            rows.push_back(
-                {"Geladen", a->installed_version.empty() ? "-" : a->installed_version});
+            rows.push_back({"Geladen", a->installed_version.empty() ? "-" : a->installed_version});
             rows.push_back({"Größe", format_bytes(a->size)});
             rows.push_back({"Laufwerk", a->drive.empty() ? "-" : a->drive});
         }
@@ -615,6 +657,8 @@ class EmulatorsPage final : public Page
     std::string menu_id_;
     std::string menu_name_;
     std::uint64_t menu_size_ = 0;
+    HeldStep jumps_; // L2 / R2
+    float dt_ = 0.0f;
 };
 
 } // namespace

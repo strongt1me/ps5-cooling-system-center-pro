@@ -3773,7 +3773,7 @@ class MockSource final : public Source
             {"PPSA99169", "RetroArch", "Mihawk", "4.7.0-beta-4", "", "leaves", "downloading",
              "M.2",
              "Native RetroArch port for PS5 with cores for NES, SNES, GBA, Genesis, arcade, PSP, "
-             "GameCube/Wii and PS2.",
+             "GameCube/Wii and PS2, with a menu for the controller, save states and shaders.",
              1558895879ull, 0.42f},
             {"PPSA99922", "Snes9x PS5", "MisterTemaki", "v2.12", "v2.12", "unclear", "pending",
              "Interne SSD",
