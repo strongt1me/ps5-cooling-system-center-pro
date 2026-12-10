@@ -13,7 +13,8 @@ FAKE86921.zip
     Die Vollbild-Kachel: den Ordner FAKE86921 nach /data/homebrew/ kopieren
     (per FTP oder mit dem Dateimanager der App). Ein Tipp auf die Kachel
     startet die App und zeigt sie im Vollbild mit Controller-Bedienung:
-    Kühlung, Spiele, Dateimanager, Payloads, System, Profil und Protokoll.
+    Kühlung, Spiele, Emulatoren, Dateimanager, Payloads, System, Profil und
+    Protokoll.
     Die Seitenleiste öffnet die Touchpad-Taste.
 
 FAKE86922.zip
@@ -38,7 +39,8 @@ VORAUSSETZUNGEN
   Firmware 1.00 bis 14.22.
 - kstuff für die Lüftersteuerung. Ohne kstuff laufen Messwerte und
   Oberfläche, die Regelung nicht.
-- Optional ShadowMountPlus (Verschieben, Entpacken, Kacheln).
+- Optional ShadowMountPlus (Verschieben, Entpacken, Kacheln; für den
+  Bereich "Emulatoren" nötig).
 
 
 SO WIRD ES BENUTZT
