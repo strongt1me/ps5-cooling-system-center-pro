@@ -1,39 +1,39 @@
-# PS5 Cooling & System Center – Pro v2.11.0
+# PS5 Cooling & System Center – Pro v2.12.0
 
 ## Highlights
-- **Berechtigungen im Dateimanager ändern:** neuer Eintrag „Berechtigungen …“ im Menü ⋯ jeder Datei und jedes Ordners.
-- **Das ganze System ist im Dateimanager jetzt änderbar** – kein „Nur ansehen“ mehr für Systemordner und Laufwerke als Ganzes.
-- **Ein deutlicher Warnhinweis im Systembereich der Konsole**, über der Liste und beim Löschen, damit dort niemand aus Versehen etwas ändert.
+- **Ein vom PC hochgeladener Payload steht sofort in der Liste** – kein Neuladen der Seite mehr.
+- **Ziehen und Ablegen:** ELF-Dateien lassen sich am PC direkt auf „Gespeicherte Payloads“ ziehen.
+- **Rückgängig für Berechtigungen** im Dateimanager.
+- **Neue Spiele stehen nach etwa 2 Sekunden in der Spieleliste** statt nach bis zu 15.
 
 ## Neu
-### Dateimanager: Berechtigungen
-- „Berechtigungen …“ im Menü ⋯ zeigt die Zugriffsrechte einer Datei oder eines Ordners (z. B. `rwxr-xr-x 755`) und ändert sie: als Häkchen für Besitzer, Gruppe und Andere, als Zahl oder mit **777**, **755** und **644**.
-- Bei Ordnern auf Wunsch **auch für alles darin**. Ordner behalten das Recht zum Öffnen, wo Lesen erlaubt ist.
-- Im Fenster steht immer ein Warnhinweis: Falsche Rechte können Apps, Spiele oder Spielstände unbrauchbar machen, und die App merkt sich die alten nicht.
-- Hilft, wenn sich ein Ordner sonst nicht ersetzen lässt („Zugriff verweigert“, auch über FTP).
-- Vollbild-App: Aktionsmenü → **Berechtigungen** mit 777/755/644 und „Auch für alles darin“.
+### Payloads
+- Nach „Vom PC importieren“ steht der neue Payload sofort in der Liste. Vorher erschien er erst nach einem Neuladen der Seite. Das gilt auch für Payloads, die über Dateimanager, FTP oder den Payload-Store in den Ordner kommen, und für die Vollbild-App.
+- Am PC lassen sich `.elf`-Dateien auf „Gespeicherte Payloads“ ziehen – wie „Vom PC importieren“ (mit Rückfrage, bevor eine gleichnamige Datei ersetzt wird).
 
-### Dateimanager: das ganze System änderbar
-- „/“ und /mnt, die Ordner direkt darunter und eingehängte Laufwerke als Ganzes (`/user`, `/system`, `/data`, `/mnt/usb0` …) lassen sich jetzt ändern: Neuer Ordner, Hochladen, Umbenennen, Verschieben, Löschen, Berechtigungen.
-- Überall außer `/data`, USB, M.2 und NTFS steht: **„Systembereich der Konsole: Hier lässt sich alles ändern. Ein Fehlgriff kann Spiele, Apps, Spielstände oder die Konsole selbst unbrauchbar machen – bitte vorsichtig arbeiten.“** Im Browser über der Liste, in der Vollbild-App als Hinweiskarte und als Zusatzzeile in der Rückfrage beim Löschen.
-- Gesperrt bleiben „/“ selbst, `/dev`, `/proc`, Verknüpfungen und der Ordner eines nicht eingesteckten USB- oder M.2-Laufwerks. Was die Konsole selbst schreibgeschützt hält, lehnt sie weiter ab.
+### Dateimanager: Berechtigungen rückgängig machen
+- Die App merkt sich die alten Rechte der letzten Änderung – den Eintrag selbst und bei „Auch für alles darin“ jede Datei und jeden Ordner darin (bis 50.000 Einträge).
+- Browser: Nach dem Ändern bleibt das Fenster mit dem Ergebnis und **„Rückgängig: zurück auf …“** offen; beim nächsten Öffnen der Berechtigungen desselben Eintrags steht der Knopf dort wieder. Vollbild-App: **„Rückgängig“** oben im Menü „Berechtigungen“.
+- Zurückgesetzt wird nur derselbe Eintrag: Wurde er inzwischen verschoben, gelöscht oder liegt auf einem anderen Laufwerk, lehnt die App ab. Ein Neustart der App vergisst die gemerkten Rechte.
+
+### Spieleliste
+- Ein Spiel, das ShadowMountPlus nach dem Kopieren über Dateimanager oder FTP anmeldet, erscheint jetzt nach etwa 2 Sekunden statt nach bis zu 15. Die App schaut dafür nur auf einen kleinen Änderungszähler der App-Datenbank der Konsole und liest die Liste neu, sobald er sich ändert.
 
 ## Hinweise
-- **Bitte im Systembereich vorsichtig arbeiten.** Wer unter `/system_data`, `/user` oder `/system` das Falsche löscht oder verschiebt, riskiert eine Konsole, die nicht mehr startet.
 - **Aktualisieren:** „Jetzt aktualisieren“ in der App genügt (ab v2.8.0). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
-- **An der Konsole erprobt (Firmware 12.00):** Die Ordnerlisten melden den Systembereich richtig, `/dev` bleibt gesperrt, und in einem Testordner wurden Berechtigungen geändert, auch für alles darin.
+- **An der Konsole erprobt (Firmware 12.00):** Ein im PC-Browser abgelegter Payload stand nach 1,2 s in der Liste; die Rechte eines Testordners mit Unterordnern wurden geändert und exakt zurückgesetzt; ohne Änderung liest die App die Spieleliste weiter nur alle 15 s neu.
 
 ## Downloads
 | Datei | Wofür |
 |---|---|
-| `PS5_Cooling_System_Center_v2.11.0.elf` | Das Hauptprogramm (an Port 9021 senden) |
+| `PS5_Cooling_System_Center_v2.12.0.elf` | Das Hauptprogramm (an Port 9021 senden) |
 | `FAKE86921.zip` | Vollbild-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `FAKE86922.zip` | Browser-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `LIESMICH.txt` | Anleitung |
 | `payload-manager.json` | Liste für den Payload Manager von itsPLK: `https://github.com/strongt1me/ps5-cooling-system-center-pro/releases/latest/download/payload-manager.json` als Quelle eintragen, dann lädt er die App von GitHub (mit SHA-256-Prüfung) |
 
 ## Danke
-Ein Nutzer hat das Ändern von Berechtigungen im Dateimanager vorgeschlagen – danke!
+Nutzer haben die sofort aktuelle Payload-Liste, das Ablegen von Payloads und „Rückgängig“ für Berechtigungen vorgeschlagen – danke!
 An alle, deren Arbeit in der App steckt oder sie möglich macht – die vollständige Liste steht in der App unter „Credits“ bzw. Profil → Danksagung. Besonders:
 - **quer3q** für Kraken Mount, AMPR EMU NG und Dump Forge,
 - **drakmor** für ShadowMountPlus,
@@ -46,4 +46,4 @@ An alle, deren Arbeit in der App steckt oder sie möglich macht – die vollstä
 
 Und an die Tester, die Fehler melden, Protokolle schicken und Testfassungen ausprobieren.
 
-**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.10.2...v2.11.0
+**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.11.0...v2.12.0
