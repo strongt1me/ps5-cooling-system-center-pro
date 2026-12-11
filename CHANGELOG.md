@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.11.0 – 11.12.2026
 
 ### Dateimanager: ganzes System änderbar, mit Warnhinweis (11.12.2026, Wunsch des Users)
 
@@ -16,6 +16,8 @@
   über der Liste, in der Vollbild-App als Hinweiskarte; beim Löschen im Systembereich zusätzlich als Zeile in der Rückfrage.
 - Kopieren und Löschen gehen weiter nie auf ein anderes Laufwerk über; ein als Ganzes gelöschtes Laufwerk wird geleert, sein
   Ordner bleibt. `files/list` meldet dafür `system`.
+- **Erprobt an der Slim (Firmware 12.00):** `/` und `/user` änderbar und als Systembereich gemeldet, `/data` nicht, `/dev`
+  gesperrt (403); Berechtigungen in einem Testordner gesetzt, auch für alles darin („dazu für 1 Eintrag darin“).
 
 ### Dateimanager: Berechtigungen ändern (11.12.2026, Vorschlag eines Nutzers)
 
@@ -28,7 +30,7 @@
 - Vollbild-App: Aktionsmenü → **Berechtigungen** mit 777/755/644, dem Schalter „Auch für alles darin“ und den Warnzeilen.
 - App: `POST /api/v1/files/chmod`, gesperrt wie das Umbenennen („/“ selbst, `/dev`, `/proc`, Verknüpfungen, NTFS), wartet auf laufende Aufträge und ein Auswerfen. Verknüpfungen werden nie verfolgt,
   andere Laufwerke darunter nicht betreten; Ordner behalten das Recht zum Öffnen, wo Lesen erlaubt ist. `files/list` nennt die
-  Rechte jedes Eintrags (`mode`). Test `test/filemgr` (233 Prüfungen), Vollbild `fs_mode_text`.
+  Rechte jedes Eintrags (`mode`). Test `test/filemgr` (243 Prüfungen), Vollbild `fs_mode_text`.
 - Handbuch (7 Sprachen), `docs/HANDBUCH.md`, `docs/API.md`, Wörterbücher (6 Sprachen).
 
 ## v2.10.2 – 11.12.2026
