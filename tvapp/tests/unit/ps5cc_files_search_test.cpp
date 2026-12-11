@@ -47,5 +47,30 @@ TEST(FilesSearch, ParentOfAPath)
     EXPECT_EQ(fs_parent_of("/ntfs0/x"), "/ntfs0");
 }
 
+TEST(FilesSearch, SystemArea)
+{
+    EXPECT_TRUE(fs_system_path("/"));
+    EXPECT_TRUE(fs_system_path("/user/app"));
+    EXPECT_TRUE(fs_system_path("/mnt"));
+    EXPECT_TRUE(fs_system_path("/mnt/sandbox"));
+    EXPECT_TRUE(fs_system_path("/dataX"));
+    EXPECT_TRUE(fs_system_path("/mnt/usb"));
+    EXPECT_FALSE(fs_system_path("/data"));
+    EXPECT_FALSE(fs_system_path("/data/homebrew"));
+    EXPECT_FALSE(fs_system_path("/mnt/usb0"));
+    EXPECT_FALSE(fs_system_path("/mnt/usb12/x"));
+    EXPECT_FALSE(fs_system_path("/mnt/ext1/games"));
+    EXPECT_FALSE(fs_system_path("/ntfs0"));
+}
+
+TEST(FilesSearch, ModeAsText)
+{
+    EXPECT_EQ(fs_mode_text(0755), "rwxr-xr-x (755)");
+    EXPECT_EQ(fs_mode_text(0644), "rw-r--r-- (644)");
+    EXPECT_EQ(fs_mode_text(0700), "rwx------ (700)");
+    EXPECT_EQ(fs_mode_text(0), "--------- (000)");
+    EXPECT_EQ(fs_mode_text(04777), "rwxrwxrwx (777)"); // only the nine access bits
+}
+
 } // namespace
 } // namespace hui::ps5cc

@@ -3,11 +3,15 @@
  * user asked, everywhere, the system folders and the app's own folder included. What the console's file systems
  * refuse (a read-only /system, say) comes back as their error.
  *
- * What stays out of reach is only what protects against accidents (write_root, no_links, mounted_here): "/" itself,
- * /dev and /proc, a drive's mount point (another file system than the folder it is in: deleting it would empty the
- * drive), and any path with a link in it (a link pointing elsewhere must not carry a change there). A path to be
- * changed must be plain (absolute, no "." or ".." parts, no doubled slashes). Copying and deleting never follow a link
- * and never enter another drive.
+ * Since 11.12.2026, as the user asked ("wirklich alles"), the system itself too: "/", the folders right below "/" and
+ * /mnt, and a mounted drive as a whole (/user, /system, /data, /mnt/usb0 ...) may be changed; the pages warn in the
+ * system area (system_area: everything but /data, the USB and M.2 drives and NTFS). What stays out of reach is only
+ * what no one can mean (write_root, no_links, special_fs, drive_absent): renaming or deleting "/" itself, /dev and /proc
+ * and every device or process file system, any path with a link in it (a link pointing elsewhere must not carry a
+ * change there), and the folder of a USB or M.2 drive that is not plugged in (what is written there fills the small
+ * system partition). A path to be changed must be plain (absolute, no "." or ".." parts, no doubled slashes). Copying
+ * and deleting never follow a link and never enter another drive: deleting a drive as a whole empties it, its folder
+ * stays (the kernel keeps a mount point).
  *
  * Looking is allowed everywhere: listing a folder, downloading a regular file (a device file is refused, so /dev
  * cannot be read endlessly).
@@ -237,7 +241,9 @@ dir_name(const char *p, char *out, size_t n) {
 }
 
 /* Where the link check for p starts: the drive it is on when that is one of the known mounts (their own mount paths
-   may be links on the console), else "/". NULL when p may not be changed at all. */
+   may be links on the console), else "/". NULL when p may not be changed at all: "/" itself, /dev and /proc.
+   Until 11.12.2026 also every folder right below "/" and /mnt and the drives' own folders (the mount places); the user
+   opened them ("wirklich alles"), the pages warn there instead. */
 static const char *
 write_root(const char *p) {
   static const char *const fixed[] = { "/mnt/ext0", "/mnt/ext1", "/data" };
@@ -247,25 +253,33 @@ write_root(const char *p) {
     size_t l = strlen(never[i]);
     if(!strncmp(p, never[i], l) && (p[l] == 0 || p[l] == '/')) return NULL;
   }
-  /* The mount points themselves stay even while nothing hangs there: an empty /mnt/usb0 or /mnt/disc deleted or
-     renamed and the next stick or disc finds no place to go. Every folder right below / and right below /mnt is such
-     a place or a root of the system; what is inside them stays changeable. */
-  const char *rest = p + 1;
-  if(!strncmp(p, "/mnt/", 5)) rest = p + 5;
-  if(!strchr(rest, '/')) return NULL;
   for(size_t i = 0; i < sizeof(fixed) / sizeof(fixed[0]); i++) {
     size_t l = strlen(fixed[i]);
-    if(!strncmp(p, fixed[i], l) && p[l] == 0) return NULL;
     if(!strncmp(p, fixed[i], l) && p[l] == '/' && p[l + 1]) return fixed[i];
   }
   const size_t ul = strlen("/mnt/usb");
   if(!strncmp(p, "/mnt/usb", ul) && p[ul] >= '0' && p[ul] <= '9') {
     size_t l = ul + 1;
     while(p[l] >= '0' && p[l] <= '9') l++;
-    if(p[l] == 0) return NULL;
     if(p[l] == '/' && p[l + 1]) return "/mnt/usb";
   }
   return "/";
+}
+
+/* The system area: everything but /data, the USB and M.2 drives and the NTFS sticks. Changes there are allowed (since 11.12.2026), and both
+   pages warn while such a folder is open ("system" in files/list). */
+static int
+system_area(const char *p) {
+  static const char *const user[] = { "/data", "/mnt/usb", "/mnt/ext", "/ntfs" };
+  for(size_t i = 0; i < sizeof(user) / sizeof(user[0]); i++) {
+    size_t l = strlen(user[i]);
+    if(strncmp(p, user[i], l)) continue;
+    if(i == 0) { if(p[l] == 0 || p[l] == '/') return 0; continue; }
+    size_t k = l;
+    while(p[k] >= '0' && p[k] <= '9') k++;
+    if(k > l && (p[k] == 0 || p[k] == '/')) return 0;
+  }
+  return 1;
 }
 
 /* No part of p from the mount point on is a link (the last part may be missing: a target yet to be made). The
@@ -290,19 +304,6 @@ no_links(const char *p) {
   }
 }
 
-/* Is p a drive hung in below its parent (another file system than the folder it is in)? Deleting into it would
-   empty that drive. */
-static int
-mounted_here(const char *p) {
-  char real[FM_PATH + 64], parent[FM_PATH], rp[FM_PATH + 64];
-  struct stat a, b;
-  dir_name(p, parent, sizeof(parent));
-  if(real_path(p, real, sizeof(real)) != 0 || real_path(parent, rp, sizeof(rp)) != 0) return 1;
-  if(lstat(real, &a) != 0) return 0;                  /* not there (yet): nothing hangs there */
-  if(lstat(rp, &b) != 0) return 1;
-  return a.st_dev != b.st_dev;
-}
-
 #ifndef PS5TM_HOST_TEST
 /* Device and process file systems are not files to change, wherever they hang (each app's sandbox has a /dev of its
    own). A name yet to be made is judged by the folder it would go into. */
@@ -318,48 +319,6 @@ special_fs(const char *p) {
   }
   return !strcmp(sf.f_fstypename, "devfs") || !strcmp(sf.f_fstypename, "procfs") ||
          !strcmp(sf.f_fstypename, "fdescfs");
-}
-
-/* The mount table, read at most once a second: the folder listing asks for every entry. */
-static pthread_mutex_t g_mnt_lock = PTHREAD_MUTEX_INITIALIZER;
-static char *g_mnt_on;   /* the mount points, one after another, each ended by its NUL */
-static size_t g_mnt_len;
-static time_t g_mnt_at;
-
-/* Does something hang below the folder p (renaming or deleting it would pull the floor from under that drive)? */
-static int
-holds_mount(const char *p) {
-  size_t pl = strlen(p);
-  pthread_mutex_lock(&g_mnt_lock);
-  time_t now = time(NULL);
-  if(!g_mnt_on || now != g_mnt_at) {
-    int count = getfsstat(NULL, 0, MNT_NOWAIT);
-    struct statfs *list = count > 0 ? malloc(sizeof(*list) * (size_t)(count + 16)) : NULL;
-    if(list) {
-      count = getfsstat(list, (long)(sizeof(*list) * (size_t)(count + 16)), MNT_NOWAIT);
-      size_t need = 1;
-      for(int i = 0; i < count; i++) need += strlen(list[i].f_mntonname) + 1;
-      char *on = malloc(need);
-      if(on) {
-        size_t at = 0;
-        for(int i = 0; i < count; i++) {
-          size_t l = strlen(list[i].f_mntonname) + 1;
-          memcpy(on + at, list[i].f_mntonname, l);
-          at += l;
-        }
-        free(g_mnt_on);
-        g_mnt_on = on;
-        g_mnt_len = at;
-        g_mnt_at = now;
-      }
-      free(list);
-    }
-  }
-  int found = !g_mnt_on;   /* no table: be careful */
-  for(size_t at = 0; !found && at < g_mnt_len; at += strlen(g_mnt_on + at) + 1)
-    found = !strncmp(g_mnt_on + at, p, pl) && g_mnt_on[at + pl] == '/';
-  pthread_mutex_unlock(&g_mnt_lock);
-  return found;
 }
 
 /* A path on a USB drive or an M.2 extension that is not mounted right now (ejected, pulled, never there): its folder,
@@ -381,14 +340,15 @@ drive_absent(const char *p) {
 }
 #else
 static int special_fs(const char *p) { (void)p; return 0; }
-static int holds_mount(const char *p) { (void)p; return 0; }
 static int drive_absent(const char *p) { (void)p; return 0; }
 #endif
 
-/* May p be changed (created, renamed, deleted)? */
+/* May p be changed (created, renamed, deleted)? A mounted drive as a whole and a folder something hangs below may (since 11.12.2026,
+   mounted_here and holds_mount are gone): deleting walks only the drive it starts on, what is mounted below stays, and the kernel refuses
+   to remove or rename a folder something is mounted on. */
 static int
 writable(const char *p) {
-  return write_root(p) && no_links(p) && !mounted_here(p) && !special_fs(p) && !holds_mount(p) && !drive_absent(p);
+  return write_root(p) && no_links(p) && !special_fs(p) && !drive_absent(p);
 }
 
 /* May something be made inside the folder dir? A name below it must be writable; the name used to ask is one nobody
@@ -570,6 +530,7 @@ typedef struct {
   char     type;                          /* 'd', 'f', 'l', 'o' */
   uint64_t size;
   int64_t  mtime;
+  unsigned mode;                          /* the access bits (st_mode & 07777) */
 } entry_t;
 
 static int
@@ -611,7 +572,8 @@ handle_list(int fd, const ps5tm_request_t *req) {
     x->bad = (char)name_for_json(x->name, sizeof(x->name), e->d_name);
     snprintf(child, sizeof(child), "%s/%s", real, e->d_name);
     struct stat st;
-    if(lstat(child, &st) != 0) { x->type = 'o'; x->size = 0; x->mtime = 0; n++; continue; }
+    if(lstat(child, &st) != 0) { x->type = 'o'; x->size = 0; x->mtime = 0; x->mode = 0; n++; continue; }
+    x->mode = (unsigned)(st.st_mode & 07777);
     x->type = S_ISDIR(st.st_mode) ? 'd' : S_ISREG(st.st_mode) ? 'f' : S_ISLNK(st.st_mode) ? 'l' : 'o';
     x->size = S_ISREG(st.st_mode) ? (uint64_t)st.st_size : 0;
     x->mtime = (int64_t)st.st_mtime;
@@ -632,6 +594,7 @@ handle_list(int fd, const ps5tm_request_t *req) {
   cJSON_AddStringToObject(o, "parent", strcmp(p, "/") ? parent : "");
   int here = dir_writable(p);
   cJSON_AddBoolToObject(o, "writable", here);
+  cJSON_AddBoolToObject(o, "system", system_area(p));
   uint64_t fr = 0;
   cJSON_AddNumberToObject(o, "free_bytes", space_free(p, &fr) == 0 ? (double)fr : -1);
   cJSON_AddNumberToObject(o, "total", total);
@@ -646,6 +609,7 @@ handle_list(int fd, const ps5tm_request_t *req) {
     cJSON_AddStringToObject(x, "type", t);
     cJSON_AddNumberToObject(x, "size", (double)v[i].size);
     cJSON_AddNumberToObject(x, "mtime", (double)v[i].mtime);
+    cJSON_AddNumberToObject(x, "mode", v[i].mode);
     /* may this entry be renamed, moved away or deleted? (a link only as a link, which no_links refuses: no) */
     int w = here && snprintf(vp, sizeof(vp), "%s/%s", strcmp(p, "/") ? p : "", v[i].name) < (int)sizeof(vp) &&
             v[i].type != 'l' && v[i].type != 'L' && !v[i].bad && writable(vp);
@@ -761,7 +725,7 @@ handle_mkdir(int fd, const ps5tm_request_t *req) {
   }
   if(!dir_writable(dir) || !writable(t)) {
     cJSON_Delete(b);
-    ps5tm_http_send_error(fd, 403, "read_only", "Hier darf nichts angelegt werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).");
+    ps5tm_http_send_error(fd, 403, "read_only", "Hier darf nichts angelegt werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).");
     return;
   }
   cJSON_Delete(b);
@@ -818,7 +782,7 @@ handle_rename(int fd, const ps5tm_request_t *req) {
     return;
   }
   if(!ok || !writable(src) || !writable(t)) {
-    ps5tm_http_send_error(fd, 403, "read_only", "Das lässt sich hier nicht umbenennen (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).");
+    ps5tm_http_send_error(fd, 403, "read_only", "Das lässt sich hier nicht umbenennen (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).");
     return;
   }
   /* not while the file manager or another job of the app works: renaming a folder a job reads or writes pulls it from
@@ -880,6 +844,161 @@ handle_rename(int fd, const ps5tm_request_t *req) {
 }
 
 
+/* ------------------------------------------------------------------ access rights (chmod) */
+
+/* Access rights of an entry, on request of everything in it too (11.12.2026, suggestion of a user: an app's folder its owner
+   could not replace, nor FTP, until its rights were changed). Links are never followed and no other drive below is entered.
+   A folder keeps the right to be opened wherever reading is allowed (644 makes a folder 755): one that cannot be opened any
+   more would end the walk below it and lock its owner out. */
+#ifndef FM_CHMOD_MAX
+#define FM_CHMOD_MAX 200000                       /* entries walked at most; the rest stays as it was and is said */
+#endif
+#define FM_CHMOD_MS  100000                       /* the page waits two minutes */
+
+typedef struct {
+  unsigned changed, failed, seen;
+  int      first_err, partial;
+  dev_t    dev;
+  uint64_t until;
+  char     path[FM_PATH + 64];
+} chmod_walk_t;
+
+static uint64_t
+chmod_clock_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static mode_t
+chmod_dir_mode(mode_t m) {
+  return m | ((m & 0444) >> 2);
+}
+
+static void
+chmod_one(chmod_walk_t *w, mode_t m) {
+  if(chmod(w->path, m) == 0) w->changed++;
+  else { w->failed++; if(!w->first_err) w->first_err = errno; }
+}
+
+static void
+chmod_tree(chmod_walk_t *w, mode_t mode, int depth) {
+  if(depth > 64) { w->partial = 1; return; }
+  DIR *d = opendir(w->path);
+  if(!d) { w->failed++; if(!w->first_err) w->first_err = errno; return; }
+  size_t l = strlen(w->path);
+  struct dirent *e;
+  while(!w->partial && (e = readdir(d)) != NULL) {
+    if(!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    if(++w->seen > FM_CHMOD_MAX || ((w->seen & 255) == 0 && chmod_clock_ms() > w->until)) { w->partial = 1; break; }
+    size_t nl = strlen(e->d_name);
+    if(l + 1 + nl >= sizeof(w->path)) { w->failed++; continue; }
+    w->path[l] = '/';
+    memcpy(w->path + l + 1, e->d_name, nl + 1);
+    struct stat st;
+    if(lstat(w->path, &st) == 0 && st.st_dev == w->dev && (S_ISDIR(st.st_mode) || S_ISREG(st.st_mode))) {
+      chmod_one(w, S_ISDIR(st.st_mode) ? chmod_dir_mode(mode) : mode);
+      if(S_ISDIR(st.st_mode)) chmod_tree(w, mode, depth + 1);
+    }
+    w->path[l] = 0;
+  }
+  closedir(d);
+}
+
+/* "755" or "0755": the nine access bits as octal digits; -1 when it is something else (no set-ID or sticky bits). */
+static int
+chmod_mode(const cJSON *v) {
+  if(cJSON_IsNumber(v)) return v->valueint >= 0 && v->valueint <= 0777 ? v->valueint : -1;
+  if(!cJSON_IsString(v)) return -1;
+  const char *s = v->valuestring;
+  size_t l = strlen(s);
+  if(l < 3 || l > 4 || (l == 4 && s[0] != '0')) return -1;
+  int m = 0;
+  for(size_t i = 0; i < l; i++) {
+    if(s[i] < '0' || s[i] > '7') return -1;
+    m = m * 8 + (s[i] - '0');
+  }
+  return m;
+}
+
+static void
+handle_chmod(int fd, const ps5tm_request_t *req) {
+  cJSON *b = parse_body(req);
+  const char *p0 = jstr(b, "path");
+  int mode = chmod_mode(cJSON_GetObjectItem(b, "mode"));
+  int deep = cJSON_IsTrue(cJSON_GetObjectItem(b, "recursive"));
+  char src[FM_PATH];
+  int ok = p0 && path_plain(p0) && strlen(p0) < sizeof(src);
+  if(ok) snprintf(src, sizeof(src), "%s", p0);
+  cJSON_Delete(b);
+  if(!ok || mode < 0) {
+    ps5tm_http_send_error(fd, 400, "bad_request", "Ungültiger Pfad oder ungültige Rechte (drei Ziffern 0 bis 7, z. B. 755).");
+    return;
+  }
+  if(ps5tm_ntfs_path(src)) {
+    ps5tm_http_send_error(fd, 403, "ntfs_no_chmod", "Auf einem NTFS-Laufwerk kann die App keine Rechte ändern.");
+    return;
+  }
+  if(!writable(src)) {
+    ps5tm_http_send_error(fd, 403, "read_only", "Hier lassen sich die Rechte nicht ändern (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).");
+    return;
+  }
+  {
+    char jerr[300];
+    if(ps5tm_filemgr_busy()) {
+      ps5tm_http_send_error(fd, 409, "files_busy", "Der Dateimanager arbeitet gerade (Kopieren, Verschieben oder Löschen). Bitte danach noch einmal.");
+      return;
+    }
+    if(other_job_active(jerr, sizeof(jerr))) {
+      ps5tm_http_send_error(fd, 409, "job_busy", jerr);
+      return;
+    }
+  }
+  chmod_walk_t *w = calloc(1, sizeof(*w));
+  if(!w) { ps5tm_http_send_error(fd, 500, "alloc_failed", "Kein Speicher."); return; }
+  struct stat st;
+  if(real_path(src, w->path, sizeof(w->path)) != 0 || lstat(w->path, &st) != 0 || !(S_ISDIR(st.st_mode) || S_ISREG(st.st_mode))) {
+    free(w);
+    ps5tm_http_send_error(fd, 404, "not_found", "Das gibt es nicht (mehr).");
+    return;
+  }
+  const int dir = S_ISDIR(st.st_mode);
+  if(chmod(w->path, dir ? chmod_dir_mode((mode_t)mode) : (mode_t)mode) != 0) {
+    int e = errno;
+    free(w);
+    char msg[500];
+    snprintf(msg, sizeof(msg), "Die Rechte ließen sich nicht ändern: %s", io_words(e));
+    ps5tm_http_send_error(fd, 500, "chmod_failed", msg);
+    return;
+  }
+  if(dir && deep) {
+    w->dev = st.st_dev;
+    w->until = chmod_clock_ms() + FM_CHMOD_MS;
+    chmod_tree(w, (mode_t)mode, 0);
+  }
+  char msg[400];
+  int at = snprintf(msg, sizeof(msg), "Rechte %03o gesetzt", (unsigned)mode);
+  if(dir && deep) at += snprintf(msg + at, sizeof(msg) - (size_t)at, ", dazu für %u Einträge darin", w->changed);
+  if(w->failed && at < (int)sizeof(msg))
+    at += snprintf(msg + at, sizeof(msg) - (size_t)at, "; %u nicht (%s)", w->failed, io_words(w->first_err));
+  if(w->partial && at < (int)sizeof(msg))
+    at += snprintf(msg + at, sizeof(msg) - (size_t)at, "; nicht alles erreicht (zu viele Einträge oder zu tief)");
+  if(at < (int)sizeof(msg)) snprintf(msg + at, sizeof(msg) - (size_t)at, ".");
+  if(!(dir && deep)) PS5TM_INFO("files_chmod", "Dateien: Rechte %03o für %.120s.", (unsigned)mode, src);
+  else if(!w->partial) PS5TM_INFO("files_chmod", "Dateien: Rechte %03o für %.120s und alles darin: %u geändert, %u nicht.", (unsigned)mode, src, w->changed, w->failed);
+  else PS5TM_INFO("files_chmod", "Dateien: Rechte %03o für %.120s und alles darin: %u geändert, %u nicht, nicht alles erreicht.", (unsigned)mode, src,
+                  w->changed, w->failed);
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddBoolToObject(o, "ok", 1);
+  cJSON_AddNumberToObject(o, "changed", w->changed);
+  cJSON_AddNumberToObject(o, "failed", w->failed);
+  cJSON_AddBoolToObject(o, "partial", w->partial);
+  cJSON_AddStringToObject(o, "message", msg);
+  free(w);
+  send_obj(fd, 200, o);
+}
+
+
 /* ------------------------------------------------------------------ upload */
 
 static int
@@ -933,7 +1052,7 @@ upload_names(const char *query, up_ask_t *a, up_reply_t *rep) {
 static int
 upload_room(const up_ask_t *a, uint64_t total, up_reply_t *rep) {
   if(!dir_writable(a->dir) || !writable(a->t)) {
-    up_err(rep, 403, "read_only", "Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).");
+    up_err(rep, 403, "read_only", "Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).");
     return -1;
   }
   struct stat st;
@@ -1561,7 +1680,7 @@ handle_write(int fd, const ps5tm_request_t *req) {
     return;
   }
   if(!writable(p)) {
-    ps5tm_http_send_error(fd, 403, "read_only", "Diese Datei ist schreibgeschützt (geschützt sind „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).");
+    ps5tm_http_send_error(fd, 403, "read_only", "Diese Datei ist schreibgeschützt (geschützt sind „/“, /dev, /proc und Verknüpfungen).");
     return;
   }
   struct stat st;
@@ -2464,7 +2583,7 @@ handle_copy(int fd, const ps5tm_request_t *req, int move) {
   struct stat ds;
   if(!http && !ntfs && (!dir_writable(a->dest) || real_path(a->dest, rd, sizeof(rd)) != 0 || stat(rd, &ds) != 0 || !S_ISDIR(ds.st_mode))) {
     http = 403;
-    snprintf(err, sizeof(err), "In diesen Ordner darf nichts %s werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", move ? "verschoben" : "kopiert");
+    snprintf(err, sizeof(err), "In diesen Ordner darf nichts %s werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).", move ? "verschoben" : "kopiert");
   }
   uint64_t bytes = 0, files = 0;
   int merge_room = 0;                              /* a folder is merged by copying: it needs room even on the same drive */
@@ -2479,7 +2598,7 @@ handle_copy(int fd, const ps5tm_request_t *req, int move) {
     }
     if(S_ISLNK(ss.st_mode)) { http = 400; snprintf(err, sizeof(err), "%.300s ist eine Verknüpfung; die wird nicht kopiert.", a->src[i]); break; }
     if(move && !writable(a->src[i])) {
-      http = 403; snprintf(err, sizeof(err), "%.300s darf nicht verschoben werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", a->src[i]); break;
+      http = 403; snprintf(err, sizeof(err), "%.300s darf nicht verschoben werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).", a->src[i]); break;
     }
     if((!strncmp(a->dest, a->src[i], sl) && (a->dest[sl] == 0 || a->dest[sl] == '/')) || (S_ISDIR(ss.st_mode) && dest_inside(rd, &ss))) {
       http = 400; snprintf(err, sizeof(err), "Ein Ordner kann nicht in sich selbst %s werden.", move ? "verschoben" : "kopiert"); break;
@@ -2625,7 +2744,7 @@ delete_plan_body(int fd, const ps5tm_request_t *req) {
     struct stat st;
     if(!writable(a.src[i])) {
       http = 403;
-      snprintf(err, sizeof(err), "%.300s darf nicht gelöscht werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", a.src[i]);
+      snprintf(err, sizeof(err), "%.300s darf nicht gelöscht werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).", a.src[i]);
       break;
     }
     const char *eject_msg = "Das Laufwerk wird gerade ausgeworfen. Der Dateimanager liest in dieser Zeit nichts davon; danach geht es wieder.";
@@ -2904,7 +3023,7 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
     { "/api/v1/files/view", 0 }, { "/api/v1/files/size", 0 },
     { "/api/v1/files/write", 1 }, { "/api/v1/files/eject", 1 },
     { "/api/v1/files/search", 2 }, { "/api/v1/files/search/cancel", 1 },
-    { "/api/v1/files/upload/ready", 0 },
+    { "/api/v1/files/upload/ready", 0 }, { "/api/v1/files/chmod", 1 },
   };
   for(size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
     if(strcmp(p, routes[i].path)) continue;
@@ -2940,6 +3059,7 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
       case 15: if(get) send_obj(fd, 200, fs_json()); else fs_start(fd, req); break;   /* the search (fm_search.inc) */
       case 16: fs_cancel(fd); break;
       case 17: handle_upload_ready(fd, req); break;
+      case 18: with_count(fd, req, handle_chmod); break;
     }
     return 1;
   }

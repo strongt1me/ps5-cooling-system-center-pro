@@ -122,4 +122,40 @@ std::string fs_parent_of(std::string_view path)
     return std::string(path.substr(0, s));
 }
 
+bool fs_system_path(std::string_view path)
+{
+    const auto under = [&](std::string_view top, bool numbered)
+    {
+        if (path.substr(0, top.size()) != top)
+            return false;
+        std::size_t k = top.size();
+        if (numbered)
+        {
+            while (k < path.size() && path[k] >= '0' && path[k] <= '9')
+                ++k;
+            if (k == top.size())
+                return false;
+        }
+        return k == path.size() || path[k] == '/';
+    };
+    return !(under("/data", false) || under("/mnt/usb", true) || under("/mnt/ext", true) ||
+             under("/ntfs", true));
+}
+
+std::string fs_mode_text(int mode)
+{
+    mode &= 0777;
+    std::string out;
+    for (int shift = 6; shift >= 0; shift -= 3)
+    {
+        out += (mode >> shift) & 4 ? 'r' : '-';
+        out += (mode >> shift) & 2 ? 'w' : '-';
+        out += (mode >> shift) & 1 ? 'x' : '-';
+    }
+    out += " (";
+    for (int shift = 6; shift >= 0; shift -= 3)
+        out += static_cast<char>('0' + ((mode >> shift) & 7));
+    return out + ")";
+}
+
 } // namespace hui::ps5cc

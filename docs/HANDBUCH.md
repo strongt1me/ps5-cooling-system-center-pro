@@ -1171,6 +1171,11 @@ Im Browser der Konsole wirkt die Kreis-Taste wie „↑ Hoch“: eine Ebene nach
 - **Ändern geht überall**, auch in `/user` und im Ordner der App: **Neuer Ordner**, **Hochladen** (mehrere Dateien, am PC auch
   per Ziehen), **Ordner hochladen** (vorhandene Dateien werden übersprungen, nie überschrieben), **Umbenennen**, **Kopieren**,
   **Ausschneiden**, **Löschen**. Schreibgeschützte Bereiche der Konsole (`/system` u. a.) lehnen selbst ab.
+- **Berechtigungen** (Menü **⋯**, Vollbild-App: Aktionsmenü): die Zugriffsrechte einer Datei oder eines Ordners, als Häkchen
+  (Besitzer, Gruppe, Andere × Lesen, Schreiben, Ausführen), als Zahl oder mit 777/755/644; bei Ordnern auf Wunsch auch für alles
+  darin (`POST /api/v1/files/chmod`). Hilft, wenn sich ein Ordner sonst nicht ersetzen lässt („Zugriff verweigert“, auch über FTP).
+  **Vorsicht:** Falsche Rechte können Apps, Spiele oder Spielstände unbrauchbar machen; die alten Rechte merkt sich die App nicht.
+  Ordner behalten das Recht zum Öffnen, wo Lesen erlaubt ist. Nicht änderbar: „/“ selbst, `/dev`, `/proc`, Verknüpfungen, NTFS.
 - **Warteschlange beim Hochladen** (nur Browser): Jede Auswahl ist ein Eintrag (beim Ziehen jeder Ordner für sich, lose Dateien
   zusammen) mit Ziel, Dateizahl und Größe. Die Einträge laufen nacheinander, auch wenn man inzwischen den Ordner wechselt und
   weitere dazulegt; oben Gesamtfortschritt, Tempo und Restzeit. **Entfernen** (wartende Einträge, löscht nichts), **Abbrechen**
@@ -1184,10 +1189,14 @@ Im Browser der Konsole wirkt die Kreis-Taste wie „↑ Hoch“: eine Ebene nach
   und rund um ein Auswerfen (bis etwa eine Minute) liest sie kein Laufwerk. Für ein Laufwerk, das sie in dieser Zeit noch nicht kennt, wartet
   das Hochladen einer Datei ab 4 GiB (die Seite fragt alle 3 s nach), statt sie durchzulassen und an der Grenze abzubrechen; Kopieren,
   Verschieben, Konvertieren, Entpacken, Dumpen und „Original danach“ lehnen den Start so lange mit „in einer Minute noch einmal“ ab.
-- **Gesperrt** („Nur ansehen“) zum Schutz vor Unfällen: `/` selbst, `/mnt`, `/dev`, `/proc`; Verknüpfungen (nie verfolgt, liegt
-  eine auf dem Weg, ist der ganze Pfad gesperrt); jeder Ordner direkt unter `/` und `/mnt` (auch ein leeres `/mnt/usb2`) und
-  Ordner, unter denen etwas eingehängt ist; alles auf Gerätedateisystemen. Kopieren und Löschen gehen nie auf ein anderes
-  Laufwerk über.
+- **Systembereich** (seit 11.12.2026, Wunsch des Users „wirklich alles“): Auch `/`, `/mnt`, die Ordner direkt darunter und
+  eingehängte Laufwerke als Ganzes (`/user`, `/data`, `/mnt/usb0` …) lassen sich ändern. Überall außer `/data`, USB, M.2 und
+  NTFS steht dann der **Warnhinweis** „Systembereich der Konsole“ über der Liste (Vollbild-App: Hinweiskarte rechts) und als
+  Zusatzzeile in der Rückfrage beim Löschen (`system` in `files/list`).
+- **Gesperrt** („Nur ansehen“): `/` selbst (umbenennen, löschen), `/dev`, `/proc` und alles auf Gerätedateisystemen;
+  Verknüpfungen (nie verfolgt, liegt eine auf dem Weg, ist der ganze Pfad gesperrt); der Ordner eines nicht eingesteckten USB-
+  oder M.2-Laufwerks (was dort landet, füllt die Systempartition). Kopieren und Löschen gehen nie auf ein anderes Laufwerk über:
+  Ein als Ganzes gelöschtes Laufwerk wird geleert, sein Ordner bleibt.
 
 > **Vorsicht:** Unter `/system_data` und `/user` liegen Datenbanken und Einstellungen der Konsole. Wer dort das Falsche löscht
 > oder verschiebt, riskiert eine Konsole, die nicht mehr startet.

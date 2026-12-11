@@ -1319,7 +1319,7 @@ fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64
   else if(t.ntfs) http = fmn_writable_or(&t, err, en);
   else if(!dir_writable(a->dest)) {
     http = 403;
-    snprintf(err, en, "In diesen Ordner darf nichts %s werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", move ? "verschoben" : "kopiert");
+    snprintf(err, en, "In diesen Ordner darf nichts %s werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).", move ? "verschoben" : "kopiert");
   }
   size_t tw = t.len;
   for(unsigned i = 0; !http && i < a->n; i++) {
@@ -1335,7 +1335,7 @@ fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64
     else if(move && s.ntfs) http = fmn_writable_or(&s, err, en);
     else if(move && !writable(a->src[i])) {
       http = 403;
-      snprintf(err, en, "%.300s darf nicht verschoben werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", a->src[i]);
+      snprintf(err, en, "%.300s darf nicht verschoben werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).", a->src[i]);
     }
     if(!http && ((!strncmp(a->dest, a->src[i], sl) && (a->dest[sl] == 0 || a->dest[sl] == '/')) ||
                  (s.ntfs && t.ntfs && s.vol == t.vol && ss.type == 'd' && fmn_ntfs_inside(&t, ss.id)))) {
@@ -1412,7 +1412,7 @@ fmn_delete_check(const fm_args_t *a, uint64_t *bytes, uint64_t *files, uint64_t 
     int http = 0;
     if(!n.ntfs && !writable(a->src[i])) {
       http = 403;
-      snprintf(err, en, "%.300s darf nicht gelöscht werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", a->src[i]);
+      snprintf(err, en, "%.300s darf nicht gelöscht werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).", a->src[i]);
     } else if(n.ntfs && !strcmp(n.p, "/")) { http = 403; snprintf(err, en, "Ein ganzes Laufwerk lässt sich nicht löschen."); }
     else if(n.ntfs) http = fmn_writable_or(&n, err, en);
     if(!http && fmn_stat(&n, &st) != 0) { http = 404; snprintf(err, en, "%.300s gibt es nicht (mehr).", a->src[i]); }

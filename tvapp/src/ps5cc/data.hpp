@@ -877,6 +877,7 @@ struct FsEntry
     std::string type; // dir, file, dirlink, link, other
     std::uint64_t size = 0;
     std::int64_t mtime = 0;
+    int mode = -1; // the access bits (0755 ...); -1 when the app did not say (NTFS, older app)
     bool writable = false;
     // a hit of the search below folders: its whole path (it lies somewhere below the open folder);
     // "" for an entry of the open folder itself
@@ -914,6 +915,9 @@ struct FsList
     bool truncated = false;
     std::string fs;            // "ntfs" on an NTFS stick
     std::string read_only_why; // why it can only be read (NTFS)
+    // the console's system area (all but /data, USB, M.2, NTFS): changes are allowed there since
+    // 11.12.2026, and the page warns
+    bool system = false;
     std::vector<FsEntry> entries;
 };
 

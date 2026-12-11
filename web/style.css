@@ -1590,6 +1590,7 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 .fm-upload { cursor: pointer; }
 .fm-upload.disabled { opacity: .5; pointer-events: none; }
 .fm-ro { font-size: 13px; color: var(--warning); }
+.fm-syswarn { margin: 0 0 10px; }
 .fm-free { margin-left: auto; font-size: 13px; }
 .fm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px;
   border-radius: var(--r-md); border: 1px solid rgba(59,130,246,.45); background: rgba(59,130,246,.08); }
@@ -1695,6 +1696,17 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 .fm-field { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; font-size: 13px; color: var(--ink-2); }
 .fm-field input { padding: 9px 11px; border-radius: var(--r-sm); border: 1px solid var(--hairline);
   background: var(--inset); color: var(--ink); font: inherit; font-size: 14px; }
+/* Berechtigungen (11.12.2026) */
+.fm-perm-name { margin: 0 0 6px; overflow-wrap: anywhere; }
+.fm-perm-grid { border-collapse: collapse; margin: 4px 0 12px; font-size: 13px; }
+.fm-perm-grid th, .fm-perm-grid td { padding: 6px 12px; text-align: center; }
+.fm-perm-grid tbody th { text-align: left; font-weight: 600; color: var(--ink-2); }
+.fm-perm-grid input { width: 18px; height: 18px; }
+.fm-perm-row { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; }
+.fm-perm-row .fm-field input { width: 5.5em; }
+.fm-perm-presets { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.fm-perm-check { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 2px 0 4px; cursor: pointer; }
+.fm-perm-check input { width: 18px; height: 18px; }
 @media (max-width: 720px) {
   .fm-row { grid-template-columns: auto 24px 1fr auto; }
 }

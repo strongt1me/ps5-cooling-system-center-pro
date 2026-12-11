@@ -11360,6 +11360,7 @@
     txt("#fm-sub", `${d.path} · ${n} ${n === 1 ? "Eintrag" : "Einträge"}${d.truncated ? ` (die ersten ${n} von ${d.total})` : ""}`);
     txt("#fm-free", d.free_bytes > 0 ? `${bytes(d.free_bytes)} frei` : "");
     $("#fm-ro").hidden = !!d.writable;
+    $("#fm-syswarn").hidden = !d.system;
     txt("#fm-ro", d.read_only_why ? `Nur lesbar · ${d.read_only_why}` : "Nur ansehen – hier darf nichts geändert werden");
     $("#fm-mkdir").disabled = !d.writable;
     $("#fm-upload-lbl").classList.toggle("disabled", !d.writable);
@@ -11582,7 +11583,7 @@
     $("#fm-cut").disabled = !allW;
     $("#fm-moveto").disabled = !allW;
     $("#fm-del").disabled = !allW;
-    $("#fm-cut").title = allW ? "" : "Geschützt: „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen";
+    $("#fm-cut").title = allW ? "" : "Geschützt: „/“, /dev, /proc und Verknüpfungen";
     $("#fm-moveto").title = $("#fm-cut").title;
     $("#fm-del").title = $("#fm-cut").title;
     const c = fm.clip;
@@ -11616,11 +11617,16 @@
     document.body.appendChild(o);
     o.addEventListener("click", (e) => {
       if (e.target === o) { fmClose(); return; }
+      const pre = e.target.closest("[data-fm-preset]");
+      if (pre) { fmPermSet(pre.dataset.fmPreset); return; }
       const b = e.target.closest("[data-fmd]");
       if (!b || b.disabled) return;
       if (b.dataset.fmd === "close") fmClose();
       else if (b.dataset.fmd === "name") fmNameOk();
+      else if (b.dataset.fmd === "perm") fmPermOk();
     });
+    o.addEventListener("change", (e) => { if (e.target.closest("#fm-perm")) fmPermSync(e.target); });
+    o.addEventListener("input", (e) => { if (e.target.id === "fm-perm-oct") fmPermSync(e.target); });
     o.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "fm-name") { e.preventDefault(); fmNameOk(); } });
     return o;
   };
@@ -11697,6 +11703,7 @@
     if (e.writable && !ntfs) {
       items.push(`<div class="fm-menu-sep"></div>`);
       items.push(`<button type="button" data-fmma="ren" data-fmmi="${i}">Umbenennen</button>`);
+      if (isFile || e.type === "dir") items.push(`<button type="button" data-fmma="perm" data-fmmi="${i}">Berechtigungen …</button>`);
     }
     items.push(`<div class="fm-menu-sep"></div>`);
     items.push(`<button type="button" data-fmma="copy" data-fmmi="${i}">Kopieren nach …</button>`);
@@ -11801,6 +11808,8 @@
      und wie viel Platz. Erst „Löschen“ startet, mit dem Kennwort des Plans (einmal, genau diese Liste); „Abbrechen“ hat den
      Fokus, ein Enter löscht also nichts. Schließen, × und ein Klick daneben löschen nichts. */
   const FM_DEL_SHOWN = 6;
+  /* Systembereich: alles außer /data, USB, M.2 und NTFS (wie system_area in src/filemgr.c) */
+  const fmSystemPath = (p) => !/^\/(data|mnt\/usb\d+|mnt\/ext\d+|ntfs\d+)(\/|$)/.test(p);
   const fmAskDelete = async (list, fromSelection) => {
     const rows = list.filter((e) => e && e.writable);
     if (!rows.length) return;
@@ -11821,6 +11830,7 @@
       <p class="muted fm-del-sum" id="fm-del-sum">${hasDir ? "Die Konsole zählt nach …" : ""}</p>
       <p class="fm-del-warn">Das lässt sich nicht rückgängig machen.</p>
       ${hasDir ? `<p class="fm-del-warn">Ordner werden mit allem gelöscht, was darin liegt.</p>` : ""}
+      ${paths.some(fmSystemPath) ? `<p class="fm-del-warn">⚠ Systembereich der Konsole: Ein Fehlgriff kann Spiele, Apps, Spielstände oder die Konsole selbst unbrauchbar machen.</p>` : ""}
       <p class="cp-err" id="fm-del-err" hidden></p>
       <div class="cp-actions">
         <button type="button" class="btn" id="fm-del-no" data-fmd="close">Abbrechen</button>
@@ -12003,6 +12013,68 @@
     } catch (e) { err.textContent = e.message; err.hidden = false; }
   };
 
+  /* Berechtigungen (11.12.2026, Vorschlag eines Nutzers): die Rechte einer Datei oder eines Ordners, auf Wunsch auch für alles darin.
+     Hilft, wenn sich ein Ordner sonst nicht ersetzen lässt (Zugriff verweigert, auch über FTP). Der Warnhinweis steht immer da; ändern
+     geht ohne weitere Rückfrage. */
+  const FM_PERM_WHO = [["Besitzer", 6], ["Gruppe", 3], ["Andere", 0]];
+  const FM_PERM_WHAT = [["Lesen", 4], ["Schreiben", 2], ["Ausführen", 1]];
+  const fmPermText = (m) => FM_PERM_WHO.map(([, sh]) => FM_PERM_WHAT.map(([, b], k) => ((m >> sh) & b ? "rwx"[k] : "-")).join("")).join("");
+  let fmPermEntry = null;
+  const fmPerm = (en) => {
+    fmPermEntry = en;
+    const o = fmShell();
+    const dir = en.type === "dir";
+    const m = Number.isInteger(en.mode) ? en.mode & 0o777 : 0o755;
+    txt("#fm-dlg-title", "Berechtigungen");
+    $("#fm-dlg-body").innerHTML = `<div id="fm-perm">
+      <p class="fm-perm-name"><b data-no-i18n>${esc(en.name)}</b>${Number.isInteger(en.mode) ? ` <span class="muted">· Jetzt: <code>${fmPermText(en.mode & 0o777)}</code> <code>${(en.mode & 0o777).toString(8).padStart(3, "0")}</code></span>` : ""}</p>
+      <table class="fm-perm-grid"><thead><tr><th></th>${FM_PERM_WHAT.map(([w]) => `<th>${esc(w)}</th>`).join("")}</tr></thead><tbody>
+        ${FM_PERM_WHO.map(([who, sh]) => `<tr><th>${esc(who)}</th>${FM_PERM_WHAT.map(([, b]) =>
+          `<td><input type="checkbox" data-perm-bit="${b << sh}"${m & (b << sh) ? " checked" : ""} aria-label="${esc(who)}"></td>`).join("")}</tr>`).join("")}
+      </tbody></table>
+      <div class="fm-perm-row"><label class="fm-field"><span>Als Zahl</span>
+        <input type="text" id="fm-perm-oct" inputmode="numeric" maxlength="3" autocomplete="off" value="${m.toString(8).padStart(3, "0")}"></label>
+        <div class="fm-perm-presets"><button type="button" class="btn" data-fm-preset="777">777 · alle dürfen alles</button>
+          <button type="button" class="btn" data-fm-preset="755">755</button><button type="button" class="btn" data-fm-preset="644">644</button></div></div>
+      ${dir ? `<label class="fm-perm-check"><input type="checkbox" id="fm-perm-deep"> Auch für alles darin (Unterordner und Dateien)</label>
+        <p class="muted">Ordner behalten das Recht zum Öffnen, wo Lesen erlaubt ist.</p>` : ""}
+      <div class="cp-warn"><b>⚠ Vorsicht:</b> <span>Falsche Berechtigungen können Apps, Spiele oder Spielstände unbrauchbar machen. Nur ändern, wenn klar ist, wofür – zum Beispiel, wenn sich ein Ordner sonst nicht ersetzen lässt.</span></div>
+      <div class="cp-warn" id="fm-perm-deepwarn" hidden><b>⚠ Gilt für jede Datei und jeden Ordner darin.</b> <span>Die bisherigen Rechte merkt sich die App nicht; zurück geht es nur von Hand.</span></div>
+      <p class="cp-err" id="fm-perm-err" hidden></p>
+      <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Abbrechen</button>
+        <button type="button" class="btn primary" data-fmd="perm">Ändern</button></div></div>`;
+    o.hidden = false;
+  };
+  const fmPermSet = (oct) => {
+    const m = parseInt(oct, 8);
+    $("#fm-perm-oct").value = oct;
+    for (const c of document.querySelectorAll("#fm-perm [data-perm-bit]")) c.checked = !!(m & +c.dataset.permBit);
+    $("#fm-perm-err").hidden = true;
+  };
+  const fmPermSync = (t) => {
+    if (t.id === "fm-perm-deep") { $("#fm-perm-deepwarn").hidden = !t.checked; return; }
+    if (t.id === "fm-perm-oct") {
+      if (/^[0-7]{3}$/.test(t.value)) fmPermSet(t.value);
+      return;
+    }
+    let m = 0;
+    for (const c of document.querySelectorAll("#fm-perm [data-perm-bit]")) if (c.checked) m |= +c.dataset.permBit;
+    $("#fm-perm-oct").value = m.toString(8).padStart(3, "0");
+  };
+  const fmPermOk = async () => {
+    const oct = $("#fm-perm-oct").value.trim(), err = $("#fm-perm-err");
+    if (!/^[0-7]{3}$/.test(oct)) { err.textContent = "Bitte drei Ziffern von 0 bis 7 eingeben, z. B. 755."; err.hidden = false; return; }
+    const deep = !!($("#fm-perm-deep") && $("#fm-perm-deep").checked);
+    const btn = document.querySelector('#fm-perm [data-fmd="perm"]');
+    btn.disabled = true;
+    try {
+      const r = await api("/api/v1/files/chmod", { method: "POST", body: JSON.stringify({ path: fmFull(fmPermEntry), mode: oct, recursive: deep }), timeoutMs: 120000 });
+      fmClose();
+      toast(r.message || "Berechtigungen geändert.", r.failed ? "error" : undefined);
+      fmLoad(fm.path, true);
+    } catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; }
+  };
+
   /* Löschen der Auswahl: fragt zuerst (fmAskDelete), der Plan der Konsole liefert das Kennwort. */
   const fmDelete = () => fmAskDelete(fmSelected(), true);
 
@@ -12095,7 +12167,7 @@
   const fmOverlayFree = () => { const o = $("#fm-overlay"); return !fm.pasting && (!o || o.hidden); };
   const fmUpWritable = () => {
     if (fm.list && fm.list.writable) return true;
-    toast("Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc, eingehängte Laufwerke und Verknüpfungen).", "error");
+    toast("Hierhin darf nichts geladen werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).", "error");
     return false;
   };
   const fmUpAdd = (job) => {
@@ -12714,6 +12786,7 @@
       else if (act === "ren") fmAskName("Umbenennen", "Neuer Name", en.name, (v) => api("/api/v1/files/rename", { method: "POST", body: JSON.stringify({ path: fmFull(en), name: v }) }));
       else if (act === "copy" || act === "move") fmPickDest(act === "move" ? "Verschieben nach" : "Kopieren nach", fmFull(en), act === "move");
       else if (act === "del1") fmDeleteOne(idx);
+      else if (act === "perm") fmPerm(en);
       return;
     }
     if (d.fmPlace !== undefined) { const p = fm.places[+d.fmPlace]; if (p) fmLoad(p.path); }

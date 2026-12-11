@@ -19,4 +19,11 @@ bool fs_name_matches(std::string_view term, std::string_view name);
 // The folder a path lies in ("/data/a/b.txt" -> "/data/a", "/x" -> "/").
 std::string fs_parent_of(std::string_view path);
 
+// Is the path in the console's system area (all but /data, /mnt/usbN, /mnt/extN, /ntfsN), where
+// the page warns before changes (as system_area in src/filemgr.c, 11.12.2026)?
+bool fs_system_path(std::string_view path);
+
+// Access bits as text and number ("rwxr-xr-x (755)"; 11.12.2026, the rights of an entry).
+std::string fs_mode_text(int mode);
+
 } // namespace hui::ps5cc

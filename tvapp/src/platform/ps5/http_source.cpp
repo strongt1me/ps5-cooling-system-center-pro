@@ -2976,7 +2976,9 @@ void HttpSource::handle(const Request &request)
             std::lock_guard<std::mutex> lock(mutex_);
             folder = data_.fs_list.path;
         }
-        if (request.id == "mkdir" || request.id == "rename")
+        if (request.id == "chmod" && net == Net::ok && status < 300)
+            notice(Notice::Kind::success, "Berechtigungen", message_of(body, "Ge\xC3\xA4ndert."));
+        if (request.id == "mkdir" || request.id == "rename" || request.id == "chmod")
             poll_fs_list(folder);
         break;
     }
@@ -4960,6 +4962,7 @@ void HttpSource::poll_fs_list(const std::string &path)
             l.path = str(root, "path");
             l.parent = str(root, "parent");
             l.writable = flag(root, "writable");
+            l.system = flag(root, "system");
             l.free_bytes = static_cast<std::int64_t>(num(root, "free_bytes", -1));
             l.total = static_cast<int>(num(root, "total"));
             l.truncated = flag(root, "truncated");
@@ -4973,6 +4976,8 @@ void HttpSource::poll_fs_list(const std::string &path)
                 x.type = str(e, "type");
                 x.size = static_cast<std::uint64_t>(num(e, "size"));
                 x.mtime = static_cast<std::int64_t>(num(e, "mtime"));
+                if (cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(e, "mode")))
+                    x.mode = static_cast<int>(num(e, "mode")) & 0777;
                 x.writable = flag(e, "writable");
                 x.title = str(e, "title");
                 l.entries.push_back(std::move(x));

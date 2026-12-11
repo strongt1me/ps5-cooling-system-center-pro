@@ -2158,8 +2158,10 @@ class MockSource final : public Source
         {
             l.entries = it->second;
             l.total = static_cast<int>(l.entries.size());
-            l.writable = path.rfind("/mnt/usb0", 0) == 0 || path.rfind("/data", 0) == 0 ||
-                         path.rfind("/ntfs0", 0) == 0;
+            // everything may be changed since 11.12.2026 but an NTFS stick Windows left half
+            // closed; the system area is marked, the page warns there
+            l.writable = path.rfind("/ntfs1", 0) != 0;
+            l.system = fs_system_path(path);
             l.free_bytes = static_cast<std::int64_t>(247e9);
             const std::size_t slash = path.find_last_of('/');
             l.parent = path == "/" ? "" : slash == 0 ? "/" : path.substr(0, slash);
@@ -2218,6 +2220,11 @@ class MockSource final : public Source
             j.rate_bps = static_cast<std::uint64_t>(82.4e6);
             j.eta_s = 24;
         }
+        else if (route == "chmod")
+            notice(Notice::Kind::success, "Berechtigungen",
+                   json.find("\"recursive\":true") != std::string::npos
+                       ? "Rechte gesetzt, dazu f\xC3\xBCr 214 Eintr\xC3\xA4ge darin."
+                       : "Rechte gesetzt.");
         else if (route == "mkdir")
             notice(Notice::Kind::success, "Dateien", "Der Ordner ist angelegt.");
         else if (route == "eject")
@@ -3921,6 +3928,7 @@ class MockSource final : public Source
             e.type = type;
             e.size = static_cast<std::uint64_t>(mb * 1e6);
             e.mtime = 1793275200 - static_cast<std::int64_t>(days) * 86400;
+            e.mode = std::string(type) == "dir" ? 0755 : 0644;
             e.writable = writable;
             return e;
         };
@@ -3943,6 +3951,9 @@ class MockSource final : public Source
                               entry("Spiele-Backup", "dir", 0, 3, true),
                               entry("System Volume Information", "dir", 0, 40, false),
                               entry("liesmich.txt", "file", 0.001, 40, true)};
+        for (FsEntry &e : fs_tree_["/ntfs0"])
+            e.mode = -1; // NTFS: the app names no rights
+        fs_tree_["/mnt/usb0/homebrew"][0].mode = 0700; // a folder only its owner may open
         fs_tree_["/ntfs0/Spiele-Backup"] = {entry("PPSA01325", "dir", 0, 3, true),
                                             entry("Lantern Pass.ffpfsc", "file", 31200, 3, true)};
         fs_tree_["/ntfs0/Spiele-Backup"][0].title = "ASTRO BOT";
@@ -3950,8 +3961,8 @@ class MockSource final : public Source
                               entry("Urlaub 2026.zip", "file", 2140, 61, false)};
         fs_tree_["/data"] = {entry("homebrew", "dir", 0, 1, true),
                              entry("PS5-Cooling-Center", "dir", 0, 0, false)};
-        fs_tree_["/"] = {entry("data", "dir", 0, 0, false), entry("mnt", "dir", 0, 0, false),
-                         entry("system", "dir", 0, 30, false), entry("user", "dir", 0, 0, false)};
+        fs_tree_["/"] = {entry("data", "dir", 0, 0, true), entry("mnt", "dir", 0, 0, true),
+                         entry("system", "dir", 0, 30, true), entry("user", "dir", 0, 0, true)};
     }
 
     // Spielzeit, Spielstände and Sicherungen: a few weeks of play, two users with saves, two

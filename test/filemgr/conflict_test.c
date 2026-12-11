@@ -848,6 +848,66 @@ main(void) {
     }
   }
 
+  /* access rights (11.12.2026): one entry, everything below, folders keep "open" where reading is allowed, no link is followed, bad input refused */
+  {
+    fresh();
+    char p[600], cmd[1300];
+    struct stat st;
+    put("/data/r/app/user/save.dat", "S");
+    put("/data/r/outside.txt", "O");
+    snprintf(cmd, sizeof(cmd), "chmod 700 '%s/data/r/app/user' && chmod 600 '%s/data/r/app/user/save.dat' && chmod 600 '%s/data/r/outside.txt' && "
+             "ln -s '%s/data/r/outside.txt' '%s/data/r/app/link'", ROOT, ROOT, ROOT, ROOT, ROOT);
+    if(system(cmd) != 0) exit(2);
+    callq("/api/v1/files/list", "path=%2Fdata%2Fr%2Fapp");
+    CHECK(g_status == 200 && strstr(g_body, "\"mode\":448") != NULL, "the list names the access bits (700 = 448): %s", g_body);
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/app/user/save.dat\",\"mode\":\"666\"}");
+    snprintf(p, sizeof(p), "%s/data/r/app/user/save.dat", ROOT);
+    CHECK(g_status == 200 && stat(p, &st) == 0 && (st.st_mode & 0777) == 0666, "one file to 666: %d %s", g_status, g_body);
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/app\",\"mode\":\"644\",\"recursive\":true}");
+    CHECK(g_status == 200 && strstr(g_body, "\"changed\":2") != NULL, "all in the folder (user, save.dat; not the link): %s", g_body);
+    snprintf(p, sizeof(p), "%s/data/r/app/user", ROOT);
+    CHECK(stat(p, &st) == 0 && (st.st_mode & 0777) == 0755, "a folder keeps \"open\" where reading is allowed: %o", (unsigned)(st.st_mode & 0777));
+    snprintf(p, sizeof(p), "%s/data/r/app/user/save.dat", ROOT);
+    CHECK(stat(p, &st) == 0 && (st.st_mode & 0777) == 0644, "the file below: %o", (unsigned)(st.st_mode & 0777));
+    snprintf(p, sizeof(p), "%s/data/r/outside.txt", ROOT);
+    CHECK(stat(p, &st) == 0 && (st.st_mode & 0777) == 0600, "the link's target outside is not touched: %o", (unsigned)(st.st_mode & 0777));
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/app\",\"mode\":\"7777\"}");
+    CHECK(g_status == 400, "no set-ID or sticky bits: %d", g_status);
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/app\",\"mode\":\"89\"}");
+    CHECK(g_status == 400, "no octal digits: %d", g_status);
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/dev/null\",\"mode\":\"777\"}");
+    CHECK(g_status == 403, "/dev stays: %d", g_status);
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/\",\"mode\":\"777\"}");
+    CHECK(g_status == 403, "\"/\" itself stays: %d", g_status);
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/app/link\",\"mode\":\"777\"}");
+    CHECK(g_status == 403, "a link is refused: %d", g_status);
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/nichts\",\"mode\":\"777\"}");
+    CHECK(g_status == 404, "missing: %d", g_status);
+  }
+
+  /* "wirklich alles" (11.12.2026): the folders right below "/" and a drive's own folder may be changed, the system area is marked for the pages'
+     warning; "/" itself, /dev and /proc stay */
+  {
+    fresh();
+    callq("/api/v1/files/list", "path=%2F");
+    CHECK(g_status == 200 && strstr(g_body, "\"writable\":true,\"system\":true") != NULL, "\"/\" may be changed and is the system area: %s", g_body);
+    CHECK(strstr(g_body, "\"name\":\"data\",\"type\":\"dir\"") != NULL && strstr(g_body, "\"mode\":") != NULL, "lists /data");
+    callq("/api/v1/files/list", "path=%2Fdata%2Fsrc");
+    CHECK(g_status == 200 && strstr(g_body, "\"system\":false") != NULL, "/data is no system area: %s", g_body);
+    call("POST", "/api/v1/files/mkdir", "{\"path\":\"/\",\"name\":\"sysneu\"}");
+    CHECK(g_status == 200 && has("/sysneu"), "a folder made right in \"/\": %d %s", g_status, g_body);
+    call("POST", "/api/v1/files/rename", "{\"path\":\"/sysneu\",\"name\":\"sysalt\"}");
+    CHECK(g_status == 200 && has("/sysalt") && !has("/sysneu"), "a folder right below \"/\" renamed: %d %s", g_status, g_body);
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/data\",\"mode\":\"755\"}");
+    CHECK(g_status == 200, "the rights of /data itself: %d %s", g_status, g_body);
+    call("POST", "/api/v1/files/rename", "{\"path\":\"/\",\"name\":\"x\"}");
+    CHECK(g_status == 403 || g_status == 400, "\"/\" itself is never renamed: %d", g_status);
+    call("POST", "/api/v1/files/mkdir", "{\"path\":\"/dev\",\"name\":\"x\"}");
+    CHECK(g_status == 403, "nothing is made in /dev: %d", g_status);
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/sysalt\"]}");
+    CHECK(g_status == 200, "a folder right below \"/\" may be deleted (asked first): %d %s", g_status, g_body);
+  }
+
   printf("%d checks passed, %d failed\n", g_ok, g_fail);
   return g_fail ? 1 : 0;
 }

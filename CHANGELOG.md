@@ -2,6 +2,35 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Dateimanager: ganzes System änderbar, mit Warnhinweis (11.12.2026, Wunsch des Users)
+
+- Die Sperre „Nur ansehen“ für den Systembereich ist aufgehoben: Auch in `/` und `/mnt`, an den Ordnern direkt darunter und an
+  eingehängten Laufwerken als Ganzes (`/user`, `/system`, `/data`, `/mnt/usb0` …) gehen Neuer Ordner, Hochladen, Umbenennen,
+  Verschieben, Löschen und Berechtigungen. Was die Konsole selbst schreibgeschützt hält, lehnt sie weiter mit ihrer Meldung ab.
+- Gesperrt bleiben nur „/“ selbst (umbenennen, löschen), `/dev`, `/proc` und andere Gerätedateisysteme, Verknüpfungen und der
+  Ordner eines nicht eingesteckten USB- oder M.2-Laufwerks (sonst landete das Geschriebene auf der Systempartition).
+- **Warnhinweis** überall außer `/data`, USB, M.2 und NTFS: „Systembereich der Konsole: Hier lässt sich alles ändern. Ein
+  Fehlgriff kann Spiele, Apps, Spielstände oder die Konsole selbst unbrauchbar machen – bitte vorsichtig arbeiten.“ Im Browser
+  über der Liste, in der Vollbild-App als Hinweiskarte; beim Löschen im Systembereich zusätzlich als Zeile in der Rückfrage.
+- Kopieren und Löschen gehen weiter nie auf ein anderes Laufwerk über; ein als Ganzes gelöschtes Laufwerk wird geleert, sein
+  Ordner bleibt. `files/list` meldet dafür `system`.
+
+### Dateimanager: Berechtigungen ändern (11.12.2026, Vorschlag eines Nutzers)
+
+- Neuer Eintrag **Berechtigungen …** im Menü **⋯** einer Datei oder eines Ordners: zeigt die Zugriffsrechte („Jetzt: rwxr-xr-x
+  755“) und ändert sie, als Häkchen für Besitzer, Gruppe und Andere, als Zahl oder mit **777**, **755**, **644**; bei Ordnern auf
+  Wunsch **auch für alles darin**. Anlass: Ein Ordner einer App ließ sich weder im Dateimanager noch über FTP ersetzen
+  („Zugriff verweigert“), erst nach dem Ändern der Rechte.
+- Ein **Warnhinweis** steht immer im Fenster (falsche Rechte können Apps, Spiele oder Spielstände unbrauchbar machen), bei „auch
+  für alles darin“ ein zweiter (die App merkt sich die alten Rechte nicht). Ändern geschieht ohne weitere Rückfrage.
+- Vollbild-App: Aktionsmenü → **Berechtigungen** mit 777/755/644, dem Schalter „Auch für alles darin“ und den Warnzeilen.
+- App: `POST /api/v1/files/chmod`, gesperrt wie das Umbenennen („/“ selbst, `/dev`, `/proc`, Verknüpfungen, NTFS), wartet auf laufende Aufträge und ein Auswerfen. Verknüpfungen werden nie verfolgt,
+  andere Laufwerke darunter nicht betreten; Ordner behalten das Recht zum Öffnen, wo Lesen erlaubt ist. `files/list` nennt die
+  Rechte jedes Eintrags (`mode`). Test `test/filemgr` (233 Prüfungen), Vollbild `fs_mode_text`.
+- Handbuch (7 Sprachen), `docs/HANDBUCH.md`, `docs/API.md`, Wörterbücher (6 Sprachen).
+
 ## v2.10.2 – 11.12.2026
 
 ### Vor dem Aktualisieren: was neu ist (11.12.2026, Wunsch des Users)

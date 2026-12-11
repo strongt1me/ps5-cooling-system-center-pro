@@ -275,7 +275,7 @@ def hand(name):
         ents = [("FPKG-Games", "dir", 0), ("PS5-Cooling-Center", "dir", 0), ("PS5-Sicherung", "dir", 0), ("homebrew", "dir", 0), ("etaHEN", "dir", 0),
                 ("pkg", "dir", 0), ("ShadowMountPlus", "dir", 0), ("config.ini", "file", 1480), ("notizen.txt", "file", 612), ("startliste.txt", "file", 2048)]
         return {"ok": True, "path": "/data", "parent": "/", "writable": True, "free_bytes": 1083896823808, "total": len(ents), "truncated": False,
-                "entries": [{"name": n, "type": t, "size": s, "mtime": 1794263349 - i * 5000, "writable": True} for i, (n, t, s) in enumerate(ents)]}
+                "entries": [{"name": n, "type": t, "size": s, "mtime": 1794263349 - i * 5000, "mode": 0o755 if t == "dir" else 0o644, "writable": True} for i, (n, t, s) in enumerate(ents)]}
     if name == "profile_account_status":
         return {"valid": True, "uid": "1234567890", "activated": True, "fakesignin": True, "account_id": "0000000000000000", "username": "Spieler",
                 "accounts": [{"slot": 1, "name": "Spieler", "id": "0000000000000000", "type": "np", "flags": 4098, "active": True}]}

@@ -257,6 +257,11 @@ enum MenuTag
     kSearchDeep,
     kSearchEnd,
     kGoto,
+    kPerms = 90, // access rights (11.12.2026): the menu of choices, then one of them
+    kPerm777,
+    kPerm755,
+    kPerm644,
+    kPermDeep,
 };
 
 enum Dialog
@@ -698,10 +703,18 @@ class FilesPage final : public Page
             y = !folder_.read_only_why.empty() ? note_card(canvas, paint, card, y, "Nur lesbar",
                                                            folder_.read_only_why, kWarning)
                                                : note_card(canvas, paint, card, y, "Nur ansehen",
-                                                           "Gesperrt: /, Ordner direkt unter / und "
-                                                           "/mnt, /dev, /proc, Einhängepunkte, "
-                                                           "Verknüpfungen",
+                                                           "Gesperrt: \xE2\x80\x9E/\xE2\x80\x9C selbst, "
+                                                           "/dev, /proc, Verknüpfungen und "
+                                                           "nicht eingesteckte Laufwerke",
                                                            kWarning);
+        // the system area may be changed since 11.12.2026 (user: "wirklich alles"); the page says
+        // that a mistake there can cost games, saves or the console
+        if (!folder_.path.empty() && folder_.system && folder_.writable)
+            y = note_card(canvas, paint, card, y, "Systembereich der Konsole",
+                          "Hier l\xC3\xA4sst sich alles \xC3\xA4ndern. Ein Fehlgriff kann Spiele, Apps, "
+                          "Spielst\xC3\xA4nde oder die Konsole selbst unbrauchbar machen \xE2\x80\x93 "
+                          "bitte vorsichtig arbeiten.",
+                          kWarning);
         if (!clip_paths_.empty())
             y = note_card(canvas, paint, card, y,
                           std::string(clip_move_ ? "Ausgeschnitten: " : "Kopiert: ") +
@@ -1365,9 +1378,61 @@ class FilesPage final : public Page
                  !std::all_of(t.begin(), t.end(), [](const FsEntry *x) { return pickable(*x); })));
         items.push_back(item("Ausschneiden" + count, kCut, !all_writable));
         items.push_back(item("Umbenennen", kRename, !e->writable || !pickable(*e) || ntfs));
+        if (e->type == "file" || e->type == "dir")
+            items.push_back(item("Berechtigungen", kPerms, !e->writable || !pickable(*e) || ntfs));
         items.push_back(item("Löschen" + count, kDelete, !all_writable || job_.active, true));
         menu_.set_items(items);
         menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+    }
+
+    // The access rights of one entry (11.12.2026, a user's suggestion: an app's folder that
+    // neither the copy nor FTP could replace until its rights were changed). Three common
+    // choices, for a folder also everything in it; the warning stands in the menu itself, and a
+    // choice acts at once (nothing is asked twice).
+    void open_perm_menu(ui::Feedback &feedback)
+    {
+        perm_path_ = path_of(menu_entry_);
+        ui::MenuItem sep;
+        sep.separator = true;
+        std::vector<ui::MenuItem> items;
+        if (menu_entry_.mode >= 0)
+            items.push_back(item("Jetzt: " + fs_mode_text(menu_entry_.mode), 0, true));
+        items.push_back(item("777 \xC2\xB7 alle d\xC3\xBC"
+                             "rfen alles",
+                             kPerm777));
+        items.push_back(item("755 \xC2\xB7 nur der Besitzer schreibt", kPerm755));
+        items.push_back(item("644 \xC2\xB7 wie 755, nichts ausf\xC3\xBC"
+                             "hrbar",
+                             kPerm644));
+        if (menu_entry_.type == "dir")
+        {
+            ui::MenuItem deep = item("Auch f\xC3\xBC"
+                                     "r alles darin",
+                                     kPermDeep);
+            deep.checkable = true;
+            items.push_back(deep);
+        }
+        items.push_back(sep);
+        items.push_back(item("Vorsicht: Falsche Rechte k\xC3\xB6nnen", 0, true));
+        items.push_back(item("Apps, Spiele oder Spielst\xC3\xA4nde", 0, true));
+        items.push_back(item("unbrauchbar machen.", 0, true));
+        menu_.set_items(items);
+        menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+        menu_.set_focus(menu_entry_.mode >= 0 ? 1 : 0);
+    }
+
+    void send_perm(int tag)
+    {
+        bool deep = false;
+        for (const ui::MenuItem &m : menu_.items())
+        {
+            if (m.tag == kPermDeep)
+                deep = m.checked;
+        }
+        const char *mode = tag == kPerm777 ? "777" : tag == kPerm755 ? "755" : "644";
+        source().files_post("chmod", "{\"path\":" + json_text(perm_path_) + ",\"mode\":\"" +
+                                         mode + "\",\"recursive\":" + (deep ? "true" : "false") +
+                                         "}");
     }
 
     // A USB drive in the list of places: the one action it has besides opening.
@@ -1558,6 +1623,15 @@ class FilesPage final : public Page
         case kRename:
             open_name(kRename, feedback);
             break;
+        case kPerms:
+            open_perm_menu(feedback);
+            break;
+        case kPerm777:
+        case kPerm755:
+        case kPerm644:
+            send_perm(tag);
+            feedback.play(audio::Cue::select);
+            break;
         case kDelete:
             // asks first (user, 06.11.2026); what is picked stays picked until it is confirmed
             open_delete_dialog(feedback);
@@ -1677,9 +1751,14 @@ class FilesPage final : public Page
         std::vector<std::string> notes{search_deep_shown()
                                            ? "Gefunden in " + folder_.path + " und darunter"
                                            : "Ordner: " + folder_.path};
+        const bool system = std::any_of(delete_paths_.begin(), delete_paths_.end(),
+                                        [](const std::string &p) { return fs_system_path(p); });
         const std::string warn =
             std::string("Das lässt sich nicht rückgängig machen.") +
-            (any_folder ? "\nOrdner werden mit allem gelöscht, was darin liegt." : "");
+            (any_folder ? "\nOrdner werden mit allem gelöscht, was darin liegt." : "") +
+            (system ? "\nSystembereich der Konsole: Ein Fehlgriff kann\nSpiele, Apps, "
+                      "Spielst\xC3\xA4nde oder die Konsole\nselbst unbrauchbar machen."
+                    : "");
         ask_.open(t.size() > 1         ? std::to_string(t.size()) + " Einträge löschen?"
                   : t[0].type == "dir" ? "Ordner löschen?"
                                        : "Datei löschen?",
@@ -2619,6 +2698,7 @@ class FilesPage final : public Page
     std::string conflict_dest_;
     bool conflict_ask_ = false;  // a question is waiting to be asked
     bool conflict_menu_ = false; // the menu on screen is that question
+    std::string perm_path_;      // the entry the rights menu was opened for
     ui::Keyboard keys_;
     tween::Spring shown_;
     float clock_ = 0.0f;
