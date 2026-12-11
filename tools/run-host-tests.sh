@@ -20,6 +20,13 @@ command -v gcc >/dev/null 2>&1 || { echo "Host-Tests: gcc fehlt, nicht ausgefüh
 LIST="$(sed -n 's/^[[:space:]]*for t in \(.*\); do[[:space:]]*$/\1/p' .github/workflows/tests.yml | head -n 1)"
 [ -n "$LIST" ] || { echo "Host-Tests: die Testliste in .github/workflows/tests.yml wurde nicht gefunden." >&2; exit 2; }
 
+# test/filemgr checks free space with files past 4 GiB; a small /tmp (WSL mounts a 1.9 GB tmpfs there) failed two of its checks
+# with "no_space" (11.12.2026): with less than 6 GiB free the tests work below the home folder instead
+if [ -z "${TMPDIR:-}" ] && [ "$(df -Pk /tmp 2>/dev/null | awk 'NR==2 {print $4}')" -lt 6291456 ] 2>/dev/null; then
+  TMPDIR="$HOME/.cache/ps5cc-host-tests"
+  mkdir -p "$TMPDIR" && export TMPDIR
+fi
+
 LOG="$(mktemp)"
 trap 'rm -f "$LOG"' EXIT
 failed=""
