@@ -978,7 +978,8 @@ handle_chmod(int fd, const ps5tm_request_t *req) {
   }
   char msg[400];
   int at = snprintf(msg, sizeof(msg), "Rechte %03o gesetzt", (unsigned)mode);
-  if(dir && deep) at += snprintf(msg + at, sizeof(msg) - (size_t)at, ", dazu für %u Einträge darin", w->changed);
+  if(dir && deep) at += w->changed == 1 ? snprintf(msg + at, sizeof(msg) - (size_t)at, ", dazu für 1 Eintrag darin")
+                                     : snprintf(msg + at, sizeof(msg) - (size_t)at, ", dazu für %u Einträge darin", w->changed);
   if(w->failed && at < (int)sizeof(msg))
     at += snprintf(msg + at, sizeof(msg) - (size_t)at, "; %u nicht (%s)", w->failed, io_words(w->first_err));
   if(w->partial && at < (int)sizeof(msg))
