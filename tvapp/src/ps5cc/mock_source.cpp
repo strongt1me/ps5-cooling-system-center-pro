@@ -2225,6 +2225,9 @@ class MockSource final : public Source
                    json.find("\"recursive\":true") != std::string::npos
                        ? "Rechte gesetzt, dazu f\xC3\xBCr 214 Eintr\xC3\xA4ge darin."
                        : "Rechte gesetzt.");
+        else if (route == "chmod/undo")
+            notice(Notice::Kind::success, "Berechtigungen",
+                   "Alte Rechte 755 wiederhergestellt, dazu f\xC3\xBCr 214 Eintr\xC3\xA4ge darin.");
         else if (route == "mkdir")
             notice(Notice::Kind::success, "Dateien", "Der Ordner ist angelegt.");
         else if (route == "eject")

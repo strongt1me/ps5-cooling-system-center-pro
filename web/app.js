@@ -3524,6 +3524,24 @@
       if (imp.files && imp.files.length) await plImport(Array.from(imp.files));
       imp.value = "";
     });
+    /* Ziehen und Ablegen (11.12.2026, Vorschlag eines Nutzers): ELF-Dateien vom PC auf „Gespeicherte Payloads“ ziehen – derselbe Weg wie
+       „Vom PC importieren“ (Rückfrage beim Ersetzen, Prüfung des Namens). Ordner tragen keine Dateien mit; sie werden genannt und übergangen. */
+    const plDrop = $("#pl-sec-stored");
+    if (plDrop) {
+      const files = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
+      plDrop.addEventListener("dragover", (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; plDrop.classList.add("drop"); });
+      plDrop.addEventListener("dragleave", (e) => { if (!plDrop.contains(e.relatedTarget)) plDrop.classList.remove("drop"); });
+      plDrop.addEventListener("drop", async (e) => {
+        plDrop.classList.remove("drop");
+        const dt = e.dataTransfer;
+        if (!dt || !dt.files.length) return;
+        e.preventDefault();
+        const dirs = [...(dt.items || [])].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter((en) => en && en.isDirectory).map((en) => en.name);
+        if (dirs.length) toast(`Ordner lassen sich hier nicht ablegen: ${dirs.join(", ")}. Bitte die ELF-Dateien selbst ziehen.`, "error");
+        const list = Array.from(dt.files).filter((f) => !dirs.includes(f.name));
+        if (list.length) await plImport(list);
+      });
+    }
     const refresh = $("#pl-refresh");
     if (refresh) refresh.addEventListener("click", async () => {
       refresh.disabled = true;
@@ -11624,6 +11642,7 @@
       if (b.dataset.fmd === "close") fmClose();
       else if (b.dataset.fmd === "name") fmNameOk();
       else if (b.dataset.fmd === "perm") fmPermOk();
+      else if (b.dataset.fmd === "perm-undo") fmPermUndo(b);
     });
     o.addEventListener("change", (e) => { if (e.target.closest("#fm-perm")) fmPermSync(e.target); });
     o.addEventListener("input", (e) => { if (e.target.id === "fm-perm-oct") fmPermSync(e.target); });
@@ -12039,11 +12058,36 @@
       ${dir ? `<label class="fm-perm-check"><input type="checkbox" id="fm-perm-deep"> Auch für alles darin (Unterordner und Dateien)</label>
         <p class="muted">Ordner behalten das Recht zum Öffnen, wo Lesen erlaubt ist.</p>` : ""}
       <div class="cp-warn"><b>⚠ Vorsicht:</b> <span>Falsche Berechtigungen können Apps, Spiele oder Spielstände unbrauchbar machen. Nur ändern, wenn klar ist, wofür – zum Beispiel, wenn sich ein Ordner sonst nicht ersetzen lässt.</span></div>
-      <div class="cp-warn" id="fm-perm-deepwarn" hidden><b>⚠ Gilt für jede Datei und jeden Ordner darin.</b> <span>Die bisherigen Rechte merkt sich die App nicht; zurück geht es nur von Hand.</span></div>
+      <div class="cp-warn" id="fm-perm-deepwarn" hidden><b>⚠ Gilt für jede Datei und jeden Ordner darin.</b> <span>Die bisherigen Rechte merkt sich die App für „Rückgängig“ (bis 50 000 Einträge, bis zum nächsten Ändern oder Neustart der App).</span></div>
+      <div class="fm-perm-undo" id="fm-perm-undo" hidden></div>
       <p class="cp-err" id="fm-perm-err" hidden></p>
       <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Abbrechen</button>
         <button type="button" class="btn primary" data-fmd="perm">Ändern</button></div></div>`;
     o.hidden = false;
+    fmPermUndoShow(en);
+  };
+  /* Rückgängig (11.12.2026): Die App merkt sich die alten Rechte der letzten Änderung. Steht dieser Eintrag dort, bietet das Fenster
+     den Weg zurück an – auch nach dem Neuladen der Seite, solange die App läuft. */
+  const fmPermUndoLine = (u) => `<span>${esc(`Zuletzt geändert auf ${u.new_mode}${u.entries === 1 ? ", dazu 1 Eintrag darin" : u.entries ? `, dazu ${u.entries} Einträge darin` : ""}.`)}</span>
+      <button type="button" class="btn" data-fmd="perm-undo">Rückgängig: zurück auf ${esc(u.old_mode)}</button>`;
+  const fmPermUndoShow = async (en) => {
+    const path = fmFull(en);
+    let u = null;
+    try { u = await api("/api/v1/files/chmod/undo"); } catch { return; }
+    const box = $("#fm-perm-undo");
+    if (!box || fmPermEntry !== en || !u || !u.available || u.path !== path) return;
+    box.innerHTML = fmPermUndoLine(u);
+    box.hidden = false;
+  };
+  const fmPermUndo = async (b) => {
+    if (!fmPermEntry) return;
+    b.disabled = true;
+    try {
+      const r = await api("/api/v1/files/chmod/undo", { method: "POST", body: JSON.stringify({ path: fmFull(fmPermEntry) }), timeoutMs: 120000 });
+      fmClose();
+      toast(r.message || "Alte Rechte wiederhergestellt.", r.failed ? "error" : undefined);
+      fmLoad(fm.path, true);
+    } catch (e) { const err = $("#fm-perm-err"); if (err) { err.textContent = e.message; err.hidden = false; } b.disabled = false; }
   };
   const fmPermSet = (oct) => {
     const m = parseInt(oct, 8);
@@ -12069,9 +12113,17 @@
     btn.disabled = true;
     try {
       const r = await api("/api/v1/files/chmod", { method: "POST", body: JSON.stringify({ path: fmFull(fmPermEntry), mode: oct, recursive: deep }), timeoutMs: 120000 });
-      fmClose();
-      toast(r.message || "Berechtigungen geändert.", r.failed ? "error" : undefined);
       fmLoad(fm.path, true);
+      if (!r.undo && !r.undo_full) { fmClose(); toast(r.message || "Berechtigungen geändert.", r.failed ? "error" : undefined); return; }
+      /* das Ergebnis im Fenster, mit dem Weg zurück daneben */
+      const old = Number.isInteger(fmPermEntry.mode) ? (fmPermEntry.mode & 0o777).toString(8).padStart(3, "0") : "";
+      $("#fm-dlg-body").innerHTML = `<div id="fm-perm">
+        <p class="fm-perm-name"><b data-no-i18n>${esc(fmPermEntry.name)}</b></p>
+        <p class="${r.failed ? "cp-err" : "fm-perm-done"}">${esc(r.message || "Berechtigungen geändert.")}</p>
+        ${r.undo_full ? `<p class="muted">Rückgängig ist hier nicht möglich: mehr als 50 000 Einträge.</p>` : ""}
+        <p class="cp-err" id="fm-perm-err" hidden></p>
+        <div class="cp-actions">${r.undo ? `<button type="button" class="btn" data-fmd="perm-undo">${old ? `Rückgängig: zurück auf ${old}` : "Rückgängig"}</button>` : ""}
+          <button type="button" class="btn primary" data-fmd="close">Fertig</button></div></div>`;
     } catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; }
   };
 

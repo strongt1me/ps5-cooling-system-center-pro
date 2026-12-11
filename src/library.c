@@ -180,6 +180,11 @@ static char            g_error[160];
 static int             g_user_matched;    /* the foreground user's own table */
 static int             g_from_tiles;      /* 0 = contentinfo fallback */
 static uint64_t        g_read_ms;
+/* The change counter of app.db (header offset 24) at the last good read (11.12.2026): it grows with every write, so a title
+   ShadowMountPlus registered (or removed) shows on the next poll instead of up to LIBRARY_TTL_MS later. */
+static uint32_t        g_db_counter;
+static int             g_db_counter_ok;
+#define LIBRARY_RECHECK_MS 2000u   /* the counter is looked at no more often: each change means a whole read of app.db */
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 
@@ -1266,6 +1271,10 @@ refresh(void) {
   sqlro_db_t     db;
   int count = 0, user_matched = 0, from_tiles = 0, ok = 0, truncated = 0;
   int cache_on = ps5tm_libcache_enabled();
+  /* the change counter of exactly this copy of app.db, published with the list (ensure_fresh compares it) */
+  const int counter_ok = file && size >= 28;
+  const uint32_t counter = counter_ok ? ((uint32_t)file[24] << 24) | ((uint32_t)file[25] << 16) |
+                                        ((uint32_t)file[26] << 8) | file[27] : 0;
   if(cache_on) cache_seed();
 
   if(!file || !list || !tab) {
@@ -1373,6 +1382,8 @@ done:
     g_error[0]     = 0;
     g_user_matched = user_matched;
     g_from_tiles   = from_tiles;
+    g_db_counter    = counter;
+    g_db_counter_ok = counter_ok;
   } else {
     /* A failed read keeps the last good list; only a first read fails loud. */
     if(g_state != 1) g_state = -1;
@@ -1427,12 +1438,38 @@ lock_bounded(pthread_mutex_t *m, unsigned ms) {
 
 #define LIBRARY_WAIT_MS 20000u   /* the longest a caller queues behind a read (audit F-03): then it goes on with the list it has */
 
+/* The change counter of app.db now: 4 bytes of the header, without any lock of the database. 0 = read. */
+static int
+appdb_counter(uint32_t *out) {
+  int fd = open(APPDB_PATH, O_RDONLY);
+  if(fd < 0) return -1;
+  unsigned char b[4];
+  int ok = pread(fd, b, 4, 24) == 4;
+  close(fd);
+  if(!ok) return -1;
+  *out = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
+  return 0;
+}
+
 static void
 ensure_fresh(int ttl_applies) {
   pthread_mutex_lock(&g_lock);
   int first = (g_state == 0), dirty = g_dirty;
   int stale = first || dirty || (ttl_applies && ps5tm_mono_ms() - g_read_ms >= LIBRARY_TTL_MS);
+  const int recheck = !stale && ttl_applies && g_db_counter_ok && ps5tm_mono_ms() - g_read_ms >= LIBRARY_RECHECK_MS;
+  const uint32_t known = g_db_counter;
   pthread_mutex_unlock(&g_lock);
+  /* app.db changed since the last read (a title was registered or removed): read it now, as after a forget */
+  if(recheck) {
+    uint32_t now_counter;
+    if(appdb_counter(&now_counter) == 0 && now_counter != known) {
+      pthread_mutex_lock(&g_lock);
+      if(g_db_counter_ok && g_db_counter == known) g_dirty = 1;   /* nobody has read it meanwhile */
+      dirty = g_dirty;
+      pthread_mutex_unlock(&g_lock);
+      stale = dirty;
+    }
+  }
   if(!stale) return;
 
   /* Who waits for a read under way: the very first read (nothing to fall back on) and a job that is planned against

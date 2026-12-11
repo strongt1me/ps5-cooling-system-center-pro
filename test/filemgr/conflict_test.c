@@ -883,6 +883,30 @@ main(void) {
     CHECK(g_status == 403, "a link is refused: %d", g_status);
     call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/nichts\",\"mode\":\"777\"}");
     CHECK(g_status == 404, "missing: %d", g_status);
+
+    /* "Rückgängig" (11.12.2026): the old rights of the last change (the 644 for all of /data/r/app; refused calls keep the record) */
+    callq("/api/v1/files/chmod/undo", "");
+    CHECK(g_status == 200 && strstr(g_body, "\"available\":true") && strstr(g_body, "\"path\":\"/data/r/app\"") &&
+          strstr(g_body, "\"entries\":2"), "the record of the last change: %s", g_body);
+    call("POST", "/api/v1/files/chmod/undo", "{\"path\":\"/data/r/outside.txt\"}");
+    CHECK(g_status == 404, "another path has no undo: %d %s", g_status, g_body);
+    call("POST", "/api/v1/files/chmod/undo", "{\"path\":\"/data/r/app\"}");
+    CHECK(g_status == 200 && strstr(g_body, "\"failed\":0"), "undone: %d %s", g_status, g_body);
+    snprintf(p, sizeof(p), "%s/data/r/app/user", ROOT);
+    CHECK(stat(p, &st) == 0 && (st.st_mode & 0777) == 0700, "the folder below has 700 again: %o", (unsigned)(st.st_mode & 0777));
+    snprintf(p, sizeof(p), "%s/data/r/app/user/save.dat", ROOT);
+    CHECK(stat(p, &st) == 0 && (st.st_mode & 0777) == 0666, "the file below has 666 again: %o", (unsigned)(st.st_mode & 0777));
+    call("POST", "/api/v1/files/chmod/undo", "{\"path\":\"/data/r/app\"}");
+    CHECK(g_status == 404, "one step only: %d", g_status);
+    callq("/api/v1/files/chmod/undo", "");
+    CHECK(strstr(g_body, "\"available\":false") != NULL, "nothing left: %s", g_body);
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/app/user/save.dat\",\"mode\":\"666\"}");
+    callq("/api/v1/files/chmod/undo", "");
+    CHECK(strstr(g_body, "\"available\":false") != NULL, "the same rights again: nothing to undo: %s", g_body);
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/app\",\"mode\":\"700\"}");
+    call("POST", "/api/v1/files/rename", "{\"path\":\"/data/r/app\",\"name\":\"app2\"}");
+    call("POST", "/api/v1/files/chmod/undo", "{\"path\":\"/data/r/app\"}");
+    CHECK(g_status == 409, "a folder renamed meanwhile is not touched: %d %s", g_status, g_body);
   }
 
   /* "wirklich alles" (11.12.2026): the folders right below "/" and a drive's own folder may be changed, the system area is marked for the pages'

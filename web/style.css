@@ -1611,6 +1611,10 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 .fm-up-list .pq-main small span { color: var(--ink-2); }
 .fm-list { border-top: 1px solid var(--hairline); border-radius: 0 0 var(--r-md) var(--r-md); }
 .fm-list.drop { outline: 2px dashed var(--accent); outline-offset: 4px; }
+#pl-sec-stored.drop { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 14px; }
+.pl-drop-hint { color: var(--ink-muted); }
+.pl-drop-hint::before { content: "· "; }
+@media (hover: none), (pointer: coarse) { .pl-drop-hint { display: none; } }
 .fm-row { display: grid; grid-template-columns: auto 28px 1fr auto; align-items: center; gap: 12px;
   padding: 9px 6px; border-bottom: 1px solid var(--hairline); }
 .fm-row.sel { background: rgba(59,130,246,.10); }
@@ -2740,3 +2744,5 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 :root[data-theme="hell"] .og-check.ok, :root[data-theme="hell"] .og-line.og-ok { color: #1e7b59; }
 :root[data-theme="hell"] .og-check.err, :root[data-theme="hell"] .og-line.og-bad { color: #8e0b0b; }
 :root[data-theme="hell"] .og-check.warn, :root[data-theme="hell"] .og-line.og-skip { color: #8e640b; }
+.fm-perm-undo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--inset); border: 1px solid var(--hairline); font-size: 13px; }
+.fm-perm-done { margin: 4px 0 8px; }

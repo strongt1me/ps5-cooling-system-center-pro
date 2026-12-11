@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <initializer_list>
 #include <set>
 #include <string>
@@ -262,6 +263,7 @@ enum MenuTag
     kPerm755,
     kPerm644,
     kPermDeep,
+    kPermUndo, // the last change of this entry, back (11.12.2026)
 };
 
 enum Dialog
@@ -1397,6 +1399,14 @@ class FilesPage final : public Page
         std::vector<ui::MenuItem> items;
         if (menu_entry_.mode >= 0)
             items.push_back(item("Jetzt: " + fs_mode_text(menu_entry_.mode), 0, true));
+        // the app keeps the old rights of its last change: offered for the entry it was made on
+        const bool undo = !undo_path_.empty() && undo_path_ == perm_path_;
+        if (undo)
+            items.push_back(item("R\xC3\xBC"
+                                 "ckg\xC3\xA4ngig \xC2\xB7 zur\xC3\xBC"
+                                 "ck auf " +
+                                     undo_old_,
+                                 kPermUndo));
         items.push_back(item("777 \xC2\xB7 alle d\xC3\xBC"
                              "rfen alles",
                              kPerm777));
@@ -1421,6 +1431,12 @@ class FilesPage final : public Page
         menu_.set_focus(menu_entry_.mode >= 0 ? 1 : 0);
     }
 
+    void send_perm_undo()
+    {
+        source().files_post("chmod/undo", "{\"path\":" + json_text(perm_path_) + "}");
+        undo_path_.clear();
+    }
+
     void send_perm(int tag)
     {
         bool deep = false;
@@ -1430,6 +1446,17 @@ class FilesPage final : public Page
                 deep = m.checked;
         }
         const char *mode = tag == kPerm777 ? "777" : tag == kPerm755 ? "755" : "644";
+        // remembered for "Rückgängig" when something changes at all (the app keeps no record otherwise)
+        if (menu_entry_.mode >= 0)
+        {
+            char old[8];
+            std::snprintf(old, sizeof(old), "%03o", static_cast<unsigned>(menu_entry_.mode) & 0777u);
+            if (deep || std::string(old) != mode)
+            {
+                undo_path_ = perm_path_;
+                undo_old_ = old;
+            }
+        }
         source().files_post("chmod", "{\"path\":" + json_text(perm_path_) + ",\"mode\":\"" +
                                          mode + "\",\"recursive\":" + (deep ? "true" : "false") +
                                          "}");
@@ -1630,6 +1657,10 @@ class FilesPage final : public Page
         case kPerm755:
         case kPerm644:
             send_perm(tag);
+            feedback.play(audio::Cue::select);
+            break;
+        case kPermUndo:
+            send_perm_undo();
             feedback.play(audio::Cue::select);
             break;
         case kDelete:
@@ -2698,6 +2729,8 @@ class FilesPage final : public Page
     std::string conflict_dest_;
     bool conflict_ask_ = false;  // a question is waiting to be asked
     bool conflict_menu_ = false; // the menu on screen is that question
+    std::string undo_path_;      // the entry of the last rights change, and its rights before
+    std::string undo_old_;
     std::string perm_path_;      // the entry the rights menu was opened for
     ui::Keyboard keys_;
     tween::Spring shown_;

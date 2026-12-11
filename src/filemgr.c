@@ -855,11 +855,78 @@ handle_rename(int fd, const ps5tm_request_t *req) {
 #endif
 #define FM_CHMOD_MS  100000                       /* the page waits two minutes */
 
+/* Undo (11.12.2026, suggestion of a user): the old rights of the last change are kept in memory, the folder itself and up to
+   FM_UNDO_MAX entries inside it (more: no undo, and the message says so). One step only; a restart of the app forgets it. */
+#ifndef FM_UNDO_MAX
+#define FM_UNDO_MAX   50000u
+#endif
+#define FM_UNDO_BYTES (8u << 20)                  /* the names of the entries, relative to the folder */
+
+typedef struct {
+  int       valid;
+  char      path[FM_PATH];                        /* as the page gave it */
+  char      real[FM_PATH + 64];                   /* with its links resolved, when it was changed */
+  dev_t     dev;
+  unsigned  root_old, root_new;                   /* the access bits before and after */
+  unsigned  n, cap;                               /* entries inside */
+  uint32_t *off;                                  /* name of entry i: names + off[i] */
+  uint16_t *mode;                                 /* its bits before */
+  char     *names;
+  size_t    used, bcap;
+  int       overflow;
+  uint64_t  when_ms;
+} fm_undo_t;
+
+static pthread_mutex_t g_undo_lock = PTHREAD_MUTEX_INITIALIZER;
+static fm_undo_t       g_undo;
+
+static void
+undo_free(fm_undo_t *u) {
+  free(u->off); free(u->mode); free(u->names);
+  memset(u, 0, sizeof(*u));
+}
+
+/* notes the old bits of one entry, `rel` relative to the folder; past the limits the record is dropped (overflow) */
+static void
+undo_add(fm_undo_t *u, const char *rel, unsigned old) {
+  if(u->overflow) return;
+  size_t l = strlen(rel) + 1;
+  if(u->n >= FM_UNDO_MAX || u->used + l > FM_UNDO_BYTES) {
+    u->overflow = 1;
+    free(u->off); free(u->mode); free(u->names);
+    u->off = NULL; u->mode = NULL; u->names = NULL; u->n = u->cap = 0; u->used = u->bcap = 0;
+    return;
+  }
+  if(u->n == u->cap) {
+    unsigned nc = u->cap ? u->cap * 2 : 256;
+    uint32_t *o = realloc(u->off, nc * sizeof(*o));
+    if(o) u->off = o;
+    uint16_t *m = realloc(u->mode, nc * sizeof(*m));
+    if(m) u->mode = m;
+    if(!o || !m) { u->overflow = 1; return; }
+    u->cap = nc;
+  }
+  if(u->used + l > u->bcap) {
+    size_t nb = u->bcap ? u->bcap * 2 : 16384;
+    while(nb < u->used + l) nb *= 2;
+    char *nn = realloc(u->names, nb);
+    if(!nn) { u->overflow = 1; return; }
+    u->names = nn; u->bcap = nb;
+  }
+  memcpy(u->names + u->used, rel, l);
+  u->off[u->n] = (uint32_t)u->used;
+  u->mode[u->n] = (uint16_t)(old & 07777);
+  u->used += l;
+  u->n++;
+}
+
 typedef struct {
   unsigned changed, failed, seen;
   int      first_err, partial;
   dev_t    dev;
   uint64_t until;
+  size_t   root_len;                              /* strlen of the folder's real path: entries are noted relative to it */
+  fm_undo_t *undo;
   char     path[FM_PATH + 64];
 } chmod_walk_t;
 
@@ -876,8 +943,11 @@ chmod_dir_mode(mode_t m) {
 }
 
 static void
-chmod_one(chmod_walk_t *w, mode_t m) {
-  if(chmod(w->path, m) == 0) w->changed++;
+chmod_one(chmod_walk_t *w, mode_t m, unsigned old) {
+  if(chmod(w->path, m) == 0) {
+    w->changed++;
+    if(w->undo && (old & 07777) != (m & 07777)) undo_add(w->undo, w->path + w->root_len + 1, old);
+  }
   else { w->failed++; if(!w->first_err) w->first_err = errno; }
 }
 
@@ -897,7 +967,7 @@ chmod_tree(chmod_walk_t *w, mode_t mode, int depth) {
     memcpy(w->path + l + 1, e->d_name, nl + 1);
     struct stat st;
     if(lstat(w->path, &st) == 0 && st.st_dev == w->dev && (S_ISDIR(st.st_mode) || S_ISREG(st.st_mode))) {
-      chmod_one(w, S_ISDIR(st.st_mode) ? chmod_dir_mode(mode) : mode);
+      chmod_one(w, S_ISDIR(st.st_mode) ? chmod_dir_mode(mode) : mode, (unsigned)st.st_mode);
       if(S_ISDIR(st.st_mode)) chmod_tree(w, mode, depth + 1);
     }
     w->path[l] = 0;
@@ -963,7 +1033,16 @@ handle_chmod(int fd, const ps5tm_request_t *req) {
     return;
   }
   const int dir = S_ISDIR(st.st_mode);
+  fm_undo_t *u = calloc(1, sizeof(*u));           /* the old rights, for "Rückgängig"; without memory there is just no undo */
+  if(u) {
+    snprintf(u->path, sizeof(u->path), "%s", src);
+    snprintf(u->real, sizeof(u->real), "%s", w->path);
+    u->dev = st.st_dev;
+    u->root_old = (unsigned)st.st_mode & 07777;
+    u->root_new = (unsigned)(dir ? chmod_dir_mode((mode_t)mode) : (mode_t)mode) & 07777;
+  }
   if(chmod(w->path, dir ? chmod_dir_mode((mode_t)mode) : (mode_t)mode) != 0) {
+    if(u) { undo_free(u); free(u); }
     int e = errno;
     free(w);
     char msg[500];
@@ -974,8 +1053,24 @@ handle_chmod(int fd, const ps5tm_request_t *req) {
   if(dir && deep) {
     w->dev = st.st_dev;
     w->until = chmod_clock_ms() + FM_CHMOD_MS;
+    w->root_len = strlen(w->path);
+    w->undo = u;
     chmod_tree(w, (mode_t)mode, 0);
   }
+  /* the record replaces the one before (one step); nothing changed at all (same bits, nothing inside): no undo */
+  int undo_ok = 0, undo_full = 0;
+  if(u) {
+    undo_full = u->overflow;
+    if(u->overflow || (u->root_old == u->root_new && u->n == 0)) { undo_free(u); free(u); u = NULL; }
+    else {
+      u->valid = 1;
+      u->when_ms = chmod_clock_ms();
+      undo_ok = 1;
+    }
+  }
+  pthread_mutex_lock(&g_undo_lock);
+  if(u) { undo_free(&g_undo); g_undo = *u; free(u); }
+  pthread_mutex_unlock(&g_undo_lock);
   char msg[400];
   int at = snprintf(msg, sizeof(msg), "Rechte %03o gesetzt", (unsigned)mode);
   if(dir && deep) at += w->changed == 1 ? snprintf(msg + at, sizeof(msg) - (size_t)at, ", dazu für 1 Eintrag darin")
@@ -984,7 +1079,7 @@ handle_chmod(int fd, const ps5tm_request_t *req) {
     at += snprintf(msg + at, sizeof(msg) - (size_t)at, "; %u nicht (%s)", w->failed, io_words(w->first_err));
   if(w->partial && at < (int)sizeof(msg))
     at += snprintf(msg + at, sizeof(msg) - (size_t)at, "; nicht alles erreicht (zu viele Einträge oder zu tief)");
-  if(at < (int)sizeof(msg)) snprintf(msg + at, sizeof(msg) - (size_t)at, ".");
+  if(at < (int)sizeof(msg)) at += snprintf(msg + at, sizeof(msg) - (size_t)at, ".");
   if(!(dir && deep)) PS5TM_INFO("files_chmod", "Dateien: Rechte %03o für %.120s.", (unsigned)mode, src);
   else if(!w->partial) PS5TM_INFO("files_chmod", "Dateien: Rechte %03o für %.120s und alles darin: %u geändert, %u nicht.", (unsigned)mode, src, w->changed, w->failed);
   else PS5TM_INFO("files_chmod", "Dateien: Rechte %03o für %.120s und alles darin: %u geändert, %u nicht, nicht alles erreicht.", (unsigned)mode, src,
@@ -994,8 +1089,95 @@ handle_chmod(int fd, const ps5tm_request_t *req) {
   cJSON_AddNumberToObject(o, "changed", w->changed);
   cJSON_AddNumberToObject(o, "failed", w->failed);
   cJSON_AddBoolToObject(o, "partial", w->partial);
+  cJSON_AddBoolToObject(o, "undo", undo_ok);
+  cJSON_AddBoolToObject(o, "undo_full", undo_full);   /* too many entries to keep their old rights */
   cJSON_AddStringToObject(o, "message", msg);
   free(w);
+  send_obj(fd, 200, o);
+}
+
+/* GET chmod/undo: what "Rückgängig" would restore. POST chmod/undo {path}: restores it (path = the one of the last change; the
+   page sends it, so a drive being ejected is refused as for every other change). */
+static cJSON *
+undo_json(void) {
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddBoolToObject(o, "ok", 1);
+  pthread_mutex_lock(&g_undo_lock);
+  cJSON_AddBoolToObject(o, "available", g_undo.valid);
+  if(g_undo.valid) {
+    cJSON_AddStringToObject(o, "path", g_undo.path);
+    char b[8];
+    snprintf(b, sizeof(b), "%03o", g_undo.root_old); cJSON_AddStringToObject(o, "old_mode", b);
+    snprintf(b, sizeof(b), "%03o", g_undo.root_new); cJSON_AddStringToObject(o, "new_mode", b);
+    cJSON_AddNumberToObject(o, "entries", g_undo.n);
+    cJSON_AddNumberToObject(o, "age_s", (double)((chmod_clock_ms() - g_undo.when_ms) / 1000));
+  }
+  pthread_mutex_unlock(&g_undo_lock);
+  return o;
+}
+
+static void
+handle_chmod_undo(int fd, const ps5tm_request_t *req) {
+  cJSON *b = parse_body(req);
+  const char *p0 = jstr(b, "path");
+  char want[FM_PATH];
+  int ok = p0 && strlen(p0) < sizeof(want);
+  if(ok) snprintf(want, sizeof(want), "%s", p0);
+  cJSON_Delete(b);
+  if(!ok) { ps5tm_http_send_error(fd, 400, "bad_request", "Ungültiger Pfad."); return; }
+  {
+    char jerr[300];
+    if(ps5tm_filemgr_busy()) {
+      ps5tm_http_send_error(fd, 409, "files_busy", "Der Dateimanager arbeitet gerade (Kopieren, Verschieben oder Löschen). Bitte danach noch einmal.");
+      return;
+    }
+    if(other_job_active(jerr, sizeof(jerr))) { ps5tm_http_send_error(fd, 409, "job_busy", jerr); return; }
+  }
+  /* taken out under the lock: a second click does not restore twice */
+  fm_undo_t u;
+  pthread_mutex_lock(&g_undo_lock);
+  int have = g_undo.valid && !strcmp(g_undo.path, want);
+  if(have) { u = g_undo; memset(&g_undo, 0, sizeof(g_undo)); }
+  pthread_mutex_unlock(&g_undo_lock);
+  if(!have) { ps5tm_http_send_error(fd, 404, "no_undo", "Hier gibt es nichts mehr rückgängig zu machen."); return; }
+  char real[FM_PATH + 64];
+  struct stat st;
+  if(!writable(u.path) || real_path(u.path, real, sizeof(real)) != 0 || strcmp(real, u.real) || lstat(real, &st) != 0 ||
+     st.st_dev != u.dev || !(S_ISDIR(st.st_mode) || S_ISREG(st.st_mode))) {
+    undo_free(&u);
+    ps5tm_http_send_error(fd, 409, "undo_gone", "Der Eintrag ist nicht mehr derselbe (verschoben, gelöscht oder auf einem anderen Laufwerk).");
+    return;
+  }
+  unsigned restored = 0, failed = 0;
+  int first_err = 0;
+  char path[FM_PATH + 64 + 1024];
+  /* the entries inside first, the deepest last noted first; the folder itself at the end */
+  for(unsigned i = u.n; i-- > 0;) {
+    if(snprintf(path, sizeof(path), "%s/%s", real, u.names + u.off[i]) >= (int)sizeof(path)) { failed++; continue; }
+    struct stat es;
+    if(lstat(path, &es) != 0 || es.st_dev != u.dev || !(S_ISDIR(es.st_mode) || S_ISREG(es.st_mode))) {
+      failed++; if(!first_err) first_err = ENOENT; continue;
+    }
+    if(chmod(path, (mode_t)u.mode[i]) == 0) restored++;
+    else { failed++; if(!first_err) first_err = errno; }
+  }
+  int root_ok = chmod(real, (mode_t)u.root_old) == 0;
+  if(!root_ok) { failed++; if(!first_err) first_err = errno; }
+  char msg[400];
+  int at = snprintf(msg, sizeof(msg), "Alte Rechte %03o wiederhergestellt", u.root_old);
+  if(u.n) at += restored == 1 ? snprintf(msg + at, sizeof(msg) - (size_t)at, ", dazu für 1 Eintrag darin")
+                              : snprintf(msg + at, sizeof(msg) - (size_t)at, ", dazu für %u Einträge darin", restored);
+  if(failed && at < (int)sizeof(msg))
+    at += snprintf(msg + at, sizeof(msg) - (size_t)at, "; %u nicht (%s)", failed, io_words(first_err));
+  if(at < (int)sizeof(msg)) snprintf(msg + at, sizeof(msg) - (size_t)at, ".");
+  PS5TM_INFO("files_chmod_undo", "Dateien: alte Rechte %03o für %.120s wiederhergestellt, %u Einträge darin, %u nicht.",
+             u.root_old, u.path, restored, failed);
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddBoolToObject(o, "ok", 1);
+  cJSON_AddNumberToObject(o, "restored", restored + (root_ok ? 1 : 0));
+  cJSON_AddNumberToObject(o, "failed", failed);
+  cJSON_AddStringToObject(o, "message", msg);
+  undo_free(&u);
   send_obj(fd, 200, o);
 }
 
@@ -3025,6 +3207,7 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
     { "/api/v1/files/write", 1 }, { "/api/v1/files/eject", 1 },
     { "/api/v1/files/search", 2 }, { "/api/v1/files/search/cancel", 1 },
     { "/api/v1/files/upload/ready", 0 }, { "/api/v1/files/chmod", 1 },
+    { "/api/v1/files/chmod/undo", 2 },
   };
   for(size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
     if(strcmp(p, routes[i].path)) continue;
@@ -3061,6 +3244,7 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
       case 16: fs_cancel(fd); break;
       case 17: handle_upload_ready(fd, req); break;
       case 18: with_count(fd, req, handle_chmod); break;
+      case 19: if(get) send_obj(fd, 200, undo_json()); else with_count(fd, req, handle_chmod_undo); break;
     }
     return 1;
   }

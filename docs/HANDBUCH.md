@@ -1174,8 +1174,10 @@ Im Browser der Konsole wirkt die Kreis-Taste wie „↑ Hoch“: eine Ebene nach
 - **Berechtigungen** (Menü **⋯**, Vollbild-App: Aktionsmenü): die Zugriffsrechte einer Datei oder eines Ordners, als Häkchen
   (Besitzer, Gruppe, Andere × Lesen, Schreiben, Ausführen), als Zahl oder mit 777/755/644; bei Ordnern auf Wunsch auch für alles
   darin (`POST /api/v1/files/chmod`). Hilft, wenn sich ein Ordner sonst nicht ersetzen lässt („Zugriff verweigert“, auch über FTP).
-  **Vorsicht:** Falsche Rechte können Apps, Spiele oder Spielstände unbrauchbar machen; die alten Rechte merkt sich die App nicht.
-  Ordner behalten das Recht zum Öffnen, wo Lesen erlaubt ist. Nicht änderbar: „/“ selbst, `/dev`, `/proc`, Verknüpfungen, NTFS.
+  **Vorsicht:** Falsche Rechte können Apps, Spiele oder Spielstände unbrauchbar machen.
+  **Rückgängig:** Die App merkt sich die alten Rechte der letzten Änderung (bis 50.000 Einträge, bis zur nächsten Änderung oder
+  zum Neustart der App); direkt danach und beim nächsten Öffnen für denselben Eintrag steht „Rückgängig: zurück auf …“ da
+  (Vollbild-App: oben im Menü; `GET`/`POST /api/v1/files/chmod/undo`). Ordner behalten das Recht zum Öffnen, wo Lesen erlaubt ist. Nicht änderbar: „/“ selbst, `/dev`, `/proc`, Verknüpfungen, NTFS.
 - **Warteschlange beim Hochladen** (nur Browser): Jede Auswahl ist ein Eintrag (beim Ziehen jeder Ordner für sich, lose Dateien
   zusammen) mit Ziel, Dateizahl und Größe. Die Einträge laufen nacheinander, auch wenn man inzwischen den Ordner wechselt und
   weitere dazulegt; oben Gesamtfortschritt, Tempo und Restzeit. **Entfernen** (wartende Einträge, löscht nichts), **Abbrechen**
@@ -1324,7 +1326,7 @@ ShadowMountPlus). „Ausführen“ startet sie Schritt für Schritt, „Anhalten
   warten will, setzt mit „Pause einfügen“ eine Pause an den Anfang des Profils). Höchstens eines. Wurde der letzte Ablauf nicht beendet (ein Payload hat App oder Konsole neu gestartet), läuft das Startprofil diesmal
   **nicht**, und das Protokoll sagt es.
 - **Bearbeiten:** Name, Einträge, Pausen (1 ms bis 10 Minuten), Reihenfolge; höchstens 24 Profile mit je 64 Einträgen.
-  „Vom PC importieren“ lädt `.elf`-Dateien in den Ordner (gibt es den Namen schon, fragt die Seite „Payload ersetzen?“ und überschreibt nur nach „Ersetzen“), ebenso beim Kopieren von einem USB-Stick: Knopf „Im internen Speicher ersetzen“, in der Vollbild-App die Quadrat-Taste „Intern ersetzen“; „Profile sichern“/„Profile laden“ als Datei.
+  „Vom PC importieren“ lädt `.elf`-Dateien in den Ordner (am PC auch per Ziehen auf „Gespeicherte Payloads“; gibt es den Namen schon, fragt die Seite „Payload ersetzen?“ und überschreibt nur nach „Ersetzen“), ebenso beim Kopieren von einem USB-Stick: Knopf „Im internen Speicher ersetzen“, in der Vollbild-App die Quadrat-Taste „Intern ersetzen“; „Profile sichern“/„Profile laden“ als Datei.
 - Gespeichert in `/data/PS5-Cooling-Center/payload-profiles.json`. Die Idee stammt vom ps5-payload-manager von itsPLK
   (GPL-3.0), neu gebaut ohne dessen Code.
 

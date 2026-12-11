@@ -2976,9 +2976,10 @@ void HttpSource::handle(const Request &request)
             std::lock_guard<std::mutex> lock(mutex_);
             folder = data_.fs_list.path;
         }
-        if (request.id == "chmod" && net == Net::ok && status < 300)
+        if ((request.id == "chmod" || request.id == "chmod/undo") && net == Net::ok && status < 300)
             notice(Notice::Kind::success, "Berechtigungen", message_of(body, "Ge\xC3\xA4ndert."));
-        if (request.id == "mkdir" || request.id == "rename" || request.id == "chmod")
+        if (request.id == "mkdir" || request.id == "rename" || request.id == "chmod" ||
+            request.id == "chmod/undo")
             poll_fs_list(folder);
         break;
     }

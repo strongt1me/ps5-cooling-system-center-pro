@@ -4,6 +4,33 @@
 
 ## Unveröffentlicht
 
+### Dateimanager: Berechtigungen rückgängig machen (11.12.2026, Vorschlag)
+
+- Die App merkt sich vor jeder Rechte-Änderung die alten Rechte – den Eintrag selbst und bei „Auch für alles darin“ jede Datei
+  und jeden Ordner darin (bis 50.000 Einträge; darüber sagt das Fenster, dass Rückgängig dort nicht geht). Gemerkt wird nur die
+  letzte Änderung, im Speicher; ein Neustart der App vergisst sie.
+- **Browser:** Nach dem Ändern bleibt das Fenster mit dem Ergebnis offen, daneben „Rückgängig: zurück auf …“. Öffnet man die
+  Berechtigungen desselben Eintrags später wieder, steht der Weg zurück dort ebenfalls. **Vollbild-App:** „Rückgängig · zurück
+  auf …“ oben im Menü „Berechtigungen“.
+- Zurückgesetzt wird nur, was noch derselbe Eintrag ist: Wurde er inzwischen verschoben, gelöscht oder liegt auf einem anderen
+  Laufwerk, lehnt die App ab. Neue Routen `GET`/`POST /api/v1/files/chmod/undo` (`src/filemgr.c`); Host-Test um 9 Prüfungen
+  erweitert (`test/filemgr`, 252/252).
+- **Erprobt an der Slim (Firmware 12.00):** Testordner mit Unterordnern (700, 711) auf 777 samt Inhalt gesetzt, dann
+  Rückgängig – beide hatten wieder genau ihre alten Rechte; ein zweites Rückgängig wurde abgelehnt.
+
+### Spieleliste: neue Titel nach etwa 2 s statt bis zu 15 s (11.12.2026)
+
+- Die App las die App-Datenbank der Konsole höchstens alle 15 s neu. Ein Spiel, das ShadowMountPlus nach dem Kopieren über
+  Dateimanager oder FTP anmeldete, erschien deshalb verzögert. Jetzt schaut die App alle 2 s nur auf den Änderungszähler im Kopf
+  der Datenbank (4 Byte) und liest sie neu, sobald er sich geändert hat (`src/library.c`).
+- An der Slim geprüft: Ohne Änderung bleibt es beim Neueinlesen alle 15 s (kein ständiges Lesen).
+
+### Payloads: Dateien vom PC auf die Liste ziehen (11.12.2026, Vorschlag eines Nutzers)
+
+- Am PC lassen sich `.elf`-Dateien direkt auf „Gespeicherte Payloads“ ziehen – derselbe Weg wie „Vom PC importieren“ (Rückfrage
+  beim Ersetzen). Ein Ordner wird genannt und übergangen. Der Hinweis dazu steht nur bei Geräten mit Maus.
+- An der Slim im PC-Browser geprüft: Die abgelegte Test-ELF stand nach 1,2 s in der Liste.
+
 ### Payloads: ein hochgeladener Payload steht sofort in der Liste (11.12.2026, Hinweis eines Nutzers)
 
 - Nach **Vom PC importieren** erschien der neue Payload erst nach einem Neuladen der Seite: Die App merkte sich die Liste der
