@@ -8482,6 +8482,26 @@
     }, 5000);
     else if (!on && gmHoldTimer) { clearInterval(gmHoldTimer); gmHoldTimer = 0; }
   };
+  /* Spielordner, die ShadowMountPlus noch nicht angemeldet hat (11.12.2026): Das Anmelden dauert nach dem Kopieren gut 10 Sekunden, und bisher
+     stand währenddessen nichts da. Nur Name und Titel-ID; Knöpfe gibt es erst, wenn das Spiel in der Liste steht. */
+  const gmPendingRender = () => {
+    const box = $("#gm-pending");
+    if (!box) return;
+    const list = gm.loaded ? (gm.pending || []).filter((p) => !gm.list.some((g) => g.title_id === p.title_id)) : [];
+    if (!list.length) { box.hidden = true; box.textContent = ""; return; }
+    box.textContent = "";
+    for (const p of list) {
+      const line = document.createElement("div");
+      line.className = "gm-pending-line";
+      line.textContent = `„${p.name}“ (${p.title_id}) wird von ShadowMountPlus angemeldet …`;
+      box.append(line);
+    }
+    const sub = document.createElement("div");
+    sub.className = "gm-pending-sub";
+    sub.textContent = "Das Spiel erscheint hier, sobald es angemeldet ist.";
+    box.append(sub);
+    box.hidden = false;
+  };
   const gmHoldRender = () => {
     const box = $("#gm-hold");
     if (!box) return;
@@ -8534,6 +8554,7 @@
        endete ein Spiel, oder kam die Bibliothek neu, blieb dort der alte Stand stehen (gefunden beim Test an der Slim, 05.12.2026). */
     if (gm.discRender) gm.discRender();
     gmHoldRender();
+    gmPendingRender();
 
     if (!gm.loaded) {
       txt("#gm-sub", "wird gelesen …");
@@ -8590,7 +8611,13 @@
       if (seq !== gm.loadSeq) return;
       gm.list  = Array.isArray(d.games) ? d.games : [];
       gm.meta  = d;
+      gm.pending = Array.isArray(d.pending) ? d.pending : [];
       gm.error = "";
+      /* Solange ShadowMountPlus ein neues Spiel anmeldet, alle 3 s nachsehen statt im Minutentakt: Es erscheint dann gleich (11.12.2026). */
+      if (gm.pending.length && !gm.pendTimer) gm.pendTimer = setTimeout(() => {
+        gm.pendTimer = 0;
+        if (!document.hidden && state.page === "games") loadGames(true);
+      }, 3000);
       sig = JSON.stringify(Object.assign({}, d, { age_s: 0 }));        /* age_s zählt nur hoch */
     } catch (e) {
       if (seq !== gm.loadSeq) return;

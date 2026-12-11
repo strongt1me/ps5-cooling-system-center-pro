@@ -1468,6 +1468,9 @@ ensure_fresh(int ttl_applies) {
       dirty = g_dirty;
       pthread_mutex_unlock(&g_lock);
       stale = dirty;
+      /* ShadowMountPlus registers a game by writing app.db: its own list (asked at most every 10 s) may not have it yet, and the game
+         would be read as "not ShadowMountPlus's" until the next read (Slim, 11.12.2026: the delete plan said "installed" for one). */
+      if(stale) ps5tm_smp_forget();
     }
   }
   if(!stale) return;
@@ -1817,6 +1820,93 @@ add_marks(cJSON *e, const char *title_id) {
   if(!strncmp(title_id, "PPSA", 4) || !strncmp(title_id, "CUSA", 4)) cJSON_AddBoolToObject(e, "dump_mounted", ps5tm_dump_mounted(title_id));
 }
 
+/* Game folders that ShadowMountPlus has not registered yet (11.12.2026, suggestion after the test at the Slim: it took 14 s, and the list said
+   nothing meanwhile). Only its folders on the internal SSD (no drive is touched: a USB drive may be on its way out), only folders changed in the
+   last PENDING_WINDOW_S (an old folder it will not take is not "on its way" forever), and only while ShadowMountPlus answers. The console's
+   own list is read only when there is such a folder, to leave out what is registered (also titles the list hides, as the app's tiles). */
+#define PENDING_MAX      8
+#define PENDING_WINDOW_S 600
+
+typedef struct { char tid[12], name[96], path[200]; long long age; } pending_t;
+
+static int
+pending_param(const char *dir, char *tid, size_t tn, char *name, size_t nn) {
+  char p[260];
+  snprintf(p, sizeof(p), "%s/sce_sys/param.json", dir);
+  struct stat st;
+  if(lstat(p, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 256 * 1024) return 0;
+  int fd = open(p, O_RDONLY);
+  if(fd < 0) return 0;
+  char *b = malloc((size_t)st.st_size);
+  ssize_t n = b ? read(fd, b, (size_t)st.st_size) : -1;
+  close(fd);
+  cJSON *j = n > 0 ? cJSON_ParseWithLength(b, (size_t)n) : NULL;
+  free(b);
+  if(!j) return 0;
+  tid[0] = name[0] = 0;
+  const cJSON *t = cJSON_GetObjectItem(j, "titleId");
+  if(cJSON_IsString(t)) snprintf(tid, tn, "%.9s", t->valuestring);
+  const cJSON *lp = cJSON_GetObjectItem(j, "localizedParameters");
+  const cJSON *dl = lp ? cJSON_GetObjectItem(lp, "defaultLanguage") : NULL;
+  const cJSON *loc = cJSON_IsString(dl) ? cJSON_GetObjectItem(lp, dl->valuestring) : NULL;
+  const cJSON *tn2 = loc ? cJSON_GetObjectItem(loc, "titleName") : NULL;
+  if(cJSON_IsString(tn2)) snprintf(name, nn, "%s", tn2->valuestring);
+  cJSON_Delete(j);
+  return is_title_id(tid);
+}
+
+static void
+add_pending(cJSON *root) {
+  if(!ps5tm_smp_answered_recently(120000)) return;
+  static const char *const roots[] = { "/data/homebrew", "/data/etaHEN/games" };
+  pending_t *pend = calloc(PENDING_MAX, sizeof(*pend));
+  if(!pend) return;
+  int np = 0;
+  const long long now = (long long)time(NULL);
+  for(size_t r = 0; r < sizeof(roots) / sizeof(roots[0]) && np < PENDING_MAX; r++) {
+    DIR *d = opendir(roots[r]);
+    if(!d) continue;
+    struct dirent *e;
+    while(np < PENDING_MAX && (e = readdir(d)) != NULL) {
+      if(e->d_name[0] == '.' || !strcmp(e->d_name, "backports")) continue;
+      char dir[200];
+      if(snprintf(dir, sizeof(dir), "%s/%s", roots[r], e->d_name) >= (int)sizeof(dir)) continue;
+      struct stat st;
+      if(lstat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+      const long long changed = (long long)(st.st_ctime > st.st_mtime ? st.st_ctime : st.st_mtime);
+      if(changed < now - PENDING_WINDOW_S || changed > now + 60) continue;
+      pending_t *p = &pend[np];
+      if(!pending_param(dir, p->tid, sizeof(p->tid), p->name, sizeof(p->name))) continue;
+      snprintf(p->path, sizeof(p->path), "%s", dir);
+      p->age = now > changed ? now - changed : 0;
+      np++;
+    }
+    closedir(d);
+  }
+  if(np) {
+    char (*ids)[12] = calloc(4096, sizeof(*ids));
+    const int n = ids ? ps5tm_library_installed_ids(ids, 4096) : -1;
+    if(n >= 0) {
+      cJSON *arr = NULL;
+      for(int i = 0; i < np; i++) {
+        int known = 0;
+        for(int k = 0; k < n && !known; k++) known = !strcmp(ids[k], pend[i].tid);
+        for(int k = 0; k < i && !known; k++) known = !strcmp(pend[k].tid, pend[i].tid);   /* the same title twice: once */
+        if(known) continue;
+        if(!arr) arr = cJSON_AddArrayToObject(root, "pending");
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "title_id", pend[i].tid);
+        cJSON_AddStringToObject(o, "name", pend[i].name[0] ? pend[i].name : pend[i].tid);
+        cJSON_AddStringToObject(o, "path", pend[i].path);
+        cJSON_AddNumberToObject(o, "age_s", (double)pend[i].age);
+        cJSON_AddItemToArray(arr, o);
+      }
+    }
+    free(ids);
+  }
+  free(pend);
+}
+
 struct cJSON *
 ps5tm_library_json(void) {
   ensure_fresh(1);
@@ -1970,6 +2060,7 @@ ps5tm_library_json(void) {
   for(int i = 0; mark_obj && mark_id && i < nmarks; i++) add_marks(mark_obj[i], mark_id[i]);
   free(mark_obj);
   free(mark_id);
+  add_pending(root);
   return root;
 }
 
@@ -2299,6 +2390,22 @@ ps5tm_library_copy_info(const char *title_id, char *name, size_t name_len,
    the list ("pkg" for what the system installed), smp when ShadowMountPlus mounts it (then path is its image or
    folder), size -1 when not known. */
 int
+/* "2026-12-11T21:22:27Z" as seconds since 1970 (UTC), 0 when it is not that shape. Days from the civil date as in H. Hinnant's
+   days_from_civil: the payload has no timegm. */
+static long long
+iso_utc_seconds(const char *s) {
+  int y, mo, d, h, mi, se;
+  if(!s || sscanf(s, "%4d-%2d-%2dT%2d:%2d:%2d", &y, &mo, &d, &h, &mi, &se) != 6 || mo < 1 || mo > 12 || d < 1 || d > 31) return 0;
+  y -= mo <= 2;
+  const long long era = (y >= 0 ? y : y - 399) / 400;
+  const unsigned yoe = (unsigned)(y - era * 400);
+  const unsigned doy = (153u * (unsigned)(mo + (mo > 2 ? -3 : 9)) + 2u) / 5u + (unsigned)d - 1u;
+  const unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
+  const long long days = era * 146097 + (long long)doe - 719468;
+  return days * 86400 + h * 3600 + mi * 60 + se;
+}
+
+int
 ps5tm_library_delete_info(const char *title_id, ps5tm_libdel_t *out) {
   if(!title_id || !is_title_id(title_id) || !out) return -1;
   memset(out, 0, sizeof(*out));
@@ -2315,6 +2422,8 @@ ps5tm_library_delete_info(const char *title_id, ps5tm_libdel_t *out) {
     out->smp = g->smp;
     out->size = g->size;
     out->kraken_pkg = g->kraken_pkg;
+    const long long at = iso_utc_seconds(g->installed), now = (long long)time(NULL);
+    out->new_title = at > 0 && now >= at - 60 && now - at < 300;
     rc = 0;
     break;
   }

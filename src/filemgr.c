@@ -542,6 +542,8 @@ entry_cmp(const void *a, const void *b) {
   return c ? c : strcmp(x->name, y->name);
 }
 
+static void undo_note(cJSON *o, const char *dir);
+
 static void
 handle_list(int fd, const ps5tm_request_t *req) {
   char p[FM_PATH], real[FM_PATH + 64];
@@ -595,6 +597,7 @@ handle_list(int fd, const ps5tm_request_t *req) {
   int here = dir_writable(p);
   cJSON_AddBoolToObject(o, "writable", here);
   cJSON_AddBoolToObject(o, "system", system_area(p));
+  undo_note(o, p);
   uint64_t fr = 0;
   cJSON_AddNumberToObject(o, "free_bytes", space_free(p, &fr) == 0 ? (double)fr : -1);
   cJSON_AddNumberToObject(o, "total", total);
@@ -856,7 +859,8 @@ handle_rename(int fd, const ps5tm_request_t *req) {
 #define FM_CHMOD_MS  100000                       /* the page waits two minutes */
 
 /* Undo (11.12.2026, suggestion of a user): the old rights of the last change are kept in memory, the folder itself and up to
-   FM_UNDO_MAX entries inside it (more: no undo, and the message says so). One step only; a restart of the app forgets it. */
+   FM_UNDO_MAX entries inside it (more: no undo, and the message says so). One step only. Since 11.12.2026 (evening) also in a file of the app's
+   own folder (FM_UNDO_FILE), read back after a restart of the app; the file goes when the step is used or replaced. */
 #ifndef FM_UNDO_MAX
 #define FM_UNDO_MAX   50000u
 #endif
@@ -874,11 +878,15 @@ typedef struct {
   char     *names;
   size_t    used, bcap;
   int       overflow;
-  uint64_t  when_ms;
+  int64_t   when_s;                               /* wall clock: the record outlives a restart of the app */
 } fm_undo_t;
 
 static pthread_mutex_t g_undo_lock = PTHREAD_MUTEX_INITIALIZER;
 static fm_undo_t       g_undo;
+static int             g_undo_loaded;             /* the file was read (once, at the first use) */
+
+#define FM_UNDO_FILE  PS5TM_DATA_DIR "/files-chmod-undo.bin"
+#define FM_UNDO_MAGIC "PS5CCUN1"
 
 static void
 undo_free(fm_undo_t *u) {
@@ -919,6 +927,92 @@ undo_add(fm_undo_t *u, const char *rel, unsigned old) {
   u->used += l;
   u->n++;
 }
+
+/* The record as a file: magic, then the fields in a fixed order (host byte order; the file never leaves the console), then the tables. Written to
+   a temporary name and renamed, so a cut-off write leaves the old file or none. Called with g_undo_lock held. */
+static void
+undo_save_locked(void) {
+  char file[FM_PATH], tmp[FM_PATH + 8];
+  if(real_path(FM_UNDO_FILE, file, sizeof(file)) != 0) return;
+  if(!g_undo.valid) { (void)unlink(file); return; }
+  snprintf(tmp, sizeof(tmp), "%s.tmp", file);
+  FILE *f = fopen(tmp, "wb");
+  if(!f) {
+    char dir[FM_PATH];
+    if(real_path(PS5TM_DATA_DIR, dir, sizeof(dir)) == 0) (void)mkdir(dir, 0777);
+    f = fopen(tmp, "wb");
+    if(!f) return;
+  }
+  const uint64_t dev = (uint64_t)g_undo.dev, used = g_undo.used;
+  int ok = fwrite(FM_UNDO_MAGIC, 8, 1, f) == 1 &&
+           fwrite(g_undo.path, sizeof(g_undo.path), 1, f) == 1 && fwrite(g_undo.real, sizeof(g_undo.real), 1, f) == 1 &&
+           fwrite(&dev, sizeof(dev), 1, f) == 1 && fwrite(&g_undo.root_old, sizeof(unsigned), 1, f) == 1 &&
+           fwrite(&g_undo.root_new, sizeof(unsigned), 1, f) == 1 && fwrite(&g_undo.n, sizeof(unsigned), 1, f) == 1 &&
+           fwrite(&used, sizeof(used), 1, f) == 1 && fwrite(&g_undo.when_s, sizeof(g_undo.when_s), 1, f) == 1 &&
+           (!g_undo.n || (fwrite(g_undo.off, sizeof(uint32_t), g_undo.n, f) == g_undo.n &&
+                          fwrite(g_undo.mode, sizeof(uint16_t), g_undo.n, f) == g_undo.n)) &&
+           (!used || fwrite(g_undo.names, 1, used, f) == used);
+  ok = fflush(f) == 0 && ok;
+  if(ok) (void)fsync(fileno(f));
+  ok = fclose(f) == 0 && ok;
+  if(!ok || rename(tmp, file) != 0) {
+    (void)unlink(tmp);
+    PS5TM_WARN("files_chmod_undo_save", "Dateien: Die alten Rechte für „Rückgängig“ ließen sich nicht sichern; nach einem Neustart der App fehlt der Schritt.");
+  }
+}
+
+/* Reads the file of a run before, once. Anything that does not fit (other size, names out of range) is dropped with the file. With g_undo_lock held. */
+static void
+undo_load_locked(void) {
+  if(g_undo_loaded) return;
+  g_undo_loaded = 1;
+  char file[FM_PATH];
+  if(g_undo.valid || real_path(FM_UNDO_FILE, file, sizeof(file)) != 0) return;
+  FILE *f = fopen(file, "rb");
+  if(!f) return;
+  fm_undo_t u;
+  memset(&u, 0, sizeof(u));
+  char magic[8];
+  uint64_t dev = 0, used = 0;
+  int ok = fread(magic, 8, 1, f) == 1 && !memcmp(magic, FM_UNDO_MAGIC, 8) &&
+           fread(u.path, sizeof(u.path), 1, f) == 1 && fread(u.real, sizeof(u.real), 1, f) == 1 &&
+           fread(&dev, sizeof(dev), 1, f) == 1 && fread(&u.root_old, sizeof(unsigned), 1, f) == 1 &&
+           fread(&u.root_new, sizeof(unsigned), 1, f) == 1 && fread(&u.n, sizeof(unsigned), 1, f) == 1 &&
+           fread(&used, sizeof(used), 1, f) == 1 && fread(&u.when_s, sizeof(u.when_s), 1, f) == 1 &&
+           u.n <= FM_UNDO_MAX && used <= FM_UNDO_BYTES && (u.n == 0) == (used == 0);
+  u.path[sizeof(u.path) - 1] = 0;
+  u.real[sizeof(u.real) - 1] = 0;
+  if(ok && u.n) {
+    u.off = malloc(u.n * sizeof(uint32_t));
+    u.mode = malloc(u.n * sizeof(uint16_t));
+    u.names = malloc((size_t)used);
+    ok = u.off && u.mode && u.names && fread(u.off, sizeof(uint32_t), u.n, f) == u.n &&
+         fread(u.mode, sizeof(uint16_t), u.n, f) == u.n && fread(u.names, 1, (size_t)used, f) == used && u.names[used - 1] == 0;
+    for(unsigned i = 0; ok && i < u.n; i++) ok = u.off[i] < used && (u.mode[i] & ~07777u) == 0;
+  }
+  ok = ok && fgetc(f) == EOF && u.path[0] == '/' && u.real[0] == '/';
+  fclose(f);
+  if(!ok) { undo_free(&u); (void)unlink(file); return; }
+  u.cap = u.n;
+  u.used = u.bcap = (size_t)used;
+  u.dev = (dev_t)dev;
+  u.root_old &= 07777;
+  u.root_new &= 07777;
+  u.valid = 1;
+  g_undo = u;
+}
+
+#ifdef PS5TM_HOST_TEST
+/* the host test's restart of the app: the record in memory goes, the file stays */
+void fm_test_undo_restart(void);
+void
+fm_test_undo_restart(void) {
+  pthread_mutex_lock(&g_undo_lock);
+  undo_free(&g_undo);
+  g_undo_loaded = 0;
+  pthread_mutex_unlock(&g_undo_lock);
+}
+#endif
 
 typedef struct {
   unsigned changed, failed, seen;
@@ -1064,12 +1158,13 @@ handle_chmod(int fd, const ps5tm_request_t *req) {
     if(u->overflow || (u->root_old == u->root_new && u->n == 0)) { undo_free(u); free(u); u = NULL; }
     else {
       u->valid = 1;
-      u->when_ms = chmod_clock_ms();
+      u->when_s = (int64_t)time(NULL);
       undo_ok = 1;
     }
   }
   pthread_mutex_lock(&g_undo_lock);
-  if(u) { undo_free(&g_undo); g_undo = *u; free(u); }
+  g_undo_loaded = 1;                              /* a file of a run before is replaced, not read later over this one */
+  if(u) { undo_free(&g_undo); g_undo = *u; free(u); undo_save_locked(); }
   pthread_mutex_unlock(&g_undo_lock);
   char msg[400];
   int at = snprintf(msg, sizeof(msg), "Rechte %03o gesetzt", (unsigned)mode);
@@ -1098,11 +1193,35 @@ handle_chmod(int fd, const ps5tm_request_t *req) {
 
 /* GET chmod/undo: what "Rückgängig" would restore. POST chmod/undo {path}: restores it (path = the one of the last change; the
    page sends it, so a drive being ejected is refused as for every other change). */
+/* "chmod_undo" {name, old_mode} in files/list when the remembered change is of an entry in this folder: the fullscreen app offers "Rückgängig"
+   with it also after it was closed and opened again (11.12.2026). */
+static void
+undo_note(cJSON *o, const char *dir) {
+  char parent[FM_PATH], name[FM_PATH], old[8];
+  pthread_mutex_lock(&g_undo_lock);
+  undo_load_locked();
+  int have = g_undo.valid;
+  if(have) {
+    dir_name(g_undo.path, parent, sizeof(parent));
+    const char *sl = strrchr(g_undo.path, '/');
+    snprintf(name, sizeof(name), "%s", sl ? sl + 1 : g_undo.path);
+    snprintf(old, sizeof(old), "%03o", g_undo.root_old);
+    have = name[0] && !strcmp(parent, dir);
+  }
+  pthread_mutex_unlock(&g_undo_lock);
+  if(!have) return;
+  cJSON *u = cJSON_AddObjectToObject(o, "chmod_undo");
+  if(!u) return;
+  cJSON_AddStringToObject(u, "name", name);
+  cJSON_AddStringToObject(u, "old_mode", old);
+}
+
 static cJSON *
 undo_json(void) {
   cJSON *o = cJSON_CreateObject();
   cJSON_AddBoolToObject(o, "ok", 1);
   pthread_mutex_lock(&g_undo_lock);
+  undo_load_locked();
   cJSON_AddBoolToObject(o, "available", g_undo.valid);
   if(g_undo.valid) {
     cJSON_AddStringToObject(o, "path", g_undo.path);
@@ -1110,7 +1229,8 @@ undo_json(void) {
     snprintf(b, sizeof(b), "%03o", g_undo.root_old); cJSON_AddStringToObject(o, "old_mode", b);
     snprintf(b, sizeof(b), "%03o", g_undo.root_new); cJSON_AddStringToObject(o, "new_mode", b);
     cJSON_AddNumberToObject(o, "entries", g_undo.n);
-    cJSON_AddNumberToObject(o, "age_s", (double)((chmod_clock_ms() - g_undo.when_ms) / 1000));
+    const int64_t age = (int64_t)time(NULL) - g_undo.when_s;
+    cJSON_AddNumberToObject(o, "age_s", (double)(age > 0 ? age : 0));
   }
   pthread_mutex_unlock(&g_undo_lock);
   return o;
@@ -1136,8 +1256,9 @@ handle_chmod_undo(int fd, const ps5tm_request_t *req) {
   /* taken out under the lock: a second click does not restore twice */
   fm_undo_t u;
   pthread_mutex_lock(&g_undo_lock);
+  undo_load_locked();
   int have = g_undo.valid && !strcmp(g_undo.path, want);
-  if(have) { u = g_undo; memset(&g_undo, 0, sizeof(g_undo)); }
+  if(have) { u = g_undo; memset(&g_undo, 0, sizeof(g_undo)); undo_save_locked(); }   /* the file goes too */
   pthread_mutex_unlock(&g_undo_lock);
   if(!have) { ps5tm_http_send_error(fd, 404, "no_undo", "Hier gibt es nichts mehr rückgängig zu machen."); return; }
   char real[FM_PATH + 64];

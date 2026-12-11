@@ -1069,6 +1069,12 @@ html.ps5 .cp-x { min-width: 44px; min-height: 44px; margin: -11px -14px -11px 0;
   font-size: 14px; line-height: 1.5; }
 .gm-hold .gm-hold-text { flex: 1 1 320px; min-width: 0; }
 .gm-hold[hidden] { display: none; }
+/* Spielordner, die ShadowMountPlus gerade anmeldet (11.12.2026): ein ruhiger Hinweis, keine Warnung */
+.gm-pending { margin: 0 0 14px; padding: 10px 16px; border: 1px solid var(--hairline); border-radius: 13px; background: var(--inset);
+  color: var(--ink); font-size: 14px; line-height: 1.5; }
+.gm-pending[hidden] { display: none; }
+.gm-pending .gm-pending-line::before { content: "⏳ "; }
+.gm-pending .gm-pending-sub { color: var(--ink-muted); font-size: 13px; }
 /* Titel, die zwei Einhänger zugleich wollen (14.11.2026): wie der Hinweis darüber, aber Zeile für Zeile */
 .gm-dup { margin: 0 0 14px; padding: 12px 16px; border: 2px solid rgba(250,178,25,.85); border-radius: 13px;
   background: rgba(250,178,25,.24); color: var(--ink); font-size: 14px; line-height: 1.5; }

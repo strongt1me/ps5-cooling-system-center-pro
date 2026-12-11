@@ -622,6 +622,15 @@ kraken_owns(const char *id, int *kr, char *ksrc, size_t ksrc_len, plan_t *p) {
   return 1;
 }
 
+/* ShadowMountPlus asked now, not from the list of up to 10 s ago: a game it registered a moment ago is on the console's list already (the
+   app reads it as soon as app.db changes) but may not be on the one the app keeps of ShadowMountPlus (Slim, 11.12.2026). */
+static int
+smp_knows_now(const char *id) {
+  ps5tm_smp_forget();
+  ps5tm_smp_game_t s;
+  return ps5tm_smp_find(id, &s) == 0;
+}
+
 /* What deleting kind/id would do. 0 when there is such a thing (why says if it cannot be deleted now), 404 when
    there is not, 400 for a request that names nothing. */
 static int
@@ -650,7 +659,7 @@ make_plan(const char *kind, const char *id, plan_t *p) {
         snprintf(p->why, sizeof(p->why), "Ein eigenständiges PS4Mount läuft. %s Entferne das Spiel dort.", why);
         return 0;
       }
-    } else if(li.smp) {
+    } else if(li.smp || smp_knows_now(id)) {
       snprintf(p->kind, sizeof(p->kind), "smp");
       ps5tm_smp_game_t s;
       if(ps5tm_smp_find(id, &s) != 0) {
@@ -687,6 +696,12 @@ make_plan(const char *kind, const char *id, plan_t *p) {
          folder, but the data the link points at stays where it is: the app does not guess which files belong to
          it, and says so. */
       snprintf(p->kind, sizeof(p->kind), "installed");
+      /* A folder or image registered a moment ago that ShadowMountPlus does not list (yet): it is still busy with it. Uninstalling it through
+         the console now would take it off past ShadowMountPlus, which registers it again (Slim, 11.12.2026). */
+      if(li.new_title && li.format[0] && strcmp(li.format, "pkg")) {
+        snprintf(p->why, sizeof(p->why), "Das Spiel wurde gerade erst angemeldet, und ShadowMountPlus nennt es noch nicht. Bitte in ein paar Sekunden noch einmal.");
+        return 0;
+      }
       if(!strcmp(li.format, "pkg") || !li.format[0]) {
         snprintf(p->path, sizeof(p->path), "%s", li.path);
       } else if(li.path[0]) {
@@ -1065,6 +1080,7 @@ run_smp(const dl_args_t *a) {
   }
   PS5TM_INFO("game_delete_done", "%s abgemeldet und gelöscht: %s (%llu Dateien, %llu MB).", a->id, s.path,
              (unsigned long long)files, (unsigned long long)(bytes >> 20));
+  ps5tm_kraken_forget_source(a->id, s.path);
   job_end(DL_DONE, NULL, NULL);
 }
 

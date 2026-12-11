@@ -113,6 +113,7 @@ static int g_fail, g_ok;
 #define CHECK(c, ...) do { if(c) g_ok++; else { g_fail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while(0)
 
 static const char *ROOT = FM_ROOT;
+void fm_test_undo_restart(void);
 
 /* filemgr.c calls this in every 1-MB step of a transfer (-DFM_TEST_HOOK, see run.sh): a test that needs a slow copy sets g_slow_ms. */
 static int g_slow_ms;
@@ -888,6 +889,11 @@ main(void) {
     callq("/api/v1/files/chmod/undo", "");
     CHECK(g_status == 200 && strstr(g_body, "\"available\":true") && strstr(g_body, "\"path\":\"/data/r/app\"") &&
           strstr(g_body, "\"entries\":2"), "the record of the last change: %s", g_body);
+    snprintf(p, sizeof(p), "%s/data/PS5-Cooling-Center/files-chmod-undo.bin", ROOT);
+    CHECK(stat(p, &st) == 0 && st.st_size > 0, "the record is in a file too");
+    fm_test_undo_restart();
+    callq("/api/v1/files/chmod/undo", "");
+    CHECK(g_status == 200 && strstr(g_body, "\"available\":true") && strstr(g_body, "\"entries\":2"), "read back after a restart: %s", g_body);
     call("POST", "/api/v1/files/chmod/undo", "{\"path\":\"/data/r/outside.txt\"}");
     CHECK(g_status == 404, "another path has no undo: %d %s", g_status, g_body);
     call("POST", "/api/v1/files/chmod/undo", "{\"path\":\"/data/r/app\"}");
@@ -896,6 +902,8 @@ main(void) {
     CHECK(stat(p, &st) == 0 && (st.st_mode & 0777) == 0700, "the folder below has 700 again: %o", (unsigned)(st.st_mode & 0777));
     snprintf(p, sizeof(p), "%s/data/r/app/user/save.dat", ROOT);
     CHECK(stat(p, &st) == 0 && (st.st_mode & 0777) == 0666, "the file below has 666 again: %o", (unsigned)(st.st_mode & 0777));
+    snprintf(p, sizeof(p), "%s/data/PS5-Cooling-Center/files-chmod-undo.bin", ROOT);
+    CHECK(stat(p, &st) != 0, "the file goes with the step");
     call("POST", "/api/v1/files/chmod/undo", "{\"path\":\"/data/r/app\"}");
     CHECK(g_status == 404, "one step only: %d", g_status);
     callq("/api/v1/files/chmod/undo", "");
@@ -904,6 +912,10 @@ main(void) {
     callq("/api/v1/files/chmod/undo", "");
     CHECK(strstr(g_body, "\"available\":false") != NULL, "the same rights again: nothing to undo: %s", g_body);
     call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/app\",\"mode\":\"700\"}");
+    callq("/api/v1/files/list", "path=%2Fdata%2Fr");
+    CHECK(strstr(g_body, "\"chmod_undo\":{\"name\":\"app\",\"old_mode\":\"") != NULL, "the folder list names the entry with an undo: %s", g_body);
+    callq("/api/v1/files/list", "path=%2Fdata%2Fr%2Fapp");
+    CHECK(strstr(g_body, "\"chmod_undo\"") == NULL, "not in another folder: %s", g_body);
     call("POST", "/api/v1/files/rename", "{\"path\":\"/data/r/app\",\"name\":\"app2\"}");
     call("POST", "/api/v1/files/chmod/undo", "{\"path\":\"/data/r/app\"}");
     CHECK(g_status == 409, "a folder renamed meanwhile is not touched: %d %s", g_status, g_body);

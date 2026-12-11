@@ -918,6 +918,10 @@ struct FsList
     // the console's system area (all but /data, USB, M.2, NTFS): changes are allowed there since
     // 11.12.2026, and the page warns
     bool system = false;
+    // the app's remembered rights change of an entry in this folder ("chmod_undo", 11.12.2026):
+    // its name and its rights before; empty when there is none
+    std::string undo_name;
+    std::string undo_old;
     std::vector<FsEntry> entries;
 };
 

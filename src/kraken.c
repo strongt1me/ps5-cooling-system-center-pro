@@ -1416,9 +1416,35 @@ ps5tm_kraken_source_of(const char *tid, char *out, size_t n) {
   const cJSON *kd = j ? cJSON_GetObjectItem(j, "kind") : NULL, *src = j ? cJSON_GetObjectItem(j, "source") : NULL;
   int ok = cJSON_IsString(src) && src->valuestring[0] == '/' && !(cJSON_IsString(kd) && !strcmp(kd->valuestring, "installed")) &&
            strncmp(src->valuestring, "/user/app/", 10) && lstat(src->valuestring, &st) == 0;
+  /* Kraken Mount gets ShadowMountPlus's folders (homebrew, etaHEN/games) only while that does not run: with ShadowMountPlus answering, an old
+     stamp for a game there is a leftover, not Kraken Mount's game (Slim, 11.12.2026: a test copy in /data/homebrew could not be deleted -
+     "Kraken Mount ist gerade aus" - because of a stamp from an earlier test under the same title id). Its own folder Kraken-Games stays its. */
+  if(ok && !strstr(src->valuestring, "/Kraken-Games/") && ps5tm_smp_answered_recently(120000)) ok = 0;
   if(ok) snprintf(out, n, "%s", src->valuestring);
   cJSON_Delete(j);
   return ok;
+}
+
+/* After the app deleted the game at `source` (11.12.2026): Kraken Mount's stamp for the title that names exactly that source goes too, so that a
+   later game under the same title id is not taken for Kraken Mount's (Slim, 11.12.2026: such a leftover stopped a delete). Only the stamp
+   (.done): without it Kraken Mount builds its cache for the title again if it ever gets it; the rest of the folder is its own. */
+void
+ps5tm_kraken_forget_source(const char *tid, const char *source) {
+  if(!valid_tid(tid) || !source || source[0] != '/') return;
+  char dir[sizeof(g_cache_dir)], stamp[sizeof(g_cache_dir) + 32];
+  ps5tm_kraken_cache_dir(dir, sizeof dir);
+  if(!dir[0]) return;
+  snprintf(stamp, sizeof stamp, "%s/%s/.done", dir, tid);
+  unsigned char *raw = NULL;
+  size_t len = 0;
+  if(read_file(stamp, &raw, &len, 64 * 1024) != 0) return;
+  cJSON *j = cJSON_ParseWithLength((const char *)raw, len);
+  free(raw);
+  const cJSON *src = j ? cJSON_GetObjectItem(j, "source") : NULL;
+  if(cJSON_IsString(src) && !strcmp(src->valuestring, source)) {
+    if(unlink(stamp) == 0) PS5TM_INFO("kraken_stamp_forget", "Kraken Mount: Eintrag zu %s (Quelle %.150s) mit dem Spiel entfernt.", tid, source);
+  }
+  cJSON_Delete(j);
 }
 
 /* 1 when Kraken Mount has this image file mounted now: a record /data/krakenmount/images/<name> = "<unit>\n<image>" names it and

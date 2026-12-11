@@ -1399,13 +1399,18 @@ class FilesPage final : public Page
         std::vector<ui::MenuItem> items;
         if (menu_entry_.mode >= 0)
             items.push_back(item("Jetzt: " + fs_mode_text(menu_entry_.mode), 0, true));
-        // the app keeps the old rights of its last change: offered for the entry it was made on
-        const bool undo = !undo_path_.empty() && undo_path_ == perm_path_;
-        if (undo)
+        // the app keeps the old rights of its last change: offered for the entry it was made on,
+        // as the folder list names it (also after the tile was closed), else as remembered here
+        std::string undo_old;
+        if (!folder_.undo_name.empty() && folder_.undo_name == menu_entry_.name)
+            undo_old = folder_.undo_old;
+        else if (!undo_path_.empty() && undo_path_ == perm_path_)
+            undo_old = undo_old_;
+        if (!undo_old.empty())
             items.push_back(item("R\xC3\xBC"
                                  "ckg\xC3\xA4ngig \xC2\xB7 zur\xC3\xBC"
                                  "ck auf " +
-                                     undo_old_,
+                                     undo_old,
                                  kPermUndo));
         items.push_back(item("777 \xC2\xB7 alle d\xC3\xBC"
                              "rfen alles",

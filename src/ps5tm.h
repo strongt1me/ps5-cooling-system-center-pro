@@ -822,6 +822,7 @@ typedef struct {
   int     smp;             /* ShadowMountPlus manages it */
   int64_t size;            /* bytes, -1 when not known */
   int     kraken_pkg;      /* Kraken Mount plays it (format and path then empty): 1 from a .pkg file, 2 from its folder Kraken-Games */
+  int     new_title;       /* registered in the last 5 minutes (installTime of the console): ShadowMountPlus may not list it yet */
 } ps5tm_libdel_t;
 /* What the pages say for a game Kraken Mount plays from a .pkg file, where a folder or an image would be needed (audit 30.11.2026, L7). */
 #define PS5TM_KRAKEN_PKG_WHY "Kraken Mount spielt dieses Spiel aus einer .pkg-Datei: Darin lässt sich nichts ändern."
@@ -1092,6 +1093,8 @@ int ps5tm_kraken_game_of(const char *title_id, ps5tm_kraken_entry_t *out);
 int ps5tm_kraken_find_source(const char *title_id, const char *src, char *kpath, size_t n);
 int ps5tm_kraken_delete_game(const char *title_id, const char *path, char *msg, size_t n);
 int ps5tm_kraken_source_of(const char *title_id, char *out, size_t n);
+/* After the app deleted the game at source: Kraken Mount's stamp for the title that names that source goes too (11.12.2026). */
+void ps5tm_kraken_forget_source(const char *title_id, const char *source);
 int ps5tm_kraken_image_held(const char *path);
 /* 1 while ShadowMountPlus's folders go back from Kraken Mount to ShadowMountPlus (it runs and the list still has them, or they were taken out less
    than a minute ago): one and the same source at both is the hand-over then, not two mounters fighting (mounters.c). */

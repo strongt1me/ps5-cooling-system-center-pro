@@ -2,6 +2,49 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Spiele löschen: ein gerade angemeldetes Spiel wird richtig eingeordnet (11.12.2026)
+
+- Beim Nachprüfen von v2.12.0 an der Slim nannte der Löschplan eine frisch angemeldete Testkopie einige Sekunden lang „von der
+  Konsole installiert“ statt „ShadowMountPlus-Spiel“: Die Spieleliste kam seit v2.12.0 sofort, die Liste von ShadowMountPlus,
+  die die App bis zu 10 s lang behält, kannte das Spiel aber noch nicht. Ein Löschen in diesem Moment wäre über die Konsole
+  gegangen statt über ShadowMountPlus.
+- Jetzt fragt die App ShadowMountPlus neu, sobald sich die App-Datenbank ändert, und der Löschplan fragt vor der Einordnung noch
+  einmal selbst nach (`src/library.c`, `src/gamedelete.c`). Kennt ShadowMountPlus einen Ordner oder ein Abbild, das die Konsole
+  in den letzten 5 Minuten angemeldet hat, noch immer nicht, heißt es „Bitte in ein paar Sekunden noch einmal“.
+- Gemessen an der Slim: ShadowMountPlus meldete die Testkopie 14,4 s nach dem Kopieren an, die App zeigte sie 0,4 s danach.
+- **Richtigstellung zu v2.12.0:** „Neue Spiele nach etwa 2 Sekunden“ heißt: etwa 2 s, nachdem ShadowMountPlus das Spiel
+  angemeldet hat. Das Anmelden selbst braucht ShadowMountPlus (an der Slim 14,4 s nach dem Kopieren); vorher kamen dazu noch bis
+  zu 15 s der App.
+
+### Spiele löschen: alte Kraken-Reste sperren kein Spiel von ShadowMountPlus mehr (11.12.2026)
+
+- Ein alter Eintrag im Zwischenspeicher von Kraken Mount (`/data/krakenmount/caches/<Titel-ID>/.done`) machte ein Spiel in
+  `homebrew` zum „Spiel von Kraken Mount“; bei ausgeschaltetem Kraken Mount ließ es sich dann nicht löschen. Kraken Mount bekommt
+  die Ordner von ShadowMountPlus aber nur, solange ShadowMountPlus nicht läuft: Antwortet ShadowMountPlus, zählen solche Einträge
+  außerhalb von `Kraken-Games` nicht mehr (`src/kraken.c`).
+
+### Spiele: „wird angemeldet“ und alte Kraken-Einträge (11.12.2026)
+
+- Ein neu kopierter Spielordner in `homebrew` oder `etaHEN/games`, den ShadowMountPlus noch nicht angemeldet hat, steht jetzt über der
+  Spieleliste („… wird von ShadowMountPlus angemeldet …“; `pending` in `GET /api/v1/library`). Solange das so ist, fragt der Browser
+  die Liste alle 3 s statt im Minutentakt ab, die Vollbild-App alle 3 s statt alle 30 s und meldet es einmal. Nur die interne SSD, nur
+  Ordner der letzten 10 Minuten, nur solange ShadowMountPlus läuft.
+- Löscht die App ein Spiel von ShadowMountPlus, entfernt sie auch den Eintrag von Kraken Mount zu dieser Titel-ID, wenn er genau
+  diesen Ordner nennt (`/data/krakenmount/caches/<Titel-ID>/.done`). Ein späteres Spiel mit derselben ID wird so nicht mehr für ein
+  Spiel von Kraken Mount gehalten.
+
+### Berechtigungen: „Rückgängig“ übersteht einen Neustart der App (11.12.2026)
+
+- Der letzte Schritt liegt jetzt auch in `/data/PS5-Cooling-Center/files-chmod-undo.bin` und wird nach einem Neustart der App wieder
+  gelesen; die Datei verschwindet, sobald der Schritt benutzt oder durch einen neuen ersetzt wird.
+
+### Vollbild-App: „Rückgängig“ für Berechtigungen auch nach dem Schließen der Kachel (11.12.2026)
+
+- Die Ordnerliste nennt jetzt den Eintrag, dessen alte Rechte die App gemerkt hat (`chmod_undo` in `files/list`). Die
+  Vollbild-App bietet „Rückgängig“ damit auch an, wenn sie zwischendurch geschlossen war – wie der Browser.
+
 ## v2.12.0 – 11.12.2026
 
 ### Dateimanager: Berechtigungen rückgängig machen (11.12.2026, Vorschlag)

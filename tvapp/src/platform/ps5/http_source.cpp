@@ -1477,7 +1477,8 @@ void HttpSource::run()
                 }
             }
         }
-        if (library_wanted || now - last_library >= (game_held ? 5000000 : 30000000))
+        if (library_wanted ||
+            now - last_library >= (library_pending_ ? 3000000 : game_held ? 5000000 : 30000000))
         {
             library_wanted = false;
             last_library = now;
@@ -3932,6 +3933,29 @@ void HttpSource::poll_library()
             g.name = g.id;
         games.push_back(std::move(g));
     }
+    // a game folder ShadowMountPlus is still registering: said once (the browser shows a line)
+    std::vector<std::string> pending;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "pending"))
+    {
+        const std::string id = str(item, "title_id");
+        if (id.empty())
+            continue;
+        pending.push_back(id);
+        bool told = false;
+        for (const std::string &t : pending_told_)
+            told = told || t == id;
+        if (!told)
+        {
+            std::string name = str(item, "name");
+            if (name.empty())
+                name = id;
+            notice(Notice::Kind::info, "ShadowMountPlus",
+                   "\xE2\x80\x9E" + name + "\xE2\x80\x9C (" + id +
+                       ") wird von ShadowMountPlus angemeldet \xE2\x80\xA6");
+        }
+    }
+    pending_told_ = pending;
+    library_pending_ = !pending.empty();
     cJSON_Delete(root);
     std::lock_guard<std::mutex> lock(mutex_);
     data_.games = std::move(games);
@@ -4964,6 +4988,11 @@ void HttpSource::poll_fs_list(const std::string &path)
             l.parent = str(root, "parent");
             l.writable = flag(root, "writable");
             l.system = flag(root, "system");
+            if (const cJSON *u = cJSON_GetObjectItemCaseSensitive(root, "chmod_undo"))
+            {
+                l.undo_name = str(u, "name");
+                l.undo_old = str(u, "old_mode");
+            }
             l.free_bytes = static_cast<std::int64_t>(num(root, "free_bytes", -1));
             l.total = static_cast<int>(num(root, "total"));
             l.truncated = flag(root, "truncated");
