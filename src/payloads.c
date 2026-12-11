@@ -95,6 +95,11 @@ static pthread_mutex_t g_scan_lock  = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_cache_lock = PTHREAD_MUTEX_INITIALIZER;
 static char     *g_cache_json;
 static uint64_t  g_cache_ms;
+/* The payload folder as it was when the cache was filled (11.12.2026): a file put there by another way – the import of the
+   payload page (files/upload), the file manager, FTP, the payload store – changes the folder, and the next list reads it
+   again instead of answering the old one for up to 3 s (the page asked right after the upload and showed the new
+   payload only after a reload; reported by a user). */
+static struct { int ok; long long sec, nsec; unsigned long long ino; } g_cache_dir;
 /* ---- which file a running payload came from (29.10.2026) ----
    Every start is noted with the time in /data/PS5-Cooling-Center/payload-starts.json (the last 32), so it is still
    known after a restart of the app. A process matches the newest start of a file with the same name key that was sent
@@ -580,19 +585,41 @@ build_listing(void) {
   return txt;
 }
 
+/* the folder's change time and inode; ok 0 when it cannot be read */
+static void
+pl_dir_mark(int *ok, long long *sec, long long *nsec, unsigned long long *ino) {
+  struct stat st;
+  *ok = stat(PL_DIR, &st) == 0;
+  *sec  = *ok ? (long long)st.st_mtim.tv_sec : 0;
+  *nsec = *ok ? (long long)st.st_mtim.tv_nsec : 0;
+  *ino  = *ok ? (unsigned long long)st.st_ino : 0;
+}
+
 char *
 ps5tm_payload_list(void) {
   uint64_t now = ps5tm_mono_ms();
+  int dok; long long dsec, dnsec; unsigned long long dino;
+  pl_dir_mark(&dok, &dsec, &dnsec, &dino);
 
   pthread_mutex_lock(&g_cache_lock);
-  if(g_cache_json && g_cache_ms && now - g_cache_ms < PL_CACHE_MS) {
+  if(g_cache_json && g_cache_ms && now - g_cache_ms < PL_CACHE_MS &&
+     g_cache_dir.ok == dok && g_cache_dir.sec == dsec && g_cache_dir.nsec == dnsec && g_cache_dir.ino == dino) {
     char *copy = strdup(g_cache_json);
     pthread_mutex_unlock(&g_cache_lock);
     return copy;
   }
+  /* the folder changed since the cached list: a scan running now may have started before the new file, so wait up to 2 s
+     for it before falling back to the old answer */
+  int changed = g_cache_json && !(g_cache_dir.ok == dok && g_cache_dir.sec == dsec && g_cache_dir.nsec == dnsec &&
+                                  g_cache_dir.ino == dino);
   pthread_mutex_unlock(&g_cache_lock);
 
-  if(pthread_mutex_trylock(&g_scan_lock) != 0) {
+  int locked = pthread_mutex_trylock(&g_scan_lock) == 0;
+  for(int i = 0; !locked && changed && i < 40; i++) {
+    usleep(50 * 1000);
+    locked = pthread_mutex_trylock(&g_scan_lock) == 0;
+  }
+  if(!locked) {
     /* A scan is running — or stuck on a drive that does not answer. The last
        answer, however old, beats a second thread behind the first. */
     pthread_mutex_lock(&g_cache_lock);
@@ -600,6 +627,8 @@ ps5tm_payload_list(void) {
     pthread_mutex_unlock(&g_cache_lock);
     return copy;
   }
+  /* marked before the scan: a file that arrives during it changes the folder again, and the next list reads anew */
+  pl_dir_mark(&dok, &dsec, &dnsec, &dino);
   char *txt = build_listing();
   pthread_mutex_unlock(&g_scan_lock);
   if(!txt) return NULL;
@@ -608,6 +637,7 @@ ps5tm_payload_list(void) {
   free(g_cache_json);
   g_cache_json = strdup(txt);
   g_cache_ms   = ps5tm_mono_ms();
+  g_cache_dir.ok = dok; g_cache_dir.sec = dsec; g_cache_dir.nsec = dnsec; g_cache_dir.ino = dino;
   pthread_mutex_unlock(&g_cache_lock);
   return txt;
 }

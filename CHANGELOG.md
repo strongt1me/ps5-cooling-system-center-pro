@@ -2,6 +2,18 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Payloads: ein hochgeladener Payload steht sofort in der Liste (11.12.2026, Hinweis eines Nutzers)
+
+- Nach **Vom PC importieren** erschien der neue Payload erst nach einem Neuladen der Seite: Die App merkte sich die Liste der
+  gespeicherten Payloads 3 s lang, und das Hochladen (über den Weg des Dateimanagers) leerte diesen Zwischenspeicher nicht.
+- Jetzt merkt sich die App mit der Liste auch den Stand des Payload-Ordners (Änderungszeit, Inode). Hat sich der Ordner
+  geändert, liest sie ihn sofort neu; läuft gerade ein Lesen, wartet sie darauf bis zu 2 s. Das gilt für jeden Weg in den
+  Ordner: Import der Payload-Seite, Dateimanager, FTP, Payload-Store – auch für die Liste der Vollbild-App (`src/payloads.c`).
+- **Erprobt an der Slim (Firmware 12.00):** Liste abgefragt, eine Test-ELF über den Import-Weg hochgeladen – 0,6 s nach der ersten
+  Abfrage stand sie schon in der Liste; über den Dateimanager gelöscht, war sie sofort wieder weg.
+
 ## v2.11.0 – 11.12.2026
 
 ### Dateimanager: ganzes System änderbar, mit Warnhinweis (11.12.2026, Wunsch des Users)
