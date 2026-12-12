@@ -5855,12 +5855,23 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     return;
   }
   /* A long press of the Circle button in the console's browser (web/app.js, 08.12.2026): the app closes the browser the way the
-     hand-over to a game does (the home screen comes to the front). Only the console's own browser may ask. */
+     hand-over to a game does (the home screen comes to the front). Only the console's own browser may ask.
+     Opened from the full-screen app ({"back":"fullscreen"}, the page had ?vollbild=1): the full-screen app comes to the front
+     again after the browser is gone, as a game does after its hand-over. Before, only the home screen came, and the full-screen
+     app looked closed with the browser (user, 12.12.2026). */
   if(!strcmp(req->path, "/api/v1/browser/close")) {
     if(!is_post) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur POST erlaubt."); return; }
     if(strcmp(req->peer, "127.0.0.1")) { ps5tm_http_send_error(fd, 403, "forbidden", "Nur vom Browser der Konsole selbst."); return; }
-    int rc = ps5tm_library_close_browser();
-    if(rc == 0) PS5TM_INFO("browser_close", "Browser der Konsole wird geschlossen (O-Taste lang gedrückt).");
+    int back_tv = 0;
+    if(req->body && req->body_len) {
+      cJSON *b = cJSON_Parse(req->body);
+      const cJSON *jb = b ? cJSON_GetObjectItem(b, "back") : NULL;
+      back_tv = cJSON_IsString(jb) && !strcmp(jb->valuestring, "fullscreen");
+      if(b) cJSON_Delete(b);
+    }
+    int rc = back_tv ? ps5tm_library_hand_over(PS5TM_TV_TITLE_ID, 1) : ps5tm_library_close_browser();
+    if(rc == 0 && back_tv) PS5TM_INFO("browser_close", "Browser der Konsole wird geschlossen (O-Taste lang gedrückt), danach kommt die Vollbild-App nach vorn.");
+    else if(rc == 0) PS5TM_INFO("browser_close", "Browser der Konsole wird geschlossen (O-Taste lang gedrückt).");
     else PS5TM_WARN("browser_close", "Browser der Konsole ließ sich nicht schließen (keine Benutzer-Sitzung oder ein Wechsel läuft).");
     if(rc == 0) ps5tm_http_send_json(fd, 200, "{\"ok\":true}");
     else ps5tm_http_send_error(fd, 503, "busy", "Der Browser ließ sich gerade nicht schließen. Bitte über die PS-Taste schließen.");

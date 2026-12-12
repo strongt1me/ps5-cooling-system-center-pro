@@ -1629,7 +1629,9 @@ ist (Fenster, Infokasten, Menü, Aufgeklapptes, die Suche im Dateimanager), im D
 Ebene nach oben, bis zum Anfang des Orts (der verlassene Ordner bekommt den Fokus). Ist nichts mehr offen, erscheint „Browser
 schließen?“. Ein kurzer Druck schließt diese Meldung wieder; um den Browser zu schließen, die Taste lange gedrückt halten (erkannt wird das nach 1 s): Die Seite ruft dann
 `POST /api/v1/browser/close`, und die App holt den Startbildschirm nach vorn (die Seite selbst kann den Browser nicht schließen,
-`window.close()` wirkt dort nicht). Gehalten schickt der Browser alle ~80 ms einen weiteren Druck, das Loslassen meldet er; ein
+`window.close()` wirkt dort nicht). Wurde der Browser aus der Vollbild-App geöffnet (Adresse mit `?vollbild=1`, für den Besuch
+gemerkt), schickt die Seite `{"back":"fullscreen"}`, und nach dem Startbildschirm kommt wieder die Vollbild-App nach vorn, wie ein
+Spiel nach dem Wechsel (seit 12.12.2026; vorher wirkte sie mit geschlossen). Gehalten schickt der Browser alle ~80 ms einen weiteren Druck, das Loslassen meldet er; ein
 langer Druck zählt nur, wenn die Taste so belegt noch gedrückt ist. Geht der Browser trotzdem selbst einen Schritt zurück, fängt
 ein eigener Eintrag im Verlauf das ab. Beim Laden und bei den ersten Drücken steht eine Zeile `ui_otaste` im Protokoll (höchstens
 15 je Besuch). Am Handy und PC bleibt Escape, wie es war.

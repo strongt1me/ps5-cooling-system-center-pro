@@ -4,6 +4,12 @@
 
 ## Unveröffentlicht
 
+### Browser aus der Vollbild-App: O lang schließt nur den Browser (12.12.2026)
+
+- **Fehler (gemeldet vom User):** Wer aus der Vollbild-App die Browser-App öffnete und sie mit langem Druck auf die O-Taste schloss, landete auf dem Startbildschirm; die Vollbild-App wirkte mit geschlossen.
+- Jetzt schickt die Seite beim langen Druck mit, dass sie aus der Vollbild-App kam (`?vollbild=1`, für den Besuch gemerkt). Die App schließt den Browser wie bisher und holt danach die Vollbild-App wieder nach vorn, wie ein Spiel nach dem Wechsel. Aus der Browser-Kachel geöffnet bleibt es beim Startbildschirm.
+- Handbuch ×7, `docs/HANDBUCH.md`, `docs/API.md`.
+
 ### „Weitere Einstellungen“ im Reiter System (12.12.2026)
 
 - **Wunsch des Users:** Die Schalter „Anzeige per Mikrofon-Taste“ und „Spiel im Hintergrund pausieren“ stehen jetzt im Reiter **System** in der Karte „Weitere Einstellungen“, neben „App-Aktualisierung“, nicht mehr unter Kühlung. Vollbild-App: System → Weitere Einstellungen (vorher Kühlung → Einstellungen).

@@ -15420,7 +15420,11 @@
       if (!oOnConsole) { toast("Langer Druck erkannt: Am Browser der Konsole würde er sich jetzt schließen."); closing = false; return; }
       toast("Der Browser wird geschlossen …");
       try {
-        await api("/api/v1/browser/close", { method: "POST", body: "{}" });
+        /* aus der Vollbild-App geöffnet (?vollbild=1, für diesen Besuch gemerkt): danach kommt sie wieder nach vorn, nicht der
+           Startbildschirm (12.12.2026, Wunsch des Users: sonst wirkte die Vollbild-App mit geschlossen) */
+        let fromTv = /[?&]vollbild=1(&|$)/.test(location.search);
+        try { fromTv = fromTv || sessionStorage.getItem("ps5vb") === "1"; } catch { /* ohne Speicher nur die Adresse */ }
+        await api("/api/v1/browser/close", { method: "POST", body: JSON.stringify({ back: fromTv ? "fullscreen" : "" }) });
         setTimeout(() => { closing = false; }, 5000);  /* blieb er doch offen, geht der lange Druck danach wieder (Prüfrunde 08.12.2026) */
       } catch (e) {
         closing = false;
