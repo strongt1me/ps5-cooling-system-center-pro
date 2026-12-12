@@ -760,6 +760,11 @@ gamemove_start_checked(const char *title_id, const char *op, const char *dest_di
   return 200;
 }
 
+/* The job ShadowMountPlus's status named at the last look, and whether it was running then (under g_wlock): a job that has ended since
+   makes the lists be read again once. -1 at the start: the first look after a start of the app counts as an end. */
+static double g_seen_job = -1;
+static int    g_seen_active;
+
 cJSON *
 ps5tm_gamemove_status(char *err, size_t err_len) {
   pthread_mutex_lock(&g_wlock);
@@ -820,10 +825,22 @@ ps5tm_gamemove_status(char *err, size_t err_len) {
     cJSON_AddBoolToObject(ans, "ok", 1);
     return ans;
   }
-  /* Once it has finished, ShadowMountPlus's list shows the new place. */
-  if(!cJSON_IsTrue(cJSON_GetObjectItem(ans, "active"))) {
-    ps5tm_smp_forget();
-    ps5tm_library_forget();
+  /* Once it has finished, ShadowMountPlus's list shows the new place: both lists are read afresh - once per finished job. Until
+     12.12.2026 this ran at every look at a finished (or no) job, and the fullscreen app looks every 10 s: the games list and
+     ShadowMountPlus's list were read again every 10 s for nothing, and the list's mark (GET /api/v1/library/stamp) made both pages
+     load the whole list each time (found with GET /api/v1/diag/requests at the Slim). */
+  {
+    const double jid = job_id_of(ans);
+    const int active = cJSON_IsTrue(cJSON_GetObjectItem(ans, "active"));
+    pthread_mutex_lock(&g_wlock);
+    const int ended = !active && (jid != g_seen_job || g_seen_active);
+    g_seen_job = jid;
+    g_seen_active = active;
+    pthread_mutex_unlock(&g_wlock);
+    if(ended) {
+      ps5tm_smp_forget();
+      ps5tm_library_forget();
+    }
   }
   cJSON_AddBoolToObject(ans, "ok", 1);
   return ans;

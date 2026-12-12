@@ -1507,7 +1507,8 @@ ensure_fresh(int ttl_applies) {
 }
 
 void
-ps5tm_library_forget(void) {
+ps5tm_library_forget_at(const char *where) {
+  ps5tm_reqstats_forget(where);
   pthread_mutex_lock(&g_lock);
   g_read_ms = 0;
   g_dirty = 1;

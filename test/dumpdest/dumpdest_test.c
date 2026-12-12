@@ -17,7 +17,7 @@ void ps5tm_powerguard_hold(void) {}
 int ps5tm_usbeject_active(void) { return 0; }
 int ps5tm_usbeject_settling(const char *path) { (void)path; return 0; }
 void ps5tm_powerguard_release(void) {}
-void ps5tm_library_forget(void) {}
+void ps5tm_library_forget_at(const char *where) { (void)where; }
 int ps5tm_dumplib_start(int measure) { (void)measure; return 1; }
 void ps5tm_hist_add(const char *kind, const char *title, const char *detail, const char *result, const char *error, uint64_t bytes, uint64_t dur_ms) {
   (void)kind; (void)title; (void)detail; (void)result; (void)error; (void)bytes; (void)dur_ms;

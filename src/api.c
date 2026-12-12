@@ -5362,6 +5362,15 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     return;
   }
 
+  if(!strcmp(req->path, "/api/v1/diag/requests")) {
+    if(!is_get) { ps5tm_http_send_error(fd, 405, "method_not_allowed",
+                                        "Nur GET erlaubt."); return; }
+    cJSON *o = ps5tm_reqstats_json();
+    if(!o) { ps5tm_http_send_error(fd, 500, "alloc_failed", "Kein Speicher."); return; }
+    send_cjson(fd, 200, o);
+    return;
+  }
+
   if(!strcmp(req->path, "/api/v1/library/stamp")) {
     if(!is_get) { ps5tm_http_send_error(fd, 405, "method_not_allowed",
                                         "Nur GET erlaubt."); return; }

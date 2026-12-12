@@ -22,6 +22,7 @@ void ps5tm_log(const char *level, const char *code, const char *fmt, ...) {
   char b[2048]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
   if(getenv("HLOG")) fprintf(stderr, "[%s %s] %s\n", level, code, b);
 }
+void ps5tm_reqstats_note(const char *m, const char *p, const char *pe, const char *ag) { (void)m; (void)p; (void)pe; (void)ag; }
 void ps5tm_api_handle(int fd, ps5tm_request_t *req) {
   char out[512];
   int n = snprintf(out, sizeof out, "HANDLED M=%s P=%s BL=%zu", req->method, req->path, req->body_len);

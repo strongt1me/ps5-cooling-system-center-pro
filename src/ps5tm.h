@@ -758,8 +758,16 @@ int ps5tm_title_installed(const char *title_id, char *name, size_t name_len);
    title's own metadata files, or the call fails. */
 struct cJSON *ps5tm_library_json(void);
 /* The list is stale the moment a job has moved, copied or converted something:
-   the next ps5tm_library_json() reads again instead of waiting out its TTL. */
-void          ps5tm_library_forget(void);
+   the next ps5tm_library_json() reads again instead of waiting out its TTL. The macro hands on the calling line, which
+   GET /api/v1/diag/requests counts (12.12.2026: why the list's mark changed without a job). */
+void          ps5tm_library_forget_at(const char *where);
+#define PS5TM_STR2_(x) #x
+#define PS5TM_STR_(x)  PS5TM_STR2_(x)
+#define ps5tm_library_forget() ps5tm_library_forget_at(__FILE__ ":" PS5TM_STR_(__LINE__))
+/* Counts for GET /api/v1/diag/requests (src/reqstats.c, 12.12.2026): each /api/ request, and each forget of the games list by source line. */
+void          ps5tm_reqstats_note(const char *method, const char *path, const char *peer, const char *agent);
+void          ps5tm_reqstats_forget(const char *where);
+struct cJSON *ps5tm_reqstats_json(void);
 /* A short mark that changes when the games list may have changed (app.db counter, forgets, ShadowMountPlus's folders); GET /api/v1/library/stamp. */
 void          ps5tm_library_stamp(char *out, size_t n);
 /* Image probe (library.c): a background thread that, a little after the start and then now and then, mounts each image game

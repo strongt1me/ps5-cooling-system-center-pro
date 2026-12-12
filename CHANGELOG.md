@@ -25,6 +25,16 @@
   die Ordner von ShadowMountPlus aber nur, solange ShadowMountPlus nicht läuft: Antwortet ShadowMountPlus, zählen solche Einträge
   außerhalb von `Kraken-Games` nicht mehr (`src/kraken.c`).
 
+### Fehlersuche: Abfragen zählen (12.12.2026)
+
+- Neu: `GET /api/v1/diag/requests` zählt je Route und Absender, wie oft sie in der letzten Minute und seit dem Start abgefragt wurde,
+  und je Quellzeile, wie oft die App die Spieleliste neu lesen ließ. Damit lässt sich ohne Fernseher prüfen, was die Vollbild-App
+  abfragt, und warum sich die Marke der Spieleliste ohne Auftrag ändert. Nur im Speicher, nichts wird geschrieben.
+- Behoben (damit gefunden): Jede Abfrage des Verschiebe-/Entpack-Auftrags (`GET /api/v1/library/storage`) ließ die Spieleliste und
+  die Liste von ShadowMountPlus neu lesen, wenn kein Auftrag lief. Die Vollbild-App fragt alle 10 s, also wurden beide Listen alle 10 s
+  ohne Grund neu gelesen, und Browser wie Vollbild-App luden jedes Mal die ganze Spieleliste. Jetzt geschieht das einmal je beendetem
+  Auftrag.
+
 ### Spieleliste: neue Spiele erscheinen nach höchstens 5 Sekunden (12.12.2026)
 
 - Neu: `GET /api/v1/library/stamp`, eine kurze Marke, die sich ändert, sobald sich die Spieleliste geändert haben kann

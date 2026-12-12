@@ -130,6 +130,7 @@ SRCS += src/pkginstall.c
 SRCS += src/pkglive.c
 SRCS += src/pkgqueue.c
 SRCS += src/jobhist.c
+SRCS += src/reqstats.c
 SRCS += src/amprindex.c
 SRCS += src/imgjob.c
 SRCS += src/amprlib.c src/amprng.c src/smpcfg.c

@@ -882,6 +882,7 @@ serve_connection(void *arg) {
     }
   }
 
+  if(!strncmp(req.path, "/api/", 5)) ps5tm_reqstats_note(req.method, req.path, req.peer, req.agent);
   ps5tm_api_handle(fd, &req);
 
   free(req.body);

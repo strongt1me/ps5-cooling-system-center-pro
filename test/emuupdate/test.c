@@ -44,7 +44,7 @@ int  ps5tm_smp_find(const char *t, ps5tm_smp_game_t *o) { return -1; }
 void ps5tm_smp_forget(void) {}
 int  ps5tm_smp_available(char *v, size_t n) { return 0; }
 cJSON *ps5tm_smp_call(const char *r, const cJSON *b, int t, char *e, size_t n) { return NULL; }
-void ps5tm_library_forget(void) {}
+void ps5tm_library_forget_at(const char *where) { (void)where; }
 int  ps5tm_library_installed_ids(char (*ids)[12], int max) { return 0; }
 int  ps5tm_library_launch_info(const char *t, char *n, size_t nl, char *l, size_t ll) { return -1; }
 int  ps5tm_procmgr_appinfo_ready(void) { return 0; }

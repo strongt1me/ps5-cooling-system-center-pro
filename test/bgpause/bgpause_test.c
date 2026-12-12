@@ -37,7 +37,7 @@ static int g_isgame = 1;
 static int g_lib_waits;                    /* questions that may wait for the list to be read */
 int ps5tm_library_is_game(const char *t) { (void)t; g_lib_waits++; return g_isgame; }
 int ps5tm_library_is_game_known(const char *t) { (void)t; return g_isgame; }
-void ps5tm_library_forget(void) {}
+void ps5tm_library_forget_at(const char *where) { (void)where; }
 unsigned char *ps5tm_blob_inflate(const unsigned char *z, unsigned long a, unsigned long b, size_t *n) { (void)z; (void)a; (void)b; (void)n; return NULL; }
 int ps5tm_loader_inject_mem(const unsigned char *d, unsigned long l, const char **why) { (void)d; (void)l; if(why) *why = NULL; return -1; }
 const unsigned char ps5tm_bgpause_helper[1] = {0};
