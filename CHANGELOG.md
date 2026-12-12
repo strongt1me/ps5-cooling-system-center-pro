@@ -2,6 +2,14 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Tests (12.12.2026)
+
+- Host-Test `test/httpserve`: Der Test „Ablehnen über der Grenze“ wartet jetzt, bis die Verbindungen des vorigen Schritts gezählt
+  abgebaut sind. Vorher ließ ein zu spät heruntergezählter Zähler selten eine der 40 Verbindungen durch (beim Release von v2.13.0
+  einmal: „only 39 of 40“). Die App selbst war nicht betroffen.
+
 ## v2.13.0 – 12.12.2026
 
 ### Spiele löschen: ein gerade angemeldetes Spiel wird richtig eingeordnet (11.12.2026)

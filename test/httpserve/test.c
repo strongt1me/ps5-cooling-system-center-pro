@@ -206,6 +206,10 @@ test_rebind(void) {
 /* Over the limit: each refusal costs the loop no waiting. 40 silent connections used to cost 100 ms each. */
 static void
 test_refusal_speed(void) {
+  /* The previous step's last connection is answered before its handler thread counts down g_connections; a late
+     count-down after the store below would let one of the 40 through as a normal (silent) connection. */
+  for(int i = 0; i < 300 && atomic_load(&g_connections) != 0; i++) usleep(10 * 1000);
+  CHECK(atomic_load(&g_connections) == 0, "connections still open before the limit test: %d", atomic_load(&g_connections));
   atomic_store(&g_connections, MAX_CONNECTIONS + LOOPBACK_RESERVE);
   enum { N = 40 };
   int fds[N];
