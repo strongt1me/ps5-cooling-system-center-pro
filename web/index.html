@@ -1081,26 +1081,17 @@
                 </div>
                 <p class="ov-note" id="co-preset-note">wird gelesen …</p>
               </div>
-              <!-- Seit 10.12.2026 (Wunsch des Users): die drei Schalter stehen hier. Unter der Zieltemperatur war eine große leere Fläche,
-                   die Karte „Betriebsart“ daneben dagegen sehr lang. -->
-              <div class="co-quick co-more">
-                <div class="co-quick-head"><b>Weitere Einstellungen</b><small>was die App nebenbei erledigt</small></div>
-              <label class="switch-row">
-                <span><b>Anzeige per Mikrofon-Taste</b><small>Die Mikrofon-Taste
-                des Controllers zweimal kurz hintereinander drücken: Oben links
-                erscheinen kurz Prozessortemperatur und Lüfterdrehzahl – auch ohne
-                diese Seite. Das Mikrofon wird dabei zweimal umgeschaltet und ist
-                danach wieder wie vorher. Höchstens alle 5 Sekunden.</small></span>
-                <span class="switch"><input type="checkbox" id="mic-button-status"><i></i></span>
-              </label>
-              <label class="switch-row mt-12">
-                <span><b>Spiel im Hintergrund pausieren</b><small>Geht ein Spiel in den
-                Hintergrund und der Startbildschirm ist vorn, pausiert die App es selbst –
-                noch bevor du eine Kachel der App antippst. So startet die Kachel ohne
-                Fehlstart und ohne Fehlermeldung von ShadowMountPlus. Das Spiel macht danach
-                dort weiter, wo es war.</small></span>
-                <span class="switch"><input type="checkbox" id="bg-pause"><i></i></span>
-              </label>
+              <!-- Obergrenze der Lüfterdrehzahl (fan_cap_pct; seit 12.12.2026 hier statt unter der Betriebsart, damit unter der Zieltemperatur
+                   keine leere Fläche bleibt): senkt nur die Grenze des Normalbetriebs, fan.c comfort_ceiling -->
+              <div class="co-quick" id="fan-cap-box">
+                <div class="co-quick-head"><b>Obergrenze der Lüfterdrehzahl</b><output id="fan-cap-out">100 %</output></div>
+                <input id="fan-cap-range" type="range" min="30" max="100" step="5" value="100" title="Obergrenze der Lüfterdrehzahl in Prozent">
+                <div class="scale">
+                  <span>30 %<small>leiser, wärmer</small></span>
+                  <span class="right">100 %<small>keine Grenze</small></span>
+                </div>
+                <p class="note" id="fan-cap-note">Im Normalbetrieb geht der Lüfter nicht über diese Drehzahl, auch wenn die Betriebsart mehr
+                  zuließe. Das gilt nicht über der Notfallgrenze: Dort fährt er wie bisher so hoch, wie nötig ist.</p>
               </div>
             </article>
 
@@ -1122,17 +1113,6 @@
                   über dem Ziel, schnelle Anpassung. Deutlich kühler und deutlich
                   hörbar.</small></span>
                   <img class="choice-ico" src="/img/mode-cool.png" alt=""></label>
-              </div>
-              <!-- Obergrenze der Lüfterdrehzahl (fan_cap_pct): senkt nur die Grenze des Normalbetriebs, fan.c comfort_ceiling -->
-              <div class="co-quick" id="fan-cap-box">
-                <div class="co-quick-head"><b>Obergrenze der Lüfterdrehzahl</b><output id="fan-cap-out">100 %</output></div>
-                <input id="fan-cap-range" type="range" min="30" max="100" step="5" value="100" title="Obergrenze der Lüfterdrehzahl in Prozent">
-                <div class="scale">
-                  <span>30 %<small>leiser, wärmer</small></span>
-                  <span class="right">100 %<small>keine Grenze</small></span>
-                </div>
-                <p class="note" id="fan-cap-note">Im Normalbetrieb geht der Lüfter nicht über diese Drehzahl, auch wenn die Betriebsart mehr
-                  zuließe. Das gilt nicht über der Notfallgrenze: Dort fährt er wie bisher so hoch, wie nötig ist.</p>
               </div>
               <label class="switch-row">
                 <span><b>Automatik</b><small>Aus = die App gibt die Steuerung an
@@ -1566,20 +1546,43 @@
             <div class="kv-list" id="sys-list"><p class="muted">wird gelesen …</p></div>
           </article>
 
-          <!-- App-Aktualisierung (12.12.2026: vorher unter Kühlung → „Weitere Einstellungen“, dort suchte man ihn nicht) -->
-          <article class="card" id="update-card">
-            <div class="card-head"><div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-download"/></svg></span><div class="ck-text"><h2>App-Aktualisierung</h2>
-              <p class="sub">neue Versionen von GitHub</p></div></div></div>
-            <label class="switch-row">
-              <span><b>Nach neuen PS5 Cooling &amp; System Center Versionen suchen</b><small>Beim Öffnen und einmal am Tag fragt die App bei
-              GitHub nach einer neuen Version und zeigt dann links unten „Jetzt aktualisieren“. Findet die tägliche Suche eine,
-              meldet die Konsole sie einmal links oben. Installiert wird nur, wenn du das wählst: die App und die Kacheln,
-              die schon installiert sind.</small></span>
-              <span class="switch"><input type="checkbox" id="update-check"><i></i></span>
-            </label>
-            <div class="row-gap mt-10" style="align-items:center"><button type="button" class="btn" id="update-check-now">Jetzt suchen</button>
-              <small class="muted" id="update-check-state"></small></div>
-          </article>
+          <div class="grid-2">
+            <!-- App-Aktualisierung (12.12.2026: vorher unter Kühlung → „Weitere Einstellungen“, dort suchte man ihn nicht) -->
+            <article class="card" id="update-card">
+              <div class="card-head"><div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-download"/></svg></span><div class="ck-text"><h2>App-Aktualisierung</h2>
+                <p class="sub">neue Versionen von GitHub</p></div></div></div>
+              <label class="switch-row">
+                <span><b>Nach neuen PS5 Cooling &amp; System Center Versionen suchen</b><small>Beim Öffnen und einmal am Tag fragt die App bei
+                GitHub nach einer neuen Version und zeigt dann links unten „Jetzt aktualisieren“. Findet die tägliche Suche eine,
+                meldet die Konsole sie einmal links oben. Installiert wird nur, wenn du das wählst: die App und die Kacheln,
+                die schon installiert sind.</small></span>
+                <span class="switch"><input type="checkbox" id="update-check"><i></i></span>
+              </label>
+              <div class="row-gap mt-10" style="align-items:center"><button type="button" class="btn" id="update-check-now">Jetzt suchen</button>
+                <small class="muted" id="update-check-state"></small></div>
+            </article>
+            <!-- Weitere Einstellungen (12.12.2026, Wunsch des Users: vorher unter Kühlung bei der Zieltemperatur) -->
+            <article class="card" id="more-card">
+              <div class="card-head"><div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-sliders"/></svg></span><div class="ck-text"><h2>Weitere Einstellungen</h2>
+                <p class="sub">was die App nebenbei erledigt</p></div></div></div>
+              <label class="switch-row">
+                <span><b>Anzeige per Mikrofon-Taste</b><small>Die Mikrofon-Taste
+                des Controllers zweimal kurz hintereinander drücken: Oben links
+                erscheinen kurz Prozessortemperatur und Lüfterdrehzahl – auch ohne
+                diese Seite. Das Mikrofon wird dabei zweimal umgeschaltet und ist
+                danach wieder wie vorher. Höchstens alle 5 Sekunden.</small></span>
+                <span class="switch"><input type="checkbox" id="mic-button-status"><i></i></span>
+              </label>
+              <label class="switch-row mt-12">
+                <span><b>Spiel im Hintergrund pausieren</b><small>Geht ein Spiel in den
+                Hintergrund und der Startbildschirm ist vorn, pausiert die App es selbst –
+                noch bevor du eine Kachel der App antippst. So startet die Kachel ohne
+                Fehlstart und ohne Fehlermeldung von ShadowMountPlus. Das Spiel macht danach
+                dort weiter, wo es war.</small></span>
+                <span class="switch"><input type="checkbox" id="bg-pause"><i></i></span>
+              </label>
+            </article>
+          </div>
 
           <div class="grid-2">
             <article class="card has-ico">

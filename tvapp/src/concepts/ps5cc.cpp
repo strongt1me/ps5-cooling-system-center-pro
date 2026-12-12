@@ -972,11 +972,9 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.6f, 0, Direction::none, "einstellungen-lichtleiste"},
+            // (the app's own update, the mic button display and the background pause moved to
+            // System → Konsole, 12.12.2026: their steps are there)
             {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.6f, 0, Direction::none, "einstellungen-mikrofon"},
-            // (the app's own update moved to System → Konsole, 12.12.2026: its steps are there)
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.6f, 0, Direction::none, "einstellungen-spielprofile"},
@@ -2005,6 +2003,13 @@ class Ps5cc final : public app::Concept
             // the app's own update (08.12.2026): "Jetzt suchen" finds a newer one, the question opens
             // on its own, "Aktualisieren" shows the band; then it has ended
             {0.6f, 0, Direction::none, "system-aktualisierung-suchen"},
+            // System → Konsole → Weitere Einstellungen (12.12.2026, before in the cooling settings)
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "system-weitere-mikrofon"},
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "system-weitere-pausieren"},
+            {0.2f, 0, Direction::up},
+            {0.3f, 0, Direction::up},
             {0.3f, action_bit(Action::confirm)},
             {1.8f, 0, Direction::none, "aktualisierung-frage"},
             // "Später": the header names the new version and the rail's bottom entry stays

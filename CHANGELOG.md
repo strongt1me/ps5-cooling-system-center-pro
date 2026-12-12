@@ -4,6 +4,12 @@
 
 ## Unveröffentlicht
 
+### „Weitere Einstellungen“ im Reiter System (12.12.2026)
+
+- **Wunsch des Users:** Die Schalter „Anzeige per Mikrofon-Taste“ und „Spiel im Hintergrund pausieren“ stehen jetzt im Reiter **System** in der Karte „Weitere Einstellungen“, neben „App-Aktualisierung“, nicht mehr unter Kühlung. Vollbild-App: System → Weitere Einstellungen (vorher Kühlung → Einstellungen).
+- Damit unter der Zieltemperatur keine leere Fläche bleibt, steht die „Obergrenze der Lüfterdrehzahl“ jetzt dort unter der Schnellwahl statt unter der Betriebsart.
+- Handbuch ×7, `docs/HANDBUCH.md`, Wörterbücher der Vollbild-App ×6.
+
 ### Dump Forge 0.6.4 und die neueste AMPR EMU NG im Abbild (12.12.2026)
 
 - **Fremdbausteine:** Dump Forge 0.6.3 → **0.6.4** eingebettet (Texte wie bisher ohne den Namen des Konsolenherstellers geändert, keine neue Wendung). Neu dort: Metadaten aus einer Datei oder Adresse, Standard-Ausgabeordner, Spiele mit vielen leeren Dateien bauen wieder ein `.pkg`, `versionFileUri` bleibt im Paket.

@@ -40,8 +40,6 @@ enum Row
     kLightHot,
     kFanCap,
     kWarnFollows,
-    kBgPause,
-    kMicStatus,
     kReapply,
     kRetention,
     kOverheat,
@@ -672,15 +670,8 @@ class SettingsPage final : public Page
             kLightHot, "Rot ab", static_cast<float>(c.lightbar_hot_c), 56.0f, 95.0f, 1.0f);
         red.unit = " °C";
         red.description = "Liegt immer über Gelb.";
-        form_.add_header("MIKROFON-TASTE");
-        form_.add_toggle(kMicStatus, "Anzeige per Mikrofon-Taste", c.mic_status).description =
-            "Zweimal kurz drücken: Oben links erscheinen Prozessortemperatur und Lüfterdrehzahl. "
-            "Das Mikrofon ist danach wieder wie vorher.";
-        form_.add_header("SPIEL IM HINTERGRUND");
-        form_.add_toggle(kBgPause, "Spiel im Hintergrund pausieren", c.bg_pause).description =
-            "Pausiert ein Spiel, sobald der Startbildschirm vorn ist: So starten die "
-            "Kacheln der App ohne Fehlstart und Fehlermeldung.";
-        // the app's own update moved to System → Konsole (user, 12.12.2026)
+        // the app's own update and the two switches "Anzeige per Mikrofon-Taste" and "Spiel im
+        // Hintergrund pausieren" moved to System → Konsole (user, 12.12.2026)
         form_.add_header("SPIELPROFILE");
         {
             const std::string game = game_name_.empty() ? game_id_ : game_name_;
@@ -792,8 +783,6 @@ class SettingsPage final : public Page
         form_.set_slider(kSafety, static_cast<float>(c.safety_temp_c));
         form_.set_slider(kFanCap, static_cast<float>(c.fan_cap_pct));
         form_.set_toggle(kWarnFollows, c.warning_follows_target);
-        form_.set_toggle(kBgPause, c.bg_pause);
-        form_.set_toggle(kMicStatus, c.mic_status);
         form_.set_toggle(kNight, c.night_enabled);
         form_.set_toggle(kOverheat, c.overheat_shutdown);
         form_.set_slider(kOhFastC, static_cast<float>(c.overheat_fast_c));
@@ -886,12 +875,6 @@ class SettingsPage final : public Page
             break;
         case kWarnFollows:
             pending_["warning_follows_target"] = form_.toggle_value(kWarnFollows) ? "1" : "0";
-            break;
-        case kBgPause:
-            pending_["bg_pause"] = form_.toggle_value(kBgPause) ? "1" : "0";
-            break;
-        case kMicStatus:
-            pending_["ps_button_status"] = form_.toggle_value(kMicStatus) ? "1" : "0";
             break;
         case kOverheat:
             pending_["overheat_shutdown"] = form_.toggle_value(kOverheat) ? "1" : "0";

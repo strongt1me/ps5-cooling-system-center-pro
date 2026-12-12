@@ -1558,8 +1558,8 @@ die Weboberfläche kann; beide sprechen mit derselben laufenden App über `127.0
   auswählen und Werte ändern, X starten/bestätigen, Kreis zurück, Quadrat Aktionen, Dreieck Details oder „Mehr“,
   Options-Taste Menü („Weboberfläche im Browser öffnen“, „Neu laden“, „Sprache / Language“, „App beenden“, Power-Optionen).
   Die Leiste unten zeigt die gerade gültigen Tasten.
-- **Bereiche:** Kühlung (Übersicht, Einstellungen mit Warnungen, Lichtleiste, Mikrofon-Taste, Spielprofilen, Nachtmodus,
-  Übertemperaturschutz, Experte, Selbsttest, Hintergrund-Pause; Reiter Lüfterkurve mit Regelaufzeichnung; Reiter Verlauf mit
+- **Bereiche:** Kühlung (Übersicht, Einstellungen mit Warnungen, Lichtleiste, Spielprofilen, Nachtmodus,
+  Übertemperaturschutz, Experte, Selbsttest; Reiter Lüfterkurve mit Regelaufzeichnung; Reiter Verlauf mit
   den letzten 24 Stunden), Spiele (Bibliothek mit Aktionen – Kopieren, Konvertieren,
   Verschieben, Entpacken, Abbild prüfen, Löschen, Extras, Aus-/Einhängen, Spiel beenden –, Spielzeit, Spielstände, Pakete,
   PS4 PKG von USB, KrakenMount, Disc, Sicherungen, Aufträge), Emulatoren, Dateimanager, Payloads (eigene, geladene, Store, Profile mit
@@ -1644,12 +1644,12 @@ Fassung der App läuft“.
 Beim Start meldet sich die App oben links (einzeilig, ohne Ton) mit Version, IP-Adresse und Port. Weitere Meldungen kommen bei
 Warnungen und Fehlern sowie am Ende längerer Aufträge.
 
-**Anzeige per Mikrofon-Taste** (Schalter auf der Kühlungsseite; Vollbild-App: Kühlung → Einstellungen → Mikrofon-Taste): Die Mikrofon-Taste **zweimal kurz hintereinander** zeigt
+**Anzeige per Mikrofon-Taste** (Schalter im Reiter System, Karte „Weitere Einstellungen“, seit 12.12.2026; vorher auf der Kühlungsseite; Vollbild-App: System → Weitere Einstellungen): Die Mikrofon-Taste **zweimal kurz hintereinander** zeigt
 oben links Prozessortemperatur und Lüfterdrehzahl, auch ohne offene Oberfläche (höchstens alle 5 s). Das Mikrofon ist danach
 wie vorher. Ein Payload darf den Controller nicht lesen; die App wertet die Kernelzeile `MicMuteKeyPressed` aus (ab Firmware
 10.01), auf älterer Firmware `onPostUmmStatusChanged`, die auch bei Headset- oder Party-Wechseln kommen kann.
 
-**Spiel im Hintergrund pausieren** (Schalter auf der Kühlungsseite, ab Werk an; Vollbild-App: Kühlung → Einstellungen): Geht
+**Spiel im Hintergrund pausieren** (Schalter im Reiter System, Karte „Weitere Einstellungen“, ab Werk an; Vollbild-App: System → Weitere Einstellungen): Geht
 ein Spiel in den Hintergrund und ist der Startbildschirm vorn, pausiert die App es selbst. Das verhindert die Fehlermeldung
 „Device busy“ beim Antippen einer Kachel der App (die Konsole scheiterte sonst beim Pausieren, und ShadowMountPlus gab in dieser
 Zeit die Einhängung der Kachel frei). Nur für echte Spiele (PPSA/CUSA, nie eine Kachel der App oder eine Medien-App), nur wenn

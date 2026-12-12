@@ -57,6 +57,9 @@ constexpr int kSerialRow = 72; // the serial number: shortened (the default) or 
 // (moved here from the cooling settings, user 12.12.2026)
 constexpr int kUpdateSwitch = 73;
 constexpr int kUpdateNow = 74;
+// "Weitere Einstellungen" (moved here from the cooling settings, user 12.12.2026)
+constexpr int kMicSwitch = 75;     // ps_button_status: CPU temperature and fan speed by the mic button
+constexpr int kBgPauseSwitch = 76; // bg_pause: pause a game in the background
 constexpr int kPart = 100;     // + part index * 100 + row, Experte
 
 struct Probe
@@ -307,12 +310,18 @@ class SystemPage final : public Page
             const SelfUpdate &u = data.selfupdate;
             if (data.config.valid && update_hold_ <= 0.0f)
                 update_check_ = data.config.update_check;
+            if (data.config.valid && more_hold_ <= 0.0f)
+            {
+                mic_status_ = data.config.mic_status;
+                bg_pause_ = data.config.bg_pause;
+            }
             const std::string key =
                 u.state + "|" + u.latest + "|" + u.current + "|" + (u.newer ? "n" : "") +
                 (u.checking ? "c" : "") + "|" + u.check_error + "|" +
                 std::to_string(u.checked_at > 0.0 ? 1 : 0) + "|" +
                 std::to_string(u.total > 0.0 ? (int)(u.done * 100.0 / u.total) : -1) +
-                (update_check_ ? "|u1" : "|u0") + (data.config.valid ? "|v" : "");
+                (update_check_ ? "|u1" : "|u0") + (data.config.valid ? "|v" : "") +
+                (mic_status_ ? "|m1" : "|m0") + (bg_pause_ ? "|b1" : "|b0");
             if (key != update_key_)
             {
                 update_key_ = key;
@@ -419,6 +428,8 @@ class SystemPage final : public Page
             smp_hold_ = std::max(smp_hold_ - dt, 0.0f);
         if (update_hold_ > 0.0f)
             update_hold_ = std::max(update_hold_ - dt, 0.0f);
+        if (more_hold_ > 0.0f)
+            more_hold_ = std::max(more_hold_ - dt, 0.0f);
         // a switch the console never confirmed (save timed out or was refused) gives way to what it
         // reports
         if (wanted_mask_ >= 0 && (wanted_age_ += dt) > 12.0f)
@@ -462,7 +473,26 @@ class SystemPage final : public Page
         case kConsole:
         {
             const int tag = focused_tag();
-            if (tag == kUpdateSwitch || tag == kUpdateNow)
+            if (tag == kMicSwitch || tag == kBgPauseSwitch)
+            {
+                heading(canvas, "Weitere Einstellungen", card);
+                const bool mic = tag == kMicSwitch;
+                const float y = paragraph(
+                    canvas,
+                    mic ? "Die Mikrofon-Taste des Controllers zweimal kurz hintereinander drücken: "
+                          "Oben links erscheinen kurz Prozessortemperatur und Lüfterdrehzahl, auch "
+                          "ohne diese App."
+                        : "Geht ein Spiel in den Hintergrund und der Startbildschirm ist vorn, "
+                          "pausiert die App es selbst, noch bevor du eine Kachel der App startest.",
+                    x, card.y + 130.0f, w, kInk, 6);
+                paragraph(canvas,
+                          mic ? "Das Mikrofon wird dabei zweimal umgeschaltet und ist danach wieder "
+                                "wie vorher. Höchstens alle 5 Sekunden."
+                              : "So startet die Kachel ohne Fehlstart und ohne Fehlermeldung. Das "
+                                "Spiel macht danach dort weiter, wo es war.",
+                          x, y + 20.0f, w, kMuted, 6);
+            }
+            else if (tag == kUpdateSwitch || tag == kUpdateNow)
             {
                 heading(canvas, "App-Aktualisierung", card);
                 const float y = paragraph(
@@ -583,7 +613,7 @@ class SystemPage final : public Page
             return 1 + std::min(n, 2);
         }
         const int tag = focused_tag();
-        if (tag == kSerialRow || tag == kUpdateSwitch)
+        if (tag == kSerialRow || tag == kUpdateSwitch || tag == kMicSwitch || tag == kBgPauseSwitch)
         {
             out[1] = {ui::Button::cross, "Umschalten"}; // whole number / four digits, search on/off
             return 2;
@@ -692,6 +722,29 @@ class SystemPage final : public Page
             update_check_ = !update_check_;
             update_hold_ = 8.0f; // until the console reports it
             source().save_config(update_check_ ? "{\"update_check\":1}" : "{\"update_check\":0}");
+            rebuild();
+            return;
+        }
+        if (tag == kMicSwitch || tag == kBgPauseSwitch)
+        {
+            if (!update_known_)
+            {
+                feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+                return;
+            }
+            feedback.play(audio::Cue::select);
+            more_hold_ = 8.0f; // until the console reports it
+            if (tag == kMicSwitch)
+            {
+                mic_status_ = !mic_status_;
+                source().save_config(mic_status_ ? "{\"ps_button_status\":1}"
+                                                 : "{\"ps_button_status\":0}");
+            }
+            else
+            {
+                bg_pause_ = !bg_pause_;
+                source().save_config(bg_pause_ ? "{\"bg_pause\":1}" : "{\"bg_pause\":0}");
+            }
             rebuild();
             return;
         }
@@ -812,6 +865,16 @@ class SystemPage final : public Page
         search.subtitle = "Beim Öffnen und einmal am Tag auf GitHub nachsehen.";
         out.push_back(search);
         out.push_back(update_row());
+
+        out.push_back(header("WEITERE EINSTELLUNGEN"));
+        ui::ListItem mic = row("Anzeige per Mikrofon-Taste",
+                               !update_known_ ? "…" : mic_status_ ? "An" : "Aus", kMicSwitch);
+        mic.subtitle = "Zweimal kurz drücken: Temperatur und Lüfter oben links.";
+        out.push_back(mic);
+        ui::ListItem pause = row("Spiel im Hintergrund pausieren",
+                                 !update_known_ ? "…" : bg_pause_ ? "An" : "Aus", kBgPauseSwitch);
+        pause.subtitle = "So starten die Kacheln der App ohne Fehlstart.";
+        out.push_back(pause);
 
         out.push_back(header("NETZWERK"));
         const cJSON *n = get(r, "network");
@@ -1358,6 +1421,10 @@ class SystemPage final : public Page
     bool update_check_ = true;
     bool update_known_ = false; // the configuration has come: before that the switch only shows "…"
     float update_hold_ = 0.0f;  // a switch made here holds until the console reports it
+    // "Weitere Einstellungen": the mic button display and pausing a game in the background
+    bool mic_status_ = true;
+    bool bg_pause_ = true;
+    float more_hold_ = 0.0f;
 };
 
 } // namespace
