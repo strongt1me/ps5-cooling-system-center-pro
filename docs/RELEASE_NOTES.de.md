@@ -1,39 +1,46 @@
-# PS5 Cooling & System Center – Pro v2.12.0
+# PS5 Cooling & System Center – Pro v2.13.0
 
 ## Highlights
-- **Ein vom PC hochgeladener Payload steht sofort in der Liste** – kein Neuladen der Seite mehr.
-- **Ziehen und Ablegen:** ELF-Dateien lassen sich am PC direkt auf „Gespeicherte Payloads“ ziehen.
-- **Rückgängig für Berechtigungen** im Dateimanager.
-- **Neue Spiele stehen nach etwa 2 Sekunden in der Spieleliste** statt nach bis zu 15.
+- **Neue Spiele erscheinen spätestens 5 Sekunden**, nachdem ShadowMountPlus sie angemeldet hat – im Browser und in der Vollbild-App, auch auf USB und M.2.
+- **„Wird angemeldet“ über der Spieleliste:** Ein frisch kopierter Spielordner steht sofort da, und nach 2 Minuten ohne Anmeldung sagt die App das.
+- **Die Vollbild-App fragt die App viel seltener:** etwa 42 Abfragen weniger pro Minute, solange sie offen ist.
+- **Ein gerade erst angemeldetes Spiel löschen** geht jetzt immer den richtigen Weg (über ShadowMountPlus).
 
 ## Neu
-### Payloads
-- Nach „Vom PC importieren“ steht der neue Payload sofort in der Liste. Vorher erschien er erst nach einem Neuladen der Seite. Das gilt auch für Payloads, die über Dateimanager, FTP oder den Payload-Store in den Ordner kommen, und für die Vollbild-App.
-- Am PC lassen sich `.elf`-Dateien auf „Gespeicherte Payloads“ ziehen – wie „Vom PC importieren“ (mit Rückfrage, bevor eine gleichnamige Datei ersetzt wird).
-
-### Dateimanager: Berechtigungen rückgängig machen
-- Die App merkt sich die alten Rechte der letzten Änderung – den Eintrag selbst und bei „Auch für alles darin“ jede Datei und jeden Ordner darin (bis 50.000 Einträge).
-- Browser: Nach dem Ändern bleibt das Fenster mit dem Ergebnis und **„Rückgängig: zurück auf …“** offen; beim nächsten Öffnen der Berechtigungen desselben Eintrags steht der Knopf dort wieder. Vollbild-App: **„Rückgängig“** oben im Menü „Berechtigungen“.
-- Zurückgesetzt wird nur derselbe Eintrag: Wurde er inzwischen verschoben, gelöscht oder liegt auf einem anderen Laufwerk, lehnt die App ab. Ein Neustart der App vergisst die gemerkten Rechte.
-
 ### Spieleliste
-- Ein Spiel, das ShadowMountPlus nach dem Kopieren über Dateimanager oder FTP anmeldet, erscheint jetzt nach etwa 2 Sekunden statt nach bis zu 15. Die App schaut dafür nur auf einen kleinen Änderungszähler der App-Datenbank der Konsole und liest die Liste neu, sobald er sich ändert.
+- Alle 5 s wird eine kurze Änderungsmarke abgefragt (`GET /api/v1/library/stamp`); die ganze Liste kommt nur, wenn sie sich geändert hat. Vorher lud der Browser die Liste einmal pro Minute, die Vollbild-App alle 30 s.
+- Ein in `homebrew` oder `etaHEN/games` kopierter Spielordner, den ShadowMountPlus noch nicht angemeldet hat, steht jetzt über der Liste („… wird von ShadowMountPlus angemeldet …“). Solange er wartet, wird die Marke alle 2 s abgefragt.
+- Ist ein Ordner nach 2 Minuten noch nicht angemeldet, sagt der Hinweis das und fragt, ob das Kopieren noch läuft – sonst fehlen wohl Dateien. Die Vollbild-App meldet es einmal.
+
+### Fehlersuche
+- `GET /api/v1/diag/requests` zählt je Route und Absender, wie oft sie in der letzten Minute abgefragt wurde, und wo die App die Spieleliste neu lesen ließ. Nur im Speicher.
+
+## Verbesserungen
+- Vollbild-App: Alle Auftragskarten (Kopieren, Konvertieren, Abbild, Verschieben/Entpacken, Löschen) und die Warteschlange kommen jetzt mit einer Abfrage (`GET /api/v1/jobs/cards`) statt mit sechs – im Leerlauf alle 10 s, während eines Auftrags jede Sekunde.
+- Vollbild-App: Die Liste der Hintergrundbilder wird nur gelesen, wenn sie sich geändert hat (neuer Zähler `backdrops_gen` in `GET /api/v1/status`), statt alle 5 s. Ein im Browser hochgeladenes Bild erscheint jetzt nach etwa einer Sekunde.
+- „Rückgängig“ für Berechtigungen übersteht einen Neustart der App, und die Vollbild-App bietet es auch an, wenn die Kachel zwischendurch geschlossen war.
+- Löscht die App ein Spiel von ShadowMountPlus, entfernt sie auch den passenden Eintrag von Kraken Mount; ein späteres Spiel mit derselben Titel-ID gilt so nicht mehr als Spiel von Kraken Mount.
+
+## Fehlerbehebungen
+- Jede Statusabfrage des Verschiebe-/Entpack-Auftrags ließ die Spieleliste und die Liste von ShadowMountPlus neu lesen, auch ohne laufenden Auftrag – mit offener Vollbild-App alle 10 s. Jetzt geschieht das einmal je beendetem Auftrag.
+- Einige Sekunden nach der Anmeldung konnte der Löschplan ein neues Spiel „von der Konsole installiert“ nennen statt „ShadowMountPlus-Spiel“. Die App fragt ShadowMountPlus jetzt neu, sobald sich die App-Datenbank ändert; kennt es einen in den letzten 5 Minuten angemeldeten Titel noch nicht, heißt es „in ein paar Sekunden noch einmal“.
+- Ein alter Rest im Zwischenspeicher von Kraken Mount sperrt das Löschen eines ShadowMountPlus-Spiels in `homebrew` nicht mehr.
 
 ## Hinweise
 - **Aktualisieren:** „Jetzt aktualisieren“ in der App genügt (ab v2.8.0). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
-- **An der Konsole erprobt (Firmware 12.00):** Ein im PC-Browser abgelegter Payload stand nach 1,2 s in der Liste; die Rechte eines Testordners mit Unterordnern wurden geändert und exakt zurückgesetzt; ohne Änderung liest die App die Spieleliste weiter nur alle 15 s neu.
+- **Richtigstellung zu v2.12.0:** „Neue Spiele nach etwa 2 Sekunden“ hieß: 2 s, nachdem ShadowMountPlus das Spiel angemeldet hat. Das Anmelden selbst braucht ShadowMountPlus eine Weile (in den Tests etwa 15–25 s nach dem Kopieren).
+- **An der Konsole erprobt (Firmware 12.00)** mit einer Testkopie eines PS5-Spiels: Hinweis „wird angemeldet“ nach 0,03 s, die Karte gleich nach der Anmeldung, der 2-Minuten-Hinweis im Browser und in der Vollbild-App, Auftragskarten beim Kopieren und Löschen, ein Hintergrundbild nach etwa einer Sekunde gewechselt; mit offener Vollbild-App 84 statt etwa 126 Abfragen pro Minute.
 
 ## Downloads
 | Datei | Wofür |
 |---|---|
-| `PS5_Cooling_System_Center_v2.12.0.elf` | Das Hauptprogramm (an Port 9021 senden) |
+| `PS5_Cooling_System_Center_v2.13.0.elf` | Das Hauptprogramm (an Port 9021 senden) |
 | `FAKE86921.zip` | Vollbild-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `FAKE86922.zip` | Browser-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `LIESMICH.txt` | Anleitung |
 | `payload-manager.json` | Liste für den Payload Manager von itsPLK: `https://github.com/strongt1me/ps5-cooling-system-center-pro/releases/latest/download/payload-manager.json` als Quelle eintragen, dann lädt er die App von GitHub (mit SHA-256-Prüfung) |
 
 ## Danke
-Nutzer haben die sofort aktuelle Payload-Liste, das Ablegen von Payloads und „Rückgängig“ für Berechtigungen vorgeschlagen – danke!
 An alle, deren Arbeit in der App steckt oder sie möglich macht – die vollständige Liste steht in der App unter „Credits“ bzw. Profil → Danksagung. Besonders:
 - **quer3q** für Kraken Mount, AMPR EMU NG und Dump Forge,
 - **drakmor** für ShadowMountPlus,
@@ -46,4 +53,4 @@ An alle, deren Arbeit in der App steckt oder sie möglich macht – die vollstä
 
 Und an die Tester, die Fehler melden, Protokolle schicken und Testfassungen ausprobieren.
 
-**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.11.0...v2.12.0
+**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.12.0...v2.13.0

@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.13.0 – 12.12.2026
 
 ### Spiele löschen: ein gerade angemeldetes Spiel wird richtig eingeordnet (11.12.2026)
 

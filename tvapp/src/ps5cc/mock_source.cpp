@@ -326,8 +326,8 @@ class MockSource final : public Source
         fill_logs();
         refresh_status();
         data_.console_language = 4; // German, as the owner's console
-        data_.app_version = "2.12.0";
-        data_.tile_version = "2.12.0";
+        data_.app_version = "2.13.0";
+        data_.tile_version = "2.13.0";
         // the update's own idea of the running version: the one above (tools/release.sh sets it)
         data_.selfupdate.current = data_.selfupdate.latest = data_.app_version;
         load_language();
