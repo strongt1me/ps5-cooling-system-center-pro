@@ -297,6 +297,13 @@ Dateimanager, Spielstände, Disc-Abbilder, Dumps, AMPR-Index, APR-EMU, PlayGo, P
 Ergebnis, Größe, Dauer und Zeit, nach Ergebnis filterbar. Die letzten 500 liegen in `/data/PS5-Cooling-Center/history.jsonl`;
 **Verlauf leeren** fragt zuerst.
 
+**Neue Spiele.** Die Liste bemerkt Änderungen nach höchstens 5 Sekunden, auch ohne „Aktualisieren“: Browser und Vollbild-App
+fragen alle 5 s `GET /api/v1/library/stamp` ab und laden die Liste nur bei einer Änderung. Ein Spielordner, der neu in `homebrew`
+oder `etaHEN/games` auf der internen SSD liegt und den ShadowMountPlus noch nicht angemeldet hat, steht schon vorher über der Liste
+(„… wird von ShadowMountPlus angemeldet …“, Vollbild-App: Meldung; `pending` in `GET /api/v1/library`; nur Ordner der letzten
+10 Minuten und nur, solange ShadowMountPlus läuft). Das Anmelden selbst übernimmt ShadowMountPlus; an der Slim dauerte es nach dem
+Kopieren 8 bis 15 Sekunden.
+
 ## Spiele starten und beenden
 
 „Starten“ startet das Spiel direkt; läuft es schon im Hintergrund, holt die App es nach vorn. Im Browser der Konsole schließt
@@ -1175,8 +1182,8 @@ Im Browser der Konsole wirkt die Kreis-Taste wie „↑ Hoch“: eine Ebene nach
   (Besitzer, Gruppe, Andere × Lesen, Schreiben, Ausführen), als Zahl oder mit 777/755/644; bei Ordnern auf Wunsch auch für alles
   darin (`POST /api/v1/files/chmod`). Hilft, wenn sich ein Ordner sonst nicht ersetzen lässt („Zugriff verweigert“, auch über FTP).
   **Vorsicht:** Falsche Rechte können Apps, Spiele oder Spielstände unbrauchbar machen.
-  **Rückgängig:** Die App merkt sich die alten Rechte der letzten Änderung (bis 50.000 Einträge, bis zur nächsten Änderung oder
-  zum Neustart der App); direkt danach und beim nächsten Öffnen für denselben Eintrag steht „Rückgängig: zurück auf …“ da
+  **Rückgängig:** Die App merkt sich die alten Rechte der letzten Änderung (bis 50.000 Einträge, bis zur nächsten Änderung, auch
+  über einen Neustart der App hinweg: `/data/PS5-Cooling-Center/files-chmod-undo.bin`); direkt danach und beim nächsten Öffnen für denselben Eintrag steht „Rückgängig: zurück auf …“ da
   (Vollbild-App: oben im Menü; `GET`/`POST /api/v1/files/chmod/undo`). Ordner behalten das Recht zum Öffnen, wo Lesen erlaubt ist. Nicht änderbar: „/“ selbst, `/dev`, `/proc`, Verknüpfungen, NTFS.
 - **Warteschlange beim Hochladen** (nur Browser): Jede Auswahl ist ein Eintrag (beim Ziehen jeder Ordner für sich, lose Dateien
   zusammen) mit Ziel, Dateizahl und Größe. Die Einträge laufen nacheinander, auch wenn man inzwischen den Ordner wechselt und

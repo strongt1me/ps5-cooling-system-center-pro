@@ -183,6 +183,7 @@ static uint64_t        g_read_ms;
 /* The change counter of app.db (header offset 24) at the last good read (11.12.2026): it grows with every write, so a title
    ShadowMountPlus registered (or removed) shows on the next poll instead of up to LIBRARY_TTL_MS later. */
 static uint32_t        g_db_counter;
+static unsigned g_forget_gen;                       /* counts ps5tm_library_forget: part of ps5tm_library_stamp */
 static int             g_db_counter_ok;
 #define LIBRARY_RECHECK_MS 2000u   /* the counter is looked at no more often: each change means a whole read of app.db */
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -1510,7 +1511,25 @@ ps5tm_library_forget(void) {
   pthread_mutex_lock(&g_lock);
   g_read_ms = 0;
   g_dirty = 1;
+  g_forget_gen++;
   pthread_mutex_unlock(&g_lock);
+}
+
+/* A short mark that changes when the games list may have changed (12.12.2026): app.db's change counter (a title registered or removed), a
+   forget of the app's own jobs, and the times of ShadowMountPlus's two folders on the internal SSD (a game folder copied in, shown as
+   "pending"). The pages ask it every few seconds - a read of 4 bytes and two stat calls - and load the whole list only when it changed,
+   instead of once a minute. No drive is touched. */
+void
+ps5tm_library_stamp(char *out, size_t n) {
+  uint32_t c = 0;
+  const int ok = appdb_counter(&c) == 0;
+  pthread_mutex_lock(&g_lock);
+  const unsigned gen = g_forget_gen;
+  pthread_mutex_unlock(&g_lock);
+  struct stat a, b;
+  const long long ta = stat("/data/homebrew", &a) == 0 ? (long long)(a.st_mtime > a.st_ctime ? a.st_mtime : a.st_ctime) : 0;
+  const long long tb = stat("/data/etaHEN/games", &b) == 0 ? (long long)(b.st_mtime > b.st_ctime ? b.st_mtime : b.st_ctime) : 0;
+  snprintf(out, n, "%s%u-%u-%lld-%lld", ok ? "" : "x", ok ? c : 0u, gen, ta, tb);
 }
 
 

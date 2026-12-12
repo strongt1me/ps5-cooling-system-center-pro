@@ -201,6 +201,7 @@ class HttpSource final : public Source
     // once each, and the list is asked every 3 s while there are any (worker thread only)
     std::vector<std::string> pending_told_;
     bool library_pending_ = false;
+    std::string library_stamp_; // the last mark of GET /api/v1/library/stamp (worker thread only)
     void poll_jobs();
     void read_storage_job(const cJSON *root, Job &job);
     void read_delete_job(const cJSON *root, Job &job);

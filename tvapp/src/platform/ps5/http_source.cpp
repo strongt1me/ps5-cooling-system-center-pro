@@ -1336,6 +1336,7 @@ bool HttpSource::connect_phase()
 void HttpSource::run()
 {
     std::int64_t last_status = 0, last_library = 0, last_jobs = 0, last_history = 0, last_cover = 0;
+    std::int64_t last_stamp = 0;
     std::int64_t last_config = 0, last_selftest = 0, last_payloads = 0, last_profile_status = 0,
                  last_store = 0, last_log = 0, last_klog = 0;
     std::int64_t last_backdrops = 0, last_packages = 0, last_pkg_install = 0, last_pkg_queue = 0;
@@ -1475,6 +1476,25 @@ void HttpSource::run()
                         break;
                     }
                 }
+            }
+        }
+        // every 5 s only the list's mark (GET /api/v1/library/stamp, 12.12.2026): a game registered
+        // or removed, a job of the app or a folder copied in changes it, and then the list comes
+        // at once instead of after up to 30 s
+        if (!library_wanted && now - last_stamp >= 5000000)
+        {
+            last_stamp = now;
+            int st = 0;
+            std::string body;
+            if (exchange("GET", "/api/v1/library/stamp", {}, &st, &body, 4) == Net::ok && st == 200)
+            {
+                cJSON *root = cJSON_Parse(body.c_str());
+                const std::string stamp = root != nullptr ? str(root, "stamp") : std::string();
+                cJSON_Delete(root);
+                if (!stamp.empty() && !library_stamp_.empty() && stamp != library_stamp_)
+                    library_wanted = true;
+                if (!stamp.empty())
+                    library_stamp_ = stamp;
             }
         }
         if (library_wanted ||

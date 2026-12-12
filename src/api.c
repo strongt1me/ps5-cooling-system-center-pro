@@ -5362,6 +5362,18 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     return;
   }
 
+  if(!strcmp(req->path, "/api/v1/library/stamp")) {
+    if(!is_get) { ps5tm_http_send_error(fd, 405, "method_not_allowed",
+                                        "Nur GET erlaubt."); return; }
+    char stamp[96];
+    ps5tm_library_stamp(stamp, sizeof(stamp));
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", 1);
+    cJSON_AddStringToObject(o, "stamp", stamp);
+    send_cjson(fd, 200, o);
+    return;
+  }
+
   if(!strcmp(req->path, "/api/v1/library/cache")) {
     if(!is_get) { ps5tm_http_send_error(fd, 405, "method_not_allowed",
                                         "Nur GET erlaubt."); return; }

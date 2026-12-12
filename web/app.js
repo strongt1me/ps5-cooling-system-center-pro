@@ -17103,6 +17103,21 @@
   setInterval(() => { if (!document.hidden && !scrolling && state.page === "payloads") loadPayloadFiles(); }, 15000);
   /* Spielzeit und „zuletzt gespielt" ändern sich erst nach einer Sitzung. */
   setInterval(() => { if (!document.hidden && !scrolling && state.page === "games") loadGames(true); }, 60000);
+  /* Alle 5 s nur die Änderungsmarke der Spieleliste (12.12.2026): ein neu angemeldetes oder entferntes Spiel, ein Auftrag der App oder ein
+     neu kopierter Spielordner ändert sie, und erst dann kommt die ganze Liste (sonst bis zu einer Minute später). Ein Fehler hier sagt
+     nichts: der Minutentakt bleibt. */
+  { let stamp = "", busy = false;
+    setInterval(async () => {
+      if (busy || document.hidden || scrolling || state.page !== "games") return;
+      busy = true;
+      try {
+        const d = await api("/api/v1/library/stamp", { timeoutMs: 4000 });
+        const s = typeof d.stamp === "string" ? d.stamp : "";
+        if (s && stamp && s !== stamp) loadGames(true);
+        if (s) stamp = s;
+      } catch (e) { /* eine ältere App kennt die Marke nicht, oder die Verbindung fehlt kurz */ }
+      busy = false;
+    }, 5000); }
 
   /* Back in front: look at once instead of waiting for the next beat. The
      two-minute charts run by sample, not by time, so after a longer pause they

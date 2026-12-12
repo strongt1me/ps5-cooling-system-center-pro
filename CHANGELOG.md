@@ -25,6 +25,13 @@
   die Ordner von ShadowMountPlus aber nur, solange ShadowMountPlus nicht läuft: Antwortet ShadowMountPlus, zählen solche Einträge
   außerhalb von `Kraken-Games` nicht mehr (`src/kraken.c`).
 
+### Spieleliste: neue Spiele erscheinen nach höchstens 5 Sekunden (12.12.2026)
+
+- Neu: `GET /api/v1/library/stamp`, eine kurze Marke, die sich ändert, sobald sich die Spieleliste geändert haben kann
+  (Änderungszähler der App-Datenbank, Aufträge der App, neu kopierte Spielordner). Der Browser fragt sie alle 5 s ab statt die Liste
+  nur einmal pro Minute zu laden, die Vollbild-App ebenso statt alle 30 s; die ganze Liste kommt nur bei einer Änderung. Damit
+  erscheinen auch Spiele auf USB oder M.2 und neu installierte Pakete gleich.
+
 ### Spiele: „wird angemeldet“ und alte Kraken-Einträge (11.12.2026)
 
 - Ein neu kopierter Spielordner in `homebrew` oder `etaHEN/games`, den ShadowMountPlus noch nicht angemeldet hat, steht jetzt über der

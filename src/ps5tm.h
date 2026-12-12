@@ -760,6 +760,8 @@ struct cJSON *ps5tm_library_json(void);
 /* The list is stale the moment a job has moved, copied or converted something:
    the next ps5tm_library_json() reads again instead of waiting out its TTL. */
 void          ps5tm_library_forget(void);
+/* A short mark that changes when the games list may have changed (app.db counter, forgets, ShadowMountPlus's folders); GET /api/v1/library/stamp. */
+void          ps5tm_library_stamp(char *out, size_t n);
 /* Image probe (library.c): a background thread that, a little after the start and then now and then, mounts each image game
    whose adaptations are unknown (ShadowMountPlus mounts images only while a game runs), reads them and releases the image
    again. probe_now() asks for a round at once; 0 when one was requested, -1 when the thread is not running. */
