@@ -1020,6 +1020,8 @@ const char   *ps5tm_amprng_name(void);
    what dropped out and that the app put there itself is deleted (the number), and a file the app fetched is written into the ledger. */
 int           ps5tm_amprlib_ng_newest(char *name, size_t nn, char *ver, size_t vn);
 int           ps5tm_amprlib_ng_data(uint8_t **data, size_t *dn, char *ver, size_t vn);   /* its bytes (kraken.c); the caller frees them */
+/* The fakelib/libSceAmpr.sprx of an image (.exfat, .ffpkg): 1 when there (ver: an ampr-emu-ng build's version, else ""; sha may be NULL), 0 otherwise */
+int           ps5tm_amprlib_image_ng(const char *image, char *ver, size_t vn, char sha[65]);
 unsigned      ps5tm_amprlib_ng_prune(void);
 int           ps5tm_amprlib_ng_note(const char *name);
 /* A program the app carries as a zlib stream (tools/gen_blob.py): the bytes unpacked into a new buffer (free it), or NULL when the
@@ -1170,6 +1172,9 @@ int           ps5tm_dumpforge_fetch(char *msg, size_t n);              /* 200 = 
    0 = taken; -1 = refused (with the reason in err); -2 = no answer (the job may have been taken all the same). */
 int           ps5tm_dumpforge_job_start(const char *source, const char *output, const char *format, const char *level, int full_verify, int unpack,
                                         const ps5tm_cvpack_t *pack, int *job, char *err, size_t n);
+/* An edit of an image in place (Dump Forge 0.6.0 and newer): the file `from` (a path on the console) replaces `to` in the game (its folder must be
+   there). format: "exfat" or "ffpkg". 0 and the job, -2 no answer, -1 refused (err). */
+int  ps5tm_dumpforge_job_start_put(const char *image, const char *format, const char *from, const char *to, int *job, char *err, size_t errn);
 /* The DLC packages of a game (Dump Forge 0.6.1): one <content id>.pkg for each of ids into outdir; 0 and the job, -2 no answer, -1 refused (err) */
 int  ps5tm_dumpforge_job_start_dlc(const char *source, const char *outdir, const char *const *ids, int n, const char *level, int full_verify,
                                    int *job, char *err, size_t errn);

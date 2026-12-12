@@ -364,9 +364,12 @@ ps5tm_dumpforge_start_c(char *msg, size_t n, int (*cancelled)(void)) {
       snprintf(msg, n, "%s", why ? why : "Dump Forge ließ sich nicht senden.");
       return -1;
     }
-    {
+    /* A label in the process list only for a version before 0.6.4: from then on Dump Forge names its process "ps5-dump-forge.elf" itself
+       (ps5/entry.c, thr_set_name), and a naming job would take the next new "payload.elf" for it instead (Kraken Mount or a payload sent a
+       moment later). A file without a version in its name may be either, so it gets none either. */
+    if(ps5tm_ver_known(ver) && ver_newer("0.6.4", ver)) {
       char label[64];
-      snprintf(label, sizeof(label), "Dump Forge %s", ver[0] ? ver : "");
+      snprintf(label, sizeof(label), "Dump Forge %s", ver);
       ps5tm_procmgr_name_next(before, nbefore, label);
     }
     PS5TM_INFO("dumpforge_start", "Dump Forge %s (%s) an den Payload-Lader gesendet.", ver[0] ? ver : "?", from == DF_BUILT_IN ? "in der App eingebaut" : "Datei aus dem Ordner");
@@ -459,6 +462,50 @@ ps5tm_dumpforge_job_start(const char *source, const char *output, const char *fo
   if(rc != 0) {
     if(st < 0) rc = -2;                                  /* no answer: the job may have been taken all the same */
     /* Dump Forge's own reason: {"error":"…"} */
+    cJSON *j = reply ? cJSON_Parse((char *)reply) : NULL;
+    const cJSON *e = j ? cJSON_GetObjectItem(j, "error") : NULL;
+    snprintf(err, n, "Dump Forge hat den Auftrag abgelehnt: %s", cJSON_IsString(e) ? e->valuestring : st < 0 ? "keine Antwort" : "ohne Angabe");
+    cJSON_Delete(j);
+  }
+  free(reply);
+  return rc;
+}
+
+/* One file put into an image in place (12.12.2026): Dump Forge's edit job (ConvertRequest.edits, edit_job.rs: scan, preflight, write with an undo
+   journal beside the image, a check through the image's reader, finalize; a failure after writing rolls back). The app uses it to give an image
+   it just had Dump Forge write the app's newest AMPR EMU NG (gameconvert.c cv_ng_upgrade): Dump Forge carries an older one, and keeps a newer
+   one it finds in a game ("ampr-emu-ng at the bundled version or newer", lz4.rs RuntimeAction::Keep). */
+int
+ps5tm_dumpforge_job_start_put(const char *image, const char *format, const char *from, const char *to, int *job, char *err, size_t n) {
+  *job = 0;
+  cJSON *req = cJSON_CreateObject();
+  cJSON_AddStringToObject(req, "source", image);
+  cJSON_AddStringToObject(req, "format", format);
+  cJSON_AddStringToObject(req, "output", image);         /* an edit writes its source; the field is required */
+  cJSON_AddBoolToObject(req, "full_verify", 0);
+  cJSON *edits = cJSON_AddArrayToObject(req, "edits");
+  cJSON *ed = cJSON_CreateObject();
+  cJSON_AddStringToObject(ed, "op", "add");
+  cJSON_AddStringToObject(ed, "from", from);
+  cJSON_AddStringToObject(ed, "to", to);
+  cJSON_AddItemToArray(edits, ed);
+  cJSON *body = cJSON_CreateObject();
+  cJSON_AddItemToObject(body, "request", req);
+  char *text = cJSON_PrintUnformatted(body);
+  cJSON_Delete(body);
+  if(!text) { snprintf(err, n, "Zu wenig Speicher."); return -1; }
+  unsigned char *reply = NULL;
+  size_t rn = 0;
+  int st = ps5tm_lhttp(DF_PORT, "POST", "/api/start_job", "application/json", text, strlen(text), 30000, &reply, &rn);
+  free(text);
+  int rc = -1;
+  if(st == 200 && reply) {
+    cJSON *j = cJSON_Parse((char *)reply);
+    if(cJSON_IsNumber(j)) { *job = (int)j->valuedouble; rc = 0; }
+    cJSON_Delete(j);
+  }
+  if(rc != 0) {
+    if(st < 0) rc = -2;
     cJSON *j = reply ? cJSON_Parse((char *)reply) : NULL;
     const cJSON *e = j ? cJSON_GetObjectItem(j, "error") : NULL;
     snprintf(err, n, "Dump Forge hat den Auftrag abgelehnt: %s", cJSON_IsString(e) ? e->valuestring : st < 0 ? "keine Antwort" : "ohne Angabe");

@@ -1,14 +1,14 @@
 # Dump Forge
 
-**Version:** v0.6.3 (09.12.2026; davor v0.6.2 vom 05.12.2026, v0.6.1 vom 29.11.2026)
+**Version:** v0.6.4 (12.12.2026; davor v0.6.3 vom 09.12.2026, v0.6.2 vom 05.12.2026, v0.6.1 vom 29.11.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.6.3`, Commit `a49f56db65ae68dff294d4a6abb767d004293f80`)
+**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.6.4`, Commit `fa201d26d61104e0b26b0905adb28e35d91269d1`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext im Quellprojekt)
-**Datei:** `ps5-dump-forge-0.6.3-ps5.elf` (PS5-ELF, 20 581 568 Bytes), aus der Veröffentlichung, **in seinen Texten geändert: der Name des Konsolenherstellers
+**Datei:** `ps5-dump-forge-0.6.4-ps5.elf` (PS5-ELF, 20 581 568 Bytes), aus der Veröffentlichung, **in seinen Texten geändert: der Name des Konsolenherstellers
 steht nicht mehr darin** (seit 03.12.2026, siehe „Änderung an der Kopie“ unten; gleiche Länge, jede andere Stelle bleibt, `tools/patch_dumpforge.py`). Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
-`ps5-dump-forge-0.6.3-ps5.elf.zst` (Stufe 19, 8 832 555 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
-**SHA-256:** der **geänderten** entpackten ELF `ac86836ae528faa4daa3faa7f794c87bf34611227518c982a7951f9a8ef96de7` (steht in `ps5-dump-forge-0.6.3-ps5.elf.sha256`; die App vergleicht das entpackte Programm und
-Dateien in ihren Ordnern damit); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): `c7791e158642e8be979f7892ccba1f2a8163b4e0490e8a6ccf261eabb4eb138b`
+`ps5-dump-forge-0.6.4-ps5.elf.zst` (Stufe 19, 8 839 126 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
+**SHA-256:** der **geänderten** entpackten ELF `028f5f9a5a4ddda02cbdbb3c823b14a3f8b0c702a81575249fe3f1f9c0e08c68` (steht in `ps5-dump-forge-0.6.4-ps5.elf.sha256`; die App vergleicht das entpackte Programm und
+Dateien in ihren Ordnern damit); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): `033ae5e174f536ca416ab74c3bd0142d80bcc275fe9f128eaaf5c0a166795883`
 
 ## Verwendung
 
@@ -17,7 +17,7 @@ schreibt (Kompressionsstufen `fast`, `balanced`, `smallest`, `stored`). Die App 
 (Debug-.pkg)“ (Browser-App und Vollbild-App):
 
 - **In der App eingebettet (seit 21.11.2026, Wunsch des Users: wer nur die ELF benutzt, soll nichts laden müssen):** `tools/pack-dumpforge.sh` lädt die Datei über
-  `tools/fetch-dumpforge.sh` (feste SHA-256), packt sie mit `zstd -19` (0.6.3: 19,6 MiB auf 8,4 MiB; 0.6.2: 18,5 MiB auf 8,4 MiB; 0.6.1: 18,1 MiB auf 8,2 MiB; zlib hätte bei 0.5.6 10,2 statt 8,0 MiB ergeben) und prüft den Rahmen durch Entpacken gegen die SHA-256;
+  `tools/fetch-dumpforge.sh` (feste SHA-256), packt sie mit `zstd -19` (0.6.4 und 0.6.3: 19,6 MiB auf 8,4 MiB; 0.6.2: 18,5 MiB auf 8,4 MiB; 0.6.1: 18,1 MiB auf 8,2 MiB; zlib hätte bei 0.5.6 10,2 statt 8,0 MiB ergeben) und prüft den Rahmen durch Entpacken gegen die SHA-256;
   `tools/gen_zstd_blob.py` legt den Rahmen unverändert in `gen/dumpforge_blob.c` (`Makefile`, `DF_ZST`), die ELF der App wächst um rund 8 MiB. Die App entpackt ihn bei
   jedem Auftrag im Speicher (`ZSTD_decompress`), vergleicht Größe, ELF-Kennung und SHA-256 und sendet die Datei von dort an den ELF-Lader (`src/dumpforge.c`, `unpack_built_in`);
   auf die Konsole wird nichts geschrieben. Die Kacheln tragen keine eigene Kopie mehr (`tools/make_starter.sh`); ihr Ordner `dumpforge/` wird nur noch gelesen, falls ein älterer
@@ -41,6 +41,14 @@ schreibt (Kompressionsstufen `fast`, `balanced`, `smallest`, `stored`). Die App 
   - **Fortschritt je Stufe:** `progress` in `GET /api/jobs` trägt neben den Zahlen des ganzen Auftrags (`done`, `total`, unverändert) jetzt `stage_done`, `stage_total`, `bytes_per_s` und `stage_started_ms` (`jobs.rs`, `Ctx::progress`), und der Messlauf von zstd zählt jede Datei einmal statt zweimal. Die App nimmt `stage_done`/`stage_total` für die Balken „Vermessen“ und „Schreiben“ eines Abbilds mit Packs (vorher Schätzungen aus den Auftragszahlen, `src/fpkgprogress.h`: `ps5tm_fpkgprog_stage`; ohne die Felder gelten die Schätzungen weiter); das FPKG rechnet weiter mit den Auftragszahlen, deren Aufbau gleich geblieben ist (`package.rs`).
   - **Unverändert** (im Quelltext verglichen): die Routen (`/api/session`, `/api/start_job`, `/api/jobs`, `/api/cancel_job`, `/api/quit` mit `if_idle`), die Felder der Auftragsliste, die Stufen (scan, preflight, check, plan, compress, write, measure, verify, finalize), die Kraken-Stufen, die Namensgrenze von 63 Bytes, die Kachel `PDFG00001` samt Besitzer-Datei, das Format der zstd-Pakete (`docs/zstd.md` byte-gleich, im Schreiber nur Kommentare und die Zählung) und das Fake-Signieren (`fself.rs`, `sdk.rs`: nur Kommentare; `src/fsign.c` bleibt).
 - Seit 0.6.1 (29.11.2026, Vergleich `v0.6.0...v0.6.1`, 56 Dateien): **DLC-Pakete** (#83: beim Ziel FPKG auf Wunsch je DLC aus `dlc_emu.ini` ein eigenes `.pkg`; neues Feld `dlc` in `start_job`, eine Liste von Content-IDs, Vorgabe leer), **installierte Spiele als Quelle** (#78: `/user/app` erscheint auf seiner eigenen Seite nur lesend, Ziel dann `/data/homebrew`; geschrieben wird dort nie, auch das Bereitstellen neben einem installierten Spiel lehnt es ab), `.ffpfsc` anderer Werkzeuge (#79: PFS-Inodes mit -1 in unbenutzten Plätzen, etwa vom GameCompressor) werden gelesen, Protokollzeilen zur AMPR-Laufzeit heißen bei ungepackten Spielen `AMPR:` statt `LZ4:`. Was die App betrifft: nichts. Sie schickt das Feld `dlc` nicht (dann entsteht wie bisher das Paket des Spiels); die Routen, die Felder der Auftragsliste, die Stufen, die Kraken-Stufen, die Namensgrenze von 63 Bytes und `progress` (`done`/`total`, `stage_done`/`stage_total`) sind im Quelltext unverändert; das Format der zstd-Pakete (`docs/zstd.md`) und das Fake-Signieren (`fself.rs`, `sdk.rs`) sind nicht berührt. Der eigene Leser der App (`src/imgread.c`) liest von einem `.ffpfsc` nur das erste Inode und prüft die Plätze, um die es in #79 geht, nicht. Die mitgebrachte ampr-emu-ng bleibt v0.5.1.
+- Seit 0.6.4 (12.12.2026, Vergleich `v0.6.3...v0.6.4`): Metadaten aus einer Datei oder Adresse wiederherstellen (#88, #100), Standard-Ausgabeordner (#106), Spiele mit vielen leeren Dateien
+  bauen wieder ein `.pkg` (#105, Patch 0029), `versionFileUri` bleibt im Paket (#113, Patch 0031), größere Metadaten-Stücke (256 MiB, #103), Warnungen sagen „not met“ (#110). Für die App wichtig:
+  **(1)** Das PS5-Programm nennt seinen Prozess jetzt selbst `ps5-dump-forge.elf` (`ps5/entry.c`, `thr_set_name`); die App gibt ihm deshalb ab 0.6.4 keinen Namen mehr in der Payload-Liste
+  (`src/dumpforge.c`, wie bei Kraken Mount ab 0.4.5: ein Namensauftrag nähme sonst das nächste neue „payload.elf“). **(2)** Eine ausführbare `.bin` direkt im Spielordner (Uncharted
+  `tllr-boot.bin`, Kennung ELF/PS4-SELF/PS5-SELF) kommt nie mehr in zstd- oder LZ4-Packs (#103, Fix von strongt1me in #107, `fself.rs root_launcher`); die eigenen Packer der App
+  folgen dem (`lzc_root_launcher` in `src/lz4cfg.c`, `src/zstdpack.c`, `src/lz4pack_write.inc`, `src/lz4pack_read.inc`). **(3)** Die mitgebrachte ampr-emu-ng bleibt v0.5.1; die App setzt
+  danach ihre neueste (zurzeit 0.5.3) mit dem Bearbeitungsauftrag von Dump Forge ins fertige Abbild (`cv_ng_upgrade` in `src/gameconvert.c`, `ps5tm_dumpforge_job_start_put`; Dump Forge
+  lässt eine gleich alte oder neuere NG stehen). Schnittstelle (`/api/start_job`, `/api/jobs`, `/api/cancel_job`, `/api/quit`), Stufen, Kraken-Stufen, Namensgrenze und `progress` unverändert.
 - Seit 19.11.2026 schickt die App auch Aufträge, die ein Abbild mit gepacktem Spiel schreiben: `format` `exfat` oder `ffpkg` mit `lz4: "pack"` (`lz4_level` 0 oder 3 bis 12, `lz4_runtime` `ng`; `ampr_emu` nur bis Dump Forge 0.5.7) oder `zstd_pack: true` (`zstd_level` 1 bis 22), ohne `kraken_level`; Dump Forge misst und schreibt im Strom, ohne Zwischenordner (Stufen scan, preflight, measure, write, verify, finalize). Das verlangt Dump Forge 0.5.6 oder neuer (`src/dumpforge.c`, `ps5tm_dumpforge_lacks_image_pack`; `src/gameconvert.c`).
 - Das Programm ist bis auf die oben genannten Texte unverändert; aus seinem Quelltext ist nichts in diese App übernommen.
 
@@ -67,11 +75,13 @@ Spiels kommen vom offiziellen Update-Server), und zwar in der Weboberfläche (11
   jedem gzip-Strom (Seite und Wörterbücher) und das Feld auch im Programm, ein gleich langes Textstück der Serde-Feldnamen (`\0sony\0` → `\0srvr\0`), damit Seite und Programm
   weiter zusammenpassen. Die Selbstkopie liegt bei 0.6.2 bei Offset 13 986 313.
 - **0.6.3 (09.12.2026):** keine neue Wendung; die vorhandenen Regeln fanden 12 Wörterbücher und 13 Textstücke, `--check` findet außer dem Zertifikat keine Stelle. Die Selbstkopie liegt bei Offset 14 069 353, ihre Summe ist erneuert.
+- **0.6.4 (12.12.2026):** keine neue Wendung (12 Wörterbücher, 13 Textstücke, `--check` sauber). Die Selbstkopie liegt bei Offset 14 071 783, ihre Summe ist erneuert. `pack-dumpforge.sh` lief mit dem Python
+  von Windows für den Änderungsschritt (in WSL fehlt das Modul zstandard) und `zstd` aus WSL für den Rahmen.
 - **Nicht geändert:** der Name im Zertifikat des Vertrauensankers („Sony Computer Entertainment Inc.“ im DER-Wurzelzertifikat, gegen das Dump Forge den offiziellen Update-Server prüft; kein Text,
   eine Änderung bräche die Prüfung). `tools/patch_dumpforge.py --check` listet jede andere Stelle des Wortes und endet mit Fehler, wenn eine bleibt; derselbe Aufruf läuft in der Prüfung
   der Schritte (`.github/workflows/tests.yml`) gegen den eingebetteten Rahmen.
 - **Folgen:** `tools/pack-dumpforge.sh` lädt die Veröffentlichung weiter über die festgelegte Prüfsumme, ändert sie und legt die geänderte Datei in den Rahmen; deren Summe steht in der `.sha256`.
-  Eine Datei `ps5-dump-forge-0.6.3-ps5.elf` aus der Veröffentlichung in einem Ordner der App oder einer Kachel hat eine andere Summe als das eingebettete Programm und wird mit einer Zeile
+  Eine Datei `ps5-dump-forge-0.6.4-ps5.elf` aus der Veröffentlichung in einem Ordner der App oder einer Kachel hat eine andere Summe als das eingebettete Programm und wird mit einer Zeile
   im Protokoll (`dumpforge_file`) nicht benutzt; es gilt das eingebettete. Eine **neuere** Fassung („Neue Fassung von GitHub laden“) bleibt unverändert, ihre Weboberfläche nennt den Namen
   wieder; bei einer neuen Fassung, die die App einbetten soll, `tools/patch_dumpforge.py` prüfen (stoppt mit dem Text, wenn eine Wendung fehlt).
 

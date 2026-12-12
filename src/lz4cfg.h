@@ -90,6 +90,9 @@ int  lzc_is_ini(const char *rel);
 /* Is this a file the PS5 itself must find on disk (PlayGo markers, empty files, Ghost of Yotei's boot files)? Such files stay
    loose whatever a profile says, and a set that holds one packed gets it written back by the check (lzp_restore_disk_files). */
 int  lzc_keep_on_disk(const char *rel, uint64_t size);
+/* Is this a program at the root of the game the console starts from disk (a .bin there that begins like an ELF or SELF, as Uncharted's
+   tllr-boot.bin)? It stays loose in every new pack, LZ4 and zstd alike (Dump Forge 0.6.4). Reads the first four bytes of root/rel. */
+int  lzc_root_launcher(const char *root, const char *rel);
 /* The rule of a path: the last matching rule wins; the default rule when none does. *def is filled for that case.
    The automatic profile judges by code. */
 const lzc_rule_t *lzc_select(const lzc_cfg_t *c, const char *rel, lzc_rule_t *def);

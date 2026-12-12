@@ -343,6 +343,7 @@ lzp_remove_sources(const char *dir, const char *root, int empty_dirs, lzp_stats_
     const char *rel = m.str + f->path_off + 6;
     if(lzc_protected(rel)) { say(err, en, "Das Verzeichnis nennt eine geschützte Datei als gepackt: %s", rel); goto out; }
     if(lzc_keep_on_disk(rel, f->logical)) continue;           /* the PS5 needs it on disk: it stays even when it is packed */
+    if(lzc_root_launcher(root, rel)) continue;                 /* a launcher at the root, packed by an older set: the console starts it from disk */
     char sp[PATH_MAX];
     snprintf(sp, sizeof(sp), "%s/%s", root, rel);
     struct stat sst;
@@ -357,7 +358,7 @@ lzp_remove_sources(const char *dir, const char *root, int empty_dirs, lzp_stats_
     const frec_t *f = &m.f[id];
     if(!(f->flags & FF_PACKED)) continue;
     const char *rel = m.str + f->path_off + 6;
-    if(lzc_keep_on_disk(rel, f->logical)) continue;
+    if(lzc_keep_on_disk(rel, f->logical) || lzc_root_launcher(root, rel)) continue;
     char sp[PATH_MAX];
     snprintf(sp, sizeof(sp), "%s/%s", root, rel);
     if(unlink(sp) != 0) { say(err, en, "Eine Datei ließ sich nicht entfernen (%s): %s", strerror(errno), rel); goto out; }

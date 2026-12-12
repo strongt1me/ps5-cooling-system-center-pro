@@ -335,6 +335,20 @@ class MockSource final : public Source
         // seconds, 3 shutting down.
         if (const char *demo = std::getenv("PS5CC_DEMO_OVERHEAT"))
             demo_overheat_ = std::clamp(std::atoi(demo), 0, 3);
+        // For a picture of a copy that is still counting its files: PS5CC_DEMO_FSCOUNT=1
+        if (const char *demo = std::getenv("PS5CC_DEMO_FSCOUNT"); demo && std::atoi(demo) == 1)
+        {
+            FsJob &j = data_.fs_job;
+            j.active = true;
+            j.state = "counting";
+            j.kind = "copy";
+            j.from = "/mnt/usb0";
+            j.dest = "/mnt/ext1/Sicherung";
+            j.items = 3;
+            j.files_total = 128734;
+            j.bytes_total = static_cast<std::uint64_t>(21.4e9);
+            j.current = "/mnt/usb0/daten";
+        }
     }
 
     // For pictures of another language: PS5CC_LANG=en and
@@ -575,6 +589,12 @@ class MockSource final : public Source
                 take("overheat_fast_s", &data_.config.overheat_fast_s);
                 take("overheat_slow_c", &data_.config.overheat_slow_c);
                 take("overheat_slow_min", &data_.config.overheat_slow_min);
+                changed();
+            }
+            const cJSON *upd = cJSON_GetObjectItemCaseSensitive(root, "update_check");
+            if (cJSON_IsNumber(upd))
+            {
+                data_.config.update_check = upd->valuedouble != 0.0;
                 changed();
             }
             const cJSON *serial = cJSON_GetObjectItemCaseSensitive(root, "serial_full");
@@ -1659,7 +1679,7 @@ class MockSource final : public Source
         data_.dumpforge.fetching = false;
         data_.dumpforge.version = "0.6.3";
         ++data_.dumpforge.epoch;
-        notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.6.3 ist geladen.");
+        notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.6.4 ist geladen.");
         changed();
     }
 

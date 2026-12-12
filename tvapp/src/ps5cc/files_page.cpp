@@ -776,7 +776,36 @@ class FilesPage final : public Page
             const char *what = job_.kind == "move"     ? "Verschieben"
                                : job_.kind == "delete" ? "Löschen"
                                                        : "Kopieren";
-            if (job_.active)
+            if (job_.active && job_.state == "counting")
+            {
+                // copy and move count what they take first, in the job (12.12.2026: 205,000
+                // files on a USB stick took the request past the two minutes this page waited,
+                // and the screen stood still); no percent yet: the total is what is counted. A delete
+                // counts first when its plan ran out of time (more than 8 s of counting)
+                ui::text(list, fonts.semibold,
+                         std::string(job_.kind == "delete" ? "Löschen: zähle Dateien …"
+                                     : job_.kind == "move"  ? "Verschieben: zähle Dateien …"
+                                                            : "Kopieren: zähle Dateien …"),
+                         card.x + 30.0f, jy + 40.0f, 22.0f, kInk);
+                ui::text(list, fonts.regular,
+                         ui::fit_label(paint, format_job_route(job_.kind, job_.from, job_.dest),
+                                       16.0f, card.w - 60.0f),
+                         card.x + 30.0f, jy + 64.0f, 16.0f, kMuted);
+                std::string amount = std::to_string(job_.files_total) + " Dateien gezählt";
+                if (job_.bytes_total > 0)
+                    amount += " · " + format_bytes(job_.bytes_total);
+                ui::text(list, fonts.regular, ui::fit_label(paint, amount, 18.0f, card.w - 60.0f),
+                         card.x + 30.0f, jy + 100.0f, 18.0f, kMuted);
+                ui::text(list, fonts.regular,
+                         job_.kind == "delete"
+                             ? "Danach beginnt das Löschen."
+                             : "Danach prüft die Konsole den Platz im Ziel und beginnt.",
+                         card.x + 30.0f, jy + 126.0f, 18.0f, kMuted);
+                ui::text(list, fonts.regular,
+                         ui::fit_label(paint, job_.current, 18.0f, card.w - 60.0f), card.x + 30.0f,
+                         jy + 150.0f, 18.0f, kMuted);
+            }
+            else if (job_.active)
             {
                 ui::text(list, fonts.semibold,
                          ui::fit_label(paint,

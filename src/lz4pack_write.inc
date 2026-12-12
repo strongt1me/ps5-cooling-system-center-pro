@@ -234,8 +234,9 @@ plan_build(plan_t *p, const char *root, lzc_cfg_t *cfg, const lzp_ui_t *ui, char
     if(!safe_rel(rel)) { say(err, en, "Der AMPR-Index enthält einen unsicheren Pfad."); goto out; }
     lzc_rule_t tmp;
     const lzc_rule_t *rule = lzc_select(cfg, rel, &tmp);
-    /* programs, system folders, the packs, settings files (.ini) and the files the PS5 looks for on disk stay loose whatever a profile says */
-    if(lzc_protected(rel) || lzc_is_ini(rel) || lzc_keep_on_disk(rel, e->size) || rule->action == LZC_LOOSE) {
+    /* programs (also a launcher .bin at the root, Dump Forge 0.6.4), system folders, the packs, settings files (.ini) and the files the PS5
+       looks for on disk stay loose whatever a profile says */
+    if(lzc_protected(rel) || lzc_is_ini(rel) || lzc_keep_on_disk(rel, e->size) || rule->action == LZC_LOOSE || lzc_root_launcher(root, rel)) {
       p->loose_files++;
       p->loose_bytes += e->size;
       continue;
@@ -794,7 +795,7 @@ lzp_pack(const char *root, const char *outdir, lzc_cfg_t *cfg, lzp_stats_t *st, 
   if(plan.chunks_est > MAX_CHUNKS) { say(err, en, "Das Spiel brauchte mehr als 16 Millionen Blöcke. Bitte größere Blöcke wählen oder weniger Dateien packen."); goto out; }
   if(cfg->nreq) {
     for(size_t i = 0; i < plan.ents.n; i++) {
-      if(plan.items[i].rule || lzc_keep_on_disk(plan.ents.e[i].path + 6, plan.ents.e[i].size)) continue;
+      if(plan.items[i].rule || lzc_keep_on_disk(plan.ents.e[i].path + 6, plan.ents.e[i].size) || lzc_root_launcher(root, plan.ents.e[i].path + 6)) continue;
       for(unsigned k = 0; k < cfg->nreq; k++)
         if(lzc_glob(cfg->required_packed[k], plan.ents.e[i].path + 6)) { say(err, en, "required_packed: %s bliebe lose.", plan.ents.e[i].path + 6); goto out; }
     }

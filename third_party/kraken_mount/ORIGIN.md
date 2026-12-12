@@ -283,10 +283,15 @@ eine Portnummer und ab v0.4.3 den Namen eines Geräts (ein Byte), jede Änderung
    Kraken Mount liest und schreibt den Lüfter nie (es protokolliert den Fehler, solange sein Reiter „Fan“ an ist). Den Lüfter regelt nur die App
    (siehe „Neu in v0.4.3“). Derselbe Text steht noch in der Beschreibung von `fan_on` (Kommentar in seiner `config.toml`) und ändert sich dort mit;
    in der Datei sind es deshalb zwei Stellen je Stufe, vier insgesamt.
+5. Ab 12.12.2026 (jede Fassung): `/data/krakenmount/config.toml` wird zu `/data/krakenmount/appcfg.toml` (`patch_config` in `src/kraken.c`). Die
+   Fassung der App liest ihre Einstellungen (Suchordner Kraken-Games) damit aus einer eigenen Datei; ein einzeln gesendetes Kraken Mount liest weiter
+   `config.toml`, das die App mit Kraken-Games, `homebrew` und `etaHEN/games` füllt (`split_config`), und hängt so auch die Kacheln der App ein. Vorher
+   las es die Liste der App und durchsuchte `homebrew` nicht. Eine Fassung ohne diesen Text bricht den Bau ab; eine so von GitHub geladene verwirft die App.
 
 Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.4.5.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
 oben); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
-`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.4.5`.
+`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.4.5`,
+dazu der Pfad der Einstellungsdatei (`config.toml`, siehe DESIGN.md des Quellprojekts).
 
 ## Hinweise des Autors
 

@@ -48,6 +48,7 @@
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"
+#define KR_CONFIG_TEXT       PS5TM_KRAKEN_DATA "/appcfg.toml"   /* the name of its settings file in the app's copy (patch_config) */
 #define KR_AMPR_DIR          PS5TM_KRAKEN_DATA "/ampr"          /* Kraken Mount copies what is here into every game's fakelib */
 #define KR_AMPR              KR_AMPR_DIR "/libSceAmpr.sprx"
 #define KR_AMPR_MARK         PS5TM_KRAKEN_DATA "/ampr.bundled"  /* its record of the copy that was written there (krakenampr.h) */
@@ -281,6 +282,20 @@ patch_fan(unsigned char *d, size_t n) {
   int changed = 0;
   for(size_t i = 0; i + l <= n; i++)
     if(d[i] == '/' && !memcmp(d + i, dev, l)) { d[i + l - 1] = 'X'; changed++; i += l - 1; }
+  return changed;
+}
+
+/* Kraken Mount reads its settings from /data/krakenmount/config.toml (one text constant, once per stage). The app's copy gets a file of its
+   own ("config.toml" -> "appcfg.toml", same length), as tools/patch_kraken.py does for the embedded one (12.12.2026): a copy sent by hand keeps
+   config.toml with all of the game folders, and so mounts the app's tiles in /data/homebrew. Number of places changed. */
+static int
+patch_config(unsigned char *d, size_t n) {
+  static const char from[] = "/data/krakenmount/config.toml", to[] = KR_CONFIG_TEXT;
+  _Static_assert(sizeof from == sizeof to, "same length");
+  const size_t l = sizeof from - 1;
+  int changed = 0;
+  for(size_t i = 0; i + l <= n; i++)
+    if(d[i] == '/' && !memcmp(d + i, from, l)) { memcpy(d + i, to, l); changed++; i += l - 1; }
   return changed;
 }
 
@@ -613,7 +628,11 @@ keep_tile_away(void) {
    An existing config is not changed (the page of Kraken Mount on port 8097 changes it), with one exception: the app's own list under the
    folder's old name FPKG-Games is moved to Kraken-Games, together with the folders (migrate_folders, 27.11.2026). A drive that is not
    there costs nothing. */
-#define KR_CONFIG      PS5TM_KRAKEN_DATA "/config.toml"
+/* Since 12.12.2026 the app's copy reads its settings from a file of its own (tools/patch_kraken.py renames "config.toml" in the program): a
+   Kraken Mount sent on its own keeps config.toml, and the app's list (Kraken-Games only) no longer keeps that one from homebrew, where the
+   app's tiles are (wish of the user: such a copy starts the app too). split_config moves the settings once. */
+#define KR_CONFIG      PS5TM_KRAKEN_DATA "/appcfg.toml"
+#define KR_CONFIG_SOLO PS5TM_KRAKEN_DATA "/config.toml"
 #define KR_FPKG_FOLDER PS5TM_KRAKEN_GAMES
 
 static int make_dir(const char *p);
@@ -621,20 +640,26 @@ static int make_dir(const char *p);
 /* Writes `text` as Kraken Mount's config: into a file of its own and renamed, so that a full disk or a power cut never leaves half a config
    behind (audit 15.11.2026). 0 when done. */
 static int
-write_config(const char *text, size_t len) {
-  const char *tmp = KR_CONFIG ".tmp";
+write_config_at(const char *path, const char *text, size_t len) {
+  char tmp[96];
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
   FILE *f = fopen(tmp, "wb");                           /* by length: what was read is written back byte for byte (review 28.11.2026) */
-  if(!f) { PS5TM_WARN("kraken_config", "%s ließ sich nicht anlegen: %s", KR_CONFIG, strerror(errno)); return -1; }
+  if(!f) { PS5TM_WARN("kraken_config", "%s ließ sich nicht anlegen: %s", path, strerror(errno)); return -1; }
   int ok = fwrite(text, 1, len, f) == len;
   ok = (fflush(f) == 0) && ok;
   if(ok) fsync(fileno(f));
   ok = (fclose(f) == 0) && ok;
-  if(!ok || rename(tmp, KR_CONFIG) != 0) {
-    PS5TM_WARN("kraken_config", "%s ließ sich nicht schreiben: %s", KR_CONFIG, strerror(errno));
+  if(!ok || rename(tmp, path) != 0) {
+    PS5TM_WARN("kraken_config", "%s ließ sich nicht schreiben: %s", path, strerror(errno));
     unlink(tmp);
     return -1;
   }
   return 0;
+}
+
+static int
+write_config(const char *text, size_t len) {
+  return write_config_at(KR_CONFIG, text, len);
 }
 
 /* One old folder <base>/FPKG-Games becomes <base>/Kraken-Games (krakenmig.h); a drive being ejected is not touched (at the next start). */
@@ -683,31 +708,44 @@ migrate_folder(const char *base) {
    conversion into the folder would lose its path). Otherwise it waits for the next start (review 28.11.2026). */
 /* 1 only when the connection to Kraken Mount's port is refused: nothing listens. lhttp's -1 also stands for a full backlog, a failed socket or
    an answer that is no HTTP, and a program that hangs must not have its folders renamed under it (review 28.11.2026). */
+/* 1 refused, 2 taken, 0 not known (no socket, no answer within 2 s). */
 static int
-port_refused(void) {
+port_state(int port) {
   int fd = socket(AF_INET, SOCK_STREAM, 0);
   if(fd < 0) return 0;
   struct sockaddr_in sa;
   memset(&sa, 0, sizeof sa);
   sa.sin_family = AF_INET;
-  sa.sin_port = htons(KR_PORT);
+  sa.sin_port = htons((uint16_t)port);
   sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   /* non-blocking with a 2-s wait: SO_SNDTIMEO does not bound connect(), and a full backlog is retried by the kernel for over a minute (review
      28.11.2026) */
   const int fl = fcntl(fd, F_GETFL, 0);
   if(fl < 0 || fcntl(fd, F_SETFL, fl | O_NONBLOCK) != 0) { close(fd); return 0; }
-  int refused = 0;
+  int state = 0;
   if(connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
-    if(errno == ECONNREFUSED) refused = 1;
+    if(errno == ECONNREFUSED) state = 1;
     else if(errno == EINPROGRESS) {
       struct pollfd pf = { fd, POLLOUT, 0 };
       int err = 0;
       socklen_t el = sizeof err;
-      if(poll(&pf, 1, 2000) == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &el) == 0) refused = err == ECONNREFUSED;
+      if(poll(&pf, 1, 2000) == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &el) == 0) state = err == ECONNREFUSED ? 1 : err == 0 ? 2 : 0;
     }
-  }
+  } else state = 2;
   close(fd);
-  return refused;
+  return state;
+}
+
+static int
+port_refused(void) {
+  return port_state(KR_PORT) == 1;
+}
+
+/* The Kraken Mount that runs is the app's copy: only that one listens on 18097 (patch_smp_port; a copy sent by hand answers ShadowMountPlus's
+   API on 10101). The app changes the search folders of its own copy only, never those of a copy sent on its own (12.12.2026). */
+static int
+kr_app_copy(void) {
+  return port_state(18097) == 2;
 }
 
 static int
@@ -820,6 +858,41 @@ seed_config(void) {
   if(snprintf(buf, sizeof buf, "# search folders set by the app (page KrakenMount); ShadowMountPlus does not search them\n%s\n", line) >= (int)sizeof buf) return;
   if(write_config(buf, strlen(buf)) != 0) return;
   PS5TM_INFO("kraken_config", "Suchordner für Kraken Mount angelegt: /data/%s und %s auf den Laufwerken.", KR_FPKG_FOLDER, KR_FPKG_FOLDER);
+  /* A Kraken Mount sent on its own later reads config.toml: without one it searches its defaults (homebrew, etaHEN/games, the drives), which
+     are not Kraken-Games. It gets both, so it plays these games and starts the app's tiles (12.12.2026). One that is there stays. */
+  struct stat ss;
+  if(stat(KR_CONFIG_SOLO, &ss) == 0 || errno != ENOENT) return;
+  char *all = malloc(4096), *txt = malloc(4300);
+  if(all && txt && ps5tm_krmig_scanpath_list(KR_FPKG_FOLDER, 1, all, 4096) == 0 &&
+     snprintf(txt, 4300, "# search folders set by the app for a Kraken Mount sent on its own (the app's copy reads appcfg.toml)\n%s\n", all) < 4300 &&
+     write_config_at(KR_CONFIG_SOLO, txt, strlen(txt)) == 0)
+    PS5TM_INFO("kraken_config_solo", "config.toml für ein einzeln gesendetes Kraken Mount angelegt: Kraken-Games, homebrew und etaHEN/games.");
+  free(all);
+  free(txt);
+}
+
+/* Once (12.12.2026): the app's copy reads appcfg.toml, a copy sent on its own config.toml (patch_config). Only while nothing listens on Kraken
+   Mount's port: a copy that runs (an older one of the app, from before an update, reads config.toml) keeps its file. config.toml becomes
+   appcfg.toml when there is none yet, then the app's list in config.toml (Kraken-Games only, which kept such a copy from homebrew) becomes the
+   list with homebrew, etaHEN/games and the drives (krakenmig.h ps5tm_krmig_solo). A list changed by hand stays in both. */
+static void
+split_config(void) {
+  if(!port_refused()) return;
+  unsigned char *raw = NULL;
+  size_t len = 0;
+  if(read_file(KR_CONFIG_SOLO, &raw, &len, 256 * 1024) != 0) return;
+  if(!len || memchr(raw, 0, len)) { free(raw); return; }
+  struct stat st;
+  if(stat(KR_CONFIG, &st) != 0 && errno == ENOENT) {
+    if(write_config((const char *)raw, len) != 0) { free(raw); return; }   /* without the copy the app's list stays where it is */
+    PS5TM_INFO("kraken_config", "Die Einstellungen von Kraken Mount in der App stehen jetzt in appcfg.toml (übernommen aus config.toml).");
+  }
+  char *out = NULL;
+  if(ps5tm_krmig_solo((const char *)raw, len, &out) == 1 && out && write_config_at(KR_CONFIG_SOLO, out, strlen(out)) == 0)
+    PS5TM_INFO("kraken_config_solo", "config.toml: Ein einzeln gesendetes Kraken Mount sucht jetzt auch in homebrew und etaHEN/games (dort liegen die "
+               "Kacheln der App) und weiter in Kraken-Games.");
+  free(out);
+  free(raw);
 }
 
 static int
@@ -885,7 +958,7 @@ seed_ampr(void) {
 #define KR_SMP_LOOK_SEC  5
 #define KR_SMP_CHECK_MS  30000u                  /* while Kraken Mount's list is as wanted: one look at it every 30 s (it may have been restarted) */
 
-enum { KR_LIST_UNKNOWN = 0, KR_LIST_APP, KR_LIST_APP_SMP, KR_LIST_OLD, KR_LIST_HAND, KR_LIST_DEFAULT };
+enum { KR_LIST_UNKNOWN = 0, KR_LIST_APP, KR_LIST_APP_SMP, KR_LIST_OLD, KR_LIST_HAND, KR_LIST_DEFAULT, KR_LIST_SOLO };
 
 static int      g_smp_runs = -1;                 /* the last look: 1 a process "shadowmountplus.elf" runs, 0 none, -1 not looked yet */
 static uint64_t g_smp_gone_ms;                   /* since when none runs (with g_smp_runs 0) */
@@ -960,6 +1033,8 @@ smp_folders_apply(int want) {
   const int list = classify_list(set);
   cJSON_Delete(set);
   if(want < 0 || (list != KR_LIST_APP && list != KR_LIST_APP_SMP) || (list == KR_LIST_APP_SMP) == (want == 1)) return list;
+  /* a Kraken Mount sent on its own reads config.toml, which the app gives the full list: never changed from here (12.12.2026) */
+  if(!kr_app_copy()) return KR_LIST_SOLO;
   cJSON *b = cJSON_CreateObject();
   cJSON *arr = b ? cJSON_AddArrayToObject(b, "scanpath") : NULL;
   for(int i = 0; arr && i < ps5tm_krmig_roots_n(want); i++) {
@@ -1062,8 +1137,10 @@ add_smp_folders(cJSON *o, const cJSON *set) {
   pthread_mutex_unlock(&g_lock);
   uint64_t in_ms = 0;
   const int want = smp_folders_wanted(&in_ms);
-  const int list = classify_list(set);
-  static const char *const names[] = { "unknown", "app", "app_smp", "old", "hand", "default" };
+  int list = classify_list(set);
+  /* a copy sent on its own with the list the app gave config.toml: not the app's to change, the page says nothing about handing folders over */
+  if(set && (list == KR_LIST_APP || list == KR_LIST_APP_SMP) && !kr_app_copy()) list = KR_LIST_SOLO;
+  static const char *const names[] = { "unknown", "app", "app_smp", "old", "hand", "default", "solo" };
   cJSON_AddStringToObject(sf, "smp", runs == 1 ? "running" : runs == 0 ? "gone" : "unknown");
   cJSON_AddStringToObject(sf, "list", names[list]);
   cJSON_AddBoolToObject(sf, "active", list == KR_LIST_APP_SMP);
@@ -1096,6 +1173,7 @@ start_kraken(char *msg, size_t n, int by_person) {
   pthread_mutex_unlock(&g_lock);
   if(again) { snprintf(msg, n, "Kraken Mount wird gerade gestartet. Das dauert einige Sekunden."); return 409; }
   keep_tile_away();
+  split_config();                                        /* its own settings file, config.toml for a copy sent on its own (12.12.2026) */
   smp_folders_reset();                                   /* without ShadowMountPlus's folders at first (28.11.2026) */
   migrate_folders(alive);                                /* FPKG-Games -> Kraken-Games, while it does not run (27.11.2026) */
   seed_config();
@@ -1110,9 +1188,17 @@ start_kraken(char *msg, size_t n, int by_person) {
     /* A copy fetched by an older app lacks the changes that came later (the fan device since 0.4.3): all four are made again here, in memory
        before it is sent. Each finds nothing the second time, so a copy that has them already stays as it is (audit 30.11.2026). */
     const int p1 = patch_smp_wait(elf, elf_len), p2 = patch_self_update(elf, elf_len), p3 = patch_smp_port(elf, elf_len), p4 = patch_fan(elf, elf_len);
-    if(p1 || p2 || p3 || p4)
-      PS5TM_INFO("kraken_patch", "Kraken Mount %s aus dem Ordner der App: beim Start noch %d Änderung(en) nachgeholt (Prozessname %d, Update-Abfrage %d, Port %d, Lüfter %d).",
-                 fv, p1 + p2 + p3 + p4, p1, p2, p3, p4);
+    const int p5 = patch_config(elf, elf_len);
+    if(p1 || p2 || p3 || p4 || p5)
+      PS5TM_INFO("kraken_patch", "Kraken Mount %s aus dem Ordner der App: beim Start noch %d Änderung(en) nachgeholt (Prozessname %d, Update-Abfrage %d, Port %d, Lüfter %d, Einstellungsdatei %d).",
+                 fv, p1 + p2 + p3 + p4 + p5, p1, p2, p3, p4, p5);
+    /* a copy whose settings file the app cannot move would read config.toml again, and a copy sent by hand would lose homebrew (12.12.2026) */
+    if(!has_text(elf, elf_len, KR_CONFIG_TEXT)) {
+      PS5TM_WARN("kraken_config", "Kraken Mount %s legt seine Einstellungen anders ab, als die App es kennt: Sie startet die eingebaute Fassung %s.", fv, KR_EMBEDDED_VERSION);
+      free(elf);
+      elf = NULL;
+      which = KR_EMBEDDED_VERSION;
+    }
   } else { free(elf); elf = NULL; }
   if(!elf) {
     elf = ps5tm_blob_inflate(ps5tm_kraken, ps5tm_kraken_len, ps5tm_kraken_raw_len, &elf_len);
@@ -1604,6 +1690,9 @@ fetch_release(char *msg, size_t n) {
     /* a version that opens the fan in another way: said, not hidden (audit 30.11.2026) */
     PS5TM_WARN("kraken_fan_unpatched", "Kraken Mount %s hat eine eigene Lüftersteuerung, die App fand aber die Stelle zum Abschalten nicht. Den Reiter "
                "„Fan“ von Kraken Mount bitte ausgeschaltet lassen: Beide würden den Lüfter abwechselnd stellen.", ver);
+  int cfg_places = patch_config((unsigned char *)elf, elf_n);
+  if(cfg_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene Einstellungsdatei appcfg.toml an %d Stelle(n) (config.toml bleibt einem einzeln gesendeten Kraken Mount).", ver, cfg_places);
+  else { snprintf(why, sizeof why, "Kraken Mount %s legt seine Einstellungen anders ab, als die App es kennt. Die Datei wurde verworfen; die App bleibt bei %s.", ver, KR_EMBEDDED_VERSION); goto done; }
   int e =ps5tm_put_lib_file(KR_ELF, (const unsigned char *)elf, elf_n);
   if(e) { snprintf(why, sizeof why, "Die Datei ließ sich nicht ablegen: %s", strerror(e)); goto done; }
   unlink(KR_BAD);                                  /* a newer release gets its chance */
@@ -1870,6 +1959,8 @@ boot_thread(void *arg) {
   for(int tries = 0; tries < 4; tries++) {
     sleep(tries == 0 ? KR_BOOT_DELAY_SEC : 45);
     int alive = kr_http("GET", "/api/state", NULL, 0, 1500, NULL, NULL);
+    /* also when the app does not start it: a Kraken Mount sent on its own after this finds config.toml with homebrew (12.12.2026) */
+    if(tries == 0 && alive == -1) split_config();
     if(!ps5tm_krakenboot_should_start(!kr_is_on(), alive, LHTTP_NO_ANSWER)) {
       boot_pending_done();
       if(tries == 0 && alive == 200) PS5TM_INFO("kraken_boot", "Kraken Mount läuft schon: die App startet es nicht noch einmal.");

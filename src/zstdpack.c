@@ -261,6 +261,7 @@ typedef struct {
   size_t         rootlen;
   char          *err;
   size_t         en;
+  const char    *root;                                   /* the game folder: lzc_root_launcher reads the head of a .bin there */
 } walk_t;
 
 static int
@@ -291,7 +292,8 @@ walk_dir(walk_t *w, char *path, size_t len, int depth) {
       const char *rel = path + w->rootlen + 1;
       uint64_t size = (uint64_t)st.st_size;
       w->plan->files_total++;
-      if(zsp_stays_loose(rel, size) || !path_ok(rel, strlen(rel))) {
+      /* a launcher .bin at the root (tllr-boot.bin) stays loose too: the console starts it from disk (Dump Forge 0.6.4) */
+      if(zsp_stays_loose(rel, size) || !path_ok(rel, strlen(rel)) || (depth == 0 && lzc_root_launcher(w->root, rel))) {
         w->plan->loose_files++;
         w->plan->loose_bytes += size;
       } else {
@@ -321,7 +323,7 @@ scan_game(const char *root, zlist_t *pack, lzp_plan_t *plan, const lzp_ui_t *ui,
   snprintf(path, PATH_MAX, "%s", root);
   size_t rl = strlen(path);
   while(rl > 1 && path[rl - 1] == '/') path[--rl] = 0;
-  walk_t w = { pack, plan, ui, rl, err, en };
+  walk_t w = { pack, plan, ui, rl, err, en, root };
   int rc = walk_dir(&w, path, rl, 0);
   free(path);
   return rc;
@@ -1305,6 +1307,7 @@ zsp_remove_sources(const char *dir, const char *root, int empty_dirs, lzp_stats_
     memcpy(rel, x.strings + poff, plen);
     rel[plen] = 0;
     if(zsp_stays_loose(rel, size)) continue;             /* programs, system folders, the packs: never removed */
+    if(lzc_root_launcher(root, rel)) continue;           /* a launcher at the root that an older set packed: the console starts it from disk */
     char p[2 * PATH_MAX + 8];
     if(snprintf(p, sizeof(p), "%s/%s", root, rel) >= (int)sizeof(p)) { say(err, en, "Ein Pfad ist zu lang: %s", rel); goto out; }
     struct stat s;

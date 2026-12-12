@@ -233,6 +233,24 @@ main(void) {
     /* the old name is no part of it: the migration's classification still sees the app's new line only */
     snprintf(text, sizeof text, "%s\n", b2);
     CHECK(ps5tm_krmig_config(text, strlen(text), NULL) == PS5TM_KRMIG_CFG_OTHER);
+
+    /* Kraken Mount sent on its own (12.12.2026): its config.toml with the app's list gets ShadowMountPlus's folders too (the app's tiles lie in
+       homebrew); the rest of the file and the line end stay */
+    snprintf(text, sizeof text, "# set by the app\n%s\r\nlog = true\n", a);
+    snprintf(want, sizeof want, "# set by the app\n%s\r\nlog = true\n", b2);
+    CHECK(ps5tm_krmig_solo(text, strlen(text), &out) == 1 && out && !strcmp(out, want));
+    free(out); out = NULL;
+    /* under the old name FPKG-Games as well: then with the new name */
+    snprintf(text, sizeof text, "%s\n", line_old);
+    snprintf(want, sizeof want, "%s\n", b2);
+    CHECK(ps5tm_krmig_solo(text, strlen(text), &out) == 1 && out && !strcmp(out, want));
+    free(out); out = NULL;
+    /* already with them, its own defaults (no line), a list changed by hand: untouched */
+    snprintf(text, sizeof text, "%s\n", b2);
+    CHECK(ps5tm_krmig_solo(text, strlen(text), &out) == 0 && out == NULL);
+    CHECK(ps5tm_krmig_solo("log = true\n", 11, &out) == 0 && out == NULL);
+    CHECK(ps5tm_krmig_solo(hand, strlen(hand), &out) == 0 && out == NULL);
+    CHECK(ps5tm_krmig_solo("", 0, &out) == 0 && out == NULL);
   }
 
   char cmd[400];

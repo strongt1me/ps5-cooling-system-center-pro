@@ -118,6 +118,18 @@ void fm_test_undo_restart(void);
 /* filemgr.c calls this in every 1-MB step of a transfer (-DFM_TEST_HOOK, see run.sh): a test that needs a slow copy sets g_slow_ms. */
 static int g_slow_ms;
 void fm_slow(void) { if(g_slow_ms > 0) usleep((useconds_t)g_slow_ms * 1000); }
+/* and in every 256 entries a copy or move counts before it starts (-DFM_TEST_HOOK_COUNT): a test that cancels while counting sets g_count_slow_ms */
+static int g_count_slow_ms;
+void fm_count_slow(void) { if(g_count_slow_ms > 0) usleep((useconds_t)g_count_slow_ms * 1000); }
+/* how long the delete plan counts (8 s in the app): a test makes it short to see "more than" */
+static unsigned g_delplan_ms = 8000;
+unsigned fm_delplan_ms(void) { return g_delplan_ms; }
+/* the plan's one-time word, from g_body */
+static void plan_word(char *out, size_t n) {
+  const char *c = strstr(g_body, "\"confirm\":\"");
+  out[0] = 0;
+  if(c) { c += 11; size_t i = 0; while(c[i] && c[i] != '"' && i + 1 < n) { out[i] = c[i]; i++; } out[i] = 0; }
+}
 /* filemgr.c asks this for the file system of an upload's folder (-DFM_TEST_FSTYPE, see run.sh): FAT32 while a test says so */
 static int g_fat32;                              /* 1: FAT32; 2: a drive that may not be asked right now (around an eject, fskind.c) */
 const char *fm_fstype(const char *dir) { (void)dir; return g_fat32 == 2 ? PS5TM_FS_UNSURE : g_fat32 ? "msdosfs" : "ufs"; }
@@ -942,6 +954,90 @@ main(void) {
     CHECK(g_status == 403, "nothing is made in /dev: %d", g_status);
     call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/sysalt\"]}");
     CHECK(g_status == 200, "a folder right below \"/\" may be deleted (asked first): %d %s", g_status, g_body);
+  }
+
+  /* 20. copy and move count in the job, not in the request (12.12.2026: 205,000 files on a USB stick took the request past the two minutes
+     the pages wait). The request answers at once; the job says "counting" with what it has so far, then copies; "Abbrechen" while it
+     counts copies nothing. */
+  {
+    fresh();
+    char rel[96];
+    for(int i = 0; i < 700; i++) { snprintf(rel, sizeof(rel), "/data/big/s%02d/f%03d.txt", i % 7, i); put(rel, "x"); }
+    g_count_slow_ms = 40;                         /* each 256 entries counted take 40 ms more */
+    uint64_t t0 = ps5tm_mono_ms();
+    call("POST", "/api/v1/files/copy", "{\"paths\":[\"/data/big\"],\"dest\":\"/data/dst\"}");
+    uint64_t took = ps5tm_mono_ms() - t0;
+    CHECK(g_status == 200 && took < 60, "the request does not count: %d after %llu ms %s", g_status, (unsigned long long)took, g_body);
+    int seen_counting = 0;
+    for(int i = 0; i < 6000 && ps5tm_filemgr_busy(); i++) {   /* the copy itself writes each file safely: some seconds */
+      call("GET", "/api/v1/files/job", NULL);
+      if(strstr(g_body, "\"state\":\"counting\"")) seen_counting = 1;
+      usleep(5000);
+    }
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(seen_counting, "the job showed \"counting\"");
+    CHECK(strstr(g_body, "\"state\":\"done\"") && strstr(g_body, "\"files_total\":700") && strstr(g_body, "\"files_done\":700"),
+          "counted 700, copied 700: %s", g_body);
+    CHECK(is("/data/dst/big/s06/f699.txt", "x"), "the last file arrived");
+
+    g_count_slow_ms = 300;                        /* cancelled while counting: nothing is copied */
+    call("POST", "/api/v1/files/copy", "{\"paths\":[\"/data/big\"],\"dest\":\"/data/src\"}");
+    CHECK(g_status == 200, "second copy: %d %s", g_status, g_body);
+    usleep(50000);
+    call("POST", "/api/v1/files/job/cancel", "{}");
+    for(int i = 0; i < 3000 && ps5tm_filemgr_busy(); i++) usleep(10000);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"state\":\"cancelled\"") && strstr(g_body, "bevor etwas kopiert wurde"), "cancelled while counting: %s", g_body);
+    CHECK(!has("/data/src/big"), "nothing was copied");
+    g_count_slow_ms = 0;
+  }
+
+  /* 21. the delete plan counts at most FM_DELPLAN_BUDGET_MS (12.12.2026: the same 205,000 files would have kept it busy past the pages'
+     wait); then "partial" and the delete job counts first, with "Abbrechen" while it counts. A plan counted in time starts deleting at
+     once, with the plan's numbers. */
+  {
+    fresh();
+    char rel[96], body[256], word[40];
+    for(int i = 0; i < 700; i++) { snprintf(rel, sizeof(rel), "/data/big/s%02d/f%03d.txt", i % 7, i); put(rel, "x"); }
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/data/big\"]}");
+    CHECK(g_status == 200 && strstr(g_body, "\"partial\":false") && strstr(g_body, "\"files\":700"), "a plan in time: %s", g_body);
+
+    g_delplan_ms = 150;
+    g_count_slow_ms = 300;                        /* every 256 entries: past the plan's time after the first */
+    uint64_t t0 = ps5tm_mono_ms();
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/data/big\"]}");
+    uint64_t took = ps5tm_mono_ms() - t0;
+    CHECK(g_status == 200 && strstr(g_body, "\"partial\":true") && !strstr(g_body, "\"files\":700"),
+          "the plan stops after its time (%llu ms): %s", (unsigned long long)took, g_body);
+    CHECK(took < 2000, "the plan answered in %llu ms", (unsigned long long)took);
+    plan_word(word, sizeof(word));
+    snprintf(body, sizeof(body), "{\"paths\":[\"/data/big\"],\"confirm\":\"%s\"}", word);
+    t0 = ps5tm_mono_ms();
+    call("POST", "/api/v1/files/delete", body);
+    took = ps5tm_mono_ms() - t0;
+    CHECK(g_status == 200 && took < 100, "the delete does not count in the request: %d after %llu ms %s", g_status, (unsigned long long)took, g_body);
+    usleep(50000);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"state\":\"counting\"") && strstr(g_body, "\"kind\":\"delete\""), "the delete counts first: %s", g_body);
+    call("POST", "/api/v1/files/job/cancel", "{}");
+    for(int i = 0; i < 3000 && ps5tm_filemgr_busy(); i++) usleep(10000);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"state\":\"cancelled\"") && strstr(g_body, "bevor etwas gelöscht wurde"), "cancelled while counting: %s", g_body);
+    CHECK(is("/data/big/s00/f000.txt", "x") && is("/data/big/s06/f699.txt", "x"), "nothing was deleted");
+
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/data/big\"]}");
+    CHECK(strstr(g_body, "\"partial\":true"), "partial again: %s", g_body);
+    g_count_slow_ms = 0;
+    plan_word(word, sizeof(word));
+    snprintf(body, sizeof(body), "{\"paths\":[\"/data/big\"],\"confirm\":\"%s\"}", word);
+    call("POST", "/api/v1/files/delete", body);
+    CHECK(g_status == 200, "the delete starts: %d %s", g_status, g_body);
+    for(int i = 0; i < 6000 && ps5tm_filemgr_busy(); i++) usleep(5000);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"state\":\"done\"") && strstr(g_body, "\"files_total\":700") && strstr(g_body, "\"files_done\":700"),
+          "counted 700, deleted 700: %s", g_body);
+    CHECK(!has("/data/big"), "the folder is gone");
+    g_delplan_ms = 8000;
   }
 
   printf("%d checks passed, %d failed\n", g_ok, g_fail);

@@ -462,10 +462,20 @@ Der Name der Ausgabe darf höchstens 63 Bytes haben. **Ausgegraut** bei PS4-Spie
 entpacken) und wenn sich das nicht prüfen lässt; für **ffpfsc** gibt es die Wahl nicht. Am Ende steht „<Größe> statt
 <Größe des Spiels> (n %)“. Ob ein gepacktes Spiel läuft, hängt von AMPR EMU NG ab: zuerst an einem kleinen Spiel probieren.
 
+**Neueste NG ins Abbild (seit 12.12.2026, Wunsch des Users):** Dump Forge bringt eine ältere NG mit (0.6.3 und 0.6.4: 0.5.1). Ist
+die neueste der App (`ps5tm_amprlib_ng_data`, zurzeit 0.5.3) neuer als die im fertigen Abbild, legt die App sie als
+`/data/PS5-Cooling-Center/ng-fuer-abbild.sprx` bereit und lässt sie Dump Forge mit seinem **Bearbeitungsauftrag** (`edits`:
+`add` nach `fakelib/libSceAmpr.sprx`; Undo-Journal neben dem Abbild, Prüfung über den Leser des Abbilds, Rücknahme bei einem
+Fehler) in `.exfat` und `.ffpkg` setzen, solange es noch läuft; danach liest sie die Datei über das Dateisystem des Abbilds
+zurück und vergleicht die SHA-256 (`cv_ng_upgrade` in `src/gameconvert.c`, Protokoll `game_convert_ng`). Dump Forge selbst
+lässt eine gleich alte oder neuere NG in einem Spiel stehen (`RuntimeAction::Keep`). Gelingt es nicht (Abbild belegt,
+Ablehnung, Abweichung), behält das Abbild die NG von Dump Forge, die die Packs ebenso liest; der Auftrag bleibt „fertig“ und
+nennt es im Hinweis. Eine `.pkg` hat keine Laufzeit (die gibt Kraken Mount, auch dort die neueste der App).
+
 ### Debug-FPKG mit Dump Forge
 
 Das Format **FPKG (Debug-.pkg)** schreibt **Dump Forge** (quer3q, GPL-3.0-or-later), ein eigenes PS5-Programm, das in der App steckt
-(Fassung 0.6.3, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
+(Fassung 0.6.4, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
 prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schritte und beendet es danach.
 
 - **Stufen:** **Schnell** (Kraken, empfohlen), **Ausgewogen** und **Kleinste** (rund 2,6 % kleiner, aber etwa 6- bzw.
@@ -487,7 +497,7 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
   gedacht zum Installieren über „Pakete“. Ein gescheitertes DLC-Paket ändert nichts am fertigen Paket des Spiels. Nicht bei
   Spielen mit AMPR-Packs (Dump Forge packt in diesem Auftrag nicht aus). Ein DLC nur mit Lizenz eines Spiels mit Symbolbild
   (`sce_sys/icon0.png` oder `.dds`) baut Dump Forge 0.6.1 aus dem Spielordner nicht: Es packt das Symbolbild mit ein und verwirft das
-  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 09.12.2026 die Fassung 0.6.3 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
+  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 12.12.2026 die Fassung 0.6.4 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
   oder älter läuft, baut die App ein solches DLC in einem zweiten Auftrag aus einem Hilfsordner
   `/data/PS5-Cooling-Center/dlc-licence/<Titel-ID>/`, der nur die `dlc_emu.ini` und `sce_sys/param.json` des Spiels enthält (aus dem
   Ordner oder dem Abbild kopiert), und entfernt ihn danach; am PC mit der CLI von 0.6.1 geprüft: aus dem Spielordner „unexpected:
@@ -671,7 +681,11 @@ als FSELF signieren“.
   auf einem USB-Laufwerk. Die letzte passende Regel gewinnt.
 - **Immer lose** bleiben leere Dateien, die PlayGo-Marker (`cache_ps5/pgc_*_dummy_file`, `cache_ps5/playgo.pgm`), die
   Startdateien, die Ghost of Yōtei vor dem schwarzen Bildschirm braucht, und die `*.rmdtoc` von Remedy-Spielen (Alan Wake 2):
-  Die PS5 sucht sie auf der Platte, wo die APR-EMU nicht hilft. Alles, was die App in einen Spielordner schreibt, bekommt 0777.
+  Die PS5 sucht sie auf der Platte, wo die APR-EMU nicht hilft. Ebenso ein zweites Startprogramm direkt im Spielordner: eine
+  `.bin`, die mit der Kennung eines ELF, PS4-SELF oder PS5-SELF beginnt (Uncharted `tllr-boot.bin`); die Konsole startet es von
+  der Platte (`lzc_root_launcher` in `src/lz4cfg.c`, wie Dump Forge 0.6.4, quer3q/ps5-dump-forge#103; gilt für LZ4 und zstd,
+  und beim Entfernen der Originale bleibt eine solche Datei auch aus einem älteren Satz liegen). Alles, was die App in einen
+  Spielordner schreibt, bekommt 0777.
 - **Automatisch** lässt außerdem lose: Programme und Bibliotheken, `sce_sys`, `sce_module`, `fakelib`, Spielstände, schon
   komprimierte Medien, Konfigurations- und Datendateien (`.json`, `.xml`, `.ini`, `.dat`, `.bin`, `.utoc`), Archive, eigene
   `.pak` des Spiels, die Ordner `trophy2`, `uds`, `_DUPLEX_`, `decrypted`, Film-Ordner, Wwise-Soundbanks, Dateien direkt im
@@ -768,7 +782,7 @@ nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte
 |---|---|
 | ShadowMountPlus läuft, Kraken Mount ist in der App eingeschaltet | Beide laufen nebeneinander. ShadowMountPlus nutzt die üblichen Spielordner (`homebrew`, `etaHEN/games`), Kraken Mount nur die Spiele in den Ordnern `Kraken-Games`. |
 | Kraken Mount ist in der App eingeschaltet, ShadowMountPlus ist nicht geladen | Kraken Mount startet auch die Spiele aus `homebrew` und `etaHEN/games` (Abschnitt „Ohne ShadowMountPlus“ unten). |
-| Kraken Mount wird separat als Payload gesendet (in der App nicht eingeschaltet) | Es darf nicht neben ShadowMountPlus laufen, sonst funktioniert Kraken Mount nicht und startet keine Spiele. Erst ShadowMountPlus beenden oder Kraken Mount stattdessen in der App einschalten. |
+| Kraken Mount wird separat als Payload gesendet (in der App nicht eingeschaltet) | Es darf nicht neben ShadowMountPlus laufen, sonst funktioniert Kraken Mount nicht und startet keine Spiele. Erst ShadowMountPlus beenden oder Kraken Mount stattdessen in der App einschalten. Ohne ShadowMountPlus spielt es `homebrew`, `etaHEN/games` und `Kraken-Games` und startet auch die Kacheln der App: Es liest `/data/krakenmount/config.toml`, das Kraken Mount der App seit 12.12.2026 `appcfg.toml` (`tools/patch_kraken.py` Punkt 5, `src/kraken.c` `split_config`). |
 
 **Was die App an Kraken Mount ändert.** Im Original wartet Kraken Mount, bis ShadowMountPlus beendet ist. Damit beide
 nebeneinander laufen, ändert die App in ihrer Fassung (eingebaut oder von GitHub geladen) den Namen des Prozesses, auf den es
@@ -793,7 +807,10 @@ des Geräts ist geändert, Kraken Mount erreicht den Lüfter nicht); den Lüfter
   und Zwischenspeicher; Spielstände bleiben. **PlayGo-Stub ausschalten/einschalten** (nur bei Spielen, die PlayGo laden) hilft,
   wenn ein Spiel mit dem Stub auf schwarzem Bildschirm bleibt (`playgo_off`).
 - **Einstellungen** (Suchordner, Fakelib, Zusatzmodule, Auswerfen je USB-Laufwerk, Installieren auf die Konsole) bleiben auf
-  der eigenen Seite von Kraken Mount (Port 8097, Link im Reiter). Die Liste im Reiter zeigt nur seine eigenen Spiele, nie die
+  der eigenen Seite von Kraken Mount (Port 8097, Link im Reiter). Eine eigene Kachel (`KRKN00001`) legt Kraken Mount dabei nicht an: Startet die
+  App es, hält sie `/user/app/KRKN00001` beim Start mit einer leeren Datei besetzt und nimmt sie nach 150 s wieder weg
+  (`src/kraken.c` `keep_tile_away`, `src/tilekeep.c`). Eine vorhandene Kachel bleibt; ein allein gestartetes Kraken Mount legt
+  seine Kachel wie gewohnt an. Die Liste im Reiter zeigt nur seine eigenen Spiele, nie die
   auf der Konsole installierten und nie die Kacheln der App.
 - **Seine Seite ab 0.4.4:** Reiter „Files“ (Dateien der Laufwerke umbenennen, verschieben, kopieren und löschen, Abbilder
   auspacken) und Suchregeln je Ordner (`scan_depth`, Ordner und Dateien einzeln an/aus). Die Seite fragt nach keinem Kennwort:
@@ -1578,12 +1595,12 @@ Kacheln löschen – ShadowMountPlus hielt eine offene PPSA-Kachel für ein lauf
   laufende App, zeigt die Vollbild-App das gelb neben der Version und bittet einmal, die Kachel neu zu kopieren.
 - **Neue Version aus der App (seit 08.12.2026, `src/selfupdate.c`):** Beim Öffnen der Weboberfläche oder der Vollbild-App (seit
   10.12.2026, höchstens alle zehn Minuten) und einmal am Tag (zuerst 90 s nach dem Start) fragt die App
-  `api.github.com` nach der neuesten Release (Schalter **Nach neuen Versionen suchen** in der Karte „Zieltemperatur“ unter
-  „Weitere Einstellungen“, ab Werk an, Feld `update_check`; **Jetzt suchen** fragt sofort). Ist sie neuer, wird in der
+  `api.github.com` nach der neuesten Release (Schalter **Nach neuen PS5 Cooling & System Center Versionen suchen** unter System → Karte
+  „App-Aktualisierung“ (seit 12.12.2026, vorher bei der Zieltemperatur), ab Werk an, Feld `update_check`; **Jetzt suchen** fragt sofort). Ist sie neuer, wird in der
   Seitenleiste links unten aus der Versionsnummer der Knopf **Jetzt aktualisieren** (Vollbild-App: ein Eintrag unten in der
   Seitenleiste, dazu die neue Nummer neben der Version im Kopf); oben steht ein Hinweis mit **Was ist neu?**, **Jetzt
-  aktualisieren** und **Später** (blendet nur den Hinweis für einen Tag aus, der Knopf bleibt). Die Vollbild-App zeigt außerdem
-  einmal ein Fenster, ihr Schalter steht unter Kühlung → Einstellungen → Aktualisierung. Findet die tägliche Suche eine neue Version, meldet
+  aktualisieren** und **Später** (blendet nur den Hinweis für einen Tag aus, der Knopf bleibt). Ist der Schalter aus, zeigt die App weder Knopf noch Hinweis, auch nicht für eine früher gefundene Version (seit 12.12.2026); nur **Jetzt suchen** zeigt, was es findet. Die Vollbild-App zeigt außerdem
+  einmal ein Fenster, ihr Schalter steht unter System → Konsole → App-Aktualisierung. Findet die tägliche Suche eine neue Version, meldet
   die Konsole sie einmal oben links (`ps5tm_notify_plain`, gemerkt als `told_ver` in `update/check.json`; wer die App offen hat, sieht den Knopf und bekommt
   keine Meldung). Jede Suche schreibt eine Protokollzeile mit ihrem Anlass (täglich, beim Öffnen, Knopf): `update_available`, `update_none` oder
   `update_check_failed`. Installiert wird nur nach **Jetzt aktualisieren** und der Rückfrage; sie nennt zuerst unter „Neu in v…“

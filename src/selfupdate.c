@@ -88,6 +88,7 @@ static struct {
   char       file[96];
   char       msg[300];
 } g;
+static int g_asked;                                  /* under g_mu: "Jetzt suchen" was used since the start */
 
 static volatile int g_abort;
 static int g_started;
@@ -408,6 +409,7 @@ do_check(int why) {
   if(g.checking) { pthread_mutex_unlock(&g_mu); return 1; }
   g.checking = 1;
   g_tried_s = (int64_t)(ps5tm_now_ms() / 1000);
+  if(why == PS5TM_SU_BUTTON) g_asked = 1;
   pthread_mutex_unlock(&g_mu);
 
   upd_req_t r;
@@ -923,7 +925,10 @@ ps5tm_selfupdate_json(void) {
   ps5tm_jobs_busy_except(-1, PS5TM_JOBS_NO_SMP, busy, sizeof busy);
   int64_t now = (int64_t)(ps5tm_now_ms() / 1000);
   pthread_mutex_lock(&g_mu);
-  int newer = g.latest[0] && ps5tm_selfupdate_newer(g.latest, PS5TM_VERSION);
+  /* Searching switched off: a version found earlier (it is kept in the file and outlives a restart) is not shown either – "Jetzt
+     aktualisieren" and the note stayed on the page, though the switch was off (forum report 12.12.2026). A search asked for with
+     "Jetzt suchen" still shows what it finds. */
+  int newer = g.latest[0] && ps5tm_selfupdate_newer(g.latest, PS5TM_VERSION) && (on || g_asked);
   cJSON_AddBoolToObject(o, "enabled", on);
   cJSON_AddStringToObject(o, "current", PS5TM_VERSION);
   cJSON_AddBoolToObject(o, "checking", g.checking || g_check_queued);

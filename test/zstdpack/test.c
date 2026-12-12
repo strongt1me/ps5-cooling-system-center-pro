@@ -314,6 +314,41 @@ main(int argc, char **argv) {
     CHECK(zsp_verify(hd, NULL, &hs, NULL, herr, sizeof(herr)) != 0);   /* refused, not read past the end */
   }
 
+  /* a launcher at the root (Dump Forge 0.6.4, #103: tllr-boot.bin) stays loose; a data .bin at the root and a program .bin in a folder are packed;
+     removing the originals leaves the launcher even when an older set holds it */
+  {
+    char ld[PATH_MAX];
+    snprintf(ld, sizeof(ld), "%s/launcher", argv[1]);
+    make_file(ld, "eboot.bin", 3000, 1);
+    make_file(ld, "root.bin", 40000, 0);
+    make_file(ld, "data/prog.bin", 40000, 0);
+    static const unsigned char ps4self[4] = { 0x4F, 0x15, 0x3D, 0x1D }, ps5self[4] = { 0x54, 0x14, 0xF5, 0xEE };
+    const struct { const char *rel; const unsigned char *magic; } heads[] = {
+      { "tllr-boot.bin", ps4self }, { "RAW.BIN", (const unsigned char *)"\x7f" "ELF" }, { "data/prog.bin", ps5self } };
+    for(unsigned i = 0; i < 3; i++) {
+      if(i < 2) make_file(ld, heads[i].rel, 30000, 0);
+      char hp[PATH_MAX];
+      snprintf(hp, sizeof(hp), "%s/%s", ld, heads[i].rel);
+      FILE *f = fopen(hp, "r+b");
+      CHECK(f != NULL);
+      if(f) { fwrite(heads[i].magic, 1, 4, f); fclose(f); }
+    }
+    CHECK(lzc_root_launcher(ld, "tllr-boot.bin"));
+    CHECK(lzc_root_launcher(ld, "RAW.BIN"));
+    CHECK(!lzc_root_launcher(ld, "root.bin"));                    /* a .bin at the root that is no program */
+    CHECK(!lzc_root_launcher(ld, "data/prog.bin"));               /* a program in a folder: data, packable */
+    CHECK(!lzc_root_launcher(ld, "missing.bin"));
+    lzp_plan_t lp;
+    CHECK(zsp_plan(ld, &lp, NULL, err, sizeof(err)) == 0);
+    CHECK(lp.files_total == 5 && lp.pack_files == 2 && lp.loose_files == 3);   /* packed: root.bin, data/prog.bin */
+    lzp_stats_t ls;
+    CHECK(zsp_pack(ld, ld, 5, 2, &ls, NULL, err, sizeof(err)) == 0 && ls.files_packed == 2);
+    lzp_list_t ll;
+    CHECK(zsp_list(ld, &ll, err, sizeof(err)) == 0 && ll.n == 2);
+    CHECK(lzp_list_has(&ll, "root.bin") && lzp_list_has(&ll, "data/prog.bin") && !lzp_list_has(&ll, "tllr-boot.bin"));
+    lzp_list_free(&ll);
+  }
+
   if(!keep) {
     CHECK(zsp_remove_set(root, err, sizeof(err)) == 0);
     CHECK(!zsp_packed_dir(root));

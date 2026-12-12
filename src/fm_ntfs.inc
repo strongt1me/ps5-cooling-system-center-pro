@@ -435,6 +435,7 @@ fmn_count(fmn_node_t *n, dev_t dev, int depth, count_t *c) {
   if(depth > FM_DEPTH) { c->err = ELOOP; return; }
   if(++c->seen > FM_COUNT_MAX) { c->err = E2BIG; return; }
   if(c->deadline_ms && (c->seen & 255) == 0 && ps5tm_mono_ms() > c->deadline_ms) { c->partial = 1; c->err = ETIMEDOUT; return; }
+  if(c->live && (c->seen & 255) == 0 && (count_publish(c), c->err)) return;
   fmn_st_t st;
   int rc = fmn_stat(n, &st);
   if(rc) { c->err = rc; return; }
@@ -1376,33 +1377,18 @@ fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64
     http = 409;
     snprintf(err, en, "Im Ziel gibt es schon Einträge mit diesen Namen; nichts wurde überschrieben.");
   }
-  /* counted only now, when no name is in the way (handle_copy; review 04.12.2026: with a drive every tree was walked before the names were told) */
-  for(unsigned i = 0; !http && i < a->n; i++) {
-    fmn_node_t s;
-    fmn_st_t ss;
-    rc = fmn_make(a->src[i], &s);
-    if(!rc && (rc = fmn_stat(&s, &ss)) != 0) fmn_unmake(&s);
-    if(rc) { http = 404; snprintf(err, en, "%.300s gibt es nicht (mehr).", a->src[i]); break; }
-    count_t c = { 0 };
-    fmn_count(&s, ss.dev, 0, &c);
-    if(c.err) { http = 500; snprintf(err, en, "%.300s ließ sich nicht durchzählen: %s", a->src[i], ntfs_words(c.err)); }
-    *bytes += c.bytes;
-    *files += c.files;
-    fmn_unmake(&s);
-  }
-  uint64_t fr = 0;
-  if(!http && fmn_free_space(&t, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < *bytes)) {
-    http = 409;
-    snprintf(err, en, "Im Ziel ist nicht genug Platz: gebraucht %llu MB, frei %llu MB.", (unsigned long long)(*bytes >> 20),
-             (unsigned long long)(fr >> 20));
-  }
+  /* what the entries take, and the room for it, the job counts (job_count in filemgr.c, 12.12.2026) */
+  (void)bytes;
+  (void)files;
   fmn_unmake(&t);
   return http;
 }
 
-/* delete/plan and delete with a drive in it: may each path go, and how much is below it. 0, or an HTTP status with err. */
+/* delete/plan and delete with a drive in it: may each path go, and (count: the plan) how much is below it, counted until deadline_ms (then
+   *partial = 1). 0, or an HTTP status with err. */
 static int
-fmn_delete_check(const fm_args_t *a, uint64_t *bytes, uint64_t *files, uint64_t *dirs, char *err, size_t en) {
+fmn_delete_check(const fm_args_t *a, int count, uint64_t deadline_ms, int *partial, uint64_t *bytes, uint64_t *files, uint64_t *dirs, char *err,
+                 size_t en) {
   for(unsigned i = 0; i < a->n; i++) {
     fmn_node_t n;
     fmn_st_t st;
@@ -1417,12 +1403,14 @@ fmn_delete_check(const fm_args_t *a, uint64_t *bytes, uint64_t *files, uint64_t 
     else if(n.ntfs) http = fmn_writable_or(&n, err, en);
     if(!http && fmn_stat(&n, &st) != 0) { http = 404; snprintf(err, en, "%.300s gibt es nicht (mehr).", a->src[i]); }
     if(!http && n.ntfs && (st.attrs & NTFS_FA_SYSTEM)) { http = 403; snprintf(err, en, "%.300s gehört zu Windows (Systemordner) und bleibt.", a->src[i]); }
-    if(!http) {
+    if(!http && count) {                          /* the plan counts (up to deadline_ms); the delete itself does not (12.12.2026) */
       if(st.type == 'd') (*dirs)++;
       count_t c = { 0 };
+      c.deadline_ms = deadline_ms;
       fmn_count(&n, st.dev, 0, &c);
       *files += c.files;
       *bytes += c.bytes;
+      if(c.partial && partial) *partial = 1;
       if(c.err == E2BIG) { http = 400; snprintf(err, en, "%.300s enthält zu viele Dateien für einen Vorgang.", a->src[i]); }
     }
     fmn_unmake(&n);

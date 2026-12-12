@@ -11911,7 +11911,10 @@
     if (hasDir) {
       const n = Number(plan.files) || 0;
       /* zwei Textstücke: „… · {1}“ als Ganzes träfe ein anderes Muster („{0} Dateien · {1}“) und ließe „Insgesamt“ stehen */
-      $("#fm-del-sum").innerHTML = `<span>${n === 0 ? "Insgesamt keine Dateien" : n === 1 ? "Insgesamt 1 Datei" : `Insgesamt ${num(n)} Dateien`}</span> · <span>${esc(bytes(plan.bytes || 0))}</span>`;
+      /* plan.partial: die Konsole zählt höchstens 8 s (12.12.2026: 205.000 Dateien auf einem USB-Stick) – dann „mehr als“, den Rest zählt das Löschen selbst */
+      $("#fm-del-sum").innerHTML = plan.partial
+        ? `<span>Mehr als ${num(n)} Dateien</span> · <span>mehr als ${esc(bytes(plan.bytes || 0))}</span>`
+        : `<span>${n === 0 ? "Insgesamt keine Dateien" : n === 1 ? "Insgesamt 1 Datei" : `Insgesamt ${num(n)} Dateien`}</span> · <span>${esc(bytes(plan.bytes || 0))}</span>`;
     }
     const go = $("#fm-del-go");
     go.disabled = false;
@@ -12183,6 +12186,24 @@
     if (!j || (!j.active && j.state === "idle")) { box.hidden = true; return; }
     box.hidden = false;
     const what = FM_KIND[j.kind] || "Vorgang";
+    /* Kopieren und Verschieben zählen zuerst im Auftrag, was sie mitnehmen (12.12.2026: 205.000 Dateien auf einem USB-Stick brauchten
+       länger, als die Seite auf die Antwort wartete). Ohne Prozent: wie viel es wird, steht erst danach fest. */
+    if (j.active && j.state === "counting") {
+      fm.jobSeenAgo = Infinity;
+      const route = j.dest ? (j.from ? `von ${j.from} nach ${j.dest}` : `Ziel: ${j.dest}`) : "";
+      const head = j.kind === "delete" ? "Löschen: zähle Dateien …" : j.kind === "move" ? "Verschieben: zähle Dateien …" : "Kopieren: zähle Dateien …";
+      const counted = `${num(j.files_total)} Dateien gezählt`;
+      const size = j.bytes_total > 0 ? ` · ${esc(bytes(j.bytes_total))}` : "";
+      const since = j.elapsed_s > 0 ? ` · seit ${esc(ptDur(j.elapsed_s))}` : "";
+      paintJob(box, `<p class="cp-num"><b>${esc(head)}</b></p>
+        ${route ? `<p class="muted cp-cur">${esc(route)}</p>` : ""}
+        <p class="muted cp-cur">${counted}${size}${since}</p>
+        <p class="muted cp-cur">${j.kind === "delete" ? "Danach beginnt das Löschen." : "Danach prüft die Konsole den Platz im Ziel und beginnt."}</p>
+        ${j.current ? `<p class="muted cp-cur"><code>${esc(j.current)}</code></p>` : ""}`,
+        `<button type="button" class="btn" id="fm-cancel">Abbrechen</button>`);
+      fm.poll = setTimeout(fmFollow, 800);
+      return;
+    }
     if (j.active) {
       fm.jobSeenAgo = Infinity;
       const pc = Math.max(0, Math.min(100, Math.floor(Number(j.percent) || 0)));

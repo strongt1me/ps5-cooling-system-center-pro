@@ -7,7 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "lz4cfg.h"
 
@@ -205,6 +207,29 @@ lzc_keep_on_disk(const char *rel, uint64_t size) {
   lower_copy(l, l, sizeof(l));
   for(int i = 0; keep[i]; i++)
     if(lzc_glob(keep[i], l)) return 1;
+  return 0;
+}
+
+/* A second program at the root of the game (Uncharted's tllr-boot.bin): the console starts it from disk, so no pack may hold it, LZ4 or
+ * zstd, whatever a profile says. A .bin right at the root whose first four bytes are those of an ELF, a PS4 SELF or a PS5 SELF; data .bin
+ * files there stay packable. Dump Forge 0.6.4 (quer3q/ps5-dump-forge#103, fself.rs root_launcher), read on 12.12.2026. Not part of
+ * lzc_protected(): a set made earlier, by this app or another tool, may hold such a file packed and is still read. */
+int
+lzc_root_launcher(const char *root, const char *rel) {
+  if(!root || !rel || strchr(rel, '/')) return 0;
+  size_t n = strlen(rel);
+  if(n < 5 || strcasecmp(rel + n - 4, ".bin")) return 0;
+  char p[PATH_MAX];
+  if(snprintf(p, sizeof(p), "%s/%s", root, rel) >= (int)sizeof(p)) return 0;
+  int fd = open(p, O_RDONLY);
+  if(fd < 0) return 0;
+  unsigned char h[4];
+  ssize_t got = read(fd, h, sizeof(h));
+  close(fd);
+  if(got != (ssize_t)sizeof(h)) return 0;
+  static const unsigned char magic[3][4] = { { 0x7F, 'E', 'L', 'F' }, { 0x4F, 0x15, 0x3D, 0x1D }, { 0x54, 0x14, 0xF5, 0xEE } };
+  for(int i = 0; i < 3; i++)
+    if(!memcmp(h, magic[i], 4)) return 1;
   return 0;
 }
 

@@ -108,6 +108,8 @@ static struct {
   char    *list;                          /* the plan's paths, one per line */
   char    *ids;                           /* their device and inode, one "dev:ino" per line (review 31.10.2026) */
   uint64_t until_ms;
+  uint64_t files, bytes;                  /* what the plan counted (12.12.2026: the delete takes them for its bar instead of counting again) */
+  int      partial;                       /* the plan ran out of time: the job counts first */
 } g_tok;
 
 /* What to do with a name the target already has (04.11.2026): nothing asked yet (the request is refused with the list),
@@ -122,6 +124,11 @@ typedef struct {
   unsigned n;
   char   (*src)[FM_PATH];
   char    *buf;                       /* this job's copy buffer; the job frees it (not g_buf: a next job may own that by then) */
+  /* Copy and move count what they take in the job, not in the request (12.12.2026: a folder of 205,000 files on a USB stick took the
+     request past the two minutes the pages wait; the full-screen app stood still and nothing was copied). */
+  int      count_first;
+  unsigned char how[FM_SEL_MAX];      /* per entry: 1 = counted for the room it needs, 2 = for the bar only (a rename), 0 = not at all */
+  int      needs_room;                /* the counted bytes must fit into the target (not for renames on one drive) */
 } fm_args_t;
 
 /* NTFS drives (/ntfsN/..., 23.11.2026): fm_ntfs.inc, included further down where the job's parts are defined. */
@@ -144,7 +151,8 @@ static void fmn_receive_upload(int fd, const char *dir, const char *name, const 
                                size_t total, up_reply_t *rep);
 static int  fmn_job_has_ntfs(const fm_args_t *a);
 static int  fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64_t *files, char *err, size_t en);
-static int  fmn_delete_check(const fm_args_t *a, uint64_t *bytes, uint64_t *files, uint64_t *dirs, char *err, size_t en);
+static int  fmn_delete_check(const fm_args_t *a, int count, uint64_t deadline_ms, int *partial, uint64_t *bytes, uint64_t *files, uint64_t *dirs, char *err,
+                             size_t en);
 static void fmn_identity(const char *vpath, char *out, size_t n);
 static void fmn_run_copy(fm_args_t *a, int move);
 static void fmn_run_delete(fm_args_t *a);
@@ -1902,6 +1910,13 @@ other_job_active(char *err, size_t n) {
 }
 
 #define FM_PLAN_BUDGET_MS 60000u        /* the most that counting for a plan may take */
+/* the most the delete plan counts before it answers (12.12.2026: 205,000 files on a USB stick took longer than the pages wait for the plan;
+   the numbers are then "more than", and the delete job counts the rest first) */
+#ifndef FM_DELPLAN_BUDGET_MS
+#define FM_DELPLAN_BUDGET_MS 8000u
+#else
+unsigned fm_delplan_ms(void);                     /* host test only: -DFM_DELPLAN_BUDGET_MS=fm_delplan_ms() */
+#endif
 
 typedef struct {
   uint64_t files, bytes, seen;
@@ -1909,7 +1924,25 @@ typedef struct {
   uint64_t dirs;                      /* folders below (and the start itself, when it is one) */
   uint64_t deadline_ms;               /* 0: none; else counting stops there, partial = 1 (the numbers are a lower bound) */
   int      partial;
+  int      live;                      /* counted by a job: shown as it goes (g_job.*_total = base + counted) and stopped by "Abbrechen" (ECANCELED) */
+  uint64_t base_files, base_bytes;
 } count_t;
+
+#ifdef FM_TEST_HOOK_COUNT
+void FM_TEST_HOOK_COUNT(void);
+#endif
+
+static void
+count_publish(count_t *c) {
+#ifdef FM_TEST_HOOK_COUNT
+  FM_TEST_HOOK_COUNT();                           /* host test only: a slow count, to cancel it midway */
+#endif
+  if(cancelled()) { c->err = ECANCELED; return; }
+  pthread_mutex_lock(&g_lock);
+  g_job.files_total = c->base_files + c->files;
+  g_job.bytes_total = c->base_bytes + c->bytes;
+  pthread_mutex_unlock(&g_lock);
+}
 
 /* Files and bytes below real (not following links, not entering another drive). */
 static void
@@ -1918,6 +1951,12 @@ count_tree(const char *real, dev_t dev, int depth, count_t *c) {
   if(depth > FM_DEPTH) { c->err = ELOOP; return; }
   if(++c->seen > FM_COUNT_MAX) { c->err = E2BIG; return; }
   if(c->deadline_ms && (c->seen & 255) == 0 && ps5tm_mono_ms() > c->deadline_ms) { c->partial = 1; c->err = ETIMEDOUT; return; }
+  if((c->seen & 255) == 0) {
+#ifdef FM_TEST_HOOK_COUNT
+    if(!c->live) FM_TEST_HOOK_COUNT();            /* host test only: a slow plan, to run out of its time */
+#endif
+    if(c->live && (count_publish(c), c->err)) return;
+  }
   struct stat st;
   if(lstat(real, &st) != 0) { c->err = errno; return; }
   if(S_ISREG(st.st_mode)) { c->files++; c->bytes += (uint64_t)st.st_size; return; }
@@ -2708,12 +2747,88 @@ run_copy(fm_args_t *a, int move) {
   job_finish(FM_DONE, NULL, note);
 }
 
+/* Copy and move: first count what the entries take, as the job's first step ("counting", shown as it goes and stopped by "Abbrechen"), then
+   check the room in the target. Until 12.12.2026 this ran in the request: a folder of 205,000 files on a USB stick took longer than the two
+   minutes the pages wait, the full-screen app stood still meanwhile, and nothing was copied. 0 to go on; else the job has ended. */
+static int
+job_count(fm_args_t *a, int ntfs, int move) {
+  const int del = !strcmp(a->kind, "delete");
+  uint64_t bytes = 0, files = 0;
+  char err[800] = "", rs[FM_PATH + 64];
+  for(unsigned i = 0; !err[0] && i < a->n && i < FM_SEL_MAX; i++) {
+    count_t c = { 0 };
+    c.live = 1;
+    c.base_files = files;
+    c.base_bytes = bytes;
+    int bar_only = 0;
+    if(ntfs) {
+      fmn_node_t sn;
+      fmn_st_t ss;
+      int rc = fmn_make(a->src[i], &sn);
+      if(!rc && (rc = fmn_stat(&sn, &ss)) != 0) fmn_unmake(&sn);
+      if(rc && del) continue;
+      if(rc) { snprintf(err, sizeof(err), "%.300s gibt es nicht (mehr).", a->src[i]); break; }
+      job_current(a->src[i]);
+      fmn_count(&sn, ss.dev, 0, &c);
+      fmn_unmake(&sn);
+      bar_only = del;
+    } else {
+      struct stat ss;
+      if(!del && !a->how[i]) continue;
+      if(real_path(a->src[i], rs, sizeof(rs)) != 0 || lstat(rs, &ss) != 0) {
+        if(del) continue;                         /* gone already: nothing to delete there */
+        snprintf(err, sizeof(err), "%.300s gibt es nicht (mehr).", a->src[i]);
+        break;
+      }
+      bar_only = del || a->how[i] == 2;           /* a delete takes no room: its count is only for the bar */
+      if(bar_only) c.deadline_ms = ps5tm_mono_ms() + FM_PLAN_BUDGET_MS;   /* a rename takes no room: a lower bound for the bar is enough */
+      job_current(a->src[i]);
+      count_tree(rs, ss.st_dev, 0, &c);
+    }
+    if(c.err == ECANCELED || cancelled()) {
+      job_finish(FM_CANCELLED, NULL, del ? "Abgebrochen, bevor etwas gelöscht wurde." : move ? "Abgebrochen, bevor etwas verschoben wurde." :
+                                     "Abgebrochen, bevor etwas kopiert wurde.");
+      return -1;
+    }
+    if(c.err && !bar_only) {
+      snprintf(err, sizeof(err), "%.300s ließ sich nicht durchzählen: %s", a->src[i], ntfs ? ntfs_words(c.err) : io_words(c.err));
+      break;
+    }
+    files += c.files;
+    bytes += c.err ? 0 : c.bytes;
+  }
+  if(!err[0] && !del && (ntfs || a->needs_room)) {
+    uint64_t fr = 0;
+    int have = -1;
+    if(ntfs) {
+      fmn_node_t t;
+      if(fmn_make(a->dest, &t) == 0) { have = fmn_free_space(&t, &fr); fmn_unmake(&t); }
+    } else have = space_free(a->dest, &fr);
+    if(have == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < bytes))
+      snprintf(err, sizeof(err), "Im Ziel ist nicht genug Platz: gebraucht %llu MB, frei %llu MB.",
+               (unsigned long long)(bytes >> 20), (unsigned long long)(fr >> 20));
+  }
+  if(err[0]) { job_finish(FM_FAILED, err, NULL); return -1; }
+  pthread_mutex_lock(&g_lock);
+  g_job.files_total = files;
+  g_job.bytes_total = bytes;
+  g_job.current[0] = 0;
+  pthread_mutex_unlock(&g_lock);
+  PS5TM_INFO("files_job_counted", "Dateien: %s gezählt: %llu Dateien, %llu MB.", a->kind, (unsigned long long)files, (unsigned long long)(bytes >> 20));
+  return 0;
+}
+
 static void *
 job_thread(void *arg) {
   fm_args_t *a = arg;
   ps5tm_powerguard_hold();
   int ntfs = fmn_job_has_ntfs(a);                 /* an NTFS drive in it: the node layer of fm_ntfs.inc; else as before */
-  if(!strcmp(a->kind, "delete")) { if(ntfs) fmn_run_delete(a); else run_delete(a); }
+  if(!strcmp(a->kind, "delete")) {
+    if(a->count_first && job_count(a, ntfs, 0) != 0) { /* ended while counting (job_count) */ }
+    else if(ntfs) fmn_run_delete(a);
+    else run_delete(a);
+  }
+  else if(a->count_first && job_count(a, ntfs, !strcmp(a->kind, "move")) != 0) { /* ended while counting (job_count) */ }
   else if(ntfs) fmn_run_copy(a, !strcmp(a->kind, "move"));
   else run_copy(a, !strcmp(a->kind, "move"));
   ps5tm_powerguard_release();
@@ -2934,37 +3049,17 @@ handle_copy(int fd, const ps5tm_request_t *req, int move) {
     http = 409;
     snprintf(err, sizeof(err), "Im Ziel gibt es schon Einträge mit diesen Namen; nichts wurde überschrieben.");
   }
-  /* The trees are walked only now, when no name is in the way: "these names are taken" used to come after everything had been counted, and the
-     request with the choice counted it all again; the window came late (review 04.12.2026). */
-  for(unsigned i = 0; !http && !ntfs && i < a->n && i < FM_SEL_MAX; i++) {
-    struct stat ss;
-    if(!how[i]) continue;
-    if(real_path(a->src[i], rs, sizeof(rs)) != 0 || lstat(rs, &ss) != 0) {
-      http = 404; snprintf(err, sizeof(err), "%.300s gibt es nicht (mehr).", a->src[i]); break;
-    }
-    count_t c = { 0 };
-    if(how[i] == 1) {
-      count_tree(rs, ss.st_dev, 0, &c);
-      if(c.err) { http = 500; snprintf(err, sizeof(err), "%.300s ließ sich nicht durchzählen: %s", a->src[i], io_words(c.err)); break; }
-      bytes += c.bytes;
-      files += c.files;
-    } else {
-      c.deadline_ms = ps5tm_mono_ms() + FM_PLAN_BUDGET_MS;   /* only the bar: a lower bound is enough (the counts that decide about room keep the entry limit, no time limit) */
-      count_tree(rs, ss.st_dev, 0, &c);           /* only for the bar; a rename takes no room */
-      files += c.files;
-      bytes += c.err ? 0 : c.bytes;
-    }
-  }
-  uint64_t fr = 0;
+  /* What the entries take is counted by the job (job_count), with the room it needs: a tree of 205,000 files on a USB stick took the request
+     longer than the pages wait (12.12.2026). Here only what is quick: the names above. */
   int needs_room = merge_room;
   for(unsigned i = 0; !http && !ntfs && i < a->n; i++) {
     struct stat ss;
     if(real_path(a->src[i], rs, sizeof(rs)) == 0 && lstat(rs, &ss) == 0 && (!move || ss.st_dev != ds.st_dev)) needs_room = 1;
   }
-  if(!http && !ntfs && needs_room && space_free(a->dest, &fr) == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < bytes)) {
-    http = 409;
-    snprintf(err, sizeof(err), "Im Ziel ist nicht genug Platz: gebraucht %llu MB, frei %llu MB.",
-             (unsigned long long)(bytes >> 20), (unsigned long long)(fr >> 20));
+  if(!http) {
+    a->count_first = 1;
+    memcpy(a->how, how, sizeof(a->how));
+    a->needs_room = needs_room;
   }
   if(!http) http = start_job(a, bytes, files, err, sizeof(err));
   if(http != 200) {
@@ -3043,7 +3138,9 @@ delete_plan_body(int fd, const ps5tm_request_t *req) {
   uint64_t bytes = 0, files = 0, dirs = 0;
   char rs[FM_PATH + 64];
   int ntfs = !http && fmn_job_has_ntfs(&a);
-  if(ntfs) http = fmn_delete_check(&a, &bytes, &files, &dirs, err, sizeof(err));
+  const uint64_t deadline = ps5tm_mono_ms() + FM_DELPLAN_BUDGET_MS;
+  int partial = 0;
+  if(ntfs) http = fmn_delete_check(&a, 1, deadline, &partial, &bytes, &files, &dirs, err, sizeof(err));
   for(unsigned i = 0; !http && !ntfs && i < a.n; i++) {
     struct stat st;
     if(!writable(a.src[i])) {
@@ -3059,9 +3156,11 @@ delete_plan_body(int fd, const ps5tm_request_t *req) {
     if(ps5tm_usbeject_settling(rs)) { http = 409; snprintf(err, sizeof(err), "%s", eject_msg); break; }   /* a link may lead onto the drive */
     if(S_ISDIR(st.st_mode)) dirs++;
     count_t c = { 0 };
+    c.deadline_ms = deadline;
     count_tree(rs, st.st_dev, 0, &c);
     files += c.files;
     bytes += c.bytes;
+    if(c.partial) partial = 1;
     if(c.err == E2BIG) { http = 400; snprintf(err, sizeof(err), "%.300s enthält zu viele Dateien für einen Vorgang.", a.src[i]); break; }
   }
   if(http) {
@@ -3077,6 +3176,7 @@ delete_plan_body(int fd, const ps5tm_request_t *req) {
   cJSON_AddNumberToObject(o, "folders", (double)dirs);
   cJSON_AddNumberToObject(o, "files", (double)files);
   cJSON_AddNumberToObject(o, "bytes", (double)bytes);
+  cJSON_AddBoolToObject(o, "partial", partial);      /* not all counted in time: files and bytes are "at least" */
   cJSON *arr = cJSON_AddArrayToObject(o, "paths");
   for(unsigned i = 0; i < a.n; i++) cJSON_AddItemToArray(arr, cJSON_CreateString(a.src[i]));
   pthread_mutex_lock(&g_lock);
@@ -3086,6 +3186,9 @@ delete_plan_body(int fd, const ps5tm_request_t *req) {
   g_tok.ids = ids;
   make_token(g_tok.token);
   g_tok.until_ms = ps5tm_mono_ms() + FM_TOKEN_MS;
+  g_tok.files = files;
+  g_tok.bytes = bytes;
+  g_tok.partial = partial;
   if(list && ids) cJSON_AddStringToObject(o, "confirm", g_tok.token);
   pthread_mutex_unlock(&g_lock);
   free(a.src);
@@ -3101,6 +3204,8 @@ handle_delete(int fd, const ps5tm_request_t *req) {
   int http = a ? read_paths(b, a, err, sizeof(err)) : 500;
   if(!http && paths_settling(a, NULL, err, sizeof(err))) http = 409;
   const char *tok = b ? jstr(b, "confirm") : NULL;
+  uint64_t planned_files = 0, planned_bytes = 0;
+  int planned_partial = 1;
   char token[40] = "";
   if(tok) snprintf(token, sizeof(token), "%s", tok);
   cJSON_Delete(b);
@@ -3112,6 +3217,7 @@ handle_delete(int fd, const ps5tm_request_t *req) {
     int ok = list && g_tok.list && g_tok.token[0] && strlen(token) == 32 && !strcmp(token, g_tok.token) &&
              !strcmp(list, g_tok.list) && ps5tm_mono_ms() < g_tok.until_ms;
     int same = ok && ids && g_tok.ids && !strcmp(ids, g_tok.ids);
+    if(ok) { planned_files = g_tok.files; planned_bytes = g_tok.bytes; planned_partial = g_tok.partial; }
     if(ok) { free(g_tok.list); free(g_tok.ids); memset(&g_tok, 0, sizeof(g_tok)); }   /* one use */
     pthread_mutex_unlock(&g_lock);
     free(list);
@@ -3119,20 +3225,15 @@ handle_delete(int fd, const ps5tm_request_t *req) {
     if(!ok) { http = 403; snprintf(err, sizeof(err), "Die Bestätigung fehlt oder ist abgelaufen. Bitte das Löschen noch einmal öffnen und bestätigen."); }
     else if(!same) { http = 409; snprintf(err, sizeof(err), "Seit der Bestätigung wurde an dieser Stelle etwas ausgetauscht. Es wurde nichts gelöscht; bitte das Löschen noch einmal öffnen."); }
   }
-  uint64_t bytes = 0, files = 0;
-  char rs[FM_PATH + 64];
+  /* No second count here (12.12.2026): the plan's numbers are the bar; a plan that ran out of time lets the job count first. What may go is
+     asked again on the paths themselves (the identities above, and the job's own checks). */
   if(!http && fmn_job_has_ntfs(a)) {
-    uint64_t dirs = 0;
-    http = fmn_delete_check(a, &bytes, &files, &dirs, err, sizeof(err));
-  } else for(unsigned i = 0; !http && i < a->n; i++) {
-    struct stat st;
+    uint64_t d0 = 0, b0 = 0, f0 = 0;
+    http = fmn_delete_check(a, 0, 0, NULL, &b0, &f0, &d0, err, sizeof(err));
+  } else for(unsigned i = 0; !http && i < a->n; i++)
     if(!writable(a->src[i])) { http = 403; snprintf(err, sizeof(err), "%.300s darf nicht gelöscht werden.", a->src[i]); break; }
-    if(real_path(a->src[i], rs, sizeof(rs)) != 0 || lstat(rs, &st) != 0) continue;
-    count_t c = { 0 };
-    count_tree(rs, st.st_dev, 0, &c);
-    bytes += c.bytes;
-    files += c.files;
-  }
+  if(!http) a->count_first = planned_partial;
+  uint64_t bytes = planned_partial ? 0 : planned_bytes, files = planned_partial ? 0 : planned_files;
   if(!http) http = start_job(a, bytes, files, err, sizeof(err));     /* 200: the job owns a now */
   if(http != 200) {
     if(a) { free(a->src); free(a); }

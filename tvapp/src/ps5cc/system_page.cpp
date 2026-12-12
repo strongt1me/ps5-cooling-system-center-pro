@@ -53,6 +53,10 @@ constexpr int kRiskyMeasure = 60;
 constexpr int kSmpVersionRow = 70;
 constexpr int kSmpUpdateRow = 71;
 constexpr int kSerialRow = 72; // the serial number: shortened (the default) or whole
+// the app's own update from GitHub (selfupdate.c): the switch and "Jetzt suchen" / "Auf … aktualisieren"
+// (moved here from the cooling settings, user 12.12.2026)
+constexpr int kUpdateSwitch = 73;
+constexpr int kUpdateNow = 74;
 constexpr int kPart = 100;     // + part index * 100 + row, Experte
 
 struct Probe
@@ -298,6 +302,26 @@ class SystemPage final : public Page
     void absorb(const Snapshot &data) override
     {
         storage_->absorb(data);
+        {
+            // the self-update: rows rebuilt only when what they show changes
+            const SelfUpdate &u = data.selfupdate;
+            if (data.config.valid && update_hold_ <= 0.0f)
+                update_check_ = data.config.update_check;
+            const std::string key =
+                u.state + "|" + u.latest + "|" + u.current + "|" + (u.newer ? "n" : "") +
+                (u.checking ? "c" : "") + "|" + u.check_error + "|" +
+                std::to_string(u.checked_at > 0.0 ? 1 : 0) + "|" +
+                std::to_string(u.total > 0.0 ? (int)(u.done * 100.0 / u.total) : -1) +
+                (update_check_ ? "|u1" : "|u0") + (data.config.valid ? "|v" : "");
+            if (key != update_key_)
+            {
+                update_key_ = key;
+                update_ = u;
+                update_known_ = data.config.valid;
+                if (view_ == kConsole)
+                    rebuild();
+            }
+        }
         if (data.system_data.seq != seq_)
         {
             seq_ = data.system_data.seq;
@@ -393,6 +417,8 @@ class SystemPage final : public Page
         pick_version_.update(dt);
         if (smp_hold_ > 0.0f)
             smp_hold_ = std::max(smp_hold_ - dt, 0.0f);
+        if (update_hold_ > 0.0f)
+            update_hold_ = std::max(update_hold_ - dt, 0.0f);
         // a switch the console never confirmed (save timed out or was refused) gives way to what it
         // reports
         if (wanted_mask_ >= 0 && (wanted_age_ += dt) > 12.0f)
@@ -434,8 +460,27 @@ class SystemPage final : public Page
         switch (view_)
         {
         case kConsole:
-            draw_qr(canvas, paint, card);
+        {
+            const int tag = focused_tag();
+            if (tag == kUpdateSwitch || tag == kUpdateNow)
+            {
+                heading(canvas, "App-Aktualisierung", card);
+                const float y = paragraph(
+                    canvas,
+                    "Beim Öffnen und einmal am Tag fragt die App bei GitHub nach einer neuen "
+                    "Version. Findet die tägliche Suche eine, meldet die Konsole sie einmal links "
+                    "oben.",
+                    x, card.y + 130.0f, w, kInk, 6);
+                paragraph(canvas,
+                          "Installiert wird nur, wenn du das wählst: die App und die Kacheln, die "
+                          "schon installiert sind. Ist die Suche aus, zeigt die App nur, was "
+                          "„Jetzt suchen“ findet.",
+                          x, y + 20.0f, w, kMuted, 6);
+            }
+            else
+                draw_qr(canvas, paint, card);
             break;
+        }
         case kShadow:
         {
             heading(canvas, "ShadowMountPlus", card);
@@ -538,9 +583,14 @@ class SystemPage final : public Page
             return 1 + std::min(n, 2);
         }
         const int tag = focused_tag();
-        if (tag == kSerialRow)
+        if (tag == kSerialRow || tag == kUpdateSwitch)
         {
-            out[1] = {ui::Button::cross, "Umschalten"}; // whole number / four digits
+            out[1] = {ui::Button::cross, "Umschalten"}; // whole number / four digits, search on/off
+            return 2;
+        }
+        if (tag == kUpdateNow && !update_running(update_))
+        {
+            out[1] = {ui::Button::cross, update_.newer ? "Jetzt aktualisieren" : "Suchen"};
             return 2;
         }
         if (tag == kSmpVersionRow || tag == kSmpUpdateRow)
@@ -629,6 +679,32 @@ class SystemPage final : public Page
             feedback.play(audio::Cue::select);
             source().save_config(yes(s.root, "serial_full") ? "{\"serial_full\":0}"
                                                             : "{\"serial_full\":1}");
+            return;
+        }
+        if (tag == kUpdateSwitch)
+        {
+            if (!update_known_)
+            {
+                feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+                return;
+            }
+            feedback.play(audio::Cue::select);
+            update_check_ = !update_check_;
+            update_hold_ = 8.0f; // until the console reports it
+            source().save_config(update_check_ ? "{\"update_check\":1}" : "{\"update_check\":0}");
+            rebuild();
+            return;
+        }
+        if (tag == kUpdateNow)
+        {
+            // a newer version: the update window (ps5cc.cpp) opens; else a search on GitHub
+            if (update_running(update_))
+            {
+                feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+                return;
+            }
+            feedback.play(audio::Cue::select);
+            source().selfupdate_action(update_.newer ? "ask" : "check");
             return;
         }
         if (tag == kHealthReset)
@@ -728,6 +804,14 @@ class SystemPage final : public Page
         out.push_back(row("Firmware", str(r, "firmware_version")));
         out.push_back(row("Läuft seit", uptime(num(r, "uptime_sec"))));
         out.push_back(row("App-Version", str(r, "app_version")));
+
+        out.push_back(header("APP-AKTUALISIERUNG"));
+        ui::ListItem search = row("Nach neuen PS5 Cooling & System Center Versionen suchen",
+                                  !update_known_ ? "…" : update_check_ ? "An" : "Aus",
+                                  kUpdateSwitch);
+        search.subtitle = "Beim Öffnen und einmal am Tag auf GitHub nachsehen.";
+        out.push_back(search);
+        out.push_back(update_row());
 
         out.push_back(header("NETZWERK"));
         const cJSON *n = get(r, "network");
@@ -1129,6 +1213,44 @@ class SystemPage final : public Page
         return out;
     }
 
+    static bool update_running(const SelfUpdate &u)
+    {
+        return u.state == "downloading" || u.state == "checking_files" || u.state == "installing" ||
+               u.state == "waiting" || u.state == "restarting";
+    }
+
+    // The update row: what the last search found, and what activating it does.
+    ui::ListItem update_row() const
+    {
+        const SelfUpdate &u = update_;
+        if (update_running(u))
+        {
+            ui::ListItem it = row("Aktualisierung läuft",
+                                  u.state == "downloading" && u.total > 0.0
+                                      ? std::to_string(static_cast<int>(u.done * 100.0 / u.total)) +
+                                            " %"
+                                      : "…",
+                                  kUpdateNow);
+            it.subtitle = "Die App startet danach von selbst neu.";
+            return it;
+        }
+        if (u.newer)
+        {
+            ui::ListItem it = row("Auf v" + u.latest + " aktualisieren", "Installiert: v" + u.current,
+                                  kUpdateNow);
+            it.subtitle = "Ersetzt die App und nur die Kacheln, die auf der Konsole sind.";
+            return it;
+        }
+        ui::ListItem it = row("Jetzt suchen",
+                              u.checking               ? "Sucht …"
+                              : !u.check_error.empty() ? "Suche fehlgeschlagen"
+                              : u.checked_at > 0.0     ? "Aktuell (v" + u.current + ")"
+                                                       : "",
+                              kUpdateNow);
+        it.subtitle = "Fragt sofort bei GitHub nach, auch wenn die Suche aus ist.";
+        return it;
+    }
+
     // Rebuilt only when what the list shows changed: a refill restarts its animation.
     void rebuild()
     {
@@ -1230,6 +1352,12 @@ class SystemPage final : public Page
     int revert_in_s_ = 0;
     float revert_left_ = 0.0f;
     int revert_mask_ = 0;
+    // the self-update (selfupdate.c) and its switch (update_check in the configuration)
+    SelfUpdate update_;
+    std::string update_key_;
+    bool update_check_ = true;
+    bool update_known_ = false; // the configuration has come: before that the switch only shows "…"
+    float update_hold_ = 0.0f;  // a switch made here holds until the console reports it
 };
 
 } // namespace

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Makes Kraken Mount v0.2.0 and later not wait for ShadowMountPlus, v0.3.2 and later not offer its own update, v0.4.1 and later keep
-off ShadowMountPlus's API port and v0.4.3 and later leave the fan to this app (PS5 Cooling & System Center - Pro).
+off ShadowMountPlus's API port, v0.4.3 and later leave the fan to this app and keep their settings apart from a copy sent by hand (PS5 Cooling & System Center - Pro).
 
 usage: patch_kraken.py <kraken-mount.elf> <out.elf>
 
@@ -31,6 +31,12 @@ usage: patch_kraken.py <kraken-mount.elf> <out.elf>
    the constant DEVICE); its last byte is changed ("/dev/icc_fan" -> "/dev/icc_faX"): no such device exists, its open fails, Kraken Mount
    never reads or writes the fan and logs the error. The same text inside the description of fan_on (its config.toml comment) changes
    with it. Only the app's fan settings apply.
+5. Kraken Mount reads its settings from /data/krakenmount/config.toml (one text constant, found once per stage). The app writes its own search folders there (Kraken-Games, and ShadowMountPlus's folders only while no ShadowMountPlus runs). A
+   Kraken Mount that someone sends on their own reads that same file and so searched only Kraken-Games: the app's tiles FAKE86921/FAKE86922
+   in /data/homebrew were never mounted and could not start the app (user, 12.12.2026). The name of the file is changed
+   ("config.toml" -> "appcfg.toml", same length): the app's copy keeps its settings in a file of its own, a copy sent by hand keeps
+   config.toml, which the app gives the full list (src/kraken.c split_config). A version without that text stops the build: it would share
+   the file again.
 
 Nothing else of the program changes (same length, same layout). The program carries itself twice (stage 2 with stage 1 inside, for its
 self copy), so each text is found twice. Kraken Mount is GPL-3.0-or-later (quer3q); this is a modified copy: see
@@ -44,6 +50,7 @@ CHANGES = [
     (b"https://api.github.com/repos/quer3q/kraken-mount/releases/latest",
      b"xttps://api.github.com/repos/quer3q/kraken-mount/releases/latest", "own update check (no update offered)"),
     (b"/dev/icc_fan", b"/dev/icc_faX", "fan device (its fan control off: the app regulates the fan)"),
+    (b"/data/krakenmount/config.toml", b"/data/krakenmount/appcfg.toml", "settings file (the app's copy: appcfg.toml, a copy sent by hand: config.toml)"),
 ]
 
 
@@ -76,6 +83,9 @@ def main():
     # against the app's regulation (audit 30.11.2026)
     if b"fan_on" in data and b"/dev/icc_faX" not in data:
         sys.exit("patch_kraken: %s has a fan control (fan_on) but no /dev/icc_fan to switch off: look at how this version opens the fan" % src)
+    # the app's copy must not read config.toml: a Kraken Mount sent by hand would lose homebrew and with it the app's tiles (12.12.2026)
+    if b"/data/krakenmount/appcfg.toml" not in data:
+        sys.exit("patch_kraken: %s has no /data/krakenmount/config.toml to rename: look at where this version keeps its settings" % src)
     open(dst, "wb").write(data)
 
 

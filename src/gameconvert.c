@@ -71,6 +71,8 @@
 #include "iopolicy.h"
 #include "lz4pack.h"
 #include "pngcheck.h"
+#include "sha256.h"
+#include "vercmp.h"
 #include "ps5tm.h"
 #include "third_party/cJSON.h"
 #include "third_party/libdeflate/libdeflate.h"
@@ -1171,6 +1173,94 @@ df_result_ok(const cv_args_t *a, char *why, size_t why_len) {
   return 1;
 }
 
+#define CV_NG_PUT   PS5TM_DATA_DIR "/ng-fuer-abbild.sprx"
+#define CV_NG_NOTE  "Die neueste AMPR EMU NG der App wird ins Abbild gesetzt."
+#define CV_NG_FAIL  "Die neueste AMPR EMU NG ließ sich nicht ins Abbild setzen; es behält die Fassung von Dump Forge."
+
+/* An image with packs that Dump Forge wrote carries the AMPR EMU NG Dump Forge brings (0.6.4: 0.5.1); the app has a newer one (wish of the user,
+   12.12.2026: "NG 0.5.3 wie von mir gewünscht"). It goes into the image afterwards, by Dump Forge's own edit job (ps5tm_dumpforge_job_start_put: undo
+   journal, check through the image's reader, rollback on a failure), and is read back through the image's file system. Dump Forge keeps a newer NG
+   it finds in a game, so nothing puts the old one back. 1 when it was put in, 0 when there was nothing to do, -1 when it failed (the image keeps
+   Dump Forge's NG, which reads the packs too: the job stays done). */
+static int
+cv_ng_upgrade(const cv_args_t *a) {
+  char have[32] = "", want[32] = "", sha_have[65] = "";
+  if(!ps5tm_amprlib_image_ng(a->target, have, sizeof(have), sha_have)) {
+    PS5TM_WARN("game_convert_ng", "%s: Im Abbild liegt keine fakelib/libSceAmpr.sprx; die AMPR EMU NG der App wird nicht eingesetzt.", a->title_id);
+    return 0;
+  }
+  uint8_t *data = NULL;
+  size_t dn = 0;
+  if(ps5tm_amprlib_ng_data(&data, &dn, want, sizeof(want)) != 0 || !data) {
+    PS5TM_WARN("game_convert_ng", "%s: Die AMPR EMU NG der App ist nicht lesbar; im Abbild bleibt %s.", a->title_id, have[0] ? have : "die Datei von Dump Forge");
+    free(data);
+    return -1;
+  }
+  uint8_t dg[32];
+  char sha_want[65];
+  ps5tm_sha256_t s;
+  ps5tm_sha256_init(&s);
+  ps5tm_sha256_update(&s, data, dn);
+  ps5tm_sha256_final(&s, dg);
+  ps5tm_sha256_hex(dg, sha_want);
+  /* only an older ampr-emu-ng is replaced: the same build, a newer one or a runtime that is no ampr-emu-ng stays as it is */
+  if(!strcmp(sha_have, sha_want) || !have[0] || !ps5tm_ver_newer(want, have)) { free(data); return 0; }
+  char bw[200] = "";
+  if(ps5tm_ampr_image_busy(a->title_id, a->target, bw, sizeof(bw))) {
+    PS5TM_WARN("game_convert_ng", "%s: AMPR EMU NG %s nicht eingesetzt, das Abbild ist belegt: %s", a->title_id, want, bw);
+    free(data);
+    return -1;
+  }
+  unlink(CV_NG_PUT);
+  int fd = open(CV_NG_PUT, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  int wrote = fd >= 0;
+  for(size_t off = 0; wrote && off < dn;) {
+    ssize_t w = write(fd, data + off, dn - off);
+    if(w <= 0) { if(w < 0 && errno == EINTR) continue; wrote = 0; break; }
+    off += (size_t)w;
+  }
+  if(fd >= 0 && (fsync(fd) != 0 || close(fd) != 0)) wrote = 0;
+  free(data);
+  if(!wrote) {
+    unlink(CV_NG_PUT);
+    PS5TM_WARN("game_convert_ng", "%s: AMPR EMU NG %s ließ sich nicht bereitlegen (%s); im Abbild bleibt %s.", a->title_id, want, strerror(errno), have);
+    return -1;
+  }
+  pthread_mutex_lock(&g_lock);
+  snprintf(g_job.note, sizeof(g_job.note), "%s", CV_NG_NOTE);
+  pthread_mutex_unlock(&g_lock);
+  int job = 0, rc = -1;
+  char err[400] = "";
+  if(ps5tm_dumpforge_job_start_put(a->target, df_format(a), CV_NG_PUT, "fakelib/libSceAmpr.sprx", &job, err, sizeof(err)) == 0) {
+    ps5tm_dumpforge_job_t jb;
+    int lost = 0, cancel_sent = 0;
+    const uint64_t t0 = ps5tm_mono_ms();
+    for(;;) {
+      usleep(1000 * 1000);
+      /* a cancel now asks Dump Forge to stop the edit: it rolls the image back, which then keeps its NG and is whole */
+      if(!cancel_sent && __atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE)) { cancel_sent = 1; ps5tm_dumpforge_job_cancel(job); }
+      const int st = ps5tm_dumpforge_job_poll(job, &jb);
+      if(st == 1) { rc = 0; break; }
+      if(st == 2) { snprintf(err, sizeof(err), "%s", jb.error); break; }
+      if(st < 0 && st != -2 && ++lost >= 40) { snprintf(err, sizeof(err), "Dump Forge antwortet nicht mehr."); ps5tm_dumpforge_job_cancel(job); break; }
+      if(st >= 0) lost = 0;
+      if(ps5tm_mono_ms() - t0 > 15ull * 60 * 1000) { snprintf(err, sizeof(err), "Zeitüberschreitung (15 min)."); ps5tm_dumpforge_job_cancel(job); break; }
+    }
+  }
+  unlink(CV_NG_PUT);
+  char now[32] = "", sha_now[65] = "";
+  if(rc == 0 && (!ps5tm_amprlib_image_ng(a->target, now, sizeof(now), sha_now) || strcmp(sha_now, sha_want))) {
+    rc = -1;
+    snprintf(err, sizeof(err), "Die Datei im Abbild weicht nach dem Schreiben ab (gelesen: %s).", now[0] ? now : "keine NG");
+  }
+  pthread_mutex_lock(&g_lock);
+  snprintf(g_job.note, sizeof(g_job.note), "%s", rc == 0 ? "" : CV_NG_FAIL);
+  pthread_mutex_unlock(&g_lock);
+  if(rc == 0) PS5TM_INFO("game_convert_ng", "%s: AMPR EMU NG %s statt %s ins Abbild gesetzt (Dump Forge, Auftrag %d).", a->title_id, want, have, job);
+  else PS5TM_WARN("game_convert_ng", "%s: AMPR EMU NG %s ließ sich nicht ins Abbild setzen, es behält %s: %s", a->title_id, want, have, err[0] ? err : "ohne Angabe");
+  return rc == 0 ? 1 : -1;
+}
+
 static void *
 cv_run_dumpforge(const cv_args_t *a) {
   const int packing = a->pack.kind != 0;
@@ -1323,6 +1413,9 @@ cv_run_dumpforge(const cv_args_t *a) {
      a Dump Forge that is still closing refuses a job ("stopping") or, answering still, is taken for one that runs (audit 15.11.2026).
      A running job of someone else (its own page) keeps it open (stop with 0 asks only when it is idle); a job that did not end after the
      request to cancel, or a program that does not answer, is ended for good. */
+  /* an image with packs gets the app's newest AMPR EMU NG while Dump Forge still runs (12.12.2026) */
+  /* (a failure leaves a sentence in the note; the image keeps Dump Forge's NG and the job stays done) */
+  if(final == CV_DONE && packing && !cancelled) (void)cv_ng_upgrade(a);
   const int dlc_force = final == CV_DONE && !packing && a->ndlc > 0 && !cancelled ? cv_run_dlc(a) : 0;
   if(final == CV_DONE && !packing && a->ndlc > 0 && cancelled) {   /* the game's package is done, the DLC were not begun: cancelled */
     pthread_mutex_lock(&g_lock);

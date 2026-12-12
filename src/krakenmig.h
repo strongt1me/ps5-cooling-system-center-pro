@@ -204,5 +204,27 @@ ps5tm_krmig_swap(const char *text, size_t len, const char *from, const char *to,
   }
   return 0;
 }
+/* ------------------------------------------------------------------ Kraken Mount sent on its own (12.12.2026)
+ * Wish of the user: a Kraken Mount sent to the console on its own (not switched on in the app) starts the app's tiles too. The app's
+ * own copy reads its settings from a file of its own since then (appcfg.toml, tools/patch_kraken.py); the copy sent by hand reads config.toml.
+ * There the app's list (Kraken-Games only, under the new or the old name) would keep it from homebrew, where the tiles FAKE86921/FAKE86922
+ * are: that line becomes the list with ShadowMountPlus's folders (homebrew, etaHEN/games, the drives) after Kraken-Games. Such a copy runs only
+ * without ShadowMountPlus (it waits while one runs), so nothing is searched twice. 1 and *out (malloc'd) when the line was the app's list without
+ * them; 0 when not (that list already, Kraken Mount's defaults, a list changed by hand); -1 without memory or room. */
+static inline int
+ps5tm_krmig_solo(const char *text, size_t len, char **out) {
+  if(out) *out = NULL;
+  char *own = malloc(2048), *old = malloc(2048), *all = malloc(4096);
+  int r = -1;
+  if(own && old && all && ps5tm_krmig_scanpath_list(PS5TM_KRAKEN_GAMES, 0, own, 2048) == 0 &&
+     ps5tm_krmig_scanpath_list(PS5TM_KRAKEN_GAMES_OLD, 0, old, 2048) == 0 && ps5tm_krmig_scanpath_list(PS5TM_KRAKEN_GAMES, 1, all, 4096) == 0) {
+    r = ps5tm_krmig_swap(text, len, own, all, out);
+    if(r == 0) r = ps5tm_krmig_swap(text, len, old, all, out);
+  }
+  free(own);
+  free(old);
+  free(all);
+  return r;
+}
 
 #endif

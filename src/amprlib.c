@@ -1277,6 +1277,38 @@ ps5tm_amprlib_ng_data(uint8_t **data, size_t *dn, char *ver, size_t vn) {
   return load_store(&K_AMPR, name, &v, data, dn, why, sizeof(why));
 }
 
+/* The ampr-emu-ng in an image's fakelib (libSceAmpr.sprx), read through the image's own file system, as the game sees it. */
+typedef struct { const char *image; int there; char ver[32]; char sha[65]; } al_imgng_t;
+
+static void *
+imgng_thread(void *arg) {
+  al_imgng_t *m = arg;
+  imgr_t *r = imgr_open(m->image, NULL, 0);
+  if(!r) return NULL;
+  size_t n = 0;
+  uint8_t *d = img_read_all(r, "/fakelib/libSceAmpr.sprx", &n);
+  imgr_close(r);
+  if(!d) return NULL;
+  m->there = 1;
+  if(is_ng(d, n)) ng_version_of(d, n, m->ver, sizeof(m->ver));
+  sha_of(d, n, m->sha);
+  free(d);
+  return NULL;
+}
+
+/* 1 when the image has a fakelib/libSceAmpr.sprx (ver: the version of an ampr-emu-ng build, "" for another file; sha: its SHA-256, may be NULL),
+   0 when it has none or cannot be read. */
+int
+ps5tm_amprlib_image_ng(const char *image, char *ver, size_t vn, char sha[65]) {
+  al_imgng_t m;
+  memset(&m, 0, sizeof(m));
+  m.image = image;
+  if(run_big(imgng_thread, &m) != 0) return 0;
+  if(ver && vn) snprintf(ver, vn, "%s", m.ver);
+  if(sha) snprintf(sha, 65, "%s", m.sha);
+  return m.there;
+}
+
 /* op: "apply" (store_name), "restore" (the .orig back) or "remove" (the .orig back when there is one, else the file goes).
    root: the game's root (a folder, or an image mounted read-write) for the place "game"; NULL for the place "backport".
    0 on success (note says what else is worth knowing); an errno with why otherwise. */

@@ -4,6 +4,48 @@
 
 ## Unveröffentlicht
 
+### Dump Forge 0.6.4 und die neueste AMPR EMU NG im Abbild (12.12.2026)
+
+- **Fremdbausteine:** Dump Forge 0.6.3 → **0.6.4** eingebettet (Texte wie bisher ohne den Namen des Konsolenherstellers geändert, keine neue Wendung). Neu dort: Metadaten aus einer Datei oder Adresse, Standard-Ausgabeordner, Spiele mit vielen leeren Dateien bauen wieder ein `.pkg`, `versionFileUri` bleibt im Paket.
+- **Neueste NG im Abbild (Wunsch des Users):** Dump Forge bringt AMPR EMU NG 0.5.1 mit. Nach einem Abbild mit Packs (exFAT, ffpkg) setzt die App jetzt ihre neueste NG (zurzeit **0.5.3**) ins fertige Abbild, über den Bearbeitungsauftrag von Dump Forge (Undo-Journal, Prüfung, Rücknahme bei einem Fehler), und liest sie zur Kontrolle zurück. Klappt das nicht, behält das Abbild die NG von Dump Forge und der Auftrag sagt es.
+- **Startprogramm im Spielordner bleibt lose:** Eine ausführbare `.bin` direkt im Spielordner (etwa `tllr-boot.bin`) kommt beim Packen der App (LZ4 und zstd) nicht mehr in die Packs und bleibt beim Entfernen der Originale liegen, wie in Dump Forge 0.6.4: Die Konsole startet sie von der Platte.
+- **Payload-Liste:** Dump Forge 0.6.4 nennt seinen Prozess selbst `ps5-dump-forge.elf`; die App vergibt ihm ab dieser Fassung keinen eigenen Namen mehr (sonst hätte ein anderes, gleichzeitig gesendetes Payload den Namen bekommen).
+- Handbuch ×7 und `docs/HANDBUCH.md` (Fassung, neueste NG im Abbild, Startprogramm bleibt lose), Wörterbücher ×6 (Browser und Vollbild), `third_party/dump_forge/ORIGIN.md`, `THIRD_PARTY_NOTICES.md`, `tools/upstream.json`.
+
+### Kraken Mount: einzeln gesendet startet es auch die App (12.12.2026)
+
+- Ein selbst gesendetes Kraken Mount las bisher dieselbe Einstellungsdatei wie das Kraken Mount der App. Deren Suchordner „nur Kraken-Games“ hielt es von `homebrew` fern, wo die Kacheln der App liegen: Ohne ShadowMountPlus ließ sich die App dann nicht über ihre Kachel starten.
+- Das Kraken Mount der App liest jetzt `/data/krakenmount/appcfg.toml` (übernommen aus `config.toml`, Suchordner unverändert). Ein einzeln gesendetes behält `config.toml` mit Kraken-Games, `homebrew` und `etaHEN/games`. Eine von Hand geänderte Liste bleibt in beiden Dateien.
+- Die App stellt die Suchordner nur noch bei ihrem eigenen Kraken Mount um, nie bei einem selbst gesendeten.
+- Handbuch (Kraken-Abschnitt): Startet die App Kraken Mount, legt es keine eigene Kachel an; der Weg zu seiner Seite ist der Reiter KrakenMount.
+
+### Dateimanager: Kopieren und Verschieben sehr vieler Dateien (12.12.2026)
+
+- Gemeldet im Forum: Ein Ordner mit über 205.000 Dateien ließ sich vom USB-Laufwerk nicht kopieren; nach „Hier einfügen“ blieb das
+  Bild stehen, und es wurde nichts kopiert (über FTP ging es). Ursache: Vor dem Start zählte die Konsole in der Anfrage selbst jede
+  Datei, um den Platz im Ziel zu prüfen. Auf einem USB-Laufwerk dauerte das länger als die zwei Minuten, die Browser und Vollbild-App auf
+  die Antwort warten; die Vollbild-App holte in dieser Zeit keine anderen Daten und stand still.
+- Jetzt antwortet die Anfrage sofort (nur die Namen im Ziel werden geprüft). Das Zählen ist der erste Schritt des Auftrags: Die Karte
+  zeigt „Kopieren: zähle Dateien …“ mit den bisher gezählten Dateien und lässt sich abbrechen („Abgebrochen, bevor etwas kopiert
+  wurde.“). Reicht der Platz im Ziel nicht, endet der Auftrag mit dieser Meldung, bevor etwas kopiert ist. Gilt für Browser und
+  Vollbild-App, für Kopieren und Verschieben und auch mit NTFS-Laufwerken (`src/filemgr.c`, `src/fm_ntfs.inc`).
+- Löschen hing auf dieselbe Weise: Der Löschplan zählte vor seiner Antwort alle Dateien, das Löschen selbst noch einmal. Jetzt zählt
+  der Plan höchstens 8 Sekunden; reicht das nicht, nennt das Fenster „Mehr als … Dateien“, und der Löschauftrag zählt zuerst selbst
+  („Löschen: zähle Dateien …“, abbrechbar: „Abgebrochen, bevor etwas gelöscht wurde.“). Ein Plan, der fertig gezählt hat, gibt
+  seine Zahlen dem Auftrag mit; das Löschen zählt nicht mehr ein zweites Mal.
+- Host-Test `test/filemgr` um das Zählen im Auftrag, das Abbrechen dabei und den Löschplan mit Zeitgrenze ergänzt.
+
+### Aktualisierung: Schalter jetzt unter System, mit klarerem Namen (12.12.2026)
+
+- Gemeldet im Forum: Die Meldung einer neuen Version ließ sich nicht abschalten. Den Schalter gab es (Kühlung → „Weitere
+  Einstellungen“, Vollbild: Kühlung → Einstellungen → Aktualisierung), dort suchte ihn aber niemand, und eine schon gefundene Version
+  blieb mit „Jetzt aktualisieren“ stehen, weil die App sie sich über einen Neustart merkt.
+- Jetzt zeigt die App bei ausgeschaltetem Schalter weder Knopf noch Hinweis; nur „Jetzt suchen“ zeigt, was es findet
+  (`src/selfupdate.c`).
+- Der Schalter heißt „Nach neuen PS5 Cooling & System Center Versionen suchen“ und steht im Browser auf der Seite System in der
+  eigenen Karte „App-Aktualisierung“, in der Vollbild-App unter System → Konsole → App-Aktualisierung (mit „Jetzt suchen“ bzw.
+  „Auf v… aktualisieren“). Handbuch in allen sieben Sprachen angepasst.
+
 ### Tests (12.12.2026)
 
 - Host-Test `test/httpserve`: Der Test „Ablehnen über der Grenze“ wartet jetzt, bis die Verbindungen des vorigen Schritts gezählt
