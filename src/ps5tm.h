@@ -1938,6 +1938,7 @@ struct cJSON *ps5tm_klogrec_json(void);
 int  ps5tm_backdrops_area(const char *name);                       /* -1 when it is none of them */
 int  ps5tm_backdrops_path(int area, char *out, size_t n);
 struct cJSON *ps5tm_backdrops_json(void);
+unsigned ps5tm_backdrops_gen(void);                              /* counts changes; in GET /api/v1/status */
 
 /* usbeject.c (29.10.2026): a USB drive ejected through ShadowMountPlus (1.7beta10, storage_eject), only while none of
    this app's jobs runs and no folder of the drive is mounted elsewhere; without ShadowMountPlus the app asks the console

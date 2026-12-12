@@ -1342,6 +1342,7 @@ void HttpSource::run()
     std::int64_t last_config = 0, last_selftest = 0, last_payloads = 0, last_profile_status = 0,
                  last_store = 0, last_log = 0, last_klog = 0;
     std::int64_t last_backdrops = 0, last_packages = 0, last_pkg_install = 0, last_pkg_queue = 0;
+    double seen_backdrops_gen = -1; // backdrops_gen_ at the last reading of the list
     std::int64_t last_scan_try = 0;
     std::int64_t last_selfupdate = 0;
     std::int64_t last_tick = 0;
@@ -1374,6 +1375,7 @@ void HttpSource::run()
             {
                 online_ = true;
                 orig_status_missing_ = false;
+                jobs_cards_missing_ = false; // the app may be a newer one now
                 status_failures_ = 0;
                 // the app may be another one now (a newer ELF was sent while the tile stayed open):
                 // its version is read again, so that "Kachel x" shows without a restart of the tile
@@ -1517,13 +1519,19 @@ void HttpSource::run()
             for (int i = 0; i < burst; ++i)
                 fetch_cover();
         }
-        // The pictures behind the areas: a small list every 5 s, so one uploaded in the browser
-        // shows up soon; a changed picture is fetched in the same pass (one at a time, about 150 KB
-        // of JPEG).
-        if (now - last_backdrops >= 5000000)
+        // The pictures behind the areas: the list is read when the app's change counter in the
+        // status moved (a picture uploaded in the browser shows within a second), and every 2 min
+        // for files changed past the app; an app without the counter is asked every 5 s as before
+        // (12.12.2026: the 5 s questions were 12 a minute for a list that hardly ever changes). A
+        // changed picture is fetched in the same pass (one at a time, about 150 KB of JPEG).
+        if (last_backdrops == 0 || backdrops_gen_ != seen_backdrops_gen ||
+            now - last_backdrops >= (backdrops_gen_ < 0 ? 5000000 : 120000000))
         {
             last_backdrops = now;
-            poll_backdrops();
+            seen_backdrops_gen = backdrops_gen_;
+            // no answer: once more in 5 s, not at every pass
+            if (!poll_backdrops() && backdrops_gen_ >= 0)
+                last_backdrops = now - 115000000;
         }
         fetch_backdrop();
         const bool busy = [&]
@@ -3821,6 +3829,7 @@ bool HttpSource::poll_status()
     if (root == nullptr)
         return false;
     status_raw_ = body;
+    backdrops_gen_ = num(root, "backdrops_gen", -1);
     Status s;
     const cJSON *t = cJSON_GetObjectItemCaseSensitive(root, "temperatures");
     const cJSON *fan = cJSON_GetObjectItemCaseSensitive(root, "fan");
@@ -6046,17 +6055,19 @@ void HttpSource::poll_dumps(bool scan)
     ++data_.serial;
 }
 
-void HttpSource::poll_backdrops()
+bool HttpSource::poll_backdrops()
 {
     int status = 0;
     std::string body;
+    if (exchange("GET", "/api/v1/backdrops", {}, &status, &body) != Net::ok)
+        return false;
     // An app without the route (older than 29.10.2026) answers 404: every area keeps the tile's own
     // picture.
-    if (exchange("GET", "/api/v1/backdrops", {}, &status, &body) != Net::ok || status != 200)
-        return;
+    if (status != 200)
+        return true;
     cJSON *root = cJSON_Parse(body.c_str());
     if (root == nullptr)
-        return;
+        return false;
     std::vector<BackdropSetting> list;
     const cJSON *areas = cJSON_GetObjectItemCaseSensitive(root, "areas");
     const cJSON *a = nullptr;
@@ -6084,10 +6095,11 @@ void HttpSource::poll_backdrops()
     };
     if (data_.backdrops_loaded &&
         std::equal(list.begin(), list.end(), data_.backdrops.begin(), data_.backdrops.end(), same))
-        return;
+        return true;
     data_.backdrops = std::move(list);
     data_.backdrops_loaded = true;
     ++data_.serial;
+    return true;
 }
 
 void HttpSource::fetch_backdrop()
@@ -6119,34 +6131,71 @@ void HttpSource::poll_jobs()
     static const char *const kRoutes[] = {"/api/v1/library/copy", "/api/v1/library/convert",
                                           "/api/v1/library/image/job", "/api/v1/library/storage",
                                           "/api/v1/library/delete"};
+    // the parts of GET /api/v1/jobs/cards, in the order of kRoutes
+    static const char *const kParts[] = {"copy", "convert", "image", "storage", "delete"};
+    static_assert(std::size(kParts) == std::size(kRoutes));
     std::array<Job, static_cast<std::size_t>(JobKind::count)> jobs{};
     std::array<Job, static_cast<std::size_t>(JobKind::count)> before;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         before = data_.jobs;
     }
-    for (std::size_t i = 0; i < jobs.size(); ++i)
+    // All cards and the queue in one request (12.12.2026): six requests every 10 s with nothing
+    // running, six every second while a job ran. An app older than the route answers 404 and is
+    // asked route by route from then on; a timeout keeps every card as it was, as below.
+    cJSON *bundle = nullptr;
+    if (!jobs_cards_missing_)
     {
         int status = 0;
         std::string body;
-        const Net net = exchange("GET", kRoutes[i], {}, &status, &body);
-        // A timeout is not an answer: the card keeps what it showed (otherwise one slow reply under
-        // load would show "no job" while a copy runs, and would start a library reload because the
-        // job seems to have ended).
+        const Net net = exchange("GET", "/api/v1/jobs/cards", {}, &status, &body, 8);
         if (net != Net::ok)
+            return; // the cards stay as they were
+        if (status == 404)
+            jobs_cards_missing_ = true;
+        else if (status == 200)
+            bundle = cJSON_Parse(body.c_str());
+    }
+    for (std::size_t i = 0; i < jobs.size(); ++i)
+    {
+        cJSON *root = nullptr;
+        if (bundle != nullptr)
         {
-            jobs[i] = before[i];
-            continue;
+            // a part that is null had no answer (a silent ShadowMountPlus): the card stays empty,
+            // as with the 503 of its own route
+            const cJSON *part = cJSON_GetObjectItemCaseSensitive(bundle, kParts[i]);
+            if (!cJSON_IsObject(part))
+                continue;
+            root = cJSON_Duplicate(part, true);
+            if (root == nullptr)
+            {
+                jobs[i] = before[i];
+                continue;
+            }
         }
-        // A ShadowMountPlus that does not answer makes its route a 503: the card simply stays
-        // empty. (With none on the console the app answers an idle record since 05.12.2026.)
-        if (status != 200)
-            continue;
-        cJSON *root = cJSON_Parse(body.c_str());
-        if (root == nullptr)
+        else
         {
-            jobs[i] = before[i];
-            continue;
+            int status = 0;
+            std::string body;
+            const Net net = exchange("GET", kRoutes[i], {}, &status, &body);
+            // A timeout is not an answer: the card keeps what it showed (otherwise one slow reply
+            // under load would show "no job" while a copy runs, and would start a library reload
+            // because the job seems to have ended).
+            if (net != Net::ok)
+            {
+                jobs[i] = before[i];
+                continue;
+            }
+            // A ShadowMountPlus that does not answer makes its route a 503: the card simply stays
+            // empty. (With none on the console the app answers an idle record since 05.12.2026.)
+            if (status != 200)
+                continue;
+            root = cJSON_Parse(body.c_str());
+            if (root == nullptr)
+            {
+                jobs[i] = before[i];
+                continue;
+            }
         }
         Job &job = jobs[i];
         if (i == static_cast<std::size_t>(JobKind::storage))
@@ -6244,8 +6293,23 @@ void HttpSource::poll_jobs()
         int qstatus = 0;
         std::string qbody;
         const unsigned qseq = queue_seq_.load();
-        if (exchange("GET", "/api/v1/library/convert/queue", {}, &qstatus, &qbody) == Net::ok &&
-            qstatus == 200)
+        bool have_queue = false;
+        if (bundle != nullptr)
+        {
+            const cJSON *q = cJSON_GetObjectItemCaseSensitive(bundle, "queue");
+            char *txt = cJSON_IsObject(q) ? cJSON_PrintUnformatted(q) : nullptr;
+            if (txt != nullptr)
+            {
+                qbody = txt;
+                cJSON_free(txt);
+                have_queue = true;
+            }
+        }
+        else
+            have_queue = exchange("GET", "/api/v1/library/convert/queue", {}, &qstatus, &qbody) ==
+                             Net::ok &&
+                         qstatus == 200;
+        if (have_queue)
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (queue_seq_.load() == qseq && data_.convert_queue_json != qbody)
@@ -6255,6 +6319,7 @@ void HttpSource::poll_jobs()
             }
         }
     }
+    cJSON_Delete(bundle);
     {
         // "Original danach": what became of the original after a copy, a conversion or an unpack.
         // Asked only while this page is open and a job runs or has ended; an older app has no such

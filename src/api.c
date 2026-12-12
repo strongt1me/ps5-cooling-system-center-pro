@@ -465,6 +465,8 @@ handle_status(int fd) {
        holding the port for this, so it can stop exactly that process instead
        of guessing at process names — see takeover_port() in main.c. */
     cJSON_AddNumberToObject(root, "pid", (double)getpid());
+    /* changes of the full-screen app's pictures (backdrops.c): the tile reads the list when this moves */
+    cJSON_AddNumberToObject(root, "backdrops_gen", (double)ps5tm_backdrops_gen());
 
     cJSON *a = cJSON_AddObjectToObject(root, "adapters");
     cJSON_AddStringToObject(a, "sensors", sensors_adapter);
@@ -2766,6 +2768,36 @@ handle_storage_status(int fd) {
     return;
   }
   send_cjson(fd, 200, job);
+}
+
+/* The job cards in one answer (12.12.2026): the full-screen app asked the five job routes and the queue one by one, every 10 s with
+   nothing running (six requests) and every second while a job ran. Each part is exactly what its own route answers, so the client
+   reads it the same way; a part that is null had no answer (ShadowMountPlus running but silent: storage_error says why, as the
+   503 of its route did). Asking it has the same effects as asking the six routes. */
+static void
+jobs_cards_add(cJSON *o, const char *key, cJSON *part) {
+  if(part) cJSON_AddItemToObject(o, key, part);
+  else cJSON_AddNullToObject(o, key);
+}
+
+static void
+handle_jobs_cards(int fd) {
+  cJSON *o = cJSON_CreateObject();
+  if(!o) { ps5tm_http_send_error(fd, 500, "alloc_failed", "Kein Speicher."); return; }
+  cJSON_AddBoolToObject(o, "ok", 1);
+  jobs_cards_add(o, "copy", ps5tm_gamecopy_status());
+  jobs_cards_add(o, "convert", ps5tm_gameconvert_status());
+  jobs_cards_add(o, "image", ps5tm_imgjob_status());
+  char err[256] = "";
+  cJSON *move = ps5tm_gamemove_status(err, sizeof(err));
+  if(!move && ps5tm_procmgr_pid_by_name("shadowmountplus.elf") == -1)        /* as handle_storage_status: no ShadowMountPlus, no job */
+    move = cJSON_Parse("{\"ok\":true,\"smp\":false,\"job_id\":0,\"operation\":\"\",\"state\":\"idle\",\"active\":false,"
+                       "\"cancellable\":false,\"title_id\":\"\"}");
+  else if(!move) cJSON_AddStringToObject(o, "storage_error", err);
+  jobs_cards_add(o, "storage", move);
+  jobs_cards_add(o, "delete", ps5tm_gamedelete_status());
+  jobs_cards_add(o, "queue", ps5tm_convqueue_status());
+  send_cjson(fd, 200, o);
 }
 
 
@@ -6373,6 +6405,12 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
 
   /* One answer to "is any job of the app under way?": the Fullscreen tile asks it before it replaces the app with a newer one
      (audit 11.11.2026, F-02). Same list as for ejecting a drive. */
+  if(!strcmp(req->path, "/api/v1/jobs/cards")) {
+    if(!is_get) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur GET erlaubt."); return; }
+    handle_jobs_cards(fd);
+    return;
+  }
+
   if(!strcmp(req->path, "/api/v1/jobs/active")) {
     if(!is_get) { ps5tm_http_send_error(fd, 405, "method_not_allowed",
                                         "Nur GET erlaubt."); return; }

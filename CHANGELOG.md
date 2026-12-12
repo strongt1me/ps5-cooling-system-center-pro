@@ -34,6 +34,16 @@
   die Liste von ShadowMountPlus neu lesen, wenn kein Auftrag lief. Die Vollbild-App fragt alle 10 s, also wurden beide Listen alle 10 s
   ohne Grund neu gelesen, und Browser wie Vollbild-App luden jedes Mal die ganze Spieleliste. Jetzt geschieht das einmal je beendetem
   Auftrag.
+- Vollbild-App: Die Liste der Hintergrundbilder wurde alle 5 s abgefragt (12-mal je Minute), obwohl sie sich fast nie ändert.
+  `GET /api/v1/status` meldet jetzt einen Änderungszähler `backdrops_gen`; die Vollbild-App liest die Liste nur, wenn er sich
+  bewegt, und sonst alle 2 Minuten. Ein im Browser hochgeladenes Bild erscheint so sogar schneller (nach etwa einer Sekunde statt
+  bis zu 5 s). Mit einer älteren App fragt sie wie bisher alle 5 s.
+- Neu: `GET /api/v1/jobs/cards` liefert alle Auftragskarten (Kopieren, Konvertieren, Abbild, Verschieben/Entpacken, Löschen) und
+  die Warteschlange in einer Antwort. Die Vollbild-App stellte dafür sechs Abfragen, im Leerlauf alle 10 s und während eines
+  Auftrags jede Sekunde; jetzt ist es eine. Mit einer älteren App fragt sie die einzelnen Routen wie bisher.
+- Browser-Oberfläche nachgemessen (Kühlung, Spiele, Dateimanager, System): keine unnötigen Abfragen gefunden.
+- Neuer Host-Test `test/reqstats` für das Zählwerk (Minute und zehn Minuten, volle Tabellen, gekürzte Werte, Reihenfolge, gültiges
+  JSON).
 
 ### Spieleliste: neue Spiele erscheinen nach höchstens 5 Sekunden (12.12.2026)
 

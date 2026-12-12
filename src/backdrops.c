@@ -44,6 +44,19 @@ static const char *const k_labels[BD_AREAS] = {
 static const char *const k_modes[] = { "standard", "custom", "off" };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+/* Counts the changes made through the app (upload, mode, delete). GET /api/v1/status carries it, so the
+   full-screen app reads the list when it moved instead of every 5 s (12.12.2026). */
+static volatile unsigned g_gen = 1;
+
+unsigned
+ps5tm_backdrops_gen(void) {
+  return __atomic_load_n(&g_gen, __ATOMIC_RELAXED);
+}
+
+static void
+bump(void) {
+  __atomic_add_fetch(&g_gen, 1, __ATOMIC_RELAXED);
+}
 
 int
 ps5tm_backdrops_area(const char *name) {
@@ -151,6 +164,7 @@ ps5tm_backdrops_set_mode(int area, const char *mode) {
     rc = write_modes(modes);
   }
   pthread_mutex_unlock(&g_lock);
+  bump();
   return rc;
 }
 
@@ -176,6 +190,7 @@ ps5tm_backdrops_take(int area, const char *part) {
     rc = write_modes(modes);
   }
   pthread_mutex_unlock(&g_lock);
+  bump();
   if(rc) unlink(part);
   else PS5TM_INFO("backdrop_saved", "Hintergrundbild für %s gespeichert.", k_labels[area]);
   return rc;
@@ -194,6 +209,7 @@ ps5tm_backdrops_remove(int area) {
     rc = write_modes(modes);
   }
   pthread_mutex_unlock(&g_lock);
+  bump();
   if(!rc) PS5TM_INFO("backdrop_removed", "Eigenes Hintergrundbild für %s gelöscht.", k_labels[area]);
   return rc;
 }
