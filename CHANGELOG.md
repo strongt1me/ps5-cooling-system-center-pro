@@ -31,6 +31,10 @@
   (Änderungszähler der App-Datenbank, Aufträge der App, neu kopierte Spielordner). Der Browser fragt sie alle 5 s ab statt die Liste
   nur einmal pro Minute zu laden, die Vollbild-App ebenso statt alle 30 s; die ganze Liste kommt nur bei einer Änderung. Damit
   erscheinen auch Spiele auf USB oder M.2 und neu installierte Pakete gleich.
+- Solange ein Spielordner auf die Anmeldung wartet, fragen Browser und Vollbild-App die Marke alle 2 s ab, statt die ganze Liste
+  alle 3 s zu laden (beim Test an der Slim waren das 9 volle Abrufe in 20 s). Die Karte erscheint genauso schnell.
+- Ist ein Spielordner nach zwei Minuten noch nicht angemeldet, sagt der Hinweis das: „„…“ (…) ist nach 2 Minuten noch nicht
+  angemeldet.“ mit der Frage, ob das Kopieren noch läuft, sonst fehlen wohl Dateien. Die Vollbild-App meldet es einmal.
 
 ### Spiele: „wird angemeldet“ und alte Kraken-Einträge (11.12.2026)
 

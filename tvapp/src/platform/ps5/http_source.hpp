@@ -198,9 +198,18 @@ class HttpSource final : public Source
     bool poll_status();
     void poll_library();
     // game folders ShadowMountPlus is registering ("pending" in /api/v1/library, 11.12.2026): said
-    // once each, and the list is asked every 3 s while there are any (worker thread only)
-    std::vector<std::string> pending_told_;
+    // once each, and once more when one is still not registered after two minutes; while there are
+    // any, the list's mark is asked every 2 s instead of 5 s (12.12.2026; worker thread only)
+    struct PendingGame
+    {
+        std::string id;
+        std::string name;
+        std::int64_t born_us = 0; // monotonic time the folder last changed (now - age_s)
+        bool stuck_told = false;
+    };
+    std::vector<PendingGame> pending_games_;
     bool library_pending_ = false;
+    void check_pending_stuck(std::int64_t now);
     std::string library_stamp_; // the last mark of GET /api/v1/library/stamp (worker thread only)
     void poll_jobs();
     void read_storage_job(const cJSON *root, Job &job);

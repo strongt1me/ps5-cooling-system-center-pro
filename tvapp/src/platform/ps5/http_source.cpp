@@ -57,6 +57,8 @@ constexpr std::int64_t kStartLimitUs = 30 * 1000000LL;
 // one, waits for the port, then opens it); sending the tile's own, older copy into that gap made
 // the older app end the newer one (audit 26.11.2026).
 constexpr std::int64_t kRestartGraceUs = 15 * 1000000LL;
+// a game folder ShadowMountPlus has not registered after this long is said once more (12.12.2026)
+constexpr std::int64_t kPendingStuckUs = 120 * 1000000LL;
 constexpr std::size_t kMaxBody = 4u * 1024u * 1024u;
 
 enum class Net
@@ -1481,7 +1483,7 @@ void HttpSource::run()
         // every 5 s only the list's mark (GET /api/v1/library/stamp, 12.12.2026): a game registered
         // or removed, a job of the app or a folder copied in changes it, and then the list comes
         // at once instead of after up to 30 s
-        if (!library_wanted && now - last_stamp >= 5000000)
+        if (!library_wanted && now - last_stamp >= (library_pending_ ? 2000000 : 5000000))
         {
             last_stamp = now;
             int st = 0;
@@ -1496,9 +1498,9 @@ void HttpSource::run()
                 if (!stamp.empty())
                     library_stamp_ = stamp;
             }
+            check_pending_stuck(now);
         }
-        if (library_wanted ||
-            now - last_library >= (library_pending_ ? 3000000 : game_held ? 5000000 : 30000000))
+        if (library_wanted || now - last_library >= (game_held ? 5000000 : 30000000))
         {
             library_wanted = false;
             last_library = now;
@@ -3868,6 +3870,20 @@ bool HttpSource::poll_status()
     return true;
 }
 
+void HttpSource::check_pending_stuck(std::int64_t now)
+{
+    for (PendingGame &p : pending_games_)
+    {
+        if (p.stuck_told || now - p.born_us < kPendingStuckUs)
+            continue;
+        p.stuck_told = true;
+        const long minutes = static_cast<long>((now - p.born_us) / 60000000);
+        notice(Notice::Kind::info, "ShadowMountPlus",
+               "\xE2\x80\x9E" + p.name + "\xE2\x80\x9C (" + p.id + ") ist nach " +
+                   std::to_string(minutes) + " Minuten noch nicht angemeldet.");
+    }
+}
+
 void HttpSource::poll_library()
 {
     int status = 0;
@@ -3953,29 +3969,36 @@ void HttpSource::poll_library()
             g.name = g.id;
         games.push_back(std::move(g));
     }
-    // a game folder ShadowMountPlus is still registering: said once (the browser shows a line)
-    std::vector<std::string> pending;
+    // a game folder ShadowMountPlus is still registering: said once (the browser shows a line),
+    // and once more after two minutes without registration (check_pending_stuck)
+    const std::int64_t now_us = sys::monotonic_us();
+    std::vector<PendingGame> pending;
     cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "pending"))
     {
-        const std::string id = str(item, "title_id");
-        if (id.empty())
+        PendingGame p;
+        p.id = str(item, "title_id");
+        if (p.id.empty())
             continue;
-        pending.push_back(id);
-        bool told = false;
-        for (const std::string &t : pending_told_)
-            told = told || t == id;
-        if (!told)
-        {
-            std::string name = str(item, "name");
-            if (name.empty())
-                name = id;
+        p.name = str(item, "name");
+        if (p.name.empty())
+            p.name = p.id;
+        const double age_s = num(item, "age_s");
+        p.born_us = now_us - static_cast<std::int64_t>(age_s > 0 ? age_s * 1000000.0 : 0.0);
+        const PendingGame *old = nullptr;
+        for (const PendingGame &t : pending_games_)
+            if (t.id == p.id)
+                old = &t;
+        if (old != nullptr)
+            p.stuck_told = old->stuck_told;
+        else if (now_us - p.born_us < kPendingStuckUs)
             notice(Notice::Kind::info, "ShadowMountPlus",
-                   "\xE2\x80\x9E" + name + "\xE2\x80\x9C (" + id +
+                   "\xE2\x80\x9E" + p.name + "\xE2\x80\x9C (" + p.id +
                        ") wird von ShadowMountPlus angemeldet \xE2\x80\xA6");
-        }
+        pending.push_back(std::move(p));
     }
-    pending_told_ = pending;
-    library_pending_ = !pending.empty();
+    pending_games_ = std::move(pending);
+    library_pending_ = !pending_games_.empty();
+    check_pending_stuck(now_us);
     cJSON_Delete(root);
     std::lock_guard<std::mutex> lock(mutex_);
     data_.games = std::move(games);

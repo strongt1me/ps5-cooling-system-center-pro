@@ -302,7 +302,9 @@ fragen alle 5 s `GET /api/v1/library/stamp` ab und laden die Liste nur bei einer
 oder `etaHEN/games` auf der internen SSD liegt und den ShadowMountPlus noch nicht angemeldet hat, steht schon vorher über der Liste
 („… wird von ShadowMountPlus angemeldet …“, Vollbild-App: Meldung; `pending` in `GET /api/v1/library`; nur Ordner der letzten
 10 Minuten und nur, solange ShadowMountPlus läuft). Das Anmelden selbst übernimmt ShadowMountPlus; an der Slim dauerte es nach dem
-Kopieren 8 bis 15 Sekunden.
+Kopieren 8 bis 15 Sekunden. Solange ein Ordner wartet, fragen beide alle 2 s statt alle 5 s. Ist er nach zwei Minuten noch nicht
+angemeldet, sagt der Hinweis das (Vollbild-App: eine zweite Meldung): Dann läuft das Kopieren noch, oder ShadowMountPlus nimmt
+den Ordner nicht an, etwa weil Dateien fehlen.
 
 ## Spiele starten und beenden
 
