@@ -4,6 +4,13 @@
 
 ## Unveröffentlicht
 
+### Kraken Mount: PS4-Spielpakete starten auch von der M.2-SSD (13.12.2026)
+
+- **Fehler:** Ein PS4-Spielpaket (`.pkg`, fake-signiert), das Kraken Mount von der M.2-SSD angemeldet hatte, startete nicht (0x80b2150f). Ursache: Kraken Mount trug den Pfad des Pakets als Inhaltsadresse ein, und die Startprüfung der Konsole nimmt Pfade unter `/mnt/ext1` nicht an (nur USB, Disc, `/user/…`, `/host` und `/mnt/ext0/ps5`).
+- **Behoben in Kraken Mount selbst:** Die App bettet jetzt einen eigenen Bau von Kraken Mount 0.5.0 mit einer Änderung von 15 Zeilen ein (`src/ps4fake.rs`): Liegt das Paket außerhalb dieser Pfade, steht dort der Einhängepunkt `/user/app/<Titel-ID>/app.pkg`, der auf das Paket verweist. USB und interne SSD bleiben unverändert. Die Änderung ist beim Projekt als Pull-Request eingereicht (quer3q/kraken-mount#163); sobald eine Veröffentlichung sie enthält, nimmt die App wieder die offizielle Fassung. Patch, Quelle und Bau: `third_party/kraken_mount/ORIGIN.md`, `third_party/kraken_mount/patches/`.
+- An der Slim geprüft (FW 12.00): eine Testkopie eines PS4-Spielpakets in `/mnt/ext1/homebrew` startete mit dem Bau, vorher 0x80b2150f. Alle fünf Änderungen der App an der ELF greifen.
+- `THIRD_PARTY_NOTICES.md`, `tools/upstream.json`.
+
 ### Kraken Mount 0.5.0 spielt PS4-Spiele; PS4Mount ist nicht mehr in der App (13.12.2026)
 
 - **Kraken Mount 0.4.5 → 0.5.0 (Fremdbaustein):** PS4-Spielordner und -Abbilder werden wie PS5-Spiele angemeldet, ein fake-signiertes PS4-Spielpaket (`.pkg`) ohne Installation („PS4 fake install“, aus ps4mount von gasb07 portiert), von der internen SSD und von USB (nicht von der M.2-SSD: ein PS4-Paket von dort startete im Test nicht, die Konsole meldete 0x80b2150f). Update- und DLC-Pakete zeigt Kraken Mount im Reiter „Installieren“ seiner Weboberfläche; ein separates Update nutzt es für ein nur angemeldetes Spiel nicht, nur ein mit dem Spiel zusammengeführtes Paket. Außerdem: Deinstallieren auf der Karte eines installierten Spiels, ampr-emu-ng 0.5.3 dabei, PlayGo-Stub für frisch installierte FPKG. Alle fünf Änderungen der App an der ELF greifen. Die App zeigt solche Spiele im Reiter KrakenMount als „PS4-PKG“ (Browser und Vollbild) und blendet Krakens Paket-Karten (nur Installieren) in ihrer Liste aus. An der Slim mit 5 PS4-Spielen geprüft (3 von der internen SSD, 2 von USB): alle starteten und liefen, auch nach einem Neustart der Konsole.

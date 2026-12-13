@@ -45,6 +45,9 @@
 #include "upd_http.h"
 
 #define KR_PORT              8097
+/* Embedded since 13.12.2026: our own build of v0.5.0 with the M.2 fix for PS4 packages (third_party/kraken_mount/ORIGIN.md, PR
+   quer3q/kraken-mount#163). It reports itself as 0.5.0 (Cargo.toml unchanged), so the version stays "0.5.0": a downloaded official 0.5.0
+   is not newer and does not replace it, and a running build never looks like it needs a restart. */
 #define KR_EMBEDDED_VERSION  "0.5.0"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"

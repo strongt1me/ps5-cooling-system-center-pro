@@ -1,0 +1,72 @@
+From e6514bff6d8c18fa71a064464616f3fb84558c69 Mon Sep 17 00:00:00 2001
+From: strongt1me <279990554+strongt1me@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 22:14:11 +0100
+Subject: [PATCH] Launch PS4 fake installs from the M.2 drive
+
+A fake-installed PS4 base package on the M.2 drive (/mnt/ext1) did not
+launch: 0x80b2150f, PlayGo "invalid content_uri". On FW 12.00 the launch
+check accepts only the content_uri prefixes /mnt/usb, /mnt/disc/, /user/,
+/host and /mnt/ext0/ps5, and place_in wrote the package's own path.
+
+When the package path is not an accepted prefix, app.json and the PlayGo
+database now name the mount point /user/app/<TID>/app.pkg, where the nullfs
+of the hold dir puts the app.pkg link. The link still points at the package,
+so the PFS is mounted from the drive as before. Accepted paths are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ DESIGN.md      |  3 +++
+ src/ps4fake.rs | 16 +++++++++++++++-
+ 2 files changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/DESIGN.md b/DESIGN.md
+index 5529730..b0f7905 100644
+--- a/DESIGN.md
++++ b/DESIGN.md
+@@ -48,6 +48,9 @@ ps4mount's own output. `src/ps4fake.rs` calls it (PS4 fake install, below); `sfo
+   the install-only row, its reason in `error`. Files, mounts and flow: see Flow, Paths and Register. Name and version from `param.sfo`; the package also stays in `packages`
+   (the Install tab). A patch for a fake-installed title is not supported (refused on the Install tab as for a PS5 patch: the title is not installed); DLC goes
+   to the console installer. Console-tested on FW 13.60 with one game, its base package and a merged base + update package: registered, launched, trophies registered. DLC and patch on a fake install, removal, a moved package and other drives are untested.
++  The content_uri (`app.json`, `d0.pdb`) is the package's path when it begins with a prefix the launch check accepts (`/mnt/usb`, `/mnt/disc/`, `/user/`,
++  `/host`, `/mnt/ext0/ps5`; `/data` is named `/user/data`), else the mount point `/user/app/<TID>/app.pkg` (`ps4fake::accepted_content_uri`): from the
++  M.2 drive (`/mnt/ext1`) its own path failed at launch with an empty content_uri (0x80b2150f), the mount point launched (FW 12.00, one game).
+ - Any drive. The cache is always on the internal SSD.
+ - **Installed**: a game installed on the console (`/user/app/<TID>` or `/mnt/ext{0,1}/user/app/<TID>`, see
+   Installed games). Never registered by Kraken Mount; it keeps a fakelib-only cache for the launch overlay. With
+diff --git a/src/ps4fake.rs b/src/ps4fake.rs
+index 419cc18..accf0de 100644
+--- a/src/ps4fake.rs
++++ b/src/ps4fake.rs
+@@ -115,6 +115,13 @@ fn system_path(p: &Path) -> PathBuf {
+     p.strip_prefix("/data").map_or_else(|_| p.to_path_buf(), |rest| Path::new("/user/data").join(rest))
+ }
+ 
++/// The content_uri prefixes the system's launch check accepts for a PS4 package (SceShellCore 12.00 compares the
++/// prefix): /mnt/usb, /mnt/disc/, /user/, /host and /mnt/ext0/ps5. A package path outside them -- the M.2 drive is
++/// /mnt/ext1 -- fails at launch with an empty content_uri (0x80b2150f).
++fn accepted_content_uri(p: &str) -> bool {
++    ["/mnt/usb", "/mnt/disc/", "/user/", "/host", "/mnt/ext0/ps5"].iter().any(|pre| p.starts_with(pre))
++}
++
+ /// 0777 as ps4mount (the umask applies).
+ fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
+     use std::os::unix::fs::OpenOptionsExt;
+@@ -145,7 +152,14 @@ pub fn place(src: &Source) -> io::Result<()> {
+ fn place_in(root: &Path, pkg_path: &Path, tid: &str) -> io::Result<()> {
+     let at = |abs: &str| root.join(abs.trim_start_matches('/'));
+     let target = system_path(pkg_path);
+-    let url = target.to_str().ok_or_else(|| bad("the package path is not UTF-8"))?;
++    let target_str = target.to_str().ok_or_else(|| bad("the package path is not UTF-8"))?;
++    // app.json and the PlayGo database carry the content_uri. When the package's own path is not an accepted
++    // prefix (accepted_content_uri: the M.2 drive), they name the mount point /user/app/<TID>/app.pkg instead:
++    // the nullfs of the hold dir puts the app.pkg link there, where a real install's package sits. The link keeps
++    // the real path, so the PFS is still mounted from the drive. Console-tested on FW 12.00 (CUSA00775 from
++    // /mnt/ext1/homebrew).
++    let mounted_pkg = format!("{APP}/{tid}/app.pkg");
++    let url: &str = if accepted_content_uri(target_str) { target_str } else { &mounted_pkg };
+     let Parts { info: Info { pkg, app_ver, .. }, sfo, license, playgo, nptitle, npbind } = read(pkg_path, fs::metadata(pkg_path)?.len())?;
+     if pkg.title_id() != tid {
+         return Err(bad(format!("the package is {}", pkg.title_id())));
+-- 
+2.54.0.windows.1
+
