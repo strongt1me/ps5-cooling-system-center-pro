@@ -27,6 +27,14 @@ static int g_fail, g_n;
 
 static int exists(void) { return access(MARK, F_OK) == 0; }
 
+/* The clear thread removes the marker LATER_MS after clear_later; under load (ASan, all host tests at once) it may run late, so the test waits for
+   the marker to go instead of sleeping a fixed time (up to 20 s), and checks "still there" right after the call, far inside the window. */
+static int
+gone_soon(void) {
+  for(int i = 0; i < 1000 && exists(); i++) usleep(20 * 1000);
+  return !exists();
+}
+
 /* a restart of the app: exit code 0 = not blocked after init, 1 = blocked, and what it does after (mode) */
 static int
 child(const char *mode) {
@@ -95,21 +103,17 @@ main(int argc, char **argv) {
   /* clear_later: still there inside the window, gone after it */
   ps5tm_ejectmark_write("/mnt/usb3");
   ps5tm_ejectmark_clear_later();
-  usleep((useconds_t)(LATER_MS / 3) * 1000);
   CHECK(exists());                                            /* a crash in the window leaves it */
-  usleep((useconds_t)(LATER_MS * 2) * 1000);
-  CHECK(!exists());
+  CHECK(gone_soon());
 
   /* a newer eject's marker is not removed by the thread of an older one */
   ps5tm_ejectmark_write("/mnt/usb4");
   ps5tm_ejectmark_clear_later();
-  usleep((useconds_t)(LATER_MS / 3) * 1000);
   ps5tm_ejectmark_write("/mnt/usb5");                          /* the next eject began before the first window was over */
-  usleep((useconds_t)(LATER_MS * 2) * 1000);
+  usleep((useconds_t)(LATER_MS * 2) * 1000);                  /* the first window is over (a late thread only makes this check weaker, never wrong) */
   CHECK(exists());
   ps5tm_ejectmark_clear_later();                              /* and its own thread removes it */
-  usleep((useconds_t)(LATER_MS * 2) * 1000);
-  CHECK(!exists());
+  CHECK(gone_soon());
 
   /* an eject refused before anything was cut off (clear_now) while another one is inside its window: the other one's marker stays (review F4) */
   ps5tm_ejectmark_write("/mnt/usb7");
@@ -117,8 +121,7 @@ main(int argc, char **argv) {
   ps5tm_ejectmark_write("/mnt/usb1");
   ps5tm_ejectmark_clear_now();
   CHECK(exists());                                            /* usb7 may still crash the console: the marker must stay */
-  usleep((useconds_t)(LATER_MS * 2) * 1000);
-  CHECK(!exists());
+  CHECK(gone_soon());
 
   /* the folder of the marker is gone (no storage): nothing crashes, nothing blocks */
   ps5tm_ejectmark_write("/mnt/usb6");

@@ -18,6 +18,7 @@
 - **Löschen, Prozent nach Dateien und Ordnern:** An der Slim geprüft mit 1 Datei (4 MB) und 400 leeren Ordnern: der Balken steigt in 2 s gleichmäßig von 0 auf 100 % (vorher nach der Datei sofort 100 %).
 - **Kraken Mount:** Eine neue Fassung, bei der die App den Port der Schnittstelle nicht verlegen kann, wird nicht übernommen (die App erkennt ihre eigene Kopie an diesem Port). Antwortet der Port nicht rechtzeitig, gilt das als „nicht bekannt“ statt als „einzeln gesendet“. Die Einstellungen eines einzeln gesendeten Kraken Mount werden auch dann nach `appcfg.toml` übernommen, wenn es gerade läuft (nur das Umschreiben von `config.toml` wartet); vorher legte die App dann eine leere neue Datei an.
 - **Dump Forge:** Fehlt bei Speichermangel ein Feld des Bearbeitungsauftrags, wird gar nichts gesendet; vorher konnte ein Auftrag ohne die Bearbeitung hinausgehen.
+- **Host-Test `test/ejectmark`:** Er hing von der Uhrzeit ab und schlug bei voller Rechnerlast gelegentlich fehl (feste Wartezeiten von 40 bis 240 ms). Jetzt wartet er, bis die Marke wirklich weg ist (höchstens 20 s), prüft „noch da“ gleich nach dem Aufruf und nutzt ein Fenster von 1 s. Unter Last 8× gleichzeitig bestanden; eine absichtlich kaputte Fassung der Marke fällt weiter auf. An der App selbst ändert sich nichts.
 - Wörterbücher ×6: 16 Meldungen von Kraken Mount, der NG im Abbild und „O lang“ waren noch nicht übersetzt.
 - Handbuch ×7: Liste der Bereiche (Mikrofon-Taste unter System), FAQ „Device busy“ (System → Weitere Einstellungen), Bildunterschrift und Bildschirmfotos der Kühlung ×7.
 
