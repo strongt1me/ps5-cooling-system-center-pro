@@ -176,8 +176,8 @@ TEST(Ps5ccPlans, ConvertBodyHasNoAmprIndexForAPs4Title)
         R"({"id":"CUSA05041","op":"exfat","target":"/mnt/ext0","mode":"homebrew","ampr_index":false,"verify":"full","name":""})");
 }
 
-// A PS4 folder (13.12.2026, test on the Slim): Ziel B anywhere but the M.2 expansion, A and C only
-// on a USB or M.2 drive.
+// A PS4 folder (13.12.2026, tests on the Slim): Ziel B on every drive, the M.2 expansion too; A and C
+// only on a USB or M.2 drive.
 constexpr const char *kConvertPs4Drives = R"({"ok":true,"title_id":"CUSA05041","name":"Two Point",
   "source":"/mnt/usb0/homebrew/CUSA05041","kind":"folder","ps4":true,"stem":"CUSA05041","raw_bytes":1000,
   "ops":["exfat"],"running":false,"busy":false,"other_busy":false,"targets":[
@@ -194,8 +194,7 @@ TEST(Ps5ccPlans, Ps4DrivesFollowTheKind)
     c.mode = hui::ps5cc::kModeKraken;
     EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[0]), "");
     EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[1]), "");
-    EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[2]),
-              "PS4-Ordner/-Abbilder nicht auf die M.2");
+    EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[2]), "");
     for (const int mode : {hui::ps5cc::kModeHomebrew, hui::ps5cc::kModeBackup})
     {
         c.mode = mode;

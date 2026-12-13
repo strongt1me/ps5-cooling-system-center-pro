@@ -264,7 +264,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <table>
 <tr><th>Destinazione</th><th>Cartella sull’unità</th><th>Nota</th></tr>
 <tr><td>A · Giocabile con ShadowMountPlus</td><td><code>homebrew</code></td><td>non per FPKG</td></tr>
-<tr><td>B · Giocabile con Kraken Mount</td><td><code>Kraken-Games</code></td><td>preselezionata per FPKG; cartelle/immagini PS4 non su M.2</td></tr>
+<tr><td>B · Giocabile con Kraken Mount</td><td><code>Kraken-Games</code></td><td>preselezionata per FPKG</td></tr>
 <tr><td>C · Backup</td><td><code>PS5-Sicherung/Spiele</code></td><td>da conservare</td></tr>
 </table>
 <p>Ogni copia e ogni conversione viene riletta e verificata dopo la scrittura; non viene sovrascritto nulla.</p>
@@ -295,7 +295,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 </ul>
 <p>L’eliminazione o lo spostamento avviene solo <b>dopo che l’operazione è terminata bene</b>; se fallisce o la annulli, l’originale resta intatto. Mentre l’originale viene elaborato, non parte nessun’altra operazione. Se l’app si riavvia in quel momento, all’avvio successivo segnala che cosa è rimasto aperto e dove si trova il resto.</p>
 <h3>Cartelle di giochi PS4 ed eseguibili non firmati</h3>
-<p>Anche le <b>cartelle dump PS4</b> (solo <code>sce_sys/param.sfo</code>) si possono convertire in ffpfsc, ffpkg o exFAT; ShadowMountPlus le monta dalla 1.7beta8. Per ShadowMountPlus e come backup la destinazione può essere solo un’unità USB o M.2; per Kraken Mount va bene anche la memoria della console, non l’espansione M.2.</p>
+<p>Anche le <b>cartelle dump PS4</b> (solo <code>sce_sys/param.sfo</code>) si possono convertire in ffpfsc, ffpkg o exFAT; ShadowMountPlus le monta dalla 1.7beta8. Per ShadowMountPlus e come backup la destinazione può essere solo un’unità USB o M.2; per Kraken Mount va bene qualsiasi unità, anche la memoria della console.</p>
 <div class='warn'>Con ShadowMountPlus un titolo PS4 dalla memoria della console la manda in crash. I giochi PS4 da immagini non hanno trofei (0x80551618) e alcuni titoli restano su «Attendere»: entrambe le cose si risolvono solo con una vera installazione (scheda «Pacchetti»).</div>
 <p><b>Eseguibili non firmati:</b> se <code>eboot.bin</code>, <code>.prx</code>, <code>.sprx</code>, <code>.elf</code> o <code>.self</code> di un gioco sono semplici file ELF, la console non lo avvia. Vale anche per un altro <code>.bin</code> direttamente nella cartella del gioco (ad esempio <code>tllr-boot.bin</code>); i file di dati <code>.bin</code> nelle sottocartelle restano intatti. La finestra li nomina prima e l’immagine li riceve <b>con firma fittizia come FSELF</b>; la cartella del gioco resta invariata. I file già firmati restano come sono.</p>
 <h3>FPKG di debug con Dump Forge</h3>
@@ -350,7 +350,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <h3>Giochi PS4 con Kraken Mount</h3>
 <p>Dalla versione 0.5.0 Kraken Mount esegue anche <b>giochi PS4</b>: registra cartelle e immagini di giochi PS4 come i giochi PS5, e un <b>pacchetto di gioco PS4</b> (<code>.pkg</code>) con firma fake senza installarlo («PS4 fake install», portato da ps4mount di gasb07). La scheda KrakenMount mostra questi giochi come «PS4-PKG».</p>
 <ul>
-<li><b>Dove metterli:</b> in una cartella <code>Kraken-Games</code>, sull’SSD interno (<code>/data/Kraken-Games</code>) o su un’unità USB (<code>Kraken-Games</code> nella cartella principale); un’immagine PS4 può andare anche sull’SSD interno, a differenza di ShadowMountPlus. Finché ShadowMountPlus è in esecuzione, Kraken Mount cerca solo lì (vedi i tre casi sopra). I pacchetti di giochi PS4 (.pkg) possono andare anche sull’espansione M.2; cartelle e immagini PS4 non sono testate da lì, e l’app non le copia né le converte lì.</li>
+<li><b>Dove metterli:</b> in una cartella <code>Kraken-Games</code>, sull’SSD interno (<code>/data/Kraken-Games</code>) o su un’unità USB (<code>Kraken-Games</code> nella cartella principale); un’immagine PS4 può andare anche sull’SSD interno, a differenza di ShadowMountPlus. Finché ShadowMountPlus è in esecuzione, Kraken Mount cerca solo lì (vedi i tre casi sopra). I giochi PS4 possono andare anche sull’espansione M.2: un pacchetto, un’immagine e una cartella sono partiti da lì sulla console (un pacchetto con la build integrata di Kraken Mount che contiene la correzione per M.2).</li>
 <li><b>Aggiornamenti:</b> Kraken Mount usa un aggiornamento PS4 solo se è unito al gioco in un unico pacchetto. Un pacchetto di aggiornamento separato per un gioco solo registrato non funziona.</li>
 <li><b>DLC:</b> tramite l’installer della console: «Pagina di Kraken Mount» → «Installa».</li>
 <li><b>Trofei:</b> possono mancare per le cartelle di giochi PS4.</li>

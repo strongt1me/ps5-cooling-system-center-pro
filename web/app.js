@@ -7023,7 +7023,7 @@
           <input type="radio" name="${name}" value="kraken" ${cur === "kraken" && hasKraken ? "checked" : ""} ${!hasKraken ? "disabled" : ""}>
           <span class="cp-choice-text"><b>B · Spielbar mit Kraken Mount</b>
             <span class="muted">${!hasKraken ? "Die App auf der Konsole kennt dieses Ziel noch nicht (ältere Fassung). Die App aktualisieren oder die Seite neu laden."
-              : ps4 ? "Ordner Kraken-Games des Ziels (intern oder USB): Kraken Mount meldet das PS4-Spiel dort an. Nicht auf die M.2-Erweiterung: PS4-Ordner und -Abbilder sind von dort nicht geprüft."
+              : ps4 ? "Ordner Kraken-Games des Ziels (intern, M.2-SSD oder USB): Kraken Mount meldet das PS4-Spiel dort an."
               : `In den Ordner <code>Kraken-Games</code> des Ziels (intern, M.2-SSD oder USB). Kraken Mount (Reiter „KrakenMount“) findet das Spiel dort und meldet es an; ShadowMountPlus sucht dort nicht.`}</span></span>
         </label>
         <label class="cp-choice">
@@ -7050,10 +7050,7 @@
     if (dest && dest.path_too_long) return "Ein Pfad im Spiel würde dort zu lang";
     if (dest && dest.path === p.source) return "Hier liegt das Original";
     if (dest && dest.exists) return "Dort gibt es diesen Ordner schon";
-    /* Ziel B mit einem PS4-Spiel: dieselbe Regel wie die Konsole (gamecopy.c copy_start_impl), schon bei der Auswahl. Nur die M.2 ist gesperrt:
-       kopiert werden PS4-Ordner und -Abbilder (ein PS4-Paket hat kein Kopieren), und die sind von der M.2 ungeprüft; ein PS4-Paket von dort startet
-       mit dem eingebauten Kraken-Mount-Bau (Slim, 13.12.2026), ein PS4-Abbild aus dem Speicher der Konsole lief ebenfalls. */
-    if (cp.mode === "kraken" && planIsPs4(p) && /^\/mnt\/ext/.test(d.mount)) return "PS4-Ordner/-Abbilder nicht auf die M.2";
+    /* Ziel B mit einem PS4-Spiel: jedes Laufwerk (Slim, 13.12.2026: PS4-Abbild und -Ordner liefen auch von der M.2). */
     return "";
   };
 
@@ -7664,9 +7661,8 @@
        the leftover of this very target gives its room back only to it. */
     if (t && t.enough_space === false) return `Zu wenig Platz: Nötig sind bis zu ${bytes(need)}`;
     if (t && t.exists) return "Dort gibt es diese Datei schon";
-    /* Ziel B mit einem PS4-Spiel: nicht auf die M.2 (gameconvert.c, kraken_ps4). Das Abbild eines PS4-Ordners für A oder C nur auf ein USB- oder
-       M.2-Laufwerk (gameconvert.c, ps4); der Speicher der Konsole steht seit 13.12.2026 nur für B in der Liste. */
-    if (cv.mode === "kraken" && planIsPs4(p) && /^\/mnt\/ext/.test(d.mount)) return "PS4-Ordner/-Abbilder nicht auf die M.2";
+    /* Ziel B mit einem PS4-Spiel: jedes Laufwerk (Slim, 13.12.2026: PS4-Abbild und -Ordner liefen auch von der M.2). Das Abbild eines PS4-Ordners
+       für A oder C nur auf ein USB- oder M.2-Laufwerk (gameconvert.c, ps4); der Speicher der Konsole steht seit 13.12.2026 nur für B in der Liste. */
     if (cv.mode !== "kraken" && p.ps4 && !/^\/mnt\/(usb|ext)/.test(d.mount)) return "PS4-Abbild für A/C nur auf USB oder M.2";
     return "";
   };
@@ -7926,8 +7922,8 @@
       ${p.ps4 ? `<div class="cp-warn"><b>PS4-Spiel</b>: ShadowMountPlus bindet PS4-Abbilder ab Version 1.7beta8 ein,
           in allen drei Formaten. Die App legt eine <code>param.json</code> aus der <code>param.sfo</code> mit ins Abbild,
           damit auch ältere Versionen es finden. Für ShadowMountPlus und als Sicherung nur auf ein USB- oder M.2-Laufwerk: Mit
-          ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum Absturz. Für Kraken Mount auch in den Speicher der
-          Konsole, nicht auf die M.2-Erweiterung. Trophäen gibt es bei PS4-Spielen aus Abbildern nicht (0x80551618), und manche Titel bleiben bei „Bitte warten“ stehen: Beides verlangt eine echte Installation (Reiter „Pakete“).</div>` : ""}
+          ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum Absturz. Für Kraken Mount auf jedes Laufwerk, auch in den
+          Speicher der Konsole. Trophäen gibt es bei PS4-Spielen aus Abbildern nicht (0x80551618), und manche Titel bleiben bei „Bitte warten“ stehen: Beides verlangt eine echte Installation (Reiter „Pakete“).</div>` : ""}
       ${cvUnsigned(p)}
       <h4 class="cp-step">1. Was soll entstehen?</h4>
       <div class="cp-list">${ops}</div>
@@ -13705,7 +13701,7 @@
     `<button type="button" class="btn ${cls}" data-dm="${esc(act)}"${dis ? ` disabled title="${esc(why || "")}"` : ""}>${esc(label)}</button>`;
 
   const DM_RUN_PS5 = "So startest du den Dump: ShadowMountPlus findet einen Ordner nur, wenn er direkt in einem seiner Suchordner liegt (zum Beispiel „homebrew“ auf dem Laufwerk) und darin „sce_sys/param.json“ hat. Im Standardordner „homebrew/ps5-app-dumper/dumps“ sucht es nicht. Trage dafür oben bei „Ordner auf dem Ziel“ „homebrew“ ein.";
-  const DM_RUN_PS4 = "Dieser PS4-Dump ist eine Sicherung. ShadowMountPlus startet nur PS5-Spiele (es liest „sce_sys/param.json“). Kraken Mount spielt ihn, wenn er in einem Ordner Kraken-Games liegt: auf einem USB-Laufwerk oder im Speicher der Konsole, nicht auf der M.2-Erweiterung.";
+  const DM_RUN_PS4 = "Dieser PS4-Dump ist eine Sicherung. ShadowMountPlus startet nur PS5-Spiele (es liest „sce_sys/param.json“). Kraken Mount spielt ihn, wenn er in einem Ordner Kraken-Games liegt: auf jedem Laufwerk (Speicher der Konsole, USB oder M.2).";
   const dmJobHtml = (j) => {
     const act = !!j.active;
     const withVer = !!j.verify;

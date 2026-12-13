@@ -264,7 +264,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <table>
 <tr><th>Target</th><th>Folder on the drive</th><th>Note</th></tr>
 <tr><td>A · Playable with ShadowMountPlus</td><td><code>homebrew</code></td><td>not for FPKG</td></tr>
-<tr><td>B · Playable with Kraken Mount</td><td><code>Kraken-Games</code></td><td>preselected for FPKG; PS4 folders/images not on M.2</td></tr>
+<tr><td>B · Playable with Kraken Mount</td><td><code>Kraken-Games</code></td><td>preselected for FPKG</td></tr>
 <tr><td>C · Backup</td><td><code>PS5-Sicherung/Spiele</code></td><td>for keeping</td></tr>
 </table>
 <p>Every copy and every conversion is read back and checked after writing; nothing is overwritten.</p>
@@ -295,7 +295,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 </ul>
 <p>The original is deleted or moved only <b>after the job has ended well</b>; if it fails or you cancel, the original stays untouched. While the original is being worked on, no other job starts. If the app restarts in that time, it reports at the next start what was left open and where the rest lies.</p>
 <h3>PS4 game folders and unsigned executables</h3>
-<p><b>PS4 dump folders</b> (only <code>sce_sys/param.sfo</code>) can be converted into ffpfsc, ffpkg or exFAT as well; ShadowMountPlus mounts them from 1.7beta8. For ShadowMountPlus and as a backup the target can only be a USB or M.2 drive; for Kraken Mount the console's storage works too, the M.2 expansion does not.</p>
+<p><b>PS4 dump folders</b> (only <code>sce_sys/param.sfo</code>) can be converted into ffpfsc, ffpkg or exFAT as well; ShadowMountPlus mounts them from 1.7beta8. For ShadowMountPlus and as a backup the target can only be a USB or M.2 drive; for Kraken Mount any drive, the console's storage too.</p>
 <div class='warn'>With ShadowMountPlus, a PS4 title from the console's storage crashes it. Trophies do not work for PS4 games from images (0x80551618), and some titles get stuck at “Please wait”: both only work with a real installation (“Packages” tab).</div>
 <p><b>Unsigned executables:</b> if a game's <code>eboot.bin</code>, <code>.prx</code>, <code>.sprx</code>, <code>.elf</code> or <code>.self</code> are plain ELF files, the console does not start it. This also applies to any other <code>.bin</code> directly in the game folder (such as <code>tllr-boot.bin</code>); data <code>.bin</code> files in subfolders are left alone. The window names them beforehand, and the image gets them <b>fake-signed as FSELF</b>; the game folder stays unchanged. Files that are already signed stay as they are.</p>
 <h3>Debug FPKG with Dump Forge</h3>
@@ -350,7 +350,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <h3>PS4 games with Kraken Mount</h3>
 <p>From version 0.5.0 on, Kraken Mount also plays <b>PS4 games</b>: it registers PS4 game folders and images like PS5 games, and a fake-signed <b>PS4 game package</b> (<code>.pkg</code>) without installing it (“PS4 fake install”, ported from ps4mount by gasb07). The KrakenMount tab shows such games as “PS4-PKG”.</p>
 <ul>
-<li><b>Where to put them:</b> in a folder <code>Kraken-Games</code>, on the internal SSD (<code>/data/Kraken-Games</code>) or on a USB drive (<code>Kraken-Games</code> in the main folder); a PS4 image may go to the internal SSD too, unlike with ShadowMountPlus. While ShadowMountPlus is running, Kraken Mount searches only there (see the three cases above). PS4 game packages (.pkg) may go onto the M.2 expansion too; PS4 folders and images are not tested from there, and the app does not copy or convert them there.</li>
+<li><b>Where to put them:</b> in a folder <code>Kraken-Games</code>, on the internal SSD (<code>/data/Kraken-Games</code>) or on a USB drive (<code>Kraken-Games</code> in the main folder); a PS4 image may go to the internal SSD too, unlike with ShadowMountPlus. While ShadowMountPlus is running, Kraken Mount searches only there (see the three cases above). PS4 games may go onto the M.2 expansion too: a package, an image and a folder ran from there on the console (a package with the embedded Kraken Mount build that has the M.2 fix).</li>
 <li><b>Updates:</b> Kraken Mount uses a PS4 update only when it is merged with the game into one package. A separate update package for a game that is only registered does not work.</li>
 <li><b>DLC:</b> through the console's installer: “Kraken Mount page” → “Install”.</li>
 <li><b>Trophies</b> may be missing for PS4 game folders.</li>

@@ -358,7 +358,7 @@ das Entpacken mit „Permission denied“ ab, entpackt die App selbst in denselb
 zeigt diese Aufträge und auch Installationen, die ShadowMountPlus selbst ausführt.
 
 **Ziel.** Drei Wahlmöglichkeiten: **A · Spielbar mit ShadowMountPlus** (Ordner `homebrew` des Laufwerks), **B · Spielbar
-mit Kraken Mount** (Ordner `Kraken-Games`, dort sucht ShadowMountPlus nicht; PS4-Ordner und -Abbilder nicht auf die M.2-Erweiterung) und **C · Sicherung**
+mit Kraken Mount** (Ordner `Kraken-Games`, dort sucht ShadowMountPlus nicht) und **C · Sicherung**
 (`PS5-Sicherung/Spiele`, dort sucht niemand). Beim Format FPKG ist B vorgewählt und A gesperrt. Nichts wird überschrieben,
 das Original bleibt unberührt, und bei Abbruch oder Fehler räumt die App ihre Dateien weg. Sichtbar wird ein Spiel erst, wenn
 es vollständig ist: Bei einer Kopie kommt `sce_sys/param.json` zuletzt, ein Abbild trägt bis zum Schluss einen Zwischennamen.
@@ -384,8 +384,8 @@ große Dateien, überfüllte Ordner. Der Code für exFAT und ffpfsc ist aus [MkP
 **PS4-Spielordner** (nur `sce_sys/param.sfo` und `eboot.bin`) lassen sich in alle drei Formate konvertieren; ShadowMountPlus
 bindet PS4-Abbilder ab 1.7beta8 ein. Die App legt dabei eine `param.json` aus der `param.sfo` und bei Bedarf eine korrigierte
 `npbind.dat` mit ins Abbild; der Ordner bleibt unverändert. Für ShadowMountPlus und als Sicherung ist das Ziel nur USB oder
-M.2 (mit ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum Absturz); für Kraken Mount geht auch der
-Speicher der Konsole, nicht die M.2-Erweiterung. Trophäen gibt es bei PS4-Spielen aus Abbildern nicht (`0x80551618`), und manche bleiben bei
+M.2 (mit ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum Absturz); für Kraken Mount jedes Laufwerk,
+auch der Speicher der Konsole. Trophäen gibt es bei PS4-Spielen aus Abbildern nicht (`0x80551618`), und manche bleiben bei
 „Bitte warten“ stehen: Beides verlangt eine echte Installation (Reiter „Pakete“).
 
 **Ruckler-Warnung bei ffpfsc.** Ein komprimiertes Abbild muss beim Spielen ständig entpackt werden. Der Plan
@@ -828,11 +828,11 @@ Ab 0.5.0 spielt Kraken Mount auch **PS4-Spiele**: PS4-Spielordner und Abbilder m
 **PS4-Spielpaket** (`.pkg`) ohne Installation („PS4 fake install“, aus ps4mount von gasb07 portiert). In seiner Liste hat so ein
 Spiel die Art `ps4pkg`; der Reiter KrakenMount zeigt „PS4-PKG“.
 
-- **Wohin:** in einen Ordner `Kraken-Games`, intern `/data/Kraken-Games` oder auf einem USB-Laufwerk `<USB>/Kraken-Games`; ein PS4-Abbild auch
-  auf die interne SSD, anders als bei ShadowMountPlus.
-  Solange ShadowMountPlus läuft, sucht Kraken Mount in der App nur dort (die drei Fälle oben gelten unverändert). **PS4-Spielpakete
-  starten auch von der M.2-Erweiterung** (eingebauter Bau von Kraken Mount mit M.2-Fix, seit 13.12.2026); PS4-Ordner und -Abbilder sind dort
-  nicht geprüft, die App kopiert und konvertiert sie nicht dorthin.
+- **Wohin:** in einen Ordner `Kraken-Games`, intern `/data/Kraken-Games` oder auf einem USB- oder M.2-Laufwerk `<Laufwerk>/Kraken-Games`; ein
+  PS4-Abbild auch auf die interne SSD, anders als bei ShadowMountPlus.
+  Solange ShadowMountPlus läuft, sucht Kraken Mount in der App nur dort (die drei Fälle oben gelten unverändert). **Auch von der
+  M.2-Erweiterung:** Paket, Abbild und Ordner liefen an der Slim von dort (13.12.2026; ein Paket mit dem eingebauten Bau von Kraken Mount, der
+  den M.2-Fix hat).
 - **Updates:** Kraken Mount nutzt ein PS4-Update nur, wenn es mit dem Spiel in einem Paket zusammengeführt ist. Ein separates
   Update-PKG für ein nur angemeldetes Spiel geht nicht.
 - **DLC:** über den Installer der Konsole: Weboberfläche von Kraken Mount → „Installieren“.

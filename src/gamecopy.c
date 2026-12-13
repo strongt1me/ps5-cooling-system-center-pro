@@ -1301,14 +1301,9 @@ copy_start_impl(const char *title_id, const char *mount, const char *mode, const
     snprintf(err, err_len, "Der Spielordner hat keinen brauchbaren Namen.");
     return 400;
   }
-  /* Kraken Mount plays PS4 games too since 0.5.0 (13.12.2026). What is copied here is a PS4 folder or image (a PS4 package has no copy: can_copy):
-     not onto the M.2 expansion, where only a PS4 package was tried (it failed with 0x80b2150f until the embedded Kraken Mount build with the M.2
-     fix, then it started: Slim, 13.12.2026); a folder or an image from there is untested, and the user chose to keep it off. A PS4 image from the
-     console's own storage started and ran (same day), so the old rule "a PS4 image only on a USB drive" is gone for Kraken Mount. */
-  if(!dest_dir && !strcmp(mode, "kraken") && !strncmp(title_id, "CUSA", 4) && !strncmp(mount, "/mnt/ext", 8)) {
-    snprintf(err, err_len, "PS4-Ordner und -Abbilder sind von der M.2-Erweiterung nicht geprüft (nur PS4-Spielpakete). Bitte ein USB-Laufwerk oder den Speicher der Konsole wählen.");
-    return 400;
-  }
+  /* Kraken Mount plays PS4 games too since 0.5.0, from every drive (Slim, 13.12.2026: a PS4 image from the console's own storage, a PS4 image and a
+     PS4 folder from the M.2 expansion all started; a PS4 package from the M.2 needs the embedded Kraken Mount build with the M.2 fix, and a package
+     has no copy here anyway). So no rule for PS4 titles here. */
 
   job_args_t *a = calloc(1, sizeof(*a));
   if(!a) { snprintf(err, err_len, "Kein Speicher."); return 500; }

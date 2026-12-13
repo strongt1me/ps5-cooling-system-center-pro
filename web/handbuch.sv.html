@@ -276,7 +276,7 @@ Text skriver du med skärmtangentbordet (en egen sida har ä, ö, ü och ß). Va
 <table>
 <tr><th>Mål</th><th>Mapp på enheten</th><th>Anmärkning</th></tr>
 <tr><td>A · Spelbar med ShadowMountPlus</td><td><code>homebrew</code></td><td>inte för FPKG</td></tr>
-<tr><td>B · Spelbar med Kraken Mount</td><td><code>Kraken-Games</code></td><td>förvalt för FPKG; PS4-mappar/-avbilder inte på M.2</td></tr>
+<tr><td>B · Spelbar med Kraken Mount</td><td><code>Kraken-Games</code></td><td>förvalt för FPKG</td></tr>
 <tr><td>C · Säkerhetskopia</td><td><code>PS5-Sicherung/Spiele</code></td><td>för förvaring</td></tr>
 </table>
 <p>Varje kopia och varje konvertering läses tillbaka och kontrolleras efter skrivningen; ingenting skrivs över.</p>
@@ -308,7 +308,7 @@ Text skriver du med skärmtangentbordet (en egen sida har ä, ö, ü och ß). Va
 </ul>
 <p>Borttagning eller flytt sker först <b>när åtgärden har slutförts utan fel</b>; misslyckas den eller avbryter du, rörs originalet inte. Så länge originalet bearbetas startar ingen annan åtgärd. Startar appen om under tiden meddelar den vid nästa start vad som blev ofärdigt och var resten ligger.</p>
 <h3>PS4-spelmappar och osignerade programfiler</h3>
-<p><b>PS4-dumpmappar</b> (bara <code>sce_sys/param.sfo</code>) kan också konverteras till ffpfsc, ffpkg eller exFAT; ShadowMountPlus monterar dem från 1.7beta8. För ShadowMountPlus och som säkerhetskopia kan målet bara vara en USB- eller M.2-enhet; för Kraken Mount går även konsolens lagring, inte M.2-utbyggnaden.</p>
+<p><b>PS4-dumpmappar</b> (bara <code>sce_sys/param.sfo</code>) kan också konverteras till ffpfsc, ffpkg eller exFAT; ShadowMountPlus monterar dem från 1.7beta8. För ShadowMountPlus och som säkerhetskopia kan målet bara vara en USB- eller M.2-enhet; för Kraken Mount går vilken enhet som helst, även konsolens lagring.</p>
 <div class='warn'>
 Med ShadowMountPlus får en PS4-titel från konsolens lagringsutrymme den att krascha. Troféer finns inte för PS4-spel från avbilder (0x80551618), och vissa titlar fastnar på ”Vänta”: båda kräver en riktig installation (fliken ”Paket”).</div>
 <p><b>Osignerade programfiler:</b> Är ett spels <code>eboot.bin</code>, <code>.prx</code>, <code>.sprx</code>, <code>.elf</code> eller <code>.self</code> vanliga ELF-filer startar konsolen det inte. Det gäller även en annan <code>.bin</code> direkt i spelmappen (till exempel <code>tllr-boot.bin</code>); <code>.bin</code>-datafiler i undermappar lämnas orörda. Fönstret nämner dem i förväg, och avbilden får dem <b>fake-signerade som FSELF</b>; spelmappen förblir oförändrad. Redan signerade filer lämnas som de är.</p>
@@ -368,7 +368,7 @@ Skapa <code>.ffpkg</code>-avbilder från appversioner före 1.48.0 på nytt (gam
 <h3>PS4-spel med Kraken Mount</h3>
 <p>Från version 0.5.0 spelar Kraken Mount även <b>PS4-spel</b>: PS4-spelmappar och avbilder anmäler det som PS5-spel, och ett fake-signerat <b>PS4-spelpaket</b> (<code>.pkg</code>) utan installation (”PS4 fake install”, porterat från ps4mount av gasb07). Fliken KrakenMount visar sådana spel som ”PS4-PKG”.</p>
 <ul>
-<li><b>Var de ska ligga:</b> i en mapp <code>Kraken-Games</code>, på den interna SSD:n (<code>/data/Kraken-Games</code>) eller på en USB-enhet (<code>Kraken-Games</code> i huvudmappen); en PS4-avbild får också ligga på den interna SSD:n, till skillnad från ShadowMountPlus. Så länge ShadowMountPlus körs söker Kraken Mount bara där (se de tre fallen ovan). PS4-spelpaket (.pkg) får även ligga på M.2-utbyggnaden; PS4-mappar och -avbilder är inte testade därifrån, och appen kopierar eller konverterar dem inte dit.</li>
+<li><b>Var de ska ligga:</b> i en mapp <code>Kraken-Games</code>, på den interna SSD:n (<code>/data/Kraken-Games</code>) eller på en USB-enhet (<code>Kraken-Games</code> i huvudmappen); en PS4-avbild får också ligga på den interna SSD:n, till skillnad från ShadowMountPlus. Så länge ShadowMountPlus körs söker Kraken Mount bara där (se de tre fallen ovan). PS4-spel får även ligga på M.2-utbyggnaden: ett paket, en avbild och en mapp startade därifrån på konsolen (ett paket med den inbyggda versionen av Kraken Mount som har M.2-rättelsen).</li>
 <li><b>Uppdateringar:</b> Kraken Mount använder en PS4-uppdatering bara om den är sammanslagen med spelet i ett paket. Ett separat uppdateringspaket för ett spel som bara är anmält fungerar inte.</li>
 <li><b>DLC:</b> via konsolens installerare: ”Kraken Mounts egen sida” → ”Installera”.</li>
 <li><b>Troféer</b> kan saknas för PS4-spelmappar.</li>

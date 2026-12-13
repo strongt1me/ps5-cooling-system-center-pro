@@ -118,8 +118,8 @@ const char *level_short(int level)
 }
 
 // What decides which kinds of target the row "Ziel" offers (28.11.2026). An FPKG is not for
-// ShadowMountPlus; a PS4 game is for Kraken Mount too since 0.5.0 (13.12.2026: no PS4 folder or image
-// onto the M.2 expansion, the app's check says so); an older app on the console does not know
+// ShadowMountPlus; a PS4 game is for Kraken Mount too since 0.5.0 (13.12.2026: from every drive, the M.2
+// expansion too); an older app on the console does not know
 // the kind "kraken" (its plan names no such target): then B is not there, and an FPKG goes through
 // A as it did (to that app's FPKG-Games).
 struct ModeRules
@@ -2041,12 +2041,12 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
         if (plan_.ps4)
         {
             heading("PS4-Spiel", kWarning);
-            // The console's own storage only for Kraken Mount (13.12.2026: a PS4 image from it ran
-            // there; gameconvert.c kraken_ps4_drive_ok)
+            // Kraken Mount: every drive (13.12.2026: a PS4 image from the console's own storage,
+            // a PS4 image and a PS4 folder from the M.2 expansion ran on the Slim)
             para("Für ShadowMountPlus und als Sicherung nur auf ein USB- oder M.2-Laufwerk: Mit "
                  "ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum "
-                 "Absturz. Für Kraken Mount auch in den Speicher der Konsole, nicht auf die "
-                 "M.2-Erweiterung. Kein AMPR-Index. Keine Trophäen aus Abbildern, manche Titel "
+                 "Absturz. Für Kraken Mount auf jedes Laufwerk, auch in den Speicher der "
+                 "Konsole. Kein AMPR-Index. Keine Trophäen aus Abbildern, manche Titel "
                  "hängen bei „Bitte warten“: Beides geht nur installiert (Pakete).",
                  kWarning, 7);
         }
