@@ -1,40 +1,45 @@
-# PS5 Cooling & System Center – Pro v2.13.0
+# PS5 Cooling & System Center – Pro v2.14.0
 
 ## Highlights
-- **New games show up within 5 seconds** of ShadowMountPlus registering them – in the browser and in the fullscreen app, also on USB and M.2.
-- **"Being registered" above the game list:** a freshly copied game folder is shown at once, and after 2 minutes without registration the app says so.
-- **The fullscreen app asks the app much less often:** about 42 fewer requests a minute while it is open.
-- **Deleting a game that was registered a moment ago** now always goes the right way (through ShadowMountPlus).
+- **Kraken Mount 0.5.0 plays PS4 games:** PS4 game folders, images and fake-signed PS4 game packages (`.pkg`) run without installation – from the internal SSD, USB and now also the M.2 SSD.
+- **PS4 games from the M.2 SSD:** the app embeds its own Kraken Mount 0.5.0 build with a small fix (submitted to the project as a pull request), so a PS4 package on the M.2 starts instead of failing with 0x80b2150f.
+- **PS4Mount is no longer part of the app.** A new card hands old PS4Mount games over to Kraken Mount in one step.
+- **Copy and convert PS4 games for Kraken Mount** onto any drive, in the browser and in the fullscreen app.
 
 ## New
-### Game list
-- A short change mark (`GET /api/v1/library/stamp`) is asked every 5 s; the whole list is loaded only when it changed. Before, the browser loaded the list once a minute and the fullscreen app every 30 s.
-- A game folder copied into `homebrew` or `etaHEN/games` that ShadowMountPlus has not registered yet now stands above the list ("… is being registered by ShadowMountPlus …"). While it waits, the mark is asked every 2 s.
-- If a folder is still not registered after 2 minutes, the hint says so and asks whether the copy is still running – otherwise files are probably missing. The fullscreen app reports it once.
+### Kraken Mount and PS4 games
+- Kraken Mount 0.4.5 → **0.5.0**: PS4 game folders and images are registered like PS5 games, a fake-signed PS4 game package without installation. Update and DLC packages appear in the "Install" tab of Kraken Mount's web page. The app shows such games as "PS4-PKG" in the KrakenMount tab.
+- **Own Kraken Mount build with the M.2 fix:** for a package outside the paths the console accepts at launch (the M.2 is `/mnt/ext1`), Kraken Mount now enters its mount point `/user/app/<title ID>/app.pkg`. USB and internal SSD are unchanged. As soon as an official release contains the fix (quer3q/kraken-mount#163), the app goes back to the official file.
+- **Copy and convert to "B · Playable with Kraken Mount"** now also works for PS4 games, onto every drive. For ShadowMountPlus and as a backup, the image of a PS4 folder still goes to USB or M.2 only.
 
-### Fault finding
-- `GET /api/v1/diag/requests` counts how often each route was asked in the last minute, per client, and where the app had the game list read again. Kept in memory only.
+### Handing over old PS4Mount games
+- The KrakenMount tab shows the card "Old PS4Mount games". "Hand over to Kraken Mount" removes the old registration of each game and moves the game, its updates and add-ons on the same drive into `Kraken-Games/<name> [<title ID>]/`; Kraken Mount then registers it again. Without the hand-over, the old tiles no longer start after a restart of the console.
 
 ## Improvements
-- Fullscreen app: all job cards (copy, convert, image, move/unpack, delete) and the queue now come in one request (`GET /api/v1/jobs/cards`) instead of six – every 10 s when idle, every second while a job runs.
-- Fullscreen app: the list of background pictures is read only when it changed (new counter `backdrops_gen` in `GET /api/v1/status`), instead of every 5 s. A picture uploaded in the browser now shows after about a second.
-- Undo for permissions survives a restart of the app, and the fullscreen app offers it also after the tile was closed in between.
-- When the app deletes a game of ShadowMountPlus, it also removes the matching entry of Kraken Mount, so a later game with the same title ID is not taken for a Kraken Mount game.
+- Fullscreen app, System → Console: the switches "App update", "Display via the microphone button" and "Pause the game in the background" now show their real state right away, also when the app was opened directly in the System tab.
+- "Pause the game in the background" and "Display via the microphone button" moved to System → "More settings".
+- The newest AMPR EMU NG of the app (0.5.3) goes into a finished image with packs, through Dump Forge's edit job, and is read back to check it.
+- Dump Forge 0.6.3 → **0.6.4**. A boot program `.bin` directly in the game folder stays loose when packing.
+- Deleting very large folders: the window and the job card count files and folders, the bar moves with both, and counting has a limit of 60 s.
+- A Kraken Mount that was sent on its own keeps its own settings file, so the app's tiles in `homebrew` start without ShadowMountPlus, too.
+- Copying and deleting folders with a very large number of files no longer freezes the page: counting is the first step of the job and can be cancelled.
+- The switch for update checks is now under System and is called "Search for new PS5 Cooling & System Center versions".
 
 ## Fixes
-- Every status request of the move/unpack job made the app read the game list and the list of ShadowMountPlus again, even with no job running – with the fullscreen app open that was every 10 s. Now it happens once per finished job.
-- For a few seconds after registration, the delete plan could call a new game "installed by the console" instead of "ShadowMountPlus game". The app now asks ShadowMountPlus again as soon as the app database changes; if it still does not know a title registered in the last 5 minutes, it asks to try again in a few seconds.
-- An old leftover in the cache of Kraken Mount no longer blocks deleting a ShadowMountPlus game in `homebrew`.
+- Closing the browser opened from the fullscreen app with a long press on O brings the fullscreen app back (only if it is still running) instead of ending on the home screen.
+- Convert with "Original afterwards": if putting the newest NG into the image failed after Dump Forge had accepted the edit, the original could be deleted. Now the app reads the image back and keeps the original if it is not certainly intact.
+- Paste from the clipboard list: the list is only forgotten when the copy has finished, no longer also after "not enough space" or a cancel while counting.
+- 16 messages of Kraken Mount, the NG in the image and "long press O" were not translated yet.
 
 ## Notes
 - **Updating:** "Update now" in the app is enough (from v2.8.0 on). Otherwise send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that), then reload an open web page once.
-- **Correction to v2.12.0:** "new games after about 2 seconds" meant 2 s after ShadowMountPlus registered the game. Registering itself takes ShadowMountPlus some time (about 15–25 s after copying in the tests).
-- **Tried on the console (firmware 12.00)** with a test copy of a PS5 game: the "being registered" hint after 0.03 s, the card right after registration, the 2-minute hint in the browser and in the fullscreen app, job cards while copying and deleting, a background picture switched in about a second; with the fullscreen app open, 84 instead of about 126 requests a minute.
+- **Tried on the console (firmware 12.00):** PS4 packages from USB and the M.2 SSD, a PS4 image from the internal SSD and from the M.2 SSD, and a PS4 folder from the M.2 SSD all started and ran (test copies); the hand-over of old PS4Mount games including updates and add-ons; DLC of a handed-over game installed through Kraken Mount's "Install" tab.
+- With ShadowMountPlus running, Kraken Mount only searches the `Kraken-Games` folders.
 
 ## Downloads
 | File | What it is for |
 |---|---|
-| `PS5_Cooling_System_Center_v2.13.0.elf` | The main program (send it to port 9021) |
+| `PS5_Cooling_System_Center_v2.14.0.elf` | The main program (send it to port 9021) |
 | `FAKE86921.zip` | Fullscreen tile: copy the folder to `/data/homebrew/` |
 | `FAKE86922.zip` | Browser tile: copy the folder to `/data/homebrew/` |
 | `LIESMICH.txt` | Instructions (German) |
@@ -43,14 +48,14 @@
 ## Thanks
 To everyone whose work is in the app or makes it possible – the full list is in the app under "Credits" or Profile → Thanks. Especially:
 - **quer3q** for Kraken Mount, AMPR EMU NG and Dump Forge,
+- **gasb07** for PS4Mount, whose PS4 fake install lives on in Kraken Mount,
 - **drakmor** for ShadowMountPlus,
 - **BlackBearReloaded** for the ProsperoStore and ps5-homebrew-ui, on which the fullscreen app is built,
 - **itsPLK** for the Payload Manager,
 - **PSBrew** for MkPFS,
 - **abcde6543** for PS5-NTFS-BROWSER,
-- **gasb07** for PS4Mount,
 - **John Törnblom** and the contributors of the PS5 payload SDK.
 
 And to the testers who report bugs, send their logs and try test builds.
 
-**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.12.0...v2.13.0
+**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.13.0...v2.14.0

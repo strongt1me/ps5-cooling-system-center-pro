@@ -1,56 +1,61 @@
-# PS5 Cooling & System Center – Pro v2.13.0
+# PS5 Cooling & System Center – Pro v2.14.0
 
 ## Highlights
-- **Neue Spiele erscheinen spätestens 5 Sekunden**, nachdem ShadowMountPlus sie angemeldet hat – im Browser und in der Vollbild-App, auch auf USB und M.2.
-- **„Wird angemeldet“ über der Spieleliste:** Ein frisch kopierter Spielordner steht sofort da, und nach 2 Minuten ohne Anmeldung sagt die App das.
-- **Die Vollbild-App fragt die App viel seltener:** etwa 42 Abfragen weniger pro Minute, solange sie offen ist.
-- **Ein gerade erst angemeldetes Spiel löschen** geht jetzt immer den richtigen Weg (über ShadowMountPlus).
+- **Kraken Mount 0.5.0 spielt PS4-Spiele:** PS4-Spielordner, -Abbilder und fake-signierte PS4-Spielpakete (`.pkg`) laufen ohne Installation – von der internen SSD, von USB und jetzt auch von der M.2-SSD.
+- **PS4-Spiele von der M.2-SSD:** Die App bringt einen eigenen Bau von Kraken Mount 0.5.0 mit einer kleinen Korrektur mit (beim Projekt als Pull-Request eingereicht). Ein PS4-Paket auf der M.2 startet damit, statt mit 0x80b2150f abzubrechen.
+- **PS4Mount ist nicht mehr in der App.** Eine neue Karte übergibt alte PS4Mount-Spiele in einem Schritt an Kraken Mount.
+- **PS4-Spiele für Kraken Mount kopieren und konvertieren**, auf jedes Laufwerk, im Browser und in der Vollbild-App.
 
 ## Neu
-### Spieleliste
-- Alle 5 s wird eine kurze Änderungsmarke abgefragt (`GET /api/v1/library/stamp`); die ganze Liste kommt nur, wenn sie sich geändert hat. Vorher lud der Browser die Liste einmal pro Minute, die Vollbild-App alle 30 s.
-- Ein in `homebrew` oder `etaHEN/games` kopierter Spielordner, den ShadowMountPlus noch nicht angemeldet hat, steht jetzt über der Liste („… wird von ShadowMountPlus angemeldet …“). Solange er wartet, wird die Marke alle 2 s abgefragt.
-- Ist ein Ordner nach 2 Minuten noch nicht angemeldet, sagt der Hinweis das und fragt, ob das Kopieren noch läuft – sonst fehlen wohl Dateien. Die Vollbild-App meldet es einmal.
+### Kraken Mount und PS4-Spiele
+- Kraken Mount 0.4.5 → **0.5.0**: PS4-Spielordner und -Abbilder werden wie PS5-Spiele angemeldet, ein fake-signiertes PS4-Spielpaket ohne Installation. Update- und DLC-Pakete stehen im Reiter „Installieren“ der Weboberfläche von Kraken Mount. Die App zeigt solche Spiele im Reiter KrakenMount als „PS4-PKG“.
+- **Eigener Bau von Kraken Mount mit M.2-Korrektur:** Liegt ein Paket außerhalb der Pfade, die die Konsole beim Start annimmt (die M.2 ist `/mnt/ext1`), trägt Kraken Mount jetzt seinen Einhängepunkt `/user/app/<Titel-ID>/app.pkg` ein. USB und interne SSD bleiben unverändert. Sobald eine offizielle Fassung die Korrektur enthält (quer3q/kraken-mount#163), nimmt die App wieder die offizielle Datei.
+- **Kopieren und Konvertieren nach „B · Spielbar mit Kraken Mount“** geht jetzt auch für PS4-Spiele, auf jedes Laufwerk. Für ShadowMountPlus und als Sicherung kommt das Abbild eines PS4-Ordners weiter nur auf USB oder M.2.
 
-### Fehlersuche
-- `GET /api/v1/diag/requests` zählt je Route und Absender, wie oft sie in der letzten Minute abgefragt wurde, und wo die App die Spieleliste neu lesen ließ. Nur im Speicher.
+### Alte PS4Mount-Spiele übergeben
+- Der Reiter KrakenMount zeigt die Karte „Alte PS4Mount-Spiele“. „An Kraken Mount übergeben“ nimmt bei jedem Spiel die alte Anmeldung heraus und verschiebt Spiel, Updates und Zusatzinhalte auf demselben Laufwerk nach `Kraken-Games/<Name> [<Titel-ID>]/`; Kraken Mount meldet es danach neu an. Ohne Übergabe starten die alten Kacheln nach einem Neustart der Konsole nicht mehr.
 
 ## Verbesserungen
-- Vollbild-App: Alle Auftragskarten (Kopieren, Konvertieren, Abbild, Verschieben/Entpacken, Löschen) und die Warteschlange kommen jetzt mit einer Abfrage (`GET /api/v1/jobs/cards`) statt mit sechs – im Leerlauf alle 10 s, während eines Auftrags jede Sekunde.
-- Vollbild-App: Die Liste der Hintergrundbilder wird nur gelesen, wenn sie sich geändert hat (neuer Zähler `backdrops_gen` in `GET /api/v1/status`), statt alle 5 s. Ein im Browser hochgeladenes Bild erscheint jetzt nach etwa einer Sekunde.
-- „Rückgängig“ für Berechtigungen übersteht einen Neustart der App, und die Vollbild-App bietet es auch an, wenn die Kachel zwischendurch geschlossen war.
-- Löscht die App ein Spiel von ShadowMountPlus, entfernt sie auch den passenden Eintrag von Kraken Mount; ein späteres Spiel mit derselben Titel-ID gilt so nicht mehr als Spiel von Kraken Mount.
+- Vollbild-App, System → Konsole: Die Schalter „App-Aktualisierung“, „Anzeige per Mikrofon-Taste“ und „Spiel im Hintergrund pausieren“ zeigen sofort ihren echten Stand, auch wenn die App direkt im Reiter System geöffnet wurde.
+- „Spiel im Hintergrund pausieren“ und „Anzeige per Mikrofon-Taste“ stehen jetzt unter System → „Weitere Einstellungen“.
+- Die neueste AMPR EMU NG der App (0.5.3) kommt in ein fertiges Abbild mit Packs, über den Bearbeitungsauftrag von Dump Forge, und wird zur Kontrolle zurückgelesen.
+- Dump Forge 0.6.3 → **0.6.4**. Ein Startprogramm `.bin` direkt im Spielordner bleibt beim Packen lose.
+- Löschen sehr großer Ordner: Fenster und Auftragskarte zählen Dateien und Ordner, der Balken bewegt sich mit beiden, und das Zählen endet nach höchstens 60 s.
+- Ein einzeln gesendetes Kraken Mount behält seine eigene Einstellungsdatei; die Kacheln der App in `homebrew` starten damit auch ohne ShadowMountPlus.
+- Kopieren und Löschen von Ordnern mit sehr vielen Dateien lässt die Seite nicht mehr stehen: Das Zählen ist der erste Schritt des Auftrags und lässt sich abbrechen.
+- Der Schalter für die Suche nach neuen Versionen steht jetzt unter System und heißt „Nach neuen PS5 Cooling & System Center Versionen suchen“.
 
 ## Fehlerbehebungen
-- Jede Statusabfrage des Verschiebe-/Entpack-Auftrags ließ die Spieleliste und die Liste von ShadowMountPlus neu lesen, auch ohne laufenden Auftrag – mit offener Vollbild-App alle 10 s. Jetzt geschieht das einmal je beendetem Auftrag.
-- Einige Sekunden nach der Anmeldung konnte der Löschplan ein neues Spiel „von der Konsole installiert“ nennen statt „ShadowMountPlus-Spiel“. Die App fragt ShadowMountPlus jetzt neu, sobald sich die App-Datenbank ändert; kennt es einen in den letzten 5 Minuten angemeldeten Titel noch nicht, heißt es „in ein paar Sekunden noch einmal“.
-- Ein alter Rest im Zwischenspeicher von Kraken Mount sperrt das Löschen eines ShadowMountPlus-Spiels in `homebrew` nicht mehr.
+- Wer den aus der Vollbild-App geöffneten Browser mit langem Druck auf O schließt, landet wieder in der Vollbild-App (nur wenn sie noch läuft), nicht auf dem Startbildschirm.
+- Konvertieren mit „Original danach“: Scheiterte das Einsetzen der neuesten NG, nachdem Dump Forge die Bearbeitung angenommen hatte, konnte das Original gelöscht werden. Jetzt liest die App das Abbild nach und behält das Original, wenn es nicht sicher heil ist.
+- Einfügen aus der Merkliste: Die Merkliste wird erst vergessen, wenn das Kopieren fertig ist, nicht mehr auch bei „nicht genug Platz“ oder Abbrechen beim Zählen.
+- 16 Meldungen von Kraken Mount, der NG im Abbild und „O lang“ waren noch nicht übersetzt.
 
 ## Hinweise
 - **Aktualisieren:** „Jetzt aktualisieren“ in der App genügt (ab v2.8.0). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
-- **Richtigstellung zu v2.12.0:** „Neue Spiele nach etwa 2 Sekunden“ hieß: 2 s, nachdem ShadowMountPlus das Spiel angemeldet hat. Das Anmelden selbst braucht ShadowMountPlus eine Weile (in den Tests etwa 15–25 s nach dem Kopieren).
-- **An der Konsole erprobt (Firmware 12.00)** mit einer Testkopie eines PS5-Spiels: Hinweis „wird angemeldet“ nach 0,03 s, die Karte gleich nach der Anmeldung, der 2-Minuten-Hinweis im Browser und in der Vollbild-App, Auftragskarten beim Kopieren und Löschen, ein Hintergrundbild nach etwa einer Sekunde gewechselt; mit offener Vollbild-App 84 statt etwa 126 Abfragen pro Minute.
+- **An der Konsole ausprobiert (Firmware 12.00):** PS4-Pakete von USB und von der M.2-SSD, ein PS4-Abbild von der internen SSD und von der M.2-SSD und ein PS4-Ordner von der M.2-SSD starteten und liefen (Testkopien); die Übergabe alter PS4Mount-Spiele samt Updates und Zusatzinhalten; DLC eines übergebenen Spiels über den Reiter „Installieren“ von Kraken Mount installiert.
+- Solange ShadowMountPlus läuft, durchsucht Kraken Mount nur die Ordner `Kraken-Games`.
 
 ## Downloads
 | Datei | Wofür |
 |---|---|
-| `PS5_Cooling_System_Center_v2.13.0.elf` | Das Hauptprogramm (an Port 9021 senden) |
+| `PS5_Cooling_System_Center_v2.14.0.elf` | Das Hauptprogramm (an Port 9021 senden) |
 | `FAKE86921.zip` | Vollbild-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `FAKE86922.zip` | Browser-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `LIESMICH.txt` | Anleitung |
 | `payload-manager.json` | Liste für den Payload Manager von itsPLK: `https://github.com/strongt1me/ps5-cooling-system-center-pro/releases/latest/download/payload-manager.json` als Quelle eintragen, dann lädt er die App von GitHub (mit SHA-256-Prüfung) |
 
 ## Danke
-An alle, deren Arbeit in der App steckt oder sie möglich macht – die vollständige Liste steht in der App unter „Credits“ bzw. Profil → Danksagung. Besonders:
+An alle, deren Arbeit in der App steckt oder sie möglich macht – die ganze Liste steht in der App unter „Credits“ bzw. Profil → Danke. Besonders:
 - **quer3q** für Kraken Mount, AMPR EMU NG und Dump Forge,
+- **gasb07** für PS4Mount, dessen PS4-Fake-Installation in Kraken Mount weiterlebt,
 - **drakmor** für ShadowMountPlus,
 - **BlackBearReloaded** für den ProsperoStore und ps5-homebrew-ui, auf dem die Vollbild-App aufbaut,
 - **itsPLK** für den Payload Manager,
 - **PSBrew** für MkPFS,
 - **abcde6543** für PS5-NTFS-BROWSER,
-- **gasb07** für PS4Mount,
 - **John Törnblom** und die Mitwirkenden des PS5-Payload-SDK.
 
-Und an die Tester, die Fehler melden, Protokolle schicken und Testfassungen ausprobieren.
+Und den Testern, die Fehler melden, ihre Protokolle schicken und Testfassungen ausprobieren.
 
-**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.12.0...v2.13.0
+**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.13.0...v2.14.0
