@@ -451,8 +451,9 @@ bool starts_with(const std::string &s, const char *prefix)
     return s.rfind(prefix, 0) == 0;
 }
 
-// A PS4 game, the console's rules already in the choice (as the web page). Ziel B: the console
-// starts no PS4 game from the M.2 expansion (a PS4 package from there failed, a PS4 image from the
+// A PS4 game, the console's rules already in the choice (as the web page). Ziel B: no PS4 folder or
+// image onto the M.2 expansion (untested there; only a PS4 package was tried, which a copy or a
+// conversion never makes, and it starts with the embedded Kraken Mount build; a PS4 image from the
 // console's own storage ran: Slim, 13.12.2026; gamecopy.c copy_start_impl, gameconvert.c
 // kraken_ps4). A and C with the image of a PS4 folder: only a USB or M.2 drive (gameconvert.c ps4);
 // the console's own storage is in the list for B only.
@@ -460,7 +461,7 @@ std::string ps4_blocked(const Plan &p, const PlanChoice &c, const PlanDrive &d, 
 {
     if (c.mode == kModeKraken)
         return (p.ps4 || starts_with(p.id, "CUSA")) && starts_with(d.mount, "/mnt/ext")
-                   ? "PS4-Spiele starten nicht von der M.2"
+                   ? "PS4-Ordner/-Abbilder nicht auf die M.2"
                    : "";
     if (convert && p.ps4 && !starts_with(d.mount, "/mnt/usb") && !starts_with(d.mount, "/mnt/ext"))
         return "PS4-Abbild für A/C nur auf USB oder M.2";

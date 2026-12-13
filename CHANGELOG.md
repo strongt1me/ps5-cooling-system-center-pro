@@ -10,6 +10,7 @@
 - **Behoben in Kraken Mount selbst:** Die App bettet jetzt einen eigenen Bau von Kraken Mount 0.5.0 mit einer Änderung von 15 Zeilen ein (`src/ps4fake.rs`): Liegt das Paket außerhalb dieser Pfade, steht dort der Einhängepunkt `/user/app/<Titel-ID>/app.pkg`, der auf das Paket verweist. USB und interne SSD bleiben unverändert. Die Änderung ist beim Projekt als Pull-Request eingereicht (quer3q/kraken-mount#163); sobald eine Veröffentlichung sie enthält, nimmt die App wieder die offizielle Fassung. Patch, Quelle und Bau: `third_party/kraken_mount/ORIGIN.md`, `third_party/kraken_mount/patches/`.
 - An der Slim geprüft (FW 12.00): eine Testkopie eines PS4-Spielpakets in `/mnt/ext1/homebrew` startete mit dem Bau, vorher 0x80b2150f. Alle fünf Änderungen der App an der ELF greifen.
 - `THIRD_PARTY_NOTICES.md`, `tools/upstream.json`.
+- **Texte angepasst (Browser und Vollbild):** Statt „PS4-Spiele starten nicht von der M.2“ sagen Einleitung des Reiters KrakenMount, Handbuch und FAQ ×7 und README ×7 jetzt, dass PS4-Spielpakete auch von der M.2-SSD starten und PS4-Ordner und -Abbilder dort nicht geprüft sind. Kopieren und Konvertieren nach „B · Spielbar mit Kraken Mount“ bleiben für PS4-Spiele auf der M.2 gesperrt: Sie kopieren und konvertieren nur PS4-Ordner und -Abbilder (ein PS4-Spielpaket hat kein Kopieren), und die sind dort ungeprüft. Grund in der Laufwerkszeile: „PS4-Ordner/-Abbilder nicht auf die M.2“; Meldung der Konsole entsprechend. Wörterbücher ×6.
 
 ### Kraken Mount 0.5.0 spielt PS4-Spiele; PS4Mount ist nicht mehr in der App (13.12.2026)
 

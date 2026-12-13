@@ -118,8 +118,8 @@ const char *level_short(int level)
 }
 
 // What decides which kinds of target the row "Ziel" offers (28.11.2026). An FPKG is not for
-// ShadowMountPlus; a PS4 game is for Kraken Mount too since 0.5.0 (13.12.2026: not from the M.2
-// expansion, the app's check says so); an older app on the console does not know
+// ShadowMountPlus; a PS4 game is for Kraken Mount too since 0.5.0 (13.12.2026: no PS4 folder or image
+// onto the M.2 expansion, the app's check says so); an older app on the console does not know
 // the kind "kraken" (its plan names no such target): then B is not there, and an FPKG goes through
 // A as it did (to that app's FPKG-Games).
 struct ModeRules

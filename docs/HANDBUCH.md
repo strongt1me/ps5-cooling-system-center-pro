@@ -358,7 +358,7 @@ das Entpacken mit „Permission denied“ ab, entpackt die App selbst in denselb
 zeigt diese Aufträge und auch Installationen, die ShadowMountPlus selbst ausführt.
 
 **Ziel.** Drei Wahlmöglichkeiten: **A · Spielbar mit ShadowMountPlus** (Ordner `homebrew` des Laufwerks), **B · Spielbar
-mit Kraken Mount** (Ordner `Kraken-Games`, dort sucht ShadowMountPlus nicht; PS4-Spiele nicht auf die M.2-Erweiterung) und **C · Sicherung**
+mit Kraken Mount** (Ordner `Kraken-Games`, dort sucht ShadowMountPlus nicht; PS4-Ordner und -Abbilder nicht auf die M.2-Erweiterung) und **C · Sicherung**
 (`PS5-Sicherung/Spiele`, dort sucht niemand). Beim Format FPKG ist B vorgewählt und A gesperrt. Nichts wird überschrieben,
 das Original bleibt unberührt, und bei Abbruch oder Fehler räumt die App ihre Dateien weg. Sichtbar wird ein Spiel erst, wenn
 es vollständig ist: Bei einer Kopie kommt `sce_sys/param.json` zuletzt, ein Abbild trägt bis zum Schluss einen Zwischennamen.
@@ -830,8 +830,9 @@ Spiel die Art `ps4pkg`; der Reiter KrakenMount zeigt „PS4-PKG“.
 
 - **Wohin:** in einen Ordner `Kraken-Games`, intern `/data/Kraken-Games` oder auf einem USB-Laufwerk `<USB>/Kraken-Games`; ein PS4-Abbild auch
   auf die interne SSD, anders als bei ShadowMountPlus.
-  Solange ShadowMountPlus läuft, sucht Kraken Mount in der App nur dort (die drei Fälle oben gelten unverändert). **Nicht auf
-  die M.2-Erweiterung:** Von dort startet die Konsole solche PS4-Spiele nicht.
+  Solange ShadowMountPlus läuft, sucht Kraken Mount in der App nur dort (die drei Fälle oben gelten unverändert). **PS4-Spielpakete
+  starten auch von der M.2-Erweiterung** (eingebauter Bau von Kraken Mount mit M.2-Fix, seit 13.12.2026); PS4-Ordner und -Abbilder sind dort
+  nicht geprüft, die App kopiert und konvertiert sie nicht dorthin.
 - **Updates:** Kraken Mount nutzt ein PS4-Update nur, wenn es mit dem Spiel in einem Paket zusammengeführt ist. Ein separates
   Update-PKG für ein nur angemeldetes Spiel geht nicht.
 - **DLC:** über den Installer der Konsole: Weboberfläche von Kraken Mount → „Installieren“.

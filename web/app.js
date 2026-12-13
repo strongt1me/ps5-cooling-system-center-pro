@@ -7023,7 +7023,7 @@
           <input type="radio" name="${name}" value="kraken" ${cur === "kraken" && hasKraken ? "checked" : ""} ${!hasKraken ? "disabled" : ""}>
           <span class="cp-choice-text"><b>B · Spielbar mit Kraken Mount</b>
             <span class="muted">${!hasKraken ? "Die App auf der Konsole kennt dieses Ziel noch nicht (ältere Fassung). Die App aktualisieren oder die Seite neu laden."
-              : ps4 ? "Ordner Kraken-Games des Ziels (intern oder USB): Kraken Mount meldet das PS4-Spiel dort an. Nicht auf die M.2-Erweiterung, von dort startet die Konsole keine PS4-Spiele."
+              : ps4 ? "Ordner Kraken-Games des Ziels (intern oder USB): Kraken Mount meldet das PS4-Spiel dort an. Nicht auf die M.2-Erweiterung: PS4-Ordner und -Abbilder sind von dort nicht geprüft."
               : `In den Ordner <code>Kraken-Games</code> des Ziels (intern, M.2-SSD oder USB). Kraken Mount (Reiter „KrakenMount“) findet das Spiel dort und meldet es an; ShadowMountPlus sucht dort nicht.`}</span></span>
         </label>
         <label class="cp-choice">
@@ -7051,8 +7051,9 @@
     if (dest && dest.path === p.source) return "Hier liegt das Original";
     if (dest && dest.exists) return "Dort gibt es diesen Ordner schon";
     /* Ziel B mit einem PS4-Spiel: dieselbe Regel wie die Konsole (gamecopy.c copy_start_impl), schon bei der Auswahl. Nur die M.2 ist gesperrt:
-       ein PS4-Abbild aus dem Speicher der Konsole lief an der Slim (Test 13.12.2026), ein PS4-Paket von der M.2 startete nicht. */
-    if (cp.mode === "kraken" && planIsPs4(p) && /^\/mnt\/ext/.test(d.mount)) return "PS4-Spiele starten nicht von der M.2";
+       kopiert werden PS4-Ordner und -Abbilder (ein PS4-Paket hat kein Kopieren), und die sind von der M.2 ungeprüft; ein PS4-Paket von dort startet
+       mit dem eingebauten Kraken-Mount-Bau (Slim, 13.12.2026), ein PS4-Abbild aus dem Speicher der Konsole lief ebenfalls. */
+    if (cp.mode === "kraken" && planIsPs4(p) && /^\/mnt\/ext/.test(d.mount)) return "PS4-Ordner/-Abbilder nicht auf die M.2";
     return "";
   };
 
@@ -7665,7 +7666,7 @@
     if (t && t.exists) return "Dort gibt es diese Datei schon";
     /* Ziel B mit einem PS4-Spiel: nicht auf die M.2 (gameconvert.c, kraken_ps4). Das Abbild eines PS4-Ordners für A oder C nur auf ein USB- oder
        M.2-Laufwerk (gameconvert.c, ps4); der Speicher der Konsole steht seit 13.12.2026 nur für B in der Liste. */
-    if (cv.mode === "kraken" && planIsPs4(p) && /^\/mnt\/ext/.test(d.mount)) return "PS4-Spiele starten nicht von der M.2";
+    if (cv.mode === "kraken" && planIsPs4(p) && /^\/mnt\/ext/.test(d.mount)) return "PS4-Ordner/-Abbilder nicht auf die M.2";
     if (cv.mode !== "kraken" && p.ps4 && !/^\/mnt\/(usb|ext)/.test(d.mount)) return "PS4-Abbild für A/C nur auf USB oder M.2";
     return "";
   };

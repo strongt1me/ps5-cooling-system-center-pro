@@ -334,8 +334,9 @@ image_drive_ok(const char *mount) {
   return mount && (!strncmp(mount, "/mnt/usb", 8) || !strncmp(mount, "/mnt/ext", 8)) && !strstr(mount, "..");
 }
 
-/* The same for Kraken Mount (Slim, 13.12.2026): a PS4 image from the console's own storage started and ran, a PS4 package
-   from the M.2 expansion did not start (0x80b2150f, the system's PlayGo saw no content path). So every drive but the M.2. */
+/* The same for Kraken Mount (Slim, 13.12.2026): a PS4 image from the console's own storage started and ran. What is converted is
+   a PS4 folder or image, never a package; from the M.2 expansion only a PS4 package was tried (it starts with the embedded build that
+   has the M.2 fix), a folder or an image is untested there and stays off (wish of the user). So every drive but the M.2. */
 static int
 kraken_ps4_drive_ok(const char *mount) {
   return mount && strncmp(mount, "/mnt/ext", 8) != 0 && !strstr(mount, "..");
@@ -3101,7 +3102,7 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
      is an image (a PS4 title has no FPKG: ops_for); for Kraken Mount it may go anywhere but the M.2 expansion (kraken_ps4_drive_ok). */
   if(!strcmp(mode, "kraken") && (pc.ps4 || !strncmp(title_id, "CUSA", 4)) && !kraken_ps4_drive_ok(mount)) {
     chk_add(arr, "kraken_ps4", "error", "Wähle ein USB-Laufwerk, den Speicher der Konsole, „Spielbar mit ShadowMountPlus“ oder „Sicherung“.",
-            "Von der M.2-Erweiterung startet die Konsole keine PS4-Spiele.");
+            "PS4-Ordner und -Abbilder sind von der M.2-Erweiterung nicht geprüft (nur PS4-Spielpakete).");
     errors++;
   }
   /* for ShadowMountPlus and as a backup, a PS4 folder's image only goes to a plugged-in drive */
@@ -3395,7 +3396,7 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
      13.12.2026, anywhere but the M.2 expansion) */
   if(!strcmp(mode, "kraken") && !kraken_ps4_drive_ok(mount) &&
      (!strncmp(title_id, "CUSA", 4) || (is_dir(source) && ps4_folder(source)))) {
-    snprintf(err, err_len, "Von der M.2-Erweiterung startet die Konsole keine PS4-Spiele.");
+    snprintf(err, err_len, "PS4-Ordner und -Abbilder sind von der M.2-Erweiterung nicht geprüft (nur PS4-Spielpakete).");
     return 400;
   }
   if(want_fpkg && !ps5tm_dumpforge_installed(NULL, 0)) {

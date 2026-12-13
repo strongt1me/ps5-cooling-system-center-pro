@@ -195,7 +195,7 @@ TEST(Ps5ccPlans, Ps4DrivesFollowTheKind)
     EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[0]), "");
     EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[1]), "");
     EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[2]),
-              "PS4-Spiele starten nicht von der M.2");
+              "PS4-Ordner/-Abbilder nicht auf die M.2");
     for (const int mode : {hui::ps5cc::kModeHomebrew, hui::ps5cc::kModeBackup})
     {
         c.mode = mode;
