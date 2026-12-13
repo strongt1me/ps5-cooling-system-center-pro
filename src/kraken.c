@@ -256,8 +256,8 @@ patch_self_update(unsigned char *d, size_t n) {
    binding takes every connection to 127.0.0.1:10101 - the way the app talks to ShadowMountPlus (smp.c). The port of that listener is the immediate
    of one instruction that stores it into the address on the stack right before the bind ("movw $0x2775, <d>(%rsp)", 66 C7 44 24 <d> 75 27,
    once per stage; <d> was 0x70 up to v0.4.3 and is 0x60 in v0.4.4, so any 8-bit offset is taken); it becomes 18097, a port nothing asks, as
-   tools/patch_kraken.py does for the embedded copy (26.11.2026, offset free since 03.12.2026). A later version built otherwise is not found here:
-   smp.c then still recognises Kraken Mount on that port and does not take it for ShadowMountPlus. Number of places changed. */
+   tools/patch_kraken.py does for the embedded copy (26.11.2026, offset free since 03.12.2026). A later version built otherwise is not found here
+   and is not taken (fetch, review 13.12.2026: the app knows its own copy by 18097, kr_app_copy). Number of places changed. */
 static int
 patch_smp_port(unsigned char *d, size_t n) {
   int changed = 0;
@@ -742,10 +742,13 @@ port_refused(void) {
 }
 
 /* The Kraken Mount that runs is the app's copy: only that one listens on 18097 (patch_smp_port; a copy sent by hand answers ShadowMountPlus's
-   API on 10101). The app changes the search folders of its own copy only, never those of a copy sent on its own (12.12.2026). */
+   API on 10101). The app changes the search folders of its own copy only, never those of a copy sent on its own (12.12.2026). 1 the app's
+   copy, 0 another one (18097 refused), -1 not known (no answer within 2 s): then nothing is changed and nothing called "solo" until the next
+   look (review 13.12.2026: a slow answer counted as a copy sent on its own). */
 static int
 kr_app_copy(void) {
-  return port_state(18097) == 2;
+  const int st = port_state(18097);
+  return st == 2 ? 1 : st == 1 ? 0 : -1;
 }
 
 static int
@@ -877,7 +880,6 @@ seed_config(void) {
    list with homebrew, etaHEN/games and the drives (krakenmig.h ps5tm_krmig_solo). A list changed by hand stays in both. */
 static void
 split_config(void) {
-  if(!port_refused()) return;
   unsigned char *raw = NULL;
   size_t len = 0;
   if(read_file(KR_CONFIG_SOLO, &raw, &len, 256 * 1024) != 0) return;
@@ -887,6 +889,9 @@ split_config(void) {
     if(write_config((const char *)raw, len) != 0) { free(raw); return; }   /* without the copy the app's list stays where it is */
     PS5TM_INFO("kraken_config", "Die Einstellungen von Kraken Mount in der App stehen jetzt in appcfg.toml (übernommen aus config.toml).");
   }
+  /* Copying into appcfg.toml only reads config.toml and may happen at any time; rewriting config.toml waits until nothing listens on Kraken
+     Mount's port (review 13.12.2026: the copy waited too, and seed_config then made a fresh appcfg.toml that never took the person's settings) */
+  if(!port_refused()) { free(raw); return; }
   char *out = NULL;
   /* Not while the app's own list still names FPKG-Games (review 13.12.2026): the folders are renamed only when the app starts Kraken Mount
      (migrate_folders); a list with Kraken-Games written now would lose the games of a copy sent by hand. That copy keeps its old list until then,
@@ -1038,7 +1043,9 @@ smp_folders_apply(int want) {
   cJSON_Delete(set);
   if(want < 0 || (list != KR_LIST_APP && list != KR_LIST_APP_SMP) || (list == KR_LIST_APP_SMP) == (want == 1)) return list;
   /* a Kraken Mount sent on its own reads config.toml, which the app gives the full list: never changed from here (12.12.2026) */
-  if(!kr_app_copy()) return KR_LIST_SOLO;
+  const int mine = kr_app_copy();
+  if(mine == 0) return KR_LIST_SOLO;
+  if(mine < 0) return list;                      /* not known now: the next look decides */
   cJSON *b = cJSON_CreateObject();
   cJSON *arr = b ? cJSON_AddArrayToObject(b, "scanpath") : NULL;
   for(int i = 0; arr && i < ps5tm_krmig_roots_n(want); i++) {
@@ -1143,7 +1150,7 @@ add_smp_folders(cJSON *o, const cJSON *set) {
   const int want = smp_folders_wanted(&in_ms);
   int list = classify_list(set);
   /* a copy sent on its own with the list the app gave config.toml: not the app's to change, the page says nothing about handing folders over */
-  if(set && (list == KR_LIST_APP || list == KR_LIST_APP_SMP) && !kr_app_copy()) list = KR_LIST_SOLO;
+  if(set && (list == KR_LIST_APP || list == KR_LIST_APP_SMP) && kr_app_copy() == 0) list = KR_LIST_SOLO;
   static const char *const names[] = { "unknown", "app", "app_smp", "old", "hand", "default", "solo" };
   cJSON_AddStringToObject(sf, "smp", runs == 1 ? "running" : runs == 0 ? "gone" : "unknown");
   cJSON_AddStringToObject(sf, "list", names[list]);
@@ -1688,6 +1695,14 @@ fetch_release(char *msg, size_t n) {
   if(upd_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene Update-Abfrage an %d Stelle(n) abgeschaltet (neue Fassungen nur über die App).", ver, upd_places);
   int port_places = patch_smp_port((unsigned char *)elf, elf_n);
   if(port_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: Schnittstelle auf dem Port von ShadowMountPlus an %d Stelle(n) auf 18097 verlegt.", ver, port_places);
+  /* Without that change the copy would answer on ShadowMountPlus's port, where the app talks to ShadowMountPlus, and the app would no longer
+     know it as its own (kr_app_copy): such a version is not taken, as one whose settings file is not found below (review 13.12.2026; every
+     version since 0.4.1 has that listener, and only the newest release is fetched). */
+  else {
+    snprintf(why, sizeof why, "Kraken Mount %s öffnet seine Schnittstelle anders, als die App es kennt. Die Datei wurde verworfen; die App bleibt bei %s.", ver,
+             KR_EMBEDDED_VERSION);
+    goto done;
+  }
   int fan_places = patch_fan((unsigned char *)elf, elf_n);
   if(fan_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene Lüftersteuerung an %d Stelle(n) abgeschaltet (den Lüfter regelt die App).", ver, fan_places);
   else if(has_text((const unsigned char *)elf, elf_n, "fan_on") && !has_text((const unsigned char *)elf, elf_n, "/dev/icc_faX"))

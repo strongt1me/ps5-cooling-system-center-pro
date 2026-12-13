@@ -70,6 +70,7 @@
 #include "imgread.h"
 #include "iopolicy.h"
 #include "lz4pack.h"
+#include "ngkeep.h"
 #include "pngcheck.h"
 #include "sha256.h"
 #include "vercmp.h"
@@ -143,6 +144,9 @@ typedef struct {
   uint64_t t_dlc_ms;                                  /* when the DLC packages began (0 = not yet): the rename step ends there */
   char     dlc_cur[PS5TM_DLC_ID_LEN + 1];
   char     dlc_msg[400];
+  /* the newest AMPR EMU NG could not be set into the image after Dump Forge had taken the edit, and the image is not proven whole (it ended
+     without an answer, or it now holds neither the old nor the new file): the original stays, whatever "Original danach" says (review 13.12.2026) */
+  int      ng_keep;
 } cv_job_t;
 
 typedef struct {
@@ -1103,6 +1107,7 @@ cv_thread(void *arg) {
   /* links or special files that the image left out exist only in the original: it stays, whatever "Original danach" says (audit 30.11.2026,
      D6a); system files (desktop.ini, thumbs.db, ._*) are no part of a game and do not count */
   const int skip_keep = st == CV_DONE && g_job.skip_special > 0;
+  const int ng_keep = st == CV_DONE && g_job.ng_keep;          /* its sentence is already in the note (cv_ng_upgrade) */
   if(late_cancel && g_job.dlc_state == 4)
     snprintf(g_job.note, sizeof(g_job.note), "DLC-Pakete abgebrochen; das Paket des Spiels ist fertig. Das Original bleibt liegen.");
   else if(late_cancel) snprintf(g_job.note, sizeof(g_job.note), "Abbrechen kam zu spät: Das Ergebnis war schon fertig. Das Original bleibt liegen.");
@@ -1131,7 +1136,7 @@ cv_thread(void *arg) {
   else if(dlc_short) PS5TM_INFO("game_convert_dlc_keep_orig", "Konvertieren von %s: Nicht alle DLC-Pakete wurden gebaut; „Original danach“ läuft nicht.", title);
   else if(skip_keep) PS5TM_INFO("game_convert_skip_keep_orig", "Konvertieren von %s: Verknüpfungen fehlen im Abbild; „Original danach“ läuft nicht.", title);
   if(st == CV_DONE || st == CV_FAILED || st == CV_CANCELLED)
-    ps5tm_orig_job_done("convert", title, st == CV_DONE && !late_cancel && !dlc_short && !skip_keep ? (quick ? 2 : 1) : 0, target, began);   /* 2: ended well, but the result was only spot-checked ("Schnell") */
+    ps5tm_orig_job_done("convert", title, st == CV_DONE && !late_cancel && !dlc_short && !skip_keep && !ng_keep ? (quick ? 2 : 1) : 0, target, began);   /* 2: ended well, but the result was only spot-checked ("Schnell") */
   pthread_mutex_lock(&g_lock);
   g_thread_live = 0;                                 /* only now may the next job (the queue's, a page's) take the place */
   pthread_mutex_unlock(&g_lock);
@@ -1176,6 +1181,7 @@ df_result_ok(const cv_args_t *a, char *why, size_t why_len) {
 #define CV_NG_PUT   PS5TM_DATA_DIR "/ng-fuer-abbild.sprx"
 #define CV_NG_NOTE  "Die neueste AMPR EMU NG der App wird ins Abbild gesetzt."
 #define CV_NG_FAIL  "Die neueste AMPR EMU NG ließ sich nicht ins Abbild setzen; es behält die Fassung von Dump Forge."
+#define CV_NG_KEEP  "Die neueste AMPR EMU NG ließ sich nicht ins Abbild setzen, und ob das Abbild heil ist, ist nicht sicher: Das Original bleibt liegen."
 
 /* An image with packs that Dump Forge wrote carries the AMPR EMU NG Dump Forge brings (0.6.4: 0.5.1); the app has a newer one (wish of the user,
    12.12.2026: "NG 0.5.3 wie von mir gewünscht"). It goes into the image afterwards, by Dump Forge's own edit job (ps5tm_dumpforge_job_start_put: undo
@@ -1262,9 +1268,18 @@ cv_ng_upgrade(const cv_args_t *a, int *force) {
     rc = -1;
     snprintf(err, sizeof(err), "Die Datei im Abbild weicht nach dem Schreiben ab (gelesen: %s).", now[0] ? now : "keine NG");
   }
+  /* Failed after Dump Forge had the edit (or may have had it): only an image that now holds the old or the new file whole counts as intact. One
+     whose edit ended without an answer may still be written to or was left half rolled back: the original must not go (review 13.12.2026; the
+     decision in ngkeep.h, tried by test/ngkeep). The image is read again only when it matters. */
+  char chk[32] = "", sha_chk[65] = "";
+  const int look = rc != 0 && !*force && (put == PS5TM_NGPUT_TAKEN || put == PS5TM_NGPUT_NOANSWER);
+  const int readable = look && ps5tm_amprlib_image_ng(a->target, chk, sizeof(chk), sha_chk);
+  const int keep = ps5tm_ng_keep_orig(rc, put, *force, readable, sha_chk, sha_have, sha_want);
   pthread_mutex_lock(&g_lock);
-  snprintf(g_job.note, sizeof(g_job.note), "%s", rc == 0 ? "" : CV_NG_FAIL);
+  snprintf(g_job.note, sizeof(g_job.note), "%s", rc == 0 ? "" : keep ? CV_NG_KEEP : CV_NG_FAIL);
+  g_job.ng_keep = keep;
   pthread_mutex_unlock(&g_lock);
+  if(keep) PS5TM_WARN("game_convert_ng_keep_orig", "%s: Das Abbild ist nach dem gescheiterten Einsetzen der NG nicht als heil belegt; „Original danach“ läuft nicht.", a->title_id);
   if(rc == 0) PS5TM_INFO("game_convert_ng", "%s: AMPR EMU NG %s statt %s ins Abbild gesetzt (Dump Forge, Auftrag %d).", a->title_id, want, have, job);
   else PS5TM_WARN("game_convert_ng", "%s: AMPR EMU NG %s ließ sich nicht ins Abbild setzen, es behält %s: %s", a->title_id, want, have, err[0] ? err : "ohne Angabe");
   return rc == 0 ? 1 : -1;

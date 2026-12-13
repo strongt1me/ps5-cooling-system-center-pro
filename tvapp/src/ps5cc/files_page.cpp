@@ -362,9 +362,10 @@ class FilesPage final : public Page
         places_ = data.fs_places;
         note_eject(data.usb_eject);
         job_ = data.fs_job;
-        // the clipboard after "Hier einfügen" (audit 30.11.2026 abends, as the browser): a copy is
-        // forgotten once its job has started, what was cut once the move is done; a refused paste
-        // keeps it, to paste again elsewhere
+        // the clipboard after "Hier einfügen" (audit 30.11.2026 abends, as the browser): forgotten
+        // once its job is done; a refused paste keeps it, to paste again elsewhere. A copy too waits
+        // for the end since 13.12.2026: it counts and checks the room in the job now (12.12.2026), so
+        // "nicht genug Platz" or "Abbrechen" while it counts came after the clipboard was gone
         if (paste_wait_ != 0 && job_.dest == paste_dest_ &&
             job_.kind == (clip_move_ ? "move" : "copy"))
         {
@@ -378,9 +379,7 @@ class FilesPage final : public Page
                                             static_cast<float>(paste_base_ago_) + since);
             const bool seen = job_.active || new_end;
             if (paste_wait_ == 1 && seen)
-                paste_wait_ = clip_move_ ? 2 : 0;
-            if (paste_wait_ == 0 && !clip_move_ && seen)
-                clip_paths_.clear();
+                paste_wait_ = 2;
             if (paste_wait_ == 2 && !job_.active && job_.finished_ago_s >= 0)
             {
                 if (job_.state == "done")
@@ -2835,7 +2834,7 @@ class FilesPage final : public Page
     std::string gone_mount_; // a drive just ejected: its folders are left at the next update
 
     bool clip_move_ = false;
-    int paste_wait_ = 0; // after "Hier einfügen": 1 until its job is seen, 2 while the move runs
+    int paste_wait_ = 0; // after "Hier einfügen": 1 until its job is seen, 2 while it runs
     std::string paste_dest_;   // where it was pasted
     float paste_clock_ = 0.0f; // clock_ at the paste
     // how long a paste waits for its job: the console counts the tree inside the request (the

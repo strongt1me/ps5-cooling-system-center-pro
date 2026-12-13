@@ -111,6 +111,7 @@ static struct {
   char    *ids;                           /* their device and inode, one "dev:ino" per line (review 31.10.2026) */
   uint64_t until_ms;
   uint64_t files, bytes;                  /* what the plan counted (12.12.2026: the delete takes them for its bar instead of counting again) */
+  uint64_t folders;                       /* all folders below the paths, these included (13.12.2026: the bar of a delete of only folders) */
   int      partial;                       /* the plan ran out of time: the job counts first */
 } g_tok;
 
@@ -131,6 +132,7 @@ typedef struct {
   int      count_first;
   unsigned char how[FM_SEL_MAX];      /* per entry: 1 = counted for the room it needs, 2 = for the bar only (a rename), 0 = not at all */
   int      needs_room;                /* the counted bytes must fit into the target (not for renames on one drive) */
+  uint64_t folders_total;             /* a delete: the folders its plan counted (all of them, for the bar); 0 when unknown */
 } fm_args_t;
 
 /* NTFS drives (/ntfsN/..., 23.11.2026): fm_ntfs.inc, included further down where the job's parts are defined. */
@@ -153,7 +155,7 @@ static void fmn_receive_upload(int fd, const char *dir, const char *name, const 
                                size_t total, up_reply_t *rep);
 static int  fmn_job_has_ntfs(const fm_args_t *a);
 static int  fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64_t *files, char *err, size_t en);
-static int  fmn_delete_check(const fm_args_t *a, int count, uint64_t deadline_ms, int *partial, uint64_t *bytes, uint64_t *files, uint64_t *dirs, char *err,
+static int  fmn_delete_check(const fm_args_t *a, int count, uint64_t deadline_ms, int *partial, uint64_t *bytes, uint64_t *files, uint64_t *dirs, uint64_t *tree, char *err,
                              size_t en);
 static void fmn_identity(const char *vpath, char *out, size_t n);
 static void fmn_run_copy(fm_args_t *a, int move);
@@ -2937,6 +2939,7 @@ start_job(fm_args_t *a, uint64_t bytes_total, uint64_t files_total, char *err, s
   common_parent(a, g_job.from, sizeof(g_job.from));
   g_job.bytes_total = bytes_total;
   g_job.files_total = files_total;
+  g_job.folders_total = a->folders_total;
   g_job.items = a->n;
   g_job.started_ms = ps5tm_mono_ms();
   __atomic_store_n(&g_cancel, 0, __ATOMIC_RELEASE);
@@ -3159,12 +3162,12 @@ delete_plan_body(int fd, const ps5tm_request_t *req) {
   char err[800] = "";
   int http = read_paths(b, &a, err, sizeof(err));
   cJSON_Delete(b);
-  uint64_t bytes = 0, files = 0, dirs = 0;
+  uint64_t bytes = 0, files = 0, dirs = 0, tree = 0;
   char rs[FM_PATH + 64];
   int ntfs = !http && fmn_job_has_ntfs(&a);
   const uint64_t deadline = ps5tm_mono_ms() + FM_DELPLAN_BUDGET_MS;
   int partial = 0;
-  if(ntfs) http = fmn_delete_check(&a, 1, deadline, &partial, &bytes, &files, &dirs, err, sizeof(err));
+  if(ntfs) http = fmn_delete_check(&a, 1, deadline, &partial, &bytes, &files, &dirs, &tree, err, sizeof(err));
   for(unsigned i = 0; !http && !ntfs && i < a.n; i++) {
     struct stat st;
     if(!writable(a.src[i])) {
@@ -3184,6 +3187,7 @@ delete_plan_body(int fd, const ps5tm_request_t *req) {
     count_tree(rs, st.st_dev, 0, &c);
     files += c.files;
     bytes += c.bytes;
+    tree += c.dirs;
     if(c.partial) partial = 1;
     if(c.err == E2BIG) partial = 1;
   }
@@ -3212,6 +3216,7 @@ delete_plan_body(int fd, const ps5tm_request_t *req) {
   g_tok.until_ms = ps5tm_mono_ms() + FM_TOKEN_MS;
   g_tok.files = files;
   g_tok.bytes = bytes;
+  g_tok.folders = tree;
   g_tok.partial = partial;
   if(list && ids) cJSON_AddStringToObject(o, "confirm", g_tok.token);
   pthread_mutex_unlock(&g_lock);
@@ -3228,7 +3233,7 @@ handle_delete(int fd, const ps5tm_request_t *req) {
   int http = a ? read_paths(b, a, err, sizeof(err)) : 500;
   if(!http && paths_settling(a, NULL, err, sizeof(err))) http = 409;
   const char *tok = b ? jstr(b, "confirm") : NULL;
-  uint64_t planned_files = 0, planned_bytes = 0;
+  uint64_t planned_files = 0, planned_bytes = 0, planned_folders = 0;
   int planned_partial = 1;
   char token[40] = "";
   if(tok) snprintf(token, sizeof(token), "%s", tok);
@@ -3241,7 +3246,7 @@ handle_delete(int fd, const ps5tm_request_t *req) {
     int ok = list && g_tok.list && g_tok.token[0] && strlen(token) == 32 && !strcmp(token, g_tok.token) &&
              !strcmp(list, g_tok.list) && ps5tm_mono_ms() < g_tok.until_ms;
     int same = ok && ids && g_tok.ids && !strcmp(ids, g_tok.ids);
-    if(ok) { planned_files = g_tok.files; planned_bytes = g_tok.bytes; planned_partial = g_tok.partial; }
+    if(ok) { planned_files = g_tok.files; planned_bytes = g_tok.bytes; planned_folders = g_tok.folders; planned_partial = g_tok.partial; }
     if(ok) { free(g_tok.list); free(g_tok.ids); memset(&g_tok, 0, sizeof(g_tok)); }   /* one use */
     pthread_mutex_unlock(&g_lock);
     free(list);
@@ -3252,12 +3257,13 @@ handle_delete(int fd, const ps5tm_request_t *req) {
   /* No second count here (12.12.2026): the plan's numbers are the bar; a plan that ran out of time lets the job count first. What may go is
      asked again on the paths themselves (the identities above, and the job's own checks). */
   if(!http && fmn_job_has_ntfs(a)) {
-    uint64_t d0 = 0, b0 = 0, f0 = 0;
-    http = fmn_delete_check(a, 0, 0, NULL, &b0, &f0, &d0, err, sizeof(err));
+    uint64_t d0 = 0, b0 = 0, f0 = 0, t0 = 0;
+    http = fmn_delete_check(a, 0, 0, NULL, &b0, &f0, &d0, &t0, err, sizeof(err));
   } else for(unsigned i = 0; !http && i < a->n; i++)
     if(!writable(a->src[i])) { http = 403; snprintf(err, sizeof(err), "%.300s darf nicht gelöscht werden.", a->src[i]); break; }
   if(!http) a->count_first = planned_partial;
   uint64_t bytes = planned_partial ? 0 : planned_bytes, files = planned_partial ? 0 : planned_files;
+  if(!http) a->folders_total = planned_partial ? 0 : planned_folders;
   if(!http) http = start_job(a, bytes, files, err, sizeof(err));     /* 200: the job owns a now */
   if(http != 200) {
     if(a) { free(a->src); free(a); }
@@ -3285,7 +3291,12 @@ job_json(void) {
   cJSON_AddStringToObject(o, "error", j.error);
   cJSON_AddStringToObject(o, "note", j.note);
   uint64_t done = j.bytes_done < j.bytes_total ? j.bytes_done : j.bytes_total;
-  double pct = j.state == FM_DONE ? 100 : j.bytes_total ? 100.0 * (double)done / (double)j.bytes_total :
+  /* A delete goes by its entries, files and folders alike, once it knows its folders: each takes about as long, and 200,000 empty folders stood
+     on 0 % for a quarter of an hour (13.12.2026); by bytes, one file with content among them would carry the whole bar (review 13.12.2026). */
+  const uint64_t ent_total = j.files_total + j.folders_total, ent_done = j.files_done + j.folders_done;
+  const int by_entries = !strcmp(j.kind, "delete") && j.folders_total;
+  double pct = j.state == FM_DONE ? 100 : by_entries ? 100.0 * (double)(ent_done < ent_total ? ent_done : ent_total) / (double)ent_total :
+               j.bytes_total ? 100.0 * (double)done / (double)j.bytes_total :
                j.files_total ? 100.0 * (double)(j.files_done < j.files_total ? j.files_done : j.files_total) / (double)j.files_total : 0;
   if(j.state != FM_DONE && pct > 99) pct = 99;
   cJSON_AddNumberToObject(o, "percent", (double)(int)pct);

@@ -1389,7 +1389,7 @@ fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64
 /* delete/plan and delete with a drive in it: may each path go, and (count: the plan) how much is below it, counted until deadline_ms (then
    *partial = 1). 0, or an HTTP status with err. */
 static int
-fmn_delete_check(const fm_args_t *a, int count, uint64_t deadline_ms, int *partial, uint64_t *bytes, uint64_t *files, uint64_t *dirs, char *err,
+fmn_delete_check(const fm_args_t *a, int count, uint64_t deadline_ms, int *partial, uint64_t *bytes, uint64_t *files, uint64_t *dirs, uint64_t *tree, char *err,
                  size_t en) {
   for(unsigned i = 0; i < a->n; i++) {
     fmn_node_t n;
@@ -1412,6 +1412,7 @@ fmn_delete_check(const fm_args_t *a, int count, uint64_t deadline_ms, int *parti
       fmn_count(&n, st.dev, 0, &c);
       *files += c.files;
       *bytes += c.bytes;
+      *tree += c.dirs;
       if(c.partial && partial) *partial = 1;
       if(c.err == E2BIG && partial) *partial = 1;  /* no reason to refuse a delete (filemgr.c delete_plan_body, review 13.12.2026) */
     }

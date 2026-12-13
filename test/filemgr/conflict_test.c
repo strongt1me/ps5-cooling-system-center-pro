@@ -1042,6 +1042,28 @@ main(void) {
     g_delplan_ms = 8000;
   }
 
+  /* 22. a delete of only empty folders, its plan counted in time (13.12.2026: 200,000 of them stood on "0 von 0 Dateien · 0 %"): the plan
+     hands its folders to the job, which counts them off and goes by them for its percent */
+  {
+    fresh();
+    char rel[96], body[256], word[40];
+    for(int i = 0; i < 40; i++) { snprintf(rel, sizeof(rel), "/data/leer/a%02d/b", i); put(rel, "x"); }
+    for(int i = 0; i < 40; i++) { snprintf(rel, sizeof(rel), "%s/data/leer/a%02d/b", ROOT, i); unlink(rel); }
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/data/leer\"]}");
+    CHECK(g_status == 200 && strstr(g_body, "\"partial\":false") && strstr(g_body, "\"files\":0"), "a plan of only folders: %s", g_body);
+    plan_word(word, sizeof(word));
+    snprintf(body, sizeof(body), "{\"paths\":[\"/data/leer\"],\"confirm\":\"%s\"}", word);
+    call("POST", "/api/v1/files/delete", body);
+    CHECK(g_status == 200, "the delete starts: %d %s", g_status, g_body);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"folders_total\":41"), "the job knows the plan's 41 folders: %s", g_body);
+    for(int i = 0; i < 6000 && ps5tm_filemgr_busy(); i++) usleep(5000);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"state\":\"done\"") && strstr(g_body, "\"folders_done\":41") && strstr(g_body, "\"percent\":100"),
+          "41 folders gone: %s", g_body);
+    CHECK(!has("/data/leer"), "the folder is gone");
+  }
+
   printf("%d checks passed, %d failed\n", g_ok, g_fail);
   return g_fail ? 1 : 0;
 }

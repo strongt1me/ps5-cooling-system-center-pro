@@ -485,17 +485,17 @@ ps5tm_dumpforge_job_start_put(const char *image, const char *format, const char 
     snprintf(err, n, "Zu wenig Speicher.");
     return -1;
   }
-  cJSON_AddStringToObject(req, "source", image);
-  cJSON_AddStringToObject(req, "format", format);
-  cJSON_AddStringToObject(req, "output", image);         /* an edit writes its source; the field is required */
-  cJSON_AddBoolToObject(req, "full_verify", 0);
-  cJSON *edits = cJSON_AddArrayToObject(req, "edits");
-  cJSON *ed = cJSON_CreateObject();
-  cJSON_AddStringToObject(ed, "op", "add");
-  cJSON_AddStringToObject(ed, "from", from);
-  cJSON_AddStringToObject(ed, "to", to);
-  if(!cJSON_AddItemToArray(edits, ed)) cJSON_Delete(ed);
-  char *text = cJSON_PrintUnformatted(body);
+  /* every field or nothing (review 13.12.2026): a request without its edit has source == output and could be taken for a conversion of the
+     image into itself */
+  cJSON *edits = NULL, *ed = cJSON_CreateObject();
+  int whole = cJSON_AddStringToObject(req, "source", image) && cJSON_AddStringToObject(req, "format", format) &&
+              cJSON_AddStringToObject(req, "output", image) &&      /* an edit writes its source; the field is required */
+              cJSON_AddBoolToObject(req, "full_verify", 0) && (edits = cJSON_AddArrayToObject(req, "edits")) != NULL && ed &&
+              cJSON_AddStringToObject(ed, "op", "add") && cJSON_AddStringToObject(ed, "from", from) && cJSON_AddStringToObject(ed, "to", to);
+  if(whole && cJSON_AddItemToArray(edits, ed)) ed = NULL;          /* attached: body owns it */
+  else whole = 0;
+  cJSON_Delete(ed);
+  char *text = whole ? cJSON_PrintUnformatted(body) : NULL;
   cJSON_Delete(body);
   if(!text) { snprintf(err, n, "Zu wenig Speicher."); return -1; }
   unsigned char *reply = NULL;

@@ -12245,9 +12245,11 @@
        „fertig seit“ als dem zuletzt gesehenen: Ein schneller Auftrag ist oft schon vorbei, bevor die Seite ihn je als laufend sieht. */
     const seenAgo = fm.jobSeenAgo === undefined ? Infinity : fm.jobSeenAgo;
     const fresh = j.finished_ago_s >= 0 && j.finished_ago_s < seenAgo;
-    /* Das Verschobene ist nicht mehr gemerkt – einmal, wenn dieser Auftrag endet. Vorher nahm ein alter, fertiger Verschiebe-Auftrag bei jeder
-       Rückkehr auf die Seite auch eine neue Merkliste weg, und die Leiste „Hier einfügen“ blieb ohne Wirkung stehen (Prüfung 04.12.2026). */
-    if (fresh && j.state === "done" && j.kind === "move" && fm.clip && fm.clip.move) { fm.clip = null; fmRenderBars(); }
+    /* Das Eingefügte ist nicht mehr gemerkt – einmal, wenn sein Auftrag fertig ist. Vorher nahm ein alter, fertiger Verschiebe-Auftrag bei jeder
+       Rückkehr auf die Seite auch eine neue Merkliste weg, und die Leiste „Hier einfügen“ blieb ohne Wirkung stehen (Prüfung 04.12.2026). Seit
+       13.12.2026 wartet auch das Kopieren auf sein Ende: Es zählt und prüft den Platz im Auftrag, „nicht genug Platz“ oder „Abbrechen“ beim
+       Zählen kamen sonst, nachdem die Merkliste schon weg war. Nur die Merkliste, die eingefügt wurde (pasted), nicht eine neue. */
+    if (fresh && j.state === "done" && fm.clip && fm.clip.pasted && j.kind === (fm.clip.move ? "move" : "copy")) { fm.clip = null; fmRenderBars(); }
     if (fresh && j.finished_ago_s < 5) fmLoad(fm.want || fm.path, true);
     if (j.finished_ago_s >= 0) fm.jobSeenAgo = j.finished_ago_s;
   };
@@ -12262,7 +12264,7 @@
     let started = false;
     try { started = await fmTransfer(c.move, c.paths, fm.path); } finally { fmClose(); fm.pasting = false; fmRenderBars(); }
     if (!started) return;
-    if (!c.move) fm.clip = null;
+    c.pasted = true;                                   /* vergessen erst, wenn der Auftrag fertig ist (fmFollow) */
     fmRenderBars();
     fm.jobSeenAgo = Infinity;
     fmFollow();
