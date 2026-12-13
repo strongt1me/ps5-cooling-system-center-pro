@@ -69,6 +69,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/param.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -1300,9 +1301,11 @@ copy_start_impl(const char *title_id, const char *mount, const char *mode, const
     snprintf(err, err_len, "Der Spielordner hat keinen brauchbaren Namen.");
     return 400;
   }
-  /* Kraken Mount plays PS5 games; the pages do not offer its folder for a PS4 title, a hand-made request might (review 28.11.2026) */
-  if(!dest_dir && !strcmp(mode, "kraken") && !strncmp(title_id, "CUSA", 4)) {
-    snprintf(err, err_len, "Kraken Mount spielt PS5-Spiele, keine PS4-Spiele.");
+  /* Kraken Mount plays PS4 games too since 0.5.0 (13.12.2026), but not from the M.2 expansion: a PS4 package there failed to start with
+     0x80b2150f (the system's PlayGo saw no content path; Slim, 13.12.2026). A PS4 image from the console's own storage started and ran there
+     (same test), so the old rule "a PS4 image only on a USB drive" is gone for Kraken Mount. */
+  if(!dest_dir && !strcmp(mode, "kraken") && !strncmp(title_id, "CUSA", 4) && !strncmp(mount, "/mnt/ext", 8)) {
+    snprintf(err, err_len, "Von der M.2-Erweiterung startet die Konsole keine PS4-Spiele. Bitte ein USB-Laufwerk oder den Speicher der Konsole wählen.");
     return 400;
   }
 

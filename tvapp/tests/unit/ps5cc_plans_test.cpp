@@ -176,6 +176,36 @@ TEST(Ps5ccPlans, ConvertBodyHasNoAmprIndexForAPs4Title)
         R"({"id":"CUSA05041","op":"exfat","target":"/mnt/ext0","mode":"homebrew","ampr_index":false,"verify":"full","name":""})");
 }
 
+// A PS4 folder (13.12.2026, test on the Slim): Ziel B anywhere but the M.2 expansion, A and C only
+// on a USB or M.2 drive.
+constexpr const char *kConvertPs4Drives = R"({"ok":true,"title_id":"CUSA05041","name":"Two Point",
+  "source":"/mnt/usb0/homebrew/CUSA05041","kind":"folder","ps4":true,"stem":"CUSA05041","raw_bytes":1000,
+  "ops":["exfat"],"running":false,"busy":false,"other_busy":false,"targets":[
+  {"mount":"/user","label":"Speicher der Konsole","fs":"ufs","free_bytes":90000000000,"enough_space":true},
+  {"mount":"/mnt/usb1","label":"USB-Laufwerk","fs":"exfatfs","free_bytes":90000000000,"enough_space":true},
+  {"mount":"/mnt/ext0","label":"M.2-Laufwerk","fs":"exfatfs","free_bytes":90000000000,"enough_space":true}]})";
+
+TEST(Ps5ccPlans, Ps4DrivesFollowTheKind)
+{
+    const Plan p = hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, kConvertPs4Drives));
+    ASSERT_EQ(p.drives.size(), 3u);
+    PlanChoice c;
+    c.op = 2;
+    c.mode = hui::ps5cc::kModeKraken;
+    EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[0]), "");
+    EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[1]), "");
+    EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[2]),
+              "PS4-Spiele starten nicht von der M.2");
+    for (const int mode : {hui::ps5cc::kModeHomebrew, hui::ps5cc::kModeBackup})
+    {
+        c.mode = mode;
+        EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[0]),
+                  "PS4-Abbild für A/C nur auf USB oder M.2");
+        EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[1]), "");
+        EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[2]), "");
+    }
+}
+
 TEST(Ps5ccPlans, ConvertBodyAsksForTheQuickCheck)
 {
     const Plan p = hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, kConvert));

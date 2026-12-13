@@ -75,8 +75,6 @@ def browser(lang, only):
         snap("spielstaende")
         go("#gm-tab-pkg")
         snap("pakete")
-        go("#gm-tab-p4m")
-        snap("ps4-von-usb")
         go('button.tab[data-page="files"]')
         snap("dateimanager")
         go('button.tab[data-page="payloads"]')

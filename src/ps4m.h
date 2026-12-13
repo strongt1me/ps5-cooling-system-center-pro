@@ -1,60 +1,45 @@
-/* PS4Mount inside the app (src/ps4m_core.c; GPL-3.0-or-later, gasb07 - see third_party/ps4mount/). */
+/* What is left of PS4Mount in the app (src/ps4old.c, 13.12.2026). PS4Mount (gasb07, GPL-3.0-or-later) was built into the app until v2.13.x;
+   Kraken Mount 0.5.0 plays PS4 packages itself now, and the module is gone. A person who updates may still have games PS4Mount registered:
+   their tiles do not start after a restart of the console (nothing mounts PS4Mount's hold folder any more), and Kraken Mount leaves a title
+   alone that another tool registered. The app finds those games, takes the old registration out and moves the game, its updates and its
+   add-ons on their drive into Kraken-Games, where Kraken Mount takes them in. The names below are the ones the rest of the app has always
+   called (usbeject.c, gamedelete.c, library.c, mounters.c), so that what they do is unchanged. */
 #ifndef PS5TM_PS4M_H
 #define PS5TM_PS4M_H
 
 #include <stddef.h>
 
-/* At the app's start: runs the module when it was switched on (config key enabled=1 in /data/ps4mount/config.txt). */
-void  ps4m_boot(void);
-/* Switches the scan thread on or off and keeps the choice. 0 = done, -1 = refused (msg says why). While the stand-alone
-   PS4Mount (ps4mount.elf) runs, switching on is done too, but the module is not loaded a second time: it waits and takes over
-   once the stand-alone one has ended (msg says so). */
-int   ps4m_set_enabled(int on, char *msg, size_t n);
-/* {"ok":true,"enabled":…,"running":…,["standalone":"<why the module waits>",]"version":…,"games":[…],"config":{…}}, malloc'd. */
-char *ps4m_state_json(void);
-/* 1 while the module of the app runs. */
-int   ps4m_running(void);
-/* 1, with the reason in why, when the stand-alone PS4Mount runs: its web panel answers on port 8770, it holds the lock on 9032,
-   or a process is named like it (since 15.10.2026; may take up to 0.6 s). */
-int   ps4m_standalone_active(char *why, size_t n);
-/* "scan"; "add" / "remove" with a CUSA title id; "restore" with one or more title ids (comma-separated): their pkgs go back to
-   where they came from (since 0.5.0, done by the worker, which closes the open game first); "restore_all". 0 = done or started. */
-int   ps4m_do_action(const char *action, const char *tid, char *msg, size_t n);
-/* For the app's game delete (gamedelete.c, 22.11.2026): takes one of PS4Mount's games out of the library exactly as the action "remove" does
-   (it is unmounted first, then the system uninstalls it; PS4Mount does not take it in again on its own), waiting up to wait_ms for the module.
-   *pkg_left says whether the game's app pkg was still on the drive. 0 = removed; -1 with a sentence in msg; -2 when the module is busy;
-   -3 when the game is unmounted but the system uninstall is still running (asking again hands over its result; review of 22.11.2026).
-   Initialises AppInstUtil itself and refuses while a stand-alone PS4Mount runs. */
-int   ps4m_remove_title(const char *tid, int wait_ms, int *pkg_left, char *msg, size_t n);
-/* Settings as the form string of the original panel (batch=0|1&batch_size=N&dlc=0|1&restore_batch=N&paths=...). */
-int   ps4m_do_config(const char *form, char *msg, size_t n);
-/* icon0.png of a game (malloc'd); 0 = found. */
-int   ps4m_icon_png(const char *tid, unsigned char **data, size_t *len);
-/* End of the log, malloc'd. */
-char *ps4m_log_tail(size_t max);
-/* 1 when tid is one of PS4Mount's games: /user/app/<tid> is a mount of our own hold folder, never the title's own
-   internally installed copy. The normal game-update path (updates.c) must not run against it — see ps4m_core.c. */
-int   ps4m_title_managed(const char *tid);
-/* 1 when this PS4Mount game is played right now and its pkgs are on the drive `mount` ("/mnt/usb0"), 0 when not, -1 when that cannot be
-   known now (the module's lock is held for long). For the eject of a drive (usbeject.c). */
-int   ps4m_game_running_from(const char *tid, const char *mount);
-/* The eject of the drive `mount` has been claimed (ps5tm_usbeject_covers is 1 for it, so no new pass looks at that drive): waits until the module is not
-   at work on the drives: the worker is between two rounds (no scan, no restore, no update or add-on choice, no adding of games - it marks the whole round,
-   also where it lets go of its lock to wait: g_pass), ShellCore's InstallAll is not running, and no add-on copy from `mount` is under way. 0 when that is
-   so, -1 when it is not within ms. (Until 22.11.2026 this was only "the lock is free", which it also is in the middle of a round, 22.11.2026.) */
-int   ps4m_wait_drive_free(const char *mount, int ms);
+struct cJSON;
 
-/* The updates and add-ons of one PS4Mount game (0.7.0): {"title_id","name","dlc_limit","updates":[…],"dlcs":[…]},
-   malloc'd. NULL with a sentence in msg when the title is not found. */
-char *ps4m_game_json(const char *tid, char *msg, size_t cap);
-/* Picks which update file (as ps4m_game_json names it under "updates"."file") becomes patch.pkg. 0 = taken over. */
-int   ps4m_choose_update(const char *tid, const char *rel, char *msg, size_t cap);
-/* Picks which add-ons stay on: a comma-separated list of content ids ("" = all off). 0 = taken over. */
-int   ps4m_choose_dlc(const char *tid, const char *on, char *msg, size_t cap);
-/* Copies a downloaded, verified update package (updates.c) to the root of the drive tid's PS4Mount folder is on and
-   starts a rescan: the next pass sorts it in exactly like one dropped there by hand (adopt_dir_pkgs), including the
-   version check that keeps an older file from demoting a newer one already in use. The normal AppInstUtil install
-   writes nowhere PS4Mount reads from, so this is what updates.c calls instead for a PS4Mount game. 0 = placed,
-   -1 with a sentence in msg. */
+/* 1 when tid is a game PS4Mount registered and nobody took over yet: PS4Mount's hold folder links its package, the app database lists it,
+   and it is not installed on the console or on extended storage. The normal game-update path (updates.c) must not run against it. */
+int   ps4m_title_managed(const char *tid);
+/* 1 when this old PS4Mount game is played right now and its package is on the drive `mount` ("/mnt/usb0"), 0 when not, -1 when that cannot
+   be known. For the eject of a drive (usbeject.c): the mount table names PS4Mount's hold folder, never the drive. */
+int   ps4m_game_running_from(const char *tid, const char *mount);
+/* The eject of `mount` has been claimed: waits until no hand-over works on that drive. 0 then, -1 when it still does after ms. */
+int   ps4m_wait_drive_free(const char *mount, int ms);
+/* For the app's game delete (gamedelete.c): takes the old registration out (unmount, then the system uninstalls the title, then PS4Mount's
+   hold folder and records of it go); the packages on the drive are not touched. *pkg_left: the game's package is still there.
+   0 = removed; -1 with a sentence in msg; -2 when a hand-over runs; -3 when the system uninstall is still running (asking again hands over
+   its result). */
+int   ps4m_remove_title(const char *tid, int wait_ms, int *pkg_left, char *msg, size_t n);
+
+/* GET /api/v1/ps4handover: {ok, kraken_running, titles:[{title_id, name, pkg, drive, size, files, updates, dlc, patch, running, ready, why,
+   target}], job:{running, total, done, current, results:[{title_id, ok, message}]}}. The caller frees it. */
+struct cJSON *ps5tm_ps4old_json(void);
+/* POST /api/v1/ps4handover: {"ids":[…]} or {"all":true}. 202 when the job started, else 409/400 with msg. */
+int   ps5tm_ps4old_start(const struct cJSON *body, char *msg, size_t n);
+/* 1 while a hand-over runs (jobreg.c). */
+int   ps5tm_ps4old_busy(void);
+
+#ifdef PS5TM_PS4OLD_TEST
+/* The pure rules, for the host test (test/ps4old): the drive a path is on ("/mnt/usb0", "/mnt/ext0"; 0 when it is on none the hand-over
+   moves on), the folder name of a game in Kraken-Games ("<name> [<TID>]", characters a file system may refuse replaced), and a free name
+   for `file` in `dir` (" (1)", " (2)" before the extension when taken; exists() says what is taken). */
+int   ps4old_drive_of(const char *path, char *out, size_t n);
+void  ps4old_folder_name(const char *name, const char *tid, char *out, size_t n);
+int   ps4old_free_name(const char *dir, const char *file, int (*exists)(const char *), char *out, size_t n);
+#endif
 
 #endif

@@ -15,7 +15,6 @@
 
 #include "instlock.h"
 #include "ntfsvol.h"
-#include "ps4m.h"
 #include "emustore.h"
 #include "ps5tm.h"
 #include "selfupdate.h"
@@ -630,7 +629,6 @@ main(int argc, char **argv) {
     ps5tm_kraken_boot();               /* Kraken Mount is started with the app unless it was switched off in its page (kraken.c, 17.11.2026) */
     ps5tm_payprof_start();
     ps5tm_selfupdate_start();          /* the daily look for a newer release, and a tile that waits to be replaced (selfupdate.c) */
-    ps4m_boot();                       /* PS4Mount, when it was switched on in the page */
     ps5tm_disc_boot();                 /* the optical drive: only when the person turned it on */
 
     ps5tm_http_run(srv, port);

@@ -109,7 +109,6 @@ enum View
     kHistory, // Kühlung -> Verlauf (08.12.2026)
     kGames,
     kPackages,
-    kPs4,
     kKraken,
     kEmulators, // Emulatoren (09.12.2026)
     kDisc,
@@ -132,19 +131,18 @@ enum PageIndex
     kPagePayloads = 1,
     kPageLogs = 2,
     kPagePackages = 3,
-    kPagePs4 = 4,
-    kPageDisc = 5,
-    kPageStorage = 6,
-    kPagePlaytime = 7,
-    kPageSaves = 8,
-    kPageBackups = 9,
-    kPageFiles = 10,
-    kPageProfile = 11,
-    kPageKraken = 12,
-    kPageCurve = 13,
-    kPageHistory = 14,
-    kPageEmulators = 15,
-    kPageCount = 16,
+    kPageDisc = 4,
+    kPageStorage = 5,
+    kPagePlaytime = 6,
+    kPageSaves = 7,
+    kPageBackups = 8,
+    kPageFiles = 9,
+    kPageProfile = 10,
+    kPageKraken = 11,
+    kPageCurve = 12,
+    kPageHistory = 13,
+    kPageEmulators = 14,
+    kPageCount = 15,
 };
 
 // The sidebar's icons, drawn with the kit's shapes (no artwork files): one per area.
@@ -361,10 +359,10 @@ const char *format_label(const std::string &format)
         return "ffpfsc";
     if (format == "fpkg" || format == "pkg")
         return "Installiert";
-    // installed as far as the system knows, but played from the USB drive by PS4Mount (http_source:
-    // "ps4mount")
+    // installed as far as the system knows, but still registered by PS4Mount, which left the app on
+    // 13.12.2026 (http_source: "ps4mount"); KrakenMount hands such games over to Kraken Mount
     if (format == "ps4mount")
-        return "PS4Mount (USB)";
+        return "PS4Mount (alt)";
     // played from the .pkg by Kraken Mount (http_source: "fpkgmount")
     if (format == "fpkgmount")
         return "KrakenMount";
@@ -495,11 +493,10 @@ class Ps5cc final : public app::Concept
 
         pages_ = {
             ps5cc::make_settings_page(), ps5cc::make_payloads_page(), ps5cc::make_logs_page(),
-            ps5cc::make_packages_page(), ps5cc::make_ps4mount_page(), ps5cc::make_disc_page(),
-            ps5cc::make_system_page(),   ps5cc::make_playtime_page(), ps5cc::make_saves_page(),
-            ps5cc::make_backups_page(),  ps5cc::make_files_page(),    ps5cc::make_profile_page(),
-            ps5cc::make_kraken_page(),   ps5cc::make_fancurve_page(), ps5cc::make_history_page(),
-            ps5cc::make_emulators_page()};
+            ps5cc::make_packages_page(), ps5cc::make_disc_page(),     ps5cc::make_system_page(),
+            ps5cc::make_playtime_page(), ps5cc::make_saves_page(),    ps5cc::make_backups_page(),
+            ps5cc::make_files_page(),    ps5cc::make_profile_page(),  ps5cc::make_kraken_page(),
+            ps5cc::make_fancurve_page(), ps5cc::make_history_page(),  ps5cc::make_emulators_page()};
         for (const std::unique_ptr<ps5cc::Page> &page : pages_)
             page->init(theme_);
 
@@ -1261,8 +1258,9 @@ class Ps5cc final : public app::Concept
             {0.3f, action_bit(Action::north)},
             {28.0f, 0, Direction::none, "warteschlange-laeuft"},
             {0.3f, action_bit(Action::back)},
-            // from Aufträge back to Bibliothek: eight tabs since Disc and Sicherungen joined (seven
-            // left the tour on Spielzeit, and every picture after it with it)
+            // from Aufträge back to Bibliothek: seven tabs since PS4 PKG von USB left (13.12.2026;
+            // one step too few leaves the tour on Spielzeit, and every picture after it with it).
+            // The wait in place of the eighth keeps the times of the pictures after it.
             {0.3f, action_bit(Action::jump_prev)},
             {0.3f, action_bit(Action::jump_prev)},
             {0.3f, action_bit(Action::jump_prev)},
@@ -1270,7 +1268,7 @@ class Ps5cc final : public app::Concept
             {0.3f, action_bit(Action::jump_prev)},
             {0.3f, action_bit(Action::jump_prev)},
             {0.3f, action_bit(Action::jump_prev)},
-            {0.3f, action_bit(Action::jump_prev)},
+            {0.3f, 0, Direction::none},
             {0.5f, action_bit(Action::west)},
             {0.3f, 0, Direction::down},
             {0.2f, 0, Direction::down},
@@ -1320,7 +1318,8 @@ class Ps5cc final : public app::Concept
             {0.3f, action_bit(Action::jump_prev)},
             {0.3f, action_bit(Action::jump_prev)},
             {0.3f, action_bit(Action::jump_prev)},
-            // A PS4 title (Two Point Hospital, a folder): converting lists only USB and M.2.
+            // A PS4 title (Two Point Hospital, a folder): for A and C only USB and M.2, the console's
+            // own storage is greyed out.
             {0.4f, 0, Direction::down},
             {0.15f, 0, Direction::down},
             {0.15f, 0, Direction::down},
@@ -1336,6 +1335,17 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::right},
             {0.2f, 0, Direction::down},
             {0.7f, 0, Direction::none, "plan-packen-ps4"},
+            // The PS4 title as Ziel A: the console's own storage is greyed out with the reason; as
+            // Ziel B (13.12.2026) it is offered and the M.2 expansion is greyed out instead
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::right},
+            {0.8f, 0, Direction::none, "plan-ps4-homebrew"},
+            {0.2f, 0, Direction::right},
+            {0.8f, 0, Direction::none, "plan-ps4-kraken"},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "plan-ps4-kraken-m2"},
             {0.2f, action_bit(Action::back)},
             // Arcade Game Zone (a PS5 folder that lies in LZ4 packs already): the row of packing is
             // greyed out with the reason
@@ -1380,7 +1390,8 @@ class Ps5cc final : public app::Concept
             {0.2f, action_bit(Action::north)},
             {0.6f, 0, Direction::none, "auftrag-packen-vermessen"},
             {2.4f, 0, Direction::none, "auftrag-packen-schreibt"},
-            // back to Bibliothek (eight tabs), the same game with zstd into the queue
+            // back to Bibliothek (seven tabs, a wait for the eighth as above), the same game with
+            // zstd into the queue
             {0.2f, action_bit(Action::jump_prev)},
             {0.2f, action_bit(Action::jump_prev)},
             {0.2f, action_bit(Action::jump_prev)},
@@ -1388,7 +1399,7 @@ class Ps5cc final : public app::Concept
             {0.2f, action_bit(Action::jump_prev)},
             {0.2f, action_bit(Action::jump_prev)},
             {0.2f, action_bit(Action::jump_prev)},
-            {0.2f, action_bit(Action::jump_prev)},
+            {0.2f, 0, Direction::none},
             {0.4f, action_bit(Action::west)},
             {0.3f, 0, Direction::down},
             {0.2f, action_bit(Action::confirm)},
@@ -1555,34 +1566,29 @@ class Ps5cc final : public app::Concept
             {0.3f, action_bit(Action::confirm)},
             {0.8f, 0, Direction::none, "paket-aufteilen-groesse"},
             {0.3f, action_bit(Action::back)},
-            // Spiele → PS4 PKG von USB: the list, □ on a game, its add-ons, △ and the settings.
-            {0.5f, action_bit(Action::jump_next)},
-            {1.0f, 0, Direction::none, "ps4-usb"},
-            {0.3f, action_bit(Action::west)},
-            {0.7f, 0, Direction::none, "ps4-aktionen"},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.3f, action_bit(Action::confirm)},
-            {0.9f, 0, Direction::none, "ps4-zusatzinhalte"},
-            {0.3f, action_bit(Action::back)},
-            {0.4f, action_bit(Action::north)},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.3f, action_bit(Action::confirm)},
-            {0.9f, 0, Direction::none, "ps4-einstellungen"},
-            {0.3f, action_bit(Action::back)},
-            // past the three games: the folded list of pkgs the search left on the drive, opened
-            // with ✕, the first one
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.6f, 0, Direction::none, "ps4-zugeklappt"},
-            {0.3f, action_bit(Action::confirm)},
-            {0.3f, 0, Direction::down},
-            {0.9f, 0, Direction::none, "ps4-uebersprungen"},
-            // Spiele → KrakenMount: the list of Kraken Mount, □ on a game, △.
+            // Spiele → KrakenMount: the old PS4Mount games on top (13.12.2026), then the list of
+            // Kraken Mount, □ on a game, △.
             {0.5f, action_bit(Action::jump_next)},
             {1.0f, 0, Direction::none, "fpkg"},
+            // the third old game cannot go (its drive is missing), then the row that hands them
+            // over and the triangle menu with the same entry
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "fpkg-alt-nicht-erreichbar"},
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "fpkg-alt-uebergeben"},
+            {0.4f, action_bit(Action::north)},
+            {0.7f, 0, Direction::none, "fpkg-alt-menue"},
+            {0.3f, action_bit(Action::back)},
+            // handed over (the preview moves one game every 1.5 s): running, then the results
+            {0.3f, action_bit(Action::confirm)},
+            {0.6f, 0, Direction::none, "fpkg-alt-laeuft"},
+            {3.0f, 0, Direction::none, "fpkg-alt-fertig"},
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "fpkg-alt-ergebnis"},
+            // past the second result and the section's title to the first game of Kraken Mount
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
             // the first game (Lantern Pass) is also at ShadowMountPlus: "KONFLIKT"; the second is a
             // game folder: the info says that folders are ShadowMountPlus's business
             {0.2f, 0, Direction::down},
@@ -1605,6 +1611,9 @@ class Ps5cc final : public app::Concept
             {0.3f, action_bit(Action::confirm)},
             {0.7f, 0, Direction::none, "fpkg-abbild-loeschen"},
             {0.3f, action_bit(Action::back)},
+            // a game handed over from PS4Mount: Kraken Mount lists it as "PS4-PKG"
+            {0.2f, 0, Direction::down},
+            {0.6f, 0, Direction::none, "fpkg-ps4-pkg"},
             {0.2f, 0, Direction::up},
             {0.2f, 0, Direction::up},
             {0.2f, 0, Direction::up},
@@ -2191,9 +2200,10 @@ class Ps5cc final : public app::Concept
     void set_game_tabs(bool disc)
     {
         const View shown = game_views_.empty() ? kGames : view_of_game_tab();
-        game_views_ = {kGames, kPlaytime, kSaves, kPackages, kPs4, kKraken};
-        std::vector<ui::TabItem> tabs = {{"Bibliothek"}, {"Spielzeit"},       {"Spielstände"},
-                                         {"Pakete"},     {"PS4 PKG von USB"}, {"KrakenMount"}};
+        // (PS4 PKG von USB went with PS4Mount on 13.12.2026: Kraken Mount plays PS4 games itself)
+        game_views_ = {kGames, kPlaytime, kSaves, kPackages, kKraken};
+        std::vector<ui::TabItem> tabs = {
+            {"Bibliothek"}, {"Spielzeit"}, {"Spielstände"}, {"Pakete"}, {"KrakenMount"}};
         if (disc)
         {
             game_views_.push_back(kDisc);
@@ -2204,7 +2214,7 @@ class Ps5cc final : public app::Concept
         game_views_.push_back(kJobs);
         tabs.push_back({"Aufträge"});
         disc_tab_ = disc;
-        // nine tabs do not fit at the usual width: each as wide as its word, the row scrolls if it
+        // eight tabs do not fit at the usual width: each as wide as its word, the row scrolls if it
         // must (29.10.2026)
         ps5cc::style_subtabs(games_tabs_, theme_, static_cast<int>(tabs.size()));
         games_tabs_.style.width = ui::TabWidth::fit;
@@ -2343,8 +2353,6 @@ class Ps5cc final : public app::Concept
             return pages_[kPageLogs].get();
         case kPackages:
             return pages_[kPagePackages].get();
-        case kPs4:
-            return pages_[kPagePs4].get();
         case kKraken:
             return pages_[kPageKraken].get();
         case kEmulators:
@@ -2553,6 +2561,11 @@ class Ps5cc final : public app::Concept
         items.push_back({"Plattform", g->platform});
         items.push_back({"Version", g->version});
         items.push_back({"Format", format_label(g->format)});
+        // a game an old PS4Mount registered: its tile no longer starts after the next restart of
+        // the console, the page KrakenMount hands it over (one line: the whole sentence would be
+        // cut)
+        if (g->format == "ps4mount")
+            items.push_back({"Übergabe", "im Bereich KrakenMount"});
         if (!g->packing.empty())
             items.push_back({"Gepackt", packing_label(g->packing)});
         add_fw_rows(items, *g);
@@ -3162,7 +3175,6 @@ class Ps5cc final : public app::Concept
                               : v == kPayloads  ? ps5cc::Watch::payloads
                               : v == kLogs      ? ps5cc::Watch::logs
                               : v == kPackages  ? ps5cc::Watch::packages
-                              : v == kPs4       ? ps5cc::Watch::ps4mount
                               : v == kKraken    ? ps5cc::Watch::kraken
                               : v == kEmulators ? ps5cc::Watch::emulators
                               : v == kDisc      ? ps5cc::Watch::disc

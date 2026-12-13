@@ -24,7 +24,7 @@ PERSONAL = {                      # key (lower case) -> the invented value
     "bind_ip": "192.168.1.50", "host": "192.168.1.50", "console": "PS5 Pro", "owner": "Spieler",
 }
 STRICT = {"library", "playtime", "saves", "packages", "library_backups", "jobs_history", "kraken", "library_convert_plan", "library_orig_plan",
-          "library_duplicates", "klog_files", "ps4mount", "library_storage"}
+          "library_duplicates", "klog_files", "library_storage"}
 SAFE_SEG = {"data", "user", "mnt", "usb0", "usb1", "usb2", "ext0", "ext1", "homebrew", "etaHEN", "games", "FPKG-Games", "PS5-Cooling-Center", "payloads",
             "PS5-Sicherung", "Spiele", "Spielstaende", "app", "system", "system_data", "download0", "pkg", "dumps", "kraken", "dumpforge", "shadowmnt",
             "fakelib", "AMPR_EMU", "PlayGo", "LZ4_Profile", "traces", "backups", "Sicherungen", "Dumps", "PS4", "PS5", "tmp", "sandbox", "appmeta",
@@ -197,8 +197,6 @@ def fix_games(an, route, res):
         res = json.loads(re.sub(r"demo-\d+", lambda m: next(k, "PPSA90001"), json.dumps(res)))
     elif route == "library_storage":
         res = json.loads(json.dumps(res).replace("/demo-3/demo-5", "/dev/da1"))
-    elif route == "ps4mount":
-        res["version"] = "0.8.0"
     elif route == "kraken":
         res = json.loads(re.sub(r"demo-\d+", "kraken", json.dumps(res)))
         res["project"] = "https://github.com/quer3q/kraken-mount"
@@ -279,8 +277,8 @@ def hand(name):
     if name == "profile_account_status":
         return {"valid": True, "uid": "1234567890", "activated": True, "fakesignin": True, "account_id": "0000000000000000", "username": "Spieler",
                 "accounts": [{"slot": 1, "name": "Spieler", "id": "0000000000000000", "type": "np", "flags": 4098, "active": True}]}
-    if name == "ps4mount_log":
-        return {"log": "PS4Mount ist ausgeschaltet.\n"}
+    if name == "ps4handover":         # 13.12.2026: no old PS4Mount game left, the card stays hidden
+        return {"ok": True, "kraken_running": True, "titles": [], "job": {"running": False, "total": 0, "done": 0, "current": "", "results": []}}
     return None
 
 
@@ -323,7 +321,7 @@ def main():
         if h is not None:
             res = h
         json.dump(res, open(os.path.join(OUT, out + ".json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
-    for name in ("payloads", "payload_files", "files_places", "files_list", "profile_account_status", "logs", "ps4mount_log"):
+    for name in ("payloads", "payload_files", "files_places", "files_list", "profile_account_status", "logs"):
         pass
     leak_check(an, files)
     print("fixtures:", len(os.listdir(OUT)), "files,", sum(os.path.getsize(os.path.join(OUT, x)) for x in os.listdir(OUT)) // 1024, "KB")

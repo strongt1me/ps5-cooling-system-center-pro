@@ -1568,7 +1568,7 @@ ps5tm_library_installed_ids(char (*ids)[12], int max) {
     if(c.c_tid >= 0 && sqlro_scan(&db, tab, ids_row, &c) >= 0) rc = c.count;
   }
   if(rc < 0) {
-    /* PS4Mount asks once a second while its tab is open: said once a minute, else it would wash the log ring empty */
+    /* a page may ask once a second while it is open (as the tab of PS4Mount did): said once a minute, else it would wash the log ring empty */
     static uint64_t last_ms;
     uint64_t now = ps5tm_mono_ms(), last = __atomic_load_n(&last_ms, __ATOMIC_RELAXED);
     if(!last || now - last >= 60000) {

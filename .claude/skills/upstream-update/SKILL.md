@@ -1,6 +1,6 @@
 ---
 name: upstream-update
-description: Prüft täglich (oder auf Zuruf), ob die Fremdbausteine der PS5-App neuere Fassungen haben (PS4Mount, ShadowMountPlus, ampr_emu, AMPR EMU NG, pgo_stub, dlc_emu, Kraken Mount, Dump Forge, Payload Manager, SDK, MkPFS, zstd, libdeflate, LZ4, cJSON …), liest, was neu ist, und arbeitet es in Code, Handbuch (7 Sprachen), FAQ, CHANGELOG und Hinweise ein. Zu benutzen bei „aktualisiere die App“, „gibt es Updates für ps4mount/shadowmountplus/…“, „Fremdbausteine prüfen“ und für die tägliche Prüfung.
+description: Prüft täglich (oder auf Zuruf), ob die Fremdbausteine der PS5-App neuere Fassungen haben (ShadowMountPlus, ampr_emu, AMPR EMU NG, pgo_stub, dlc_emu, Kraken Mount, Dump Forge, Payload Manager, SDK, MkPFS, zstd, libdeflate, LZ4, cJSON …), liest, was neu ist, und arbeitet es in Code, Handbuch (7 Sprachen), FAQ, CHANGELOG und Hinweise ein. Zu benutzen bei „aktualisiere die App“, „gibt es Updates für shadowmountplus/kraken/…“, „Fremdbausteine prüfen“ und für die tägliche Prüfung.
 ---
 
 # Fremdbausteine prüfen und einarbeiten
@@ -33,7 +33,6 @@ Antworten und Doku-Texte auf Deutsch, Commit-Nachrichten englisch. Arbeitsordner
 
 ## Einarbeiten je Baustein (Kurzfassung, Einzelheiten in `tools/upstream.json`)
 
-- **ps4mount (gasb07):** `src/ps4m_core.c` ist der Port von `src/main.c`; `src/ps4m_pkg|build|crypto.c` aus `pkg.c|build.c|crypto.c`. Übernommen werden Änderungen an Suche/Anmeldung/Marker/Einhängen; nicht übernommen `logts.c` (eigenes Protokoll), `web.c`, `db.c`. `VERSION`-Zeichenkette und Kopf der Datei mitziehen.
 - **ShadowMountPlus (drakmor):** Release-ZIP + Quell-ZIP liegen oft vom User in `Downloads`; sonst Quellcode des Tags per `gh`. Prüfen: README (Backport/fakelib/emulators), `docs/api.md`, `include/sm_api_protocol.h`, `src/sm_path_utils.c`, `config.ini.example`. App-Stellen: `src/smp.c`, `src/library.c` (`ps5tm_backport_dir`, `overlay_backports`), `src/amprlib.c` (`probe_backport`, `al_emus_t`), Handbuch AMPR-/Backport-Kapitel. Die ELF selbst sendet man nur auf ausdrücklichen Wunsch an die Konsole.
 - **ampr_emu / pgo_stub / dlc_emu (drakmor):** Anhänge laden, SELF-Kopf `4F 15 3D 1D` und Kennung (`[AMPR_EMU]`, `playgo_stub.dat`, `dlc_emu`) prüfen, ablegen als `<lib>.sprx-<version>-<variante>`, `tools/gen_emu_blob.py` baut sie gepackt ein. Handbuch: Versionstabelle im AMPR-/PlayGo-Kapitel.
 - **Payload Manager (itsPLK):** Regeln für `src/paystore.c` / `payloads.c` (Versionsvergleich, Prozessregel).

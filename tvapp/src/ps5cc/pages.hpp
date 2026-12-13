@@ -154,7 +154,6 @@ void set_keyboard_language(const std::string &lang);
 std::unique_ptr<Page> make_settings_page();
 std::unique_ptr<Page> make_payloads_page();
 std::unique_ptr<Page> make_packages_page();
-std::unique_ptr<Page> make_ps4mount_page();
 std::unique_ptr<Page> make_kraken_page();
 std::unique_ptr<Page> make_emulators_page();
 // Kühlung -> Lüfterkurve (16.11.2026): the curve of the automatic mode as a picture, and the

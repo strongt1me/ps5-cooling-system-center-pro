@@ -10,6 +10,8 @@
 #include <deque>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 struct cJSON;
 
@@ -56,9 +58,8 @@ class HttpSource final : public Source
     void set_backdrop(const std::string &area, BackdropMode mode) override;
     void package_action(const std::string &action, const std::string &id) override;
     void split_package(const std::string &id, const std::string &target, int part_mb) override;
-    void ps4mount_post(const std::string &route, const std::string &json) override;
-    void ps4mount_fetch(const std::string &what, const std::string &id) override;
     void kraken_post(const std::string &json) override;
+    void ps4handover_post(const std::string &json) override;
     void emu_post(const std::string &json) override;
     void dumpforge_fetch() override;
     void disc_post(const std::string &route, const std::string &json) override;
@@ -135,8 +136,6 @@ class HttpSource final : public Source
             store,
             backdrop,
             package,
-            ps4mount,
-            ps4mount_fetch,
             disc,
             eject,
             playtime_reset,
@@ -233,8 +232,10 @@ class HttpSource final : public Source
     void poll_package_install();
     void poll_package_split();
     void poll_package_queue();
-    void poll_ps4mount();
     void poll_kraken();
+    // KrakenMount: the games an old PS4Mount registered (GET /api/v1/ps4handover); true while their
+    // hand-over runs.
+    bool poll_ps4handover();
     // Emulatoren: GET /api/v1/emu into data_.emu (refresh 1 at the page's opening reads an old
     // catalog again); true while something loads or runs there.
     bool poll_emu(int refresh);
@@ -261,8 +262,6 @@ class HttpSource final : public Source
     void poll_fs_list(const std::string &path);
     void poll_fs_job();
     void poll_fs_search();
-    void fetch_ps4_detail(const std::string &id);
-    void fetch_ps4_log();
     void poll_disc();
     void poll_dump();
     void poll_dumps(bool scan);
@@ -302,6 +301,10 @@ class HttpSource final : public Source
     std::atomic<bool> ng_fetching_{false}; // the check for a new AMPR EMU NG version is on its way
     std::mutex
         kraken_poll_mutex_; // one question about KrakenMount at a time: the newer answer wins
+    // The drives of the last answer about Kraken Mount, mount -> "USB 1" (under
+    // kraken_poll_mutex_): the old PS4Mount games name their drive by its mount, as the web page
+    // shows them by label.
+    std::vector<std::pair<std::string, std::string>> kraken_drive_labels_;
     std::atomic<bool> jobs_wanted_{false}; // a tool started: ask for the jobs at once
     // A backup's delete was started: until then (monotonic us) the list is asked again every two
     // seconds while no delete runs. A small backup is gone before the jobs are ever seen running,

@@ -326,11 +326,19 @@ ext_of(const char *path) {
   return dot && (!sl || dot > sl) ? dot : "";
 }
 
-/* Only the drives a person plugs in: a PS4 title from the console's own storage panics the console (the converter this
-   follows says so), and a mount of the system is no place for one either. */
+/* The image of a PS4 folder for ShadowMountPlus or as a backup: only the drives a person plugs in. A PS4 title from the
+   console's own storage panics the console, the converter this follows says so; that was never tried with ShadowMountPlus,
+   and a mount of the system is no place for one either. */
 static int
 image_drive_ok(const char *mount) {
   return mount && (!strncmp(mount, "/mnt/usb", 8) || !strncmp(mount, "/mnt/ext", 8)) && !strstr(mount, "..");
+}
+
+/* The same for Kraken Mount (Slim, 13.12.2026): a PS4 image from the console's own storage started and ran, a PS4 package
+   from the M.2 expansion did not start (0x80b2150f, the system's PlayGo saw no content path). So every drive but the M.2. */
+static int
+kraken_ps4_drive_ok(const char *mount) {
+  return mount && strncmp(mount, "/mnt/ext", 8) != 0 && !strstr(mount, "..");
 }
 
 /* A PS4 game folder: sce_sys/param.sfo and eboot.bin, no param.json. ShadowMountPlus mounts images of these since
@@ -2826,7 +2834,9 @@ plan_body(const char *title_id, char *err, size_t err_len) {
   for(unsigned i = 0; i < info.volume_count; i++) {
     char base[64], label[40], fs[16];
     uint64_t avail = 0;
-    if((ps4 && !image_drive_ok(info.volumes[i].path)) ||
+    /* A PS4 folder: the console's own storage only for Kraken Mount (13.12.2026); the pages turn the other ways away there
+       (image_drive_ok), and the check and the start refuse them too */
+    if((ps4 && !image_drive_ok(info.volumes[i].path) && !kraken_ps4_drive_ok(info.volumes[i].path)) ||
        drive_base(info.volumes[i].path, base, sizeof(base), label, sizeof(label)) != 0)
       continue;
     int gate = ps5tm_drive_enter(info.volumes[i].path);   /* a drive that is being ejected is not offered (review F2) */
@@ -3087,14 +3097,15 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
     errors++;
   }
 
-  /* Kraken Mount plays PS5 games (its release says so); the page does not offer it for a PS4 title, an older page or a hand-made request might
-     (review 28.11.2026: pc.ps4 names a PS4 folder only, an image is known by its title id) */
-  if((!strcmp(mode, "kraken") || (is_fpkg_op(op) && !strcmp(mode, "homebrew"))) && (pc.ps4 || !strncmp(title_id, "CUSA", 4))) {   /* FPKG + homebrew goes there too */
-    chk_add(arr, "kraken_ps4", "error", is_fpkg_op(op) ? "Wähle „Sicherung“." : "Wähle „Spielbar mit ShadowMountPlus“ oder „Sicherung“.", "Kraken Mount spielt PS5-Spiele, keine PS4-Spiele.");
+  /* Kraken Mount plays PS4 games too since 0.5.0 (13.12.2026; pc.ps4 names a PS4 folder only, an image is known by its title id). What is converted
+     is an image (a PS4 title has no FPKG: ops_for); for Kraken Mount it may go anywhere but the M.2 expansion (kraken_ps4_drive_ok). */
+  if(!strcmp(mode, "kraken") && (pc.ps4 || !strncmp(title_id, "CUSA", 4)) && !kraken_ps4_drive_ok(mount)) {
+    chk_add(arr, "kraken_ps4", "error", "Wähle ein USB-Laufwerk, den Speicher der Konsole, „Spielbar mit ShadowMountPlus“ oder „Sicherung“.",
+            "Von der M.2-Erweiterung startet die Konsole keine PS4-Spiele.");
     errors++;
   }
-  /* a PS4 title only goes to a plugged-in drive */
-  if(pc.ps4 && !image_drive_ok(mount)) {
+  /* for ShadowMountPlus and as a backup, a PS4 folder's image only goes to a plugged-in drive */
+  if(pc.ps4 && strcmp(mode, "kraken") && !image_drive_ok(mount)) {
     chk_add(arr, "ps4", "error", "Ein PS4-Titel aus dem Speicher der Konsole bringt sie zum Absturz.",
             "Das Abbild eines PS4-Spiels darf nur auf ein USB- oder M.2-Laufwerk.");
     errors++;
@@ -3380,10 +3391,11 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     snprintf(err, err_len, "Diese Umwandlung gibt es für dieses Spiel nicht.");
     return 400;
   }
-  /* the check says it (kraken_ps4); the start holds it too, for a request that skipped the check (review 28.11.2026) */
-  if((!strcmp(mode, "kraken") || (want_fpkg && !strcmp(mode, "homebrew"))) &&
+  /* the check says it (kraken_ps4); the start holds it too, for a request that skipped the check (review 28.11.2026; PS4 titles to Kraken Mount since
+     13.12.2026, anywhere but the M.2 expansion) */
+  if(!strcmp(mode, "kraken") && !kraken_ps4_drive_ok(mount) &&
      (!strncmp(title_id, "CUSA", 4) || (is_dir(source) && ps4_folder(source)))) {
-    snprintf(err, err_len, "Kraken Mount spielt PS5-Spiele, keine PS4-Spiele.");
+    snprintf(err, err_len, "Von der M.2-Erweiterung startet die Konsole keine PS4-Spiele.");
     return 400;
   }
   if(want_fpkg && !ps5tm_dumpforge_installed(NULL, 0)) {
@@ -3481,7 +3493,7 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
   int ps4 = ps4_folder(source);
   dimg_info_t pi;
   if(ps4) {
-    if(!image_drive_ok(mount)) {
+    if(strcmp(mode, "kraken") && !image_drive_ok(mount)) {
       snprintf(err, err_len, "Das Abbild eines PS4-Spiels darf nur auf ein USB- oder M.2-Laufwerk, nie in den "
                "Speicher der Konsole: Ein PS4-Titel von dort bringt die Konsole zum Absturz.");
       return 400;

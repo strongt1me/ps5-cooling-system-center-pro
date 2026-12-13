@@ -63,7 +63,7 @@ Dieselbe App, zwei Arten der Bedienung. Die Vollbild-App kann fast alles, was di
   <tr>
     <td valign="top">
       <h3>💾 Spielen ohne Installation</h3>
-      PS4-Fake-PKGs vom USB-Laufwerk mit Updates und DLC (PS4Mount), PS5-FPKG, Spielordner und Abbilder (Kraken Mount); beides eingebaut.
+      PS5-FPKG, PS4-Fake-PKGs, Spielordner und Abbilder, mit dem eingebauten Kraken Mount (quer3q).
     </td>
     <td valign="top">
       <h3>📦 Pakete & Spielstände</h3>
@@ -95,11 +95,11 @@ Dieselbe App, zwei Arten der Bedienung. Die Vollbild-App kann fast alles, was di
 <table>
   <tr>
     <td width="50%"><img src="docs/images/spiele.jpg" alt="Spiele-Bibliothek"></td>
-    <td width="50%"><img src="docs/images/ps4-von-usb.jpg" alt="PS4-Spiele von USB"></td>
+    <td width="50%"><img src="docs/images/spiele-gross.jpg" alt="Spiele in großer Ansicht"></td>
   </tr>
   <tr>
     <td align="center"><sub>Spiele: Bibliothek in kompakter Ansicht mit Starten, Kopieren, Konvertieren</sub></td>
-    <td align="center"><sub>PS4 PKG von USB: Fake-PKGs ohne Installation</sub></td>
+    <td align="center"><sub>Spiele in großer Ansicht (Standard): große Titelbilder, Knöpfe mit Beschriftung (auf der Seite Spiele umschaltbar)</sub></td>
   </tr>
   <tr>
     <td><img src="docs/images/spielzeit.jpg" alt="Spielzeit"></td>
@@ -134,10 +134,6 @@ Dieselbe App, zwei Arten der Bedienung. Die Vollbild-App kann fast alles, was di
   <tr>
     <td><img src="docs/images/protokoll.jpg" alt="Protokoll"></td>
     <td align="center"><img src="docs/images/kuehlung-mobil.jpg" alt="Kühlung auf dem Handy" width="240"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/spiele-gross.jpg" alt="Spiele in großer Ansicht"></td>
-    <td align="center" valign="middle"><sub>Spiele in großer Ansicht (Standard): große Titelbilder, Knöpfe mit Beschriftung (auf der Seite Spiele umschaltbar)</sub></td>
   </tr>
 </table>
 <sub>Alle Bilder mit Beispieldaten und erfundenen Spielen, aufgenommen mit Version 1.99.0.</sub>
@@ -180,8 +176,7 @@ Dieselbe App, zwei Arten der Bedienung. Die Vollbild-App kann fast alles, was di
 - Starten (aus dem Konsolen-Browser schließt sich die Seite sofort), beenden, löschen (fragt zuerst), mit ShadowMountPlus verschieben oder entpacken; auf ein anderes Laufwerk kopieren, als Spiel für ShadowMountPlus (`homebrew`), für Kraken Mount (`Kraken-Games`) oder als Sicherung.
 - Ohne PC in exFAT-, ffpkg- und ffpfsc-Abbilder umwandeln (dieselben drei Ziele); alles wird zurückgelesen und geprüft, mit `.sha256`-Datei; unsignierte PS5-Programmdateien werden fake-signiert. Dazu ein Debug-FPKG (`.pkg`) für Kraken Mount, geschrieben vom eingebauten Dump Forge (quer3q).
 - LZ4- und zstd-Pakete, AMPR-Index, APR-EMU (ampr_emu und AMPR EMU NG), PlayGo-Stub und DLC-Module pro Spiel, Abbilder prüfen, entpacken und reparieren.
-- PS4 PKG von USB: PS4-Fake-PKGs vom USB-Laufwerk in die Bibliothek, ohne Installation (PS4Mount von gasb07; ab Werk aus).
-- KrakenMount: FPKG, Spielordner und Abbilder aus den Ordnern `Kraken-Games` ohne Installation spielen, mit Kraken Mount von quer3q (eingebaut, ab Werk aus). Ein Lämpchen im Reiter zeigt, welches Programm welche Ordner hat. Zusammen mit ShadowMountPlus gilt:
+- KrakenMount: FPKG, Spielordner und Abbilder aus den Ordnern `Kraken-Games` ohne Installation spielen, mit Kraken Mount von quer3q (eingebaut, ab Werk aus). Ab Kraken Mount 0.5.0 auch PS4-Spiele: fake-signierte PS4-Spielpakete (`.pkg`), PS4-Spielordner und Abbilder, von interner SSD oder USB (nicht von der M.2-Erweiterung). Spiele, die in früheren Versionen der App PS4Mount angemeldet hat, übergibt ein Knopf im Reiter an Kraken Mount (Spiel, Updates und DLC kommen nach `Kraken-Games`). Ein Lämpchen im Reiter zeigt, welches Programm welche Ordner hat. Zusammen mit ShadowMountPlus gilt:
   - **ShadowMountPlus läuft, Kraken Mount ist in der App eingeschaltet:** Beide laufen nebeneinander. ShadowMountPlus nutzt die üblichen Spielordner (`homebrew`, `etaHEN/games`), Kraken Mount nur die Spiele in den Ordnern `Kraken-Games`.
   - **Kraken Mount in der App eingeschaltet, ShadowMountPlus nicht geladen:** Kraken Mount startet auch die Spiele aus `homebrew` und `etaHEN/games`.
   - **Kraken Mount separat als Payload gesendet (in der App nicht eingeschaltet):** Es darf nicht neben ShadowMountPlus laufen, sonst funktioniert Kraken Mount nicht und startet keine Spiele.
@@ -244,7 +239,7 @@ Die ELF ist mit dem PS5-Payload-SDK **v0.50** gebaut, dessen Startcode jede Firm
 | Seite | Inhalt |
 | --- | --- |
 | **Kühlung** | Status, Verlauf, Sensoren, Zieltemperatur, Betriebsart, Profile pro Spiel mit Vorschlägen |
-| **Spiele** | Bibliothek, Spielzeit, Spielstände, Pakete, PS4 PKG von USB, KrakenMount, Disc (mit Laufwerk), Sicherungen, Verlauf |
+| **Spiele** | Bibliothek, Spielzeit, Spielstände, Pakete, KrakenMount, Disc (mit Laufwerk), Sicherungen, Verlauf |
 | **Dateimanager** | Ordner der Konsole und der Laufwerke (auch NTFS), Suche |
 | **Payloads** | laufende, gespeicherte und auf USB liegende Payloads, Profile, Payloads herunterladen |
 | **System** | Konsole, Speicher, Netzwerk, Diagnose |
@@ -325,7 +320,7 @@ Dieses Projekt steht auf den Schultern der PS5-Homebrew-Gemeinschaft. **Vielen D
 <details>
 <summary><b>Code aus anderen Projekten (portiert oder eingebunden)</b></summary>
 
-- **[gasb07](https://github.com/gasb07), [PS4Mount](https://github.com/gasb07/ps4mount)** (GPL-3.0): PS4-Fake-PKGs vom USB-Laufwerk ohne Installation; der Quelltext ist als Reiter „PS4 PKG von USB“ eingebaut.
+- **[gasb07](https://github.com/gasb07), [PS4Mount](https://github.com/gasb07/ps4mount)** (GPL-3.0): PS4-Fake-PKGs ohne Installation; die PS4-Unterstützung in Kraken Mount (ab 0.5.0) ist aus ps4mount portiert.
 - **[RenanGBarreto](https://github.com/RenanGBarreto), [rdmrocha](https://github.com/rdmrocha) und die Mitwirkenden von [MkPFS](https://github.com/PSBrew/MkPFS)** ([PSBrew](https://github.com/PSBrew), GPL-3.0): exFAT-, PFS- und PFSC-Abbilder.
 - **[SvenGDK](https://github.com/SvenGDK), [UFS2Tool](https://github.com/SvenGDK/UFS2Tool)** (BSD-2-Clause): Vorlage für den UFS2-/ffpkg-Schreiber.
 - **[drakmor](https://github.com/drakmor)**: [ampr_emu](https://github.com/drakmor/ampr_emu) (LZ4-Asset-Packs, APR-EMU), [pgo_stub](https://github.com/drakmor/pgo_stub) und [dlc_emu](https://github.com/drakmor/dlc_emu) (eingebettete Fassungen, GPL-3.0).

@@ -314,8 +314,8 @@ class MockSource final : public Source
         fill_suggestions();
         fill_backdrops();
         fill_packages();
-        fill_ps4mount();
         fill_kraken();
+        fill_handover();
         fill_emulators();
         fill_disc();
         fill_volumes();
@@ -404,6 +404,7 @@ class MockSource final : public Source
         second_ += dt;
         tick_packages(dt);
         tick_selfupdate(dt);
+        tick_handover(dt);
         if (pending_target_ > 0 && clock_ >= target_at_)
         {
             data_.status.target_c = pending_target_;
@@ -1621,66 +1622,6 @@ class MockSource final : public Source
         changed();
     }
 
-    // Enough of PS4Mount for the preview: switching it, adding and removing, the settings, updates
-    // and add-ons.
-    void ps4mount_post(const std::string &route, const std::string &json) override
-    {
-        Ps4Mount &m = data_.ps4mount;
-        const auto has = [&](const char *text) { return json.find(text) != std::string::npos; };
-        const auto id_in = [&]() -> Ps4Game *
-        {
-            for (Ps4Game &g : m.games)
-            {
-                if (has(("\"" + g.title_id + "\"").c_str()))
-                    return &g;
-            }
-            return nullptr;
-        };
-        std::string msg;
-        if (route == "update")
-            msg = "Das Update wird gewechselt, das Spiel wird neu hinzugefügt.";
-        else if (route == "dlc")
-            msg = "Die Zusatzinhalte sind gespeichert, das Spiel wird neu hinzugefügt.";
-        else if (has("\"enable\""))
-        {
-            m.enabled = m.running = true;
-            msg = "PS4Mount ist eingeschaltet.";
-        }
-        else if (has("\"disable\""))
-        {
-            m.enabled = m.running = false;
-            msg = "PS4Mount ist ausgeschaltet.";
-        }
-        else if (has("\"scan\""))
-            msg = "Die Suche läuft.";
-        else if (has("\"config\""))
-        {
-            m.config.dlc = has("\"dlc\":true");
-            m.config.dlc_copy = has("\"dlc_copy\":true");
-            m.config.batch = has("\"batch\":true");
-            m.config.fast_reg = has("\"fast_reg\":true");
-            msg = "Einstellungen gespeichert.";
-        }
-        else if (has("\"add\""))
-        {
-            if (Ps4Game *g = id_in())
-                g->state = "ready";
-            msg = "Das Spiel wird hinzugefügt.";
-        }
-        else if (has("\"remove\""))
-        {
-            if (Ps4Game *g = id_in())
-                g->state = "removed";
-            msg = "Die Kachel ist entfernt, die PKG bleibt auf dem USB-Laufwerk.";
-        }
-        else if (has("\"restore"))
-            msg =
-                "Die PKGs kommen an ihren alten Platz zurück, das Spiel bleibt in der Bibliothek.";
-        if (!msg.empty())
-            notice(Notice::Kind::success, "PS4Mount", msg);
-        changed();
-    }
-
     // Dump Forge "fetched" at once (the real one downloads 18 MB).
     void dumpforge_fetch() override
     {
@@ -1703,12 +1644,14 @@ class MockSource final : public Source
         {
             k.running = true;
             k.starting = false;
-            k.version = "0.4.5";
-            msg = "Kraken Mount 0.4.5 wird gestartet. Das dauert einige Sekunden.";
+            k.version = "0.5.0";
+            data_.ps4handover.kraken_running = true;
+            msg = "Kraken Mount 0.5.0 wird gestartet. Das dauert einige Sekunden.";
         }
         else if (has("\"stop\""))
         {
             k.running = false;
+            data_.ps4handover.kraken_running = false;
             msg = "Kraken Mount wird beendet.";
         }
         else if (has("\"rescan\""))
@@ -1733,6 +1676,96 @@ class MockSource final : public Source
         }
         if (!msg.empty())
             notice(Notice::Kind::success, "KrakenMount", msg);
+        changed();
+    }
+
+    // The old PS4Mount games: "all" starts their hand-over, which moves one game every 1.5 s in
+    // the preview (tick_handover).
+    void ps4handover_post(const std::string &json) override
+    {
+        Ps4Handover &h = data_.ps4handover;
+        if (json.find("\"all\"") == std::string::npos)
+            return;
+        if (h.job_running)
+        {
+            notice(Notice::Kind::error, "Alte PS4Mount-Spiele", "Die Übergabe läuft schon.");
+            return;
+        }
+        if (!h.kraken_running)
+        {
+            notice(Notice::Kind::error, "Alte PS4Mount-Spiele", "Zuerst Kraken Mount einschalten.");
+            return;
+        }
+        // as the app (ps4old.c): every game that does not run goes into the job, one whose package
+        // is not there too (it gets a red result); "current" is a title id
+        handover_queue_.clear();
+        for (const Ps4HandoverTitle &t : h.titles)
+            if (!t.running)
+                handover_queue_.push_back(t.title_id);
+        if (handover_queue_.empty())
+        {
+            notice(Notice::Kind::error, "Alte PS4Mount-Spiele",
+                   "Kein Spiel lässt sich gerade übergeben (Paket nicht erreichbar oder Spiel "
+                   "läuft).");
+            return;
+        }
+        h.results.clear();
+        h.total = static_cast<int>(handover_queue_.size());
+        h.done = 0;
+        h.job_running = true;
+        h.current = handover_queue_.front();
+        handover_left_ = 1.5f;
+        notice(Notice::Kind::success, "Alte PS4Mount-Spiele", "Die Übergabe läuft.");
+        changed();
+    }
+
+    void tick_handover(float dt)
+    {
+        Ps4Handover &h = data_.ps4handover;
+        if (!h.job_running || (handover_left_ -= dt) > 0.0f)
+            return;
+        handover_left_ = 1.5f;
+        if (!handover_queue_.empty())
+        {
+            const std::string id = handover_queue_.front();
+            handover_queue_.erase(handover_queue_.begin());
+            const auto next = std::find_if(h.titles.begin(), h.titles.end(),
+                                           [&](const Ps4HandoverTitle &t)
+                                           { return t.title_id == id; });
+            Ps4HandoverResult r;
+            r.title_id = id;
+            if (next != h.titles.end() && next->ready)
+            {
+                // the game lies in Kraken-Games now: Kraken Mount registers it anew
+                KrakenGame g;
+                g.title_id = next->title_id;
+                g.name = next->name;
+                g.version = "01.00";
+                g.kind = "ps4pkg";
+                g.drive = next->drive;
+                g.status = "pending";
+                g.size = next->size;
+                g.path = next->target + "/" + next->title_id + ".pkg";
+                data_.kraken.games.push_back(g);
+                r.ok = true;
+                r.message = std::to_string(next->files) + " Paket(e) nach " + next->target +
+                            " verschoben. Kraken Mount meldet das Spiel gleich an.";
+                h.titles.erase(next);
+            }
+            else
+            {
+                r.ok = false;
+                r.message = next != h.titles.end() ? next->why : std::string();
+            }
+            h.results.push_back(r);
+            ++h.done;
+        }
+        h.current = handover_queue_.empty() ? std::string() : handover_queue_.front();
+        if (handover_queue_.empty())
+        {
+            h.job_running = false;
+            h.current.clear();
+        }
         changed();
     }
 
@@ -1785,49 +1818,6 @@ class MockSource final : public Source
             msg = "Der Katalog ist gelesen.";
         if (!msg.empty())
             notice(Notice::Kind::success, "Emulatoren", msg);
-        changed();
-    }
-
-    void ps4mount_fetch(const std::string &what, const std::string &id) override
-    {
-        if (what == "log")
-        {
-            data_.ps4_log =
-                "2026-10-29 10:12:01.120 [scan] /mnt/usb0: 3 Spiele gefunden\n"
-                "2026-10-29 10:12:01.480 [reg] CUSA18842: Update 01.020 benutzt\n"
-                "2026-10-29 10:12:02.010 [reg] CUSA18842: 3 Zusatzinhalte eingehängt\n"
-                "2026-10-29 10:12:02.700 [panel] Iron Tide ist bereit\n"
-                "2026-10-29 10:14:40.300 [remove] CUSA09911: aus der Bibliothek entfernt";
-            ++data_.ps4_log_seq;
-            changed();
-            return;
-        }
-        Ps4GameDetail d;
-        d.id = id;
-        d.loaded = true;
-        d.dlc_limit = 29;
-        Ps4Update a;
-        a.file = "replaced/patch-01.010.pkg";
-        a.version = "01.010";
-        a.name = "Update 01.010";
-        Ps4Update b;
-        b.file = "patch-01.020.pkg";
-        b.version = "01.020";
-        b.name = "Update 01.020";
-        b.active = true;
-        d.updates = {a, b};
-        const char *const names[] = {"Seefahrer-Paket", "Kapitänsuniform", "Soundtrack"};
-        for (int i = 0; i < 3; ++i)
-        {
-            Ps4Dlc x;
-            x.content_id = "EP0000-CUSA18842_00-DLC0000000000" + std::to_string(i + 1);
-            x.name = names[i];
-            x.on = i < 2;
-            x.data = i == 0;
-            d.dlcs.push_back(x);
-        }
-        d.seq = data_.ps4_detail.seq + 1;
-        data_.ps4_detail = d;
         changed();
     }
 
@@ -3021,10 +3011,9 @@ class MockSource final : public Source
             cJSON *targets = cJSON_AddArrayToObject(root, "targets");
             for (const MockDrive &m : kDrives)
             {
-                // A PS4 title from the console's own storage brings it down: the app lists only USB
-                // and M.2.
-                if (ps4 && std::string(m.mount) == "/data")
-                    continue;
+                // The console's own storage is in the list for a PS4 folder too since 13.12.2026,
+                // but only for Ziel B (Kraken Mount); the page greys it out for A and C, as the app's
+                // check does (with ShadowMountPlus a PS4 title from there brings the console down).
                 cJSON *d = cJSON_CreateObject();
                 drive_base(d, m);
                 cJSON_AddBoolToObject(d, "fat32_too_big", fat32(m, raw));
@@ -3156,9 +3145,8 @@ class MockSource final : public Source
                                                 : "smp");
             if (ps4mount)
                 cJSON_AddStringToObject(root, "note",
-                                        "Die PKG-Dateien auf dem USB-Laufwerk bleiben liegen; "
-                                        "PS4Mount nimmt das Spiel erst wieder auf, wenn das "
-                                        "Laufwerk neu angeschlossen wird.");
+                                        "Die Anmeldung wird entfernt; die PKG-Dateien bleiben "
+                                        "liegen.");
             cJSON_AddStringToObject(root, "path", g->path.c_str());
             cJSON_AddStringToObject(root, "format", g->format.c_str());
             cJSON_AddStringToObject(root, "version", g->version.c_str());
@@ -3168,12 +3156,8 @@ class MockSource final : public Source
             if (ps4mount)
             {
                 cJSON_AddItemToArray(items,
-                                     cJSON_CreateString("das Spiel in der Bibliothek: PS4Mount "
-                                                        "hängt es aus, dann deinstalliert es "
-                                                        "die Konsole"));
-                cJSON_AddItemToArray(
-                    items, cJSON_CreateString("die Updates und Zusatzinhalte, die PS4Mount "
-                                              "dafür eingehängt hat"));
+                                     cJSON_CreateString("die alte Anmeldung von PS4Mount in der "
+                                                        "Bibliothek"));
             }
             else
             {
@@ -3731,14 +3715,14 @@ class MockSource final : public Source
         data_.suggestions_loaded = true;
     }
 
-    // PS4Mount on, three games on the USB drive: one ready with an update and add-ons, one taken
-    // out of the library, one installed on the console as well.
+    // Kraken Mount runs with four games: a .pkg also at ShadowMountPlus, a zstd folder that runs, a
+    // .pkg being built, an image.
     void fill_kraken()
     {
         KrakenState &k = data_.kraken;
         k.loaded = k.running = true;
-        k.version = "0.4.5";
-        k.embedded_version = "0.4.5";
+        k.version = "0.5.0";
+        k.embedded_version = "0.5.0";
         struct Seed
         {
             const char *id, *name, *version, *kind, *packing, *drive, *status;
@@ -3791,6 +3775,47 @@ class MockSource final : public Source
         k.log = {"[10:12:01] scan: 3 games, 0 errors",
                  "[10:12:02] build PPSA07720: pkg 8.1 GB, extracting sce_sys ...",
                  "[10:12:08] PPSA01325 registered", "[10:12:09] ready"};
+    }
+
+    // Three games an old PS4Mount registered (13.12.2026): one with an update and three add-ons,
+    // one with two updates, one whose drive is not there.
+    void fill_handover()
+    {
+        Ps4Handover &h = data_.ps4handover;
+        h.loaded = true;
+        h.kraken_running = data_.kraken.running;
+        struct Seed
+        {
+            const char *id, *name, *drive, *mount;
+            double gb;
+            int updates, dlc;
+            bool ready;
+            const char *why;
+        };
+        static const Seed kSeeds[] = {
+            {"CUSA20220", "Brick Breakers HD", "USB 1", "/mnt/usb0", 1.3, 1, 3, true, ""},
+            {"CUSA18842", "Tidebreaker", "USB 1", "/mnt/usb0", 23.4, 2, 0, true, ""},
+            {"CUSA05530", "Moorhen Racer", "USB 2", "/mnt/usb1", 14.1, 0, 0, false,
+             "Das Laufwerk mit dem Spiel ist nicht angeschlossen."},
+        };
+        for (const Seed &s : kSeeds)
+        {
+            Ps4HandoverTitle t;
+            t.title_id = s.id;
+            t.name = s.name;
+            t.drive = s.drive;
+            const std::string folder = std::string(s.name) + " [" + s.id + "]";
+            t.pkg = std::string(s.mount) + "/PS4/" + folder + ".pkg";
+            t.target = std::string(s.mount) + "/Kraken-Games/" + folder;
+            t.why = s.why;
+            t.size = static_cast<std::uint64_t>(s.gb * 1e9);
+            t.updates = s.updates;
+            t.patch = s.updates > 0;
+            t.dlc = s.dlc;
+            t.files = 1 + s.updates + s.dlc;
+            t.ready = s.ready;
+            h.titles.push_back(t);
+        }
     }
 
     // Emulatoren: real entries of the catalog (names, makers, sizes as listed), their texts
@@ -3867,67 +3892,6 @@ class MockSource final : public Source
             a.progress = s.progress;
             e.apps.push_back(a);
             covers().deliver(emu_key(a.id), invented_cover(seed++));
-        }
-    }
-
-    void fill_ps4mount()
-    {
-        Ps4Mount &m = data_.ps4mount;
-        m.loaded = m.enabled = m.running = true;
-        m.version = "PS4Mount 0.8.0";
-        m.config.valid = true;
-        m.config.paths = {"/", "/pkg"};
-        struct Seed
-        {
-            const char *id, *name, *version, *state;
-            double gb;
-            bool patch;
-            int dlc, dlc_total, updates;
-        };
-        static const Seed kSeeds[] = {
-            {"CUSA18842", "Iron Tide", "01.020", "ready", 22.7, true, 2, 3, 2},
-            {"CUSA09911", "Harbor Lights", "01.000", "removed", 8.4, false, 0, 0, 0},
-            {"CUSA05530", "Moorhen Racer", "01.050", "internal", 14.1, true, 0, 0, 1},
-        };
-        for (const Seed &s : kSeeds)
-        {
-            Ps4Game g;
-            g.title_id = s.id;
-            g.name = s.name;
-            g.version = s.version;
-            g.state = s.state;
-            g.mount = "/mnt/usb0";
-            // two games lie where they were put, one was sorted into ps4/ by an earlier version
-            const bool sorted = std::string(s.id) == "CUSA18842";
-            g.source = sorted ? std::string("/mnt/usb0/ps4/") + s.id
-                              : std::string("/mnt/usb0/PS4 Spiele/") + s.name;
-            g.size = static_cast<std::uint64_t>(s.gb * 1e9);
-            g.has_patch = s.patch;
-            g.dlc = s.dlc;
-            g.dlc_total = s.dlc_total;
-            g.updates = s.updates;
-            m.games.push_back(g);
-        }
-        // What the search left on the drive: a game installed on the console, a PS5 pkg, one that
-        // is still being copied.
-        struct Skip
-        {
-            const char *file, *id, *name, *why;
-        };
-        static const Skip kSkips[] = {
-            {"CUSA20417 - Lantern Bay - game.pkg", "CUSA20417", "Lantern Bay", "internal"},
-            {"UP4402-PPSA07710_00-GLASSHARBOR00000.pkg", "", "", "not_ps4"},
-            {"CUSA11208 - Copper Meadow - game.pkg", "CUSA11208", "Copper Meadow", "incomplete"},
-        };
-        for (const Skip &s : kSkips)
-        {
-            Ps4Skipped x;
-            x.path = std::string("/mnt/usb0/") + s.file;
-            x.mount = "/mnt/usb0";
-            x.title_id = s.id;
-            x.name = s.name;
-            x.why = s.why;
-            m.skipped.push_back(x);
         }
     }
 
@@ -4425,7 +4389,7 @@ class MockSource final : public Source
             {"internal", "", "Intern", "pldmgr_v0.6.3.elf", 2.8, true},
             {"internal", "", "Intern", "nanodns_v0.4.elf", 0.13, true},
             {"internal", "", "Intern", "kaputt.elf", 0.0, false},
-            {"usb", "/mnt/usb0", "usb0", "ps4mount_v0.7.0.elf", 1.1, true},
+            {"usb", "/mnt/usb0", "usb0", "ps5debug_v1.0b5.elf", 1.1, true},
             // the same name as an internal one: the page offers to replace it
             {"usb", "/mnt/usb0", "usb0", "nanodns_v0.4.elf", 0.14, true},
         };
@@ -4638,6 +4602,8 @@ class MockSource final : public Source
     std::deque<Notice> notices_;
     float clock_ = 0.0f;
     float su_left_ = 0.0f; // the self-update's next step (PC preview)
+    float handover_left_ = 0.0f; // the next game the hand-over of the old PS4Mount games moves
+    std::vector<std::string> handover_queue_; // title ids the running hand-over still takes
     float second_ = 0.0f;
     int pending_target_ = 0;
     float target_at_ = 0.0f;

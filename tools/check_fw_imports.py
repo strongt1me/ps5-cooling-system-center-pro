@@ -47,7 +47,7 @@ NID_SALT = bytes.fromhex("518D64A635DED8C1E6B039B1C3E55230")
 
 # Names that are known to be missing somewhere and handled by the app. Anything else that is missing is reported.
 KNOWN_OPTIONAL = {
-    "sceAppInstUtilAppInstallTitleDir": "not exported from 12.00 on; tile.c and PS4Mount fall back to AppInstallAll",
+    "sceAppInstUtilAppInstallTitleDir": "not exported from 12.00 on; tile.c falls back to AppInstallAll",
     "sceSystemServiceShowErrorDialog": "not exported before 3.00; power.c works without the dialog (p_dialog)",
     # savemnt.c looks these up in libSceFsInternalForVsh.sprx when a save is mounted or created, and says so when one is missing
     # ("Die Konsole stellt das Einhängen von Spielständen nicht bereit"); nothing calls them unchecked (03.12.2026)

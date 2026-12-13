@@ -1118,7 +1118,13 @@ int ps5tm_kraken_smp_handover(void);
    when the app switched it off; a later hold cancels a release that has not come yet. A marker file brings it back after a crash of the app. */
 int  ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n);
 void ps5tm_kraken_scan_release_after(unsigned ms);
+void ps5tm_kraken_scan_release_now(void);
 void ps5tm_kraken_scan_release_stale(void);              /* at the start of the app: a hold the last run did not give back */
+/* The hand-over of old PS4Mount games (ps4old.c, 13.12.2026): alive 1 when Kraken Mount answers on its port; rescan asks it to look through its
+   folders now (0 when it took the ask). */
+int  ps5tm_kraken_alive(void);
+int  ps5tm_kraken_running_version(char *out, size_t n);   /* 1 when it answers (its version in out), -2 busy, 0 off */
+int  ps5tm_kraken_rescan(void);
 
 /* Titles two mounters want at once (src/mounters.c, 14.11.2026): a game Kraken Mount lists that ShadowMountPlus (a folder or an image) or
    PS4Mount manages too. Both write /user/app/<ID> and mount /system_ex/app/<ID>; ShadowMountPlus also rewrites the param.json. An array of
@@ -2039,6 +2045,7 @@ typedef enum {
   PS5TM_JOB_DUMPLIB, PS5TM_JOB_DUPIMG,
   PS5TM_JOB_GAMEMOVE,
   PS5TM_JOB_EMU,
+  PS5TM_JOB_PS4OLD,
   PS5TM_JOB_COUNT
 } ps5tm_job_t;
 #define PS5TM_JOBS_READERS 1     /* also count the jobs that only read a drive (the package search): for ejecting a drive */

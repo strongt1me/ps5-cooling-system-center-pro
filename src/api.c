@@ -5708,150 +5708,23 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     free(png);
     return;
   }
-  /* PS4Mount inside the app (ps4m_core.c): GET the list and state,
-     POST {action: enable|disable|scan|add|remove|restore|restore_all|config, ...}. */
-  if(!strcmp(req->path, "/api/v1/ps4mount")) {
+  /* The games PS4Mount registered before it left the app (ps4old.c, 13.12.2026): GET the list and the hand-over job, POST {"all":true} or
+     {"ids":[…]} hands them over to Kraken Mount (the old registration out, the packages into Kraken-Games). */
+  if(!strcmp(req->path, "/api/v1/ps4handover")) {
     if(is_get) {
-      char *s = ps4m_state_json();
-      if(!s) { ps5tm_http_send_error(fd, 500, "no_memory", "Zu wenig Speicher."); return; }
-      ps5tm_http_send_json(fd, 200, s);
-      free(s);
+      send_cjson(fd, 200, ps5tm_ps4old_json());
       return;
     }
     if(!is_post) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur GET und POST erlaubt."); return; }
     cJSON *b = req->body ? cJSON_Parse(req->body) : NULL;
-    const cJSON *ja = b ? cJSON_GetObjectItem(b, "action") : NULL;
-    const cJSON *jid = b ? cJSON_GetObjectItem(b, "id") : NULL;
-    char action[16] = "", id[16] = "", msg[300] = "";
-    if(cJSON_IsString(ja)) snprintf(action, sizeof(action), "%s", ja->valuestring);
-    if(cJSON_IsString(jid)) snprintf(id, sizeof(id), "%s", jid->valuestring);
-    int rc = -1, http = 200;
-    if(!strcmp(action, "enable") || !strcmp(action, "disable")) {
-      rc = ps4m_set_enabled(action[0] == 'e', msg, sizeof(msg));
-    } else if(!strcmp(action, "config")) {
-      /* The settings as the form string of the original panel: batch, batch_size, dlc, paths (one folder per line). */
-      const cJSON *jb = cJSON_GetObjectItem(b, "batch"), *js = cJSON_GetObjectItem(b, "batch_size");
-      const cJSON *jd = cJSON_GetObjectItem(b, "dlc"), *jp = cJSON_GetObjectItem(b, "paths");
-      /* dlc_copy (0.7.0): add-ons are copied to internal storage by the system instead of mounted; left out, the module keeps its value */
-      const cJSON *jdc = cJSON_GetObjectItem(b, "dlc_copy");
-      char dc[20] = "";
-      if(cJSON_IsBool(jdc)) snprintf(dc, sizeof(dc), "&dlc_copy=%d", cJSON_IsTrue(jdc) ? 1 : 0);
-      char form[1600], enc[1300];
-      size_t o = 0;
-      int paths_cut = 0;          /* a list that does not fit is refused: cut, the module kept half a folder name without a word (core audit 01.12.2026) */
-      if(cJSON_IsString(jp)) {
-        const unsigned char *p = (const unsigned char *)jp->valuestring;
-        for(; *p && o + 4 < sizeof(enc); p++) {
-          if((*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || *p == '/' || *p == '_' || *p == '-' || *p == '.')
-            enc[o++] = (char)*p;
-          else o += (size_t)snprintf(enc + o, sizeof(enc) - o, "%%%02X", *p);
-        }
-        paths_cut = *p != 0;
-      }
-      enc[o] = 0;
-      /* restore_batch (since 0.5.0): games per group when moving pkgs back; left out, the module keeps its value */
-      const cJSON *jr = cJSON_GetObjectItem(b, "restore_batch");
-      char rb[32] = "";
-      if(cJSON_IsNumber(jr)) snprintf(rb, sizeof(rb), "&restore_batch=%d", ps5tm_num_i32(jr->valuedouble));
-      /* fast_reg (since 0.6.0): /user/app shows only the new games while the system registers them; left out, the module keeps its value */
-      const cJSON *jf = cJSON_GetObjectItem(b, "fast_reg");
-      char fr[16] = "";
-      if(cJSON_IsBool(jf)) snprintf(fr, sizeof(fr), "&fast_reg=%d", cJSON_IsTrue(jf) ? 1 : 0);
-      snprintf(form, sizeof(form), "batch=%d&batch_size=%d&dlc=%d%s%s%s&paths=%s",
-               cJSON_IsTrue(jb) ? 1 : 0, cJSON_IsNumber(js) ? ps5tm_num_i32(js->valuedouble) : 5, cJSON_IsTrue(jd) ? 1 : 0, dc, rb, fr, enc);
-      if(paths_cut) snprintf(msg, sizeof(msg), "Die Ordnerliste ist zu lang.");
-      else rc = ps4m_do_config(form, msg, sizeof(msg));
-    } else if(!strcmp(action, "restore") && cJSON_IsArray(cJSON_GetObjectItem(b, "ids"))) {
-      /* several games at once (since 0.5.0): {"action":"restore","ids":["CUSA…",…]}; the module checks each title id */
-      static char ids[256 * 10 + 1];
-      static pthread_mutex_t ids_mu = PTHREAD_MUTEX_INITIALIZER;
-      pthread_mutex_lock(&ids_mu);
-      size_t used = 0;
-      int bad = 0;
-      const cJSON *e;
-      cJSON_ArrayForEach(e, cJSON_GetObjectItem(b, "ids")) {
-        if(!cJSON_IsString(e) || strlen(e->valuestring) != 9 || used + 10 >= sizeof(ids)) { bad = 1; break; }
-        used += (size_t)snprintf(ids + used, sizeof(ids) - used, "%s%s", used ? "," : "", e->valuestring);
-      }
-      ids[used] = 0;
-      if(bad) snprintf(msg, sizeof(msg), "Ungültige Liste von Titel-IDs");
-      else rc = ps4m_do_action("restore", ids, msg, sizeof(msg));
-      pthread_mutex_unlock(&ids_mu);
-    } else {
-      rc = ps4m_do_action(action, id, msg, sizeof(msg));
-    }
+    char msg[300] = "";
+    int http = cJSON_IsObject(b) ? ps5tm_ps4old_start(b, msg, sizeof(msg)) : 400;
+    if(!cJSON_IsObject(b)) snprintf(msg, sizeof(msg), "Ungültige Anfrage.");
     cJSON_Delete(b);
-    if(rc != 0) http = 409;
     cJSON *o = cJSON_CreateObject();
-    cJSON_AddBoolToObject(o, "ok", rc == 0);
+    cJSON_AddBoolToObject(o, "ok", http == 202);
     cJSON_AddStringToObject(o, "message", msg);
     send_cjson(fd, http, o);
-    return;
-  }
-  if(!strcmp(req->path, "/api/v1/ps4mount/icon")) {
-    char id[16] = "";
-    query_param(req->query, "id", id, sizeof(id));
-    unsigned char *png = NULL;
-    size_t len = 0;
-    int id_digits = strlen(id) == 9 && !strncmp(id, "CUSA", 4);
-    for(int i = 4; id_digits && i < 9; i++)
-      if(id[i] < '0' || id[i] > '9') id_digits = 0;
-    if(!id_digits || ps4m_icon_png(id, &png, &len) != 0) {
-      ps5tm_http_send_error(fd, 404, "no_icon", "Kein Symbol vorhanden.");
-      return;
-    }
-    ps5tm_http_send_cached(fd, "image/png", png, len, 3600);
-    free(png);
-    return;
-  }
-  if(!strcmp(req->path, "/api/v1/ps4mount/log")) {
-    char *s = ps4m_log_tail(16384);
-    cJSON *o = cJSON_CreateObject();
-    cJSON_AddStringToObject(o, "log", s ? s : "");
-    free(s);
-    send_cjson(fd, 200, o);
-    return;
-  }
-  /* PS4Mount 0.7.0: the updates and add-ons of one game, and the panel's choices for them. */
-  if(!strcmp(req->path, "/api/v1/ps4mount/game")) {
-    if(!is_get) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur GET erlaubt."); return; }
-    char id[16] = "", msg[200] = "";
-    query_param(req->query, "id", id, sizeof(id));
-    char *s = ps4m_game_json(id, msg, sizeof(msg));
-    if(!s) { ps5tm_http_send_error(fd, 404, "not_found", msg); return; }
-    ps5tm_http_send_json(fd, 200, s);
-    free(s);
-    return;
-  }
-  if(!strcmp(req->path, "/api/v1/ps4mount/update")) {
-    if(!is_post) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur POST erlaubt."); return; }
-    cJSON *b = req->body ? cJSON_Parse(req->body) : NULL;
-    const cJSON *jid = b ? cJSON_GetObjectItem(b, "id") : NULL, *jf = b ? cJSON_GetObjectItem(b, "file") : NULL;
-    char id[16] = "", file[80] = "", msg[200] = "";
-    if(cJSON_IsString(jid)) snprintf(id, sizeof(id), "%s", jid->valuestring);
-    if(cJSON_IsString(jf)) snprintf(file, sizeof(file), "%s", jf->valuestring);
-    int rc = ps4m_choose_update(id, file, msg, sizeof(msg));
-    cJSON_Delete(b);
-    cJSON *o = cJSON_CreateObject();
-    cJSON_AddBoolToObject(o, "ok", rc == 0);
-    cJSON_AddStringToObject(o, "message", msg);
-    send_cjson(fd, rc == 0 ? 200 : 409, o);
-    return;
-  }
-  if(!strcmp(req->path, "/api/v1/ps4mount/dlc")) {
-    if(!is_post) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur POST erlaubt."); return; }
-    cJSON *b = req->body ? cJSON_Parse(req->body) : NULL;
-    const cJSON *jid = b ? cJSON_GetObjectItem(b, "id") : NULL, *jo = b ? cJSON_GetObjectItem(b, "on") : NULL;
-    char id[16] = "", msg[200] = "";
-    /* the list is as long as the request (a game can have hundreds of add-ons, PS4Mount 0.7.3): no copy into a small buffer */
-    const char *on = cJSON_IsString(jo) ? jo->valuestring : "";
-    if(cJSON_IsString(jid)) snprintf(id, sizeof(id), "%s", jid->valuestring);
-    int rc = ps4m_choose_dlc(id, on, msg, sizeof(msg));
-    cJSON_Delete(b);
-    cJSON *o = cJSON_CreateObject();
-    cJSON_AddBoolToObject(o, "ok", rc == 0);
-    cJSON_AddStringToObject(o, "message", msg);
-    send_cjson(fd, rc == 0 ? 200 : 409, o);
     return;
   }
   /* A long press of the Circle button in the console's browser (web/app.js, 08.12.2026): the app closes the browser the way the

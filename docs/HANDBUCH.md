@@ -16,7 +16,7 @@ Nach dem Start: Browser auf **`http://<PS5-IP>:8086`**. Der Port ist fest, weil 
   Schnellwahl, Betriebsart (Leise/Ausgewogen/Kühl), Nachtmodus, Lüfterkurve, Temperaturverlauf, Sensoren und Profile pro
   Spiel. Die Expertenansicht ergänzt Regelzustand, Lüfterdiagnose, Verläufe und erweiterte Parameter.
 - **Spiele** — die Spiele des Startbildschirms (starten, kopieren, konvertieren, packen, löschen) und die Reiter
-  **Spielzeit**, **Spielstände**, **Pakete**, **PS4 PKG von USB**, **KrakenMount**, **Disc**, **Sicherungen** und **Verlauf**.
+  **Spielzeit**, **Spielstände**, **Pakete**, **KrakenMount**, **Disc**, **Sicherungen** und **Verlauf**.
 - **Emulatoren** — die Emulatoren aus dem Katalog des ProsperoStore laden, starten und löschen (siehe [Emulatoren](#emulatoren)).
 - **Dateimanager** — die Ordner der Konsole, der Laufwerke und NTFS-Laufwerke.
 - **Payloads** — laufende, gespeicherte und auf USB liegende Payloads, Profile (Abläufe) und „Payloads herunterladen“.
@@ -253,8 +253,9 @@ Knöpfe, Sperren und Hinweise; was für ein Spiel nicht geht, bleibt ausgegraut 
 **Marken unter dem Titel:**
 
 - **Format:** Dump-Ordner, exFAT, ffpkg, ffpfs, ffpfsc, PS4 PKG oder PS5 PKG. Installierte Spiele liegen als `app.pkg` unter
-  `/user/app`; ob echt oder Fake-PKG, lässt sich nicht erkennen. Spiele von PS4Mount tragen **PS4Mount**, Spiele, die Kraken
-  Mount eingehängt hat, **KrakenMount** (`fpkgmount` in `GET /api/v1/library`).
+  `/user/app`; ob echt oder Fake-PKG, lässt sich nicht erkennen. Spiele, die Kraken Mount eingehängt hat, tragen
+  **KrakenMount** (`fpkgmount` in `GET /api/v1/library`). **PS4Mount (alt)** trägt ein altes PS4Mount-Spiel, das noch nicht an
+  Kraken Mount übergeben ist (`ps4mount`; siehe [Alte PS4Mount-Spiele übergeben](#alte-ps4mount-spiele-übergeben)).
 - **Firmware:** die Firmware, die das Spiel verlangt („FW 13.60“, bei PS4-Titeln „PS4-FW“). **Gelb** nur, wenn sie neuer ist
   als die der Konsole **und** auch das SDK, mit dem das Spiel gebaut ist (aus der `eboot.bin`, sonst `param.json`), neuer ist;
   passt das SDK, bleibt sie grau, denn dann startet das Spiel trotzdem. Mit Backport steht die Firmware, die der Backport trägt.
@@ -357,7 +358,7 @@ das Entpacken mit „Permission denied“ ab, entpackt die App selbst in denselb
 zeigt diese Aufträge und auch Installationen, die ShadowMountPlus selbst ausführt.
 
 **Ziel.** Drei Wahlmöglichkeiten: **A · Spielbar mit ShadowMountPlus** (Ordner `homebrew` des Laufwerks), **B · Spielbar
-mit Kraken Mount** (Ordner `Kraken-Games`, dort sucht ShadowMountPlus nicht; bei PS4-Spielen gesperrt) und **C · Sicherung**
+mit Kraken Mount** (Ordner `Kraken-Games`, dort sucht ShadowMountPlus nicht; PS4-Spiele nicht auf die M.2-Erweiterung) und **C · Sicherung**
 (`PS5-Sicherung/Spiele`, dort sucht niemand). Beim Format FPKG ist B vorgewählt und A gesperrt. Nichts wird überschrieben,
 das Original bleibt unberührt, und bei Abbruch oder Fehler räumt die App ihre Dateien weg. Sichtbar wird ein Spiel erst, wenn
 es vollständig ist: Bei einer Kopie kommt `sce_sys/param.json` zuletzt, ein Abbild trägt bis zum Schluss einen Zwischennamen.
@@ -382,8 +383,9 @@ große Dateien, überfüllte Ordner. Der Code für exFAT und ffpfsc ist aus [MkP
 
 **PS4-Spielordner** (nur `sce_sys/param.sfo` und `eboot.bin`) lassen sich in alle drei Formate konvertieren; ShadowMountPlus
 bindet PS4-Abbilder ab 1.7beta8 ein. Die App legt dabei eine `param.json` aus der `param.sfo` und bei Bedarf eine korrigierte
-`npbind.dat` mit ins Abbild; der Ordner bleibt unverändert. Ziel nur USB oder M.2 (ein PS4-Titel aus dem Speicher der
-Konsole bringt sie zum Absturz). Trophäen gibt es bei PS4-Spielen aus Abbildern nicht (`0x80551618`), und manche bleiben bei
+`npbind.dat` mit ins Abbild; der Ordner bleibt unverändert. Für ShadowMountPlus und als Sicherung ist das Ziel nur USB oder
+M.2 (mit ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum Absturz); für Kraken Mount geht auch der
+Speicher der Konsole, nicht die M.2-Erweiterung. Trophäen gibt es bei PS4-Spielen aus Abbildern nicht (`0x80551618`), und manche bleiben bei
 „Bitte warten“ stehen: Beides verlangt eine echte Installation (Reiter „Pakete“).
 
 **Ruckler-Warnung bei ffpfsc.** Ein komprimiertes Abbild muss beim Spielen ständig entpackt werden. Der Plan
@@ -722,58 +724,15 @@ läuft. Solange ein Spiel gepackt ist, sind AMPR-Index und die Wahl der APR-EMU 
 [danthespal/MkPFS.CSharp](https://github.com/danthespal/MkPFS.CSharp); von LZ4 Compression (Husam Osman, GPL-3.0) stammen
 die Liste der losen Dateien, die Rechte 0777, die Reparatur beim Prüfen und die Auswahl der getesteten Profile (nachgebaut).
 
-## PS4-Spiele von USB (PS4Mount)
-
-Der Reiter **PS4 PKG von USB** spielt PS4-Spiele (Fake-PKG) direkt vom USB-Laufwerk, ohne sie zu installieren. Er beruht auf
-PS4Mount 0.8.0 von gasb07 (GPL-3.0), dessen Quelltext in die App übernommen ist (`src/ps4m_*.c`).
-
-1. **Vorbereiten:** Spiel, Update und Zusatzinhalte liegen als `.pkg` auf einem **exFAT**-Laufwerk, in beliebigen Ordnern und
-   mit beliebigen Namen; zusammen gehört, was dieselbe Titel-ID hat. Die Pakete bleiben, wo sie liegen. Die Suche lässt sich in
-   den Einstellungen auf bestimmte Ordner beschränken.
-2. **Einschalten:** Ab Werk ist PS4Mount aus. „Einschalten“ startet die Suche, „Jetzt suchen“ löst sie sofort aus; die Wahl
-   (an oder aus) bleibt über Neustarts gespeichert (`config.txt` in den Daten von PS4Mount).
-3. **Warten:** Jedes Spiel wird gemeldet, sobald es spielbereit ist, und erscheint mit Symbol auf dem Startbildschirm. Bei
-   mehreren Updates gilt das neueste („Updates“ wählt ein anderes); liegt dasselbe Spiel auf zwei Laufwerken, behält es das
-   zuerst angemeldete.
-
-- Auf die Konsole kommen nur kleine Verwaltungsdateien. Löscht man das Spiel an der Konsole oder mit „Kachel entfernen“,
-  verschwindet nur die Kachel; „Kachel wieder anlegen“ holt sie zurück. Updates (`patch.pkg`) werden eingebunden,
-  Zusatzinhalte, wenn der Schalter in den Einstellungen an ist.
-- **Gefunden, nicht eingebunden:** Darunter stehen PKGs, die die Suche liegen lässt, mit Grund: schon installiert (erst das
-  installierte Spiel löschen), noch nicht fertig kopiert, kein PS4-Paket (PS5-PKG installiert der Reiter „Pakete“), kein
-  Fake-PKG, Zusatzinhalt ohne Spiel, zweite Kopie, beschädigtes Spielpaket (fehlerhafte Kennungen in der `param.sfo`; so ein
-  Paket kann die Konsole beschädigen und wird nie angemeldet) oder **auf der M.2-Erweiterung** (`/mnt/ext1` wird durchsucht,
-  aber nie angemeldet: Spiele von dort starteten an der Konsole nicht).
-- **Keine zusammengeführten PKGs:** Spiel-PKGs mit eingebauten Patches oder Zusatzinhalten laufen womöglich nicht; besser das
-  ursprüngliche Spiel-PKG und Update und Zusatzinhalte als eigene Dateien.
-- **Laufwerk unter anderem Namen** (`usb1` statt `usb0` nach einem Neustart): Die Spiele bleiben angemeldet.
-- **Neue Spiele schneller anmelden** (Einstellungen, ab Werk aus): Die Anmeldung der Konsole (`AppInstallAll`) geht sonst jeden
-  Ordner in `/user/app` durch (etwa 0,75 s je PS4-Spiel). Mit dem Schalter sieht sie für höchstens zwei Minuten nur die neuen
-  Spiele; in dieser Zeit lehnt die App Kachel-Aktionen mit „beschäftigt“ ab. Nur ohne laufendes Spiel.
-- Die App muss laufen, damit die Spiele nach einem Neustart der Konsole sichtbar bleiben. Läuft PS4Mount schon als eigenes
-  Payload (`ps4mount.elf`; erkannt an Port 8770, der Sperre auf Port 9032 oder dem Prozessnamen), zeigt der Reiter „wartet“ und
-  übernimmt erst, wenn es beendet ist; die Seite Payloads startet keine zweite `ps4mount.elf`.
-- **Firmware:** Ab 6.00 meldet die Konsole die Spiele auf dem üblichen Weg an, darunter einzeln; fehlt dort die nötige
-  Funktion, werden zum Schutz der Datenbank keine Spiele hinzugefügt. Geprüft an einer PS5 Pro mit 12.00.
-
-**PKGs zurückverschieben.** Ältere PS4Mount-Fassungen verschoben die PKGs nach `ps4/CUSAxxxxx` (Herkunft in `origin.txt`).
-„PKGs zurückverschieben“ (je Spiel, „Ausgewählte“ oder „Alle“) legt sie mit ihren alten Namen zurück; das Spiel bleibt in der
-Bibliothek. Ein laufendes Spiel wird vorher geschlossen; vorhandene Dateien werden nie ersetzt („ (1)“ am Namen), nichts wird
-gelöscht.
-
-**Hinweise:** Vor dem Ruhemodus PS4Mount-Spiele schließen – der Ruhemodus schaltet das Laufwerk ab, ein offenes Spiel hängt
-danach. **Ausschalten** hängt alle Spiele aus (lehnt ab, solange eines läuft); Einschalten hängt sie wieder ein. Zwei oder mehr
-Laufwerke (auch Partitionen) können die Oberfläche der Konsole träge machen. Je Laufwerk bis zu 768 Spiele und 64 Suchordner;
-ein laufendes Spiel kann höchstens etwa 30 Pakete nutzen (Grenze der Konsole).
-
 ## Kraken Mount (Reiter „KrakenMount“)
 
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
-`.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren. Dafür bringt die App **Kraken Mount** von
-quer3q mit (GPL-3.0-or-later, Version 0.4.5; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+`.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren, ab 0.5.0 auch PS4-Spiele (siehe
+[PS4-Spiele mit Kraken Mount](#ps4-spiele-mit-kraken-mount)). Dafür bringt die App **Kraken Mount** von quer3q mit
+(GPL-3.0-or-later, Version 0.5.0; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
-Kraken Mount bringt AMPR EMU NG für seine Spiele mit. Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.3)
+Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.5.0: AMPR EMU NG 0.5.3). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.3)
 nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte `libSceAmpr.sprx` bleibt.
 
 **Neben ShadowMountPlus:** Drei Fälle.
@@ -802,7 +761,7 @@ des Geräts ist geändert, Kraken Mount erreicht den Lüfter nicht); den Lüfter
 - **Einschalten:** Ab Werk aus. „Einschalten“ sendet das Programm an den ELF-Lader; danach startet die App es bei jedem eigenen
   Start (nach etwa 5 s). Die Wahl steht in `kraken/zustand.txt` im Datenordner. Ausschalten wird abgelehnt, solange ein Spiel
   läuft, Kraken Mount installiert oder im Reiter „Files“ an Dateien arbeitet. Läuft nach einem Update noch die ältere Fassung, sagt es die Seite (aus- und einschalten).
-- **Liste:** Name, Titel-ID, Version, Größe, Laufwerk, Art (FPKG, Ordner, Abbild) und Zustand. **Neu aufbauen** baut den
+- **Liste:** Name, Titel-ID, Version, Größe, Laufwerk, Art (FPKG, PS4-PKG, Ordner, Abbild) und Zustand. **Neu aufbauen** baut den
   Zwischenspeicher eines Spiels neu (`/data/krakenmount/caches`). **Spiel löschen** fragt und löscht Datei bzw. Ordner, Kachel
   und Zwischenspeicher; Spielstände bleiben. **PlayGo-Stub ausschalten/einschalten** (nur bei Spielen, die PlayGo laden) hilft,
   wenn ein Spiel mit dem Stub auf schwarzem Bildschirm bleibt (`playgo_off`).
@@ -827,9 +786,11 @@ des Geräts ist geändert, Kraken Mount erreicht den Lüfter nicht); den Lüfter
   Kraken Mount stehen. Dann das Laufwerk zuerst auf der Seite von Kraken Mount aushängen.
 - **Vorhängeschloss an der Kachel:** Trägt die `param.json` „upgradable“ als `applicationDrmType`, meldet Kraken Mount sie
   unverändert an (ShadowMountPlus schreibt „standard“). Starten lässt sich das Spiel trotzdem.
-- **Derselbe Titel bei zwei Einhängern** (`src/mounters.c`): Liegt dieselbe Titel-ID bei Kraken Mount und ShadowMountPlus
-  (oder PS4Mount), kommen sie sich in die Quere (`Device busy`, verschiedene Kacheln). Der Reiter warnt gelb; das Spiel soll
-  nur bei einem liegen. Wird so ein Spiel beendet, hängt die App es bei ShadowMountPlus aus.
+- **Derselbe Titel bei zwei Einhängern** (`src/mounters.c`): Liegt dieselbe Titel-ID bei Kraken Mount und ShadowMountPlus,
+  kommen sie sich in die Quere (`Device busy`, verschiedene Kacheln). Der Reiter warnt gelb; das Spiel soll
+  nur bei einem liegen. Wird so ein Spiel beendet, hängt die App es bei ShadowMountPlus aus. Ein altes, noch nicht
+  übergebenes PS4Mount-Spiel, das Kraken Mount auch listet, nennt der Hinweis ebenfalls (`by: "ps4mount"`); es wird unter
+  „Alte PS4Mount-Spiele“ übergeben.
 - Für große Spiele empfiehlt der Autor zstd-Packs statt einer `.pkg`. Nach einem Neustart der Konsole muss Kraken Mount laufen,
   damit die Spiele sichtbar bleiben.
 
@@ -860,6 +821,67 @@ eines Laufwerks spielt es ohne Installation.
 (aushängen, Daten samt Prüfsummen-Datei löschen, abmelden, Zwischenspeicher leeren); das Fenster nennt „Spiel von Kraken
 Mount“ und die Datei. Ist Kraken Mount aus, beschäftigt (antwortet nicht in 5 s) oder führt es das Spiel gerade nicht, lehnt der
 Plan mit Grund ab. Sehr lange Pfade werden nicht gekürzt, sondern auf den Reiter KrakenMount verwiesen.
+
+### PS4-Spiele mit Kraken Mount
+
+Ab 0.5.0 spielt Kraken Mount auch **PS4-Spiele**: PS4-Spielordner und Abbilder meldet es wie PS5-Spiele an, ein fake-signiertes
+**PS4-Spielpaket** (`.pkg`) ohne Installation („PS4 fake install“, aus ps4mount von gasb07 portiert). In seiner Liste hat so ein
+Spiel die Art `ps4pkg`; der Reiter KrakenMount zeigt „PS4-PKG“.
+
+- **Wohin:** in einen Ordner `Kraken-Games`, intern `/data/Kraken-Games` oder auf einem USB-Laufwerk `<USB>/Kraken-Games`; ein PS4-Abbild auch
+  auf die interne SSD, anders als bei ShadowMountPlus.
+  Solange ShadowMountPlus läuft, sucht Kraken Mount in der App nur dort (die drei Fälle oben gelten unverändert). **Nicht auf
+  die M.2-Erweiterung:** Von dort startet die Konsole solche PS4-Spiele nicht.
+- **Updates:** Kraken Mount nutzt ein PS4-Update nur, wenn es mit dem Spiel in einem Paket zusammengeführt ist. Ein separates
+  Update-PKG für ein nur angemeldetes Spiel geht nicht.
+- **DLC:** über den Installer der Konsole: Weboberfläche von Kraken Mount → „Installieren“.
+- **Trophäen** können bei PS4-Spielordnern fehlen.
+- **Geprüft** am 13.12.2026 an einer PS5 Slim mit 5 PS4-Spielen (3 von der internen SSD, 2 von USB): Alle starteten und liefen,
+  auch nach einem Neustart der Konsole.
+- **Außerdem neu in 0.5.0** (seine eigene Seite): Deinstallieren auf der Karte eines installierten Spiels, ein frisch
+  installiertes FPKG bekommt den PlayGo-Stub wieder, ausgepackte Dateien sind ausführbar; mitgebracht wird ampr-emu-ng 0.5.3.
+
+### Alte PS4Mount-Spiele übergeben
+
+Bis v2.13 brachte die App PS4Mount 0.8.0 (gasb07) als eigenen Reiter „PS4 PKG von USB“ mit. Es ist herausgenommen (kein Reiter,
+kein Schalter, keine Routen `/api/v1/ps4mount*` mehr); PS4-Spiele spielt jetzt Kraken Mount. Wer vor dem Update Spiele über
+PS4Mount angemeldet hatte, sieht im Reiter KrakenMount (Browser und Vollbild-App) die Karte **Alte PS4Mount-Spiele** mit dem
+Knopf **An Kraken Mount übergeben** (`GET`/`POST /api/v1/ps4handover`, `src/ps4old.c`). Je Spiel nennt sie Laufwerk, Größe,
+Zielordner und gegebenenfalls „1 Update“ bzw. „N Updates“ und „N DLC“. Diese Zahlen zählen nur, was PS4Mount verknüpft hat; die Übergabe nimmt
+weitere Pakete desselben Spiels mit, das Ergebnis nennt die tatsächliche Zahl. Die Liste zeigt auch alte Spiele, die die Konsole
+nicht mehr angemeldet hat (eine frühere Übergabe, deren Spielpaket nicht verschoben werden konnte).
+
+1. Die App löst die alte Anmeldung wie PS4Mount selbst: aushängen, dann deinstalliert die Konsole den Titel. Läuft eine
+   Deinstallation noch, wartet die Übergabe bis zu 5 Minuten.
+2. Sie verschiebt Spiel, Updates **und** Zusatzinhalte (DLC) des Spiels auf ihrem Laufwerk nach
+   `Kraken-Games/<Spielname> [<Titel-ID>]/` – ein Umbenennen, sofort fertig. Gesucht werden die Pakete, die PS4Mount benutzt hat,
+   und weitere Update- und DLC-Pakete derselben Titel-ID in den Ordnern von PS4Mount: Hauptordner des Laufwerks, Ordner `pkg`
+   (dort legen viele ihre PS4-Pakete ab), die Ordner aus den Einstellungen von PS4Mount, sein eigener Ordner
+   `ps4/<Titel-ID>` älterer Fassungen (ohne dessen Unterordner `replaced`, dort hatte PS4Mount alte Updates beiseitegelegt) und
+   neben dem Spielpaket; nie in `Kraken-Games` selbst.
+3. Erst wenn das Spielpaket in `Kraken-Games` angekommen ist, löscht die App die Haltordner und Merkdateien von PS4Mount
+   (`/system_data/ps4mount/…`, `/data/ps4mount/<Titel-ID>.*`). Sonst bleibt das Spiel auf der Karte, und die nächste Übergabe
+   versucht es wieder.
+4. Kraken Mount meldet das Spiel neu an (die App hält seine Suche während der Übergabe an und stößt danach einen Durchgang an).
+
+- Kraken Mount ab 0.5.0 muss laufen. Läuft nach einem Update der App noch ein älteres Kraken Mount, lehnt die App ab und bittet,
+  es im Reiter KrakenMount aus- und wieder einzuschalten.
+- Solange das eigenständige PS4Mount (`ps4mount.elf`; erkannt an Port 8770, der Sperre auf Port 9032 oder dem Prozessnamen)
+  läuft, übergibt die App nichts; auch **Löschen** nimmt dann kein altes PS4Mount-Spiel heraus.
+- Kann ein Spiel gerade nicht übergeben werden (etwa weil es läuft oder sein Paket nicht erreichbar ist), nennt die Karte den
+  Grund: „läuft gerade“ (`running`) oder, warum das Paket nicht erreichbar ist (`ready: false`, `why`).
+- Die Übergabe ist ein Auftrag der App und belegt ihn vor allen Prüfungen: Daneben startet kein anderer Auftrag und kein
+  Auswerfen. Jeder Blick auf ein Laufwerk, auch auf ein zweites mit einem Update, läuft durch das Laufwerkstor.
+- Update- und DLC-Pakete in `Kraken-Games` zeigt Kraken Mount danach auf seiner Weboberfläche im Reiter „Installieren“; dort
+  installiert man sie. Ein separates Update nutzt Kraken Mount für ein nur angemeldetes Spiel nicht (nur zusammengeführte
+  Pakete, siehe oben).
+- Leere Ordner, aus denen alles verschoben wurde, entfernt die App samt den darüber leer gewordenen; nie den Hauptordner des
+  Laufwerks, den Ordner `pkg` selbst oder die Ordner aus den Einstellungen von PS4Mount. Im Ordner `ps4/<Titel-ID>` verschwinden
+  geleerte Unterordner; `origin.txt` und der Ordner selbst nur, wenn sonst nichts mehr darin liegt. Liegen in `replaced` noch
+  Pakete, nennt das Ergebnis Anzahl und Ort.
+- **Ohne Übergabe** starten die alten Kacheln nach einem Neustart der Konsole nicht mehr.
+- Ein altes PS4Mount-Spiel lässt sich auch über **Löschen** entfernen: Die Anmeldung verschwindet, die Pakete bleiben liegen
+  (Löschplan `kind` `ps4mount`).
 
 ## Disc im Laufwerk
 
@@ -907,7 +929,8 @@ Jede Spielkarte hat **Löschen**; der Reiter **Sicherungen** listet die Kopien u
 - **Spiele von ShadowMountPlus:** Zuerst meldet ShadowMountPlus das Spiel ab (sonst würde es die Datei wieder einbinden), dann
   löscht die App Abbild bzw. Ordner und eine `.sha256` daneben.
 - **Spiele von Kraken Mount:** über Kraken Mount (siehe dort).
-- **PS4-Spiele von PS4Mount:** PS4Mount hängt aus, die Konsole deinstalliert; die PKG-Dateien auf dem USB-Laufwerk bleiben.
+- **Alte PS4Mount-Spiele** (noch nicht übergeben): Die App entfernt die alte Anmeldung (aushängen, abmelden); die
+  Paketdateien bleiben liegen. Zum Weiterspielen stattdessen [an Kraken Mount übergeben](#alte-ps4mount-spiele-übergeben).
 - **Sicherungen:** Datei bzw. Ordner und die Prüfsummen-Datei.
 
 **Die Spielstände bleiben immer erhalten.** Ein Klick holt nur den Plan; das Fenster nennt Name, Art, Ort und Größe, erst
@@ -1414,7 +1437,8 @@ die Konsole selbst (siehe unten). In beiden Fällen nur, wenn
 
 - kein Auftrag der App läuft (Kopieren, Konvertieren, Verschieben, Löschen, Dateimanager, Spielstände, Pakete, AMPR-Index,
   Disc-Abbild),
-- PS4Mount keine Spiele von diesem Laufwerk spielt und Kraken Mount kein Abbild davon hält,
+- kein altes, noch nicht übergebenes PS4Mount-Spiel von diesem Laufwerk läuft (die Übergabe selbst ist ein Auftrag der App)
+  und Kraken Mount kein Abbild davon hält,
 - kein laufendes Spiel oder Programm das Laufwerk in seiner Sandbox eingehängt hat (die Meldung nennt den Titel; erst beenden,
   dann auswerfen),
 - die App selbst nichts darauf offen hat; andere Programme prüft sie, wo die Konsole die Abfrage zulässt (auf der Pro mit
@@ -1423,7 +1447,7 @@ die Konsole selbst (siehe unten). In beiden Fällen nur, wenn
 **Warum so vorsichtig:** Die Konsole trennt das Laufwerk mit einem erzwungenen Unmount und fragt niemanden; was dann noch darauf
 liest, wird mitgerissen. Darum beansprucht die App das Laufwerk zuerst (nichts Neues liest mehr davon, laufende Leser haben bis
 zu 4 s), hält die Suche von Kraken Mount an (ab 0.4.4 über dessen Schalter „Suche aus“, wie ShadowMountPlus seine eigene Suche
-anhält; ein laufender Durchgang hat bis zu 8 s, die Suche läuft eine Minute nach dem Auswerfen wieder), wartet auf PS4Mount,
+anhält; ein laufender Durchgang hat bis zu 8 s, die Suche läuft eine Minute nach dem Auswerfen wieder),
 lässt einer eben gesendeten Abfrage der Laufwerkstemperatur 5 s Ruhe (10 s, wenn ein Befehl in seine Frist lief;
 Protokoll `usb_eject_wait_temp`), prüft offene Dateien (`src/driveholders.c`; abfragbar mit
 `GET /api/v1/storage/holders?mount=/mnt/usb0`), ruft `sync()` auf und schreibt einen Zustandsbericht (`usb_eject_state`) sofort
@@ -1562,7 +1586,7 @@ die Weboberfläche kann; beide sprechen mit derselben laufenden App über `127.0
   Übertemperaturschutz, Experte, Selbsttest; Reiter Lüfterkurve mit Regelaufzeichnung; Reiter Verlauf mit
   den letzten 24 Stunden), Spiele (Bibliothek mit Aktionen – Kopieren, Konvertieren,
   Verschieben, Entpacken, Abbild prüfen, Löschen, Extras, Aus-/Einhängen, Spiel beenden –, Spielzeit, Spielstände, Pakete,
-  PS4 PKG von USB, KrakenMount, Disc, Sicherungen, Aufträge), Emulatoren, Dateimanager, Payloads (eigene, geladene, Store, Profile mit
+  KrakenMount, Disc, Sicherungen, Aufträge), Emulatoren, Dateimanager, Payloads (eigene, geladene, Store, Profile mit
   Editor), System (Konsole, ShadowMountPlus, Speicher, Kühlleistung, Zusatzabfragen, Experte), Profil (Profil, Konto,
   Danke) und Protokoll (App-Protokoll, Kernel-Log live, Gespeicherte).
 - **Sprache:** wie die Systemsprache der Konsole (sonst Englisch); Options → „Sprache / Language“ wählt eine der sieben

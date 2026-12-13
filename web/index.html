@@ -282,7 +282,6 @@
               <button type="button" class="gm-chip" id="gm-tab-time" role="tab" aria-selected="false">Spielzeit</button>
               <button type="button" class="gm-chip" id="gm-tab-saves" role="tab" aria-selected="false">Spielstände</button>
               <button type="button" class="gm-chip" id="gm-tab-pkg" role="tab" aria-selected="false">Pakete</button>
-              <button type="button" class="gm-chip" id="gm-tab-p4m" role="tab" aria-selected="false">PS4 PKG von USB</button>
               <button type="button" class="gm-chip" id="gm-tab-fpkg" role="tab" aria-selected="false">KrakenMount</button>
               <button type="button" class="gm-chip" id="gm-tab-disc" role="tab" aria-selected="false">Disc</button>
               <button type="button" class="gm-chip" id="gm-tab-bk" role="tab" aria-selected="false">Sicherungen</button>
@@ -508,7 +507,6 @@
             </article>
           </div>
 
-          <!-- PS4Mount in der App (ps4m_core.c, GPL-3.0, gasb07): PS4-Fake-PKGs vom USB-Laufwerk ohne Installation -->
           <!-- Das Laufwerk (disc.c, nach ps-disc-detect, GPL-3.0): welche Disc liegt drin, Titelkennung, Abbild einer PS2-DVD oder PS3-Disc -->
           <div id="gm-pane-disc" hidden>
             <article class="card">
@@ -640,6 +638,23 @@
           </div>
 
           <div id="gm-pane-fpkg" hidden>
+            <!-- Alte PS4Mount-Spiele (13.12.2026): PS4Mount ist nicht mehr Teil der App, Kraken Mount spielt PS4-Spiele seit 0.5.0 selbst. Die Karte nennt die
+                 Spiele, die noch PS4Mount angemeldet hat, und übergibt sie an Kraken Mount (GET/POST /api/v1/ps4handover, app.js hoRender). Sichtbar nur,
+                 solange es solche Spiele, eine laufende Übergabe oder ihr Ergebnis gibt. -->
+            <article class="card" id="ho-card" hidden>
+              <div class="card-head">
+                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-transfer"/></svg></span><div class="ck-text"><h2>Alte PS4Mount-Spiele</h2><p class="sub" id="ho-sub">wird gelesen …</p></div></div>
+                <div class="row-gap"><button type="button" class="btn primary" id="ho-go">An Kraken Mount übergeben</button></div>
+              </div>
+              <div class="pt-note">PS4Mount ist nicht mehr Teil der App. Kraken Mount spielt PS4-Spiele jetzt selbst. Diese Spiele hat noch PS4Mount angemeldet; nach einem Neustart der Konsole starten ihre Kacheln nicht mehr.</div>
+              <p class="cp-why" id="ho-state" hidden></p>
+              <div id="ho-list"></div>
+              <ul class="muted ho-notes">
+                <li>Spiel, Updates und Zusatzinhalte werden auf ihrem Laufwerk in den Ordner Kraken-Games verschoben (ein Unterordner je Spiel). Kraken Mount meldet das Spiel dann neu an.</li>
+                <li>Updates und Zusatzinhalte (DLC) installierst du danach in der Weboberfläche von Kraken Mount (Reiter Installieren).</li>
+                <li>Kraken Mount nutzt ein PS4-Update für ein angemeldetes Spiel nur, wenn es mit dem Spiel in einem Paket zusammengeführt ist.</li>
+              </ul>
+            </article>
             <article class="card">
               <div class="card-head">
                 <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-usb"/></svg></span><div class="ck-text"><h2>Spiele mit Kraken Mount</h2><p class="sub" id="fp-sub">wird gelesen …</p></div></div>
@@ -653,13 +668,13 @@
                   <a class="btn ghost" id="fp-open" href="#" target="_blank" rel="noopener noreferrer" title="Die eigene Weboberfläche von Kraken Mount (Port 8097): Einstellungen, Suchordner, Spiele.">Weboberfläche von Kraken Mount</a>
                 </div>
               </div>
-              <p class="muted p4m-intro">Spielt Spiele ohne Installation, mit dem Programm Kraken Mount von quer3q (GPL-3.0-or-later), das die App mitbringt und startet: Debug-FPKG (.pkg, zum Beispiel aus Dump Forge), Spielordner (ungepackt, zstd oder LZ4) und Abbilder (.exfat, .ffpkg, .ffpfs, .ffpfsc). Lege sie in den Ordner Kraken-Games (auf dem internen Speicher /data/Kraken-Games, auf einem USB- oder M.2-Laufwerk der Ordner Kraken-Games im Hauptordner), direkt hinein oder in einen Unterordner darin; Kraken Mount meldet das Spiel von selbst mit Symbol auf dem Startbildschirm an. Die Datei bleibt, wo sie liegt.</p>
+              <p class="muted p4m-intro">Spielt Spiele ohne Installation, mit dem Programm Kraken Mount von quer3q (GPL-3.0-or-later), das die App mitbringt und startet: Debug-FPKG (.pkg, zum Beispiel aus Dump Forge), PS4-Spielpakete (.pkg), Spielordner (ungepackt, zstd oder LZ4) und Abbilder (.exfat, .ffpkg, .ffpfs, .ffpfsc), auch von PS4-Spielen. Lege sie in den Ordner Kraken-Games (auf dem internen Speicher /data/Kraken-Games, auf einem USB- oder M.2-Laufwerk der Ordner Kraken-Games im Hauptordner), direkt hinein oder in einen Unterordner darin; Kraken Mount meldet das Spiel von selbst mit Symbol auf dem Startbildschirm an. Die Datei bleibt, wo sie liegt. PS4-Spiele startet die Konsole nicht von der M.2-Erweiterung; Updates und DLC eines PS4-Spiels installierst du in der Weboberfläche von Kraken Mount (Reiter Installieren).</p>
               <p class="muted" id="fp-roots"></p>
               <!-- homebrew und etaHEN/games, solange ShadowMountPlus nicht läuft (kraken.c, 28.11.2026) -->
               <p class="muted fp-smp" id="fp-smp" hidden><span class="fp-lamp" id="fp-lamp" aria-hidden="true"></span><span id="fp-smp-text"></span></p>
               <div class="pt-note">Kraken Mount ist ab Werk ausgeschaltet; hast du es eingeschaltet, startet die App es bei jedem eigenen Start von selbst. Es muss laufen, damit die Spiele sichtbar bleiben. Die Ordner homebrew und etaHEN/games gibt ihm die App nur, solange ShadowMountPlus nicht läuft.</div>
               <div class="pt-note" id="fp-note" hidden></div>
-              <!-- Titel, die Kraken Mount und ShadowMountPlus oder PS4Mount zugleich wollen (app.js, dupFill) -->
+              <!-- Titel, die Kraken Mount und ShadowMountPlus (oder noch die alte PS4Mount-Anmeldung) zugleich wollen (app.js, dupFill) -->
               <div class="gm-dup" id="fp-dup" role="status" hidden></div>
               <div id="fp-list"></div>
             </article>
@@ -679,75 +694,6 @@
                 <div class="row-gap"><button class="btn ghost" id="fp-log-reload" type="button">Neu laden</button></div>
               </div>
               <pre class="p4m-log" id="fp-log"></pre>
-            </article>
-          </div>
-
-          <div id="gm-pane-p4m" hidden>
-            <article class="card">
-              <div class="card-head">
-                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-usb"/></svg></span><div class="ck-text"><h2>PS4-Spiele von USB</h2><p class="sub" id="p4m-sub">wird gelesen …</p></div></div>
-                <div class="row-gap">
-                  <label class="xswitch" for="p4m-on" title="Schaltet die Suche nach PS4-Spielen auf den USB-Laufwerken ein oder aus.">
-                    <span>Einschalten</span>
-                    <span class="switch"><input type="checkbox" id="p4m-on"><i></i></span>
-                  </label>
-                  <button class="btn ghost" id="p4m-scan" type="button">Jetzt suchen</button>
-                </div>
-              </div>
-              <p class="muted p4m-intro">Spielt PS4-Spiele (Fake-PKG) direkt vom USB-Laufwerk, ohne sie zu installieren: Das Spiel kommt
-                mit Symbol auf den Startbildschirm, die PKG-Dateien bleiben auf dem Laufwerk, genau dort, wo Sie sie hingelegt haben.
-                Spiel, Update und Zusatzinhalte (.pkg) dürfen in beliebigen Ordnern des Laufwerks liegen und beliebig heißen; sie
-                gehören zusammen, wenn sie dieselbe Titel-ID haben. Löschen auf der Konsole entfernt das Spiel nur aus der Bibliothek,
-                die PKG bleibt. Nach einem Neustart der Konsole muss die App laufen, damit die Spiele sichtbar bleiben.</p>
-              <div class="pt-note" id="p4m-note" hidden></div>
-              <div id="p4m-list"></div>
-              <div id="p4m-skip" hidden></div>
-            </article>
-            <article class="card">
-              <div class="card-head"><div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-gear"/></svg></span><div class="ck-text"><h2>Einstellungen</h2><p class="sub">gelten für die Suche nach PS4-Spielen</p></div></div></div>
-              <div class="p4m-set">
-                <label class="xswitch" for="p4m-dlc"><span>Zusatzinhalte (DLC) einbinden</span>
-                  <span class="switch"><input type="checkbox" id="p4m-dlc"><i></i></span></label>
-                <label class="xswitch" for="p4m-dlccopy" title="Statt vom USB-Laufwerk einzuhängen, kopiert die Konsole jeden Zusatzinhalt auf ihren internen Speicher, wie bei einem normal installierten Spiel. Braucht mehr Platz und Zeit, dafür zeigt die Konsole sie wie gewohnt im Speicherbildschirm.">
-                  <span>Zusatzinhalte auf den internen Speicher kopieren</span>
-                  <span class="switch"><input type="checkbox" id="p4m-dlccopy"><i></i></span></label>
-                <label class="xswitch" for="p4m-batch"><span>Neue Spiele in Gruppen hinzufügen</span>
-                  <span class="switch"><input type="checkbox" id="p4m-batch"><i></i></span></label>
-                <label class="p4m-field"><span>Spiele pro Gruppe</span>
-                  <input type="number" id="p4m-size" min="1" max="50" step="1"></label>
-                <label class="xswitch" for="p4m-fast"><span>Neue Spiele schneller anmelden (verbirgt dabei kurz die anderen Spiele)</span>
-                  <span class="switch"><input type="checkbox" id="p4m-fast"><i></i></span></label>
-                <p class="muted p4m-fasthint">Die Anmeldung dauert sonst für jedes Spiel in der Bibliothek etwa eine Dreiviertelsekunde, auch für die schon angemeldeten.
-                  Mit dieser Wahl zeigt die Konsole der Anmeldung nur die neuen Spiele (bis zu zwei Minuten lang), danach wieder alle. Das geschieht nur, wenn kein Spiel läuft.
-                  Ausgeschaltet ist es die bisherige, langsamere Weise.</p>
-                <label class="p4m-field"><span>Ordner mit PKG-Dateien samt Unterordnern (einer pro Zeile, „/“ = das ganze Laufwerk)</span>
-                  <textarea id="p4m-paths" rows="3" spellcheck="false"></textarea></label>
-                <div class="cp-actions"><button type="button" class="btn primary" id="p4m-save">Einstellungen speichern</button></div>
-              </div>
-            </article>
-            <!-- PS4Mount 0.5.0: die PKGs eines Spiels dorthin zurück, woher sie kamen (origin.txt im Spielordner auf dem Laufwerk) -->
-            <article class="card">
-              <div class="card-head"><div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-undo"/></svg></span><div class="ck-text"><h2>PKGs zurückverschieben</h2><p class="sub">für Spiele, die frühere Versionen in ps4/CUSAxxxxx einsortiert haben</p></div></div></div>
-              <p class="muted p4m-intro">Frühere Versionen von PS4Mount haben die PKGs in den Ordner ps4/CUSAxxxxx verschoben. Hier
-                kommen Spiel, Update und alle Zusatzinhalte mit ihren ursprünglichen Namen an den Platz zurück, an dem sie vorher
-                lagen. Das Spiel bleibt in der Bibliothek und wird von dort weitergespielt. Keine PKG wird gelöscht. Ein laufendes
-                Spiel wird vorher geschlossen, auch ein PS5-Spiel.</p>
-              <div class="p4m-set">
-                <label class="p4m-field"><span>Spiele pro Gruppe beim Zurückverschieben (1 bis 10)</span>
-                  <input type="number" id="p4m-rsize" min="1" max="10" step="1"></label>
-                <div class="p4m-pick" id="p4m-pick"></div>
-                <div class="cp-actions">
-                  <button type="button" class="btn danger" id="p4m-restore-all">Alle zurückverschieben</button>
-                  <button type="button" class="btn primary" id="p4m-restore-sel" disabled>Ausgewählte zurückverschieben</button>
-                </div>
-              </div>
-            </article>
-            <article class="card">
-              <div class="card-head">
-                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-log"/></svg></span><div class="ck-text"><h2>Protokoll von PS4Mount</h2><p class="sub">die letzten Zeilen</p></div></div>
-                <div class="row-gap"><button class="btn ghost" id="p4m-log-reload" type="button">Neu laden</button></div>
-              </div>
-              <pre class="p4m-log" id="p4m-log"></pre>
             </article>
           </div>
 
@@ -2418,7 +2364,7 @@
               <span class="cr-pic cr-initials" aria-hidden="true">gb</span>
               <div class="cr-text">
                 <b>gasb07</b> <a class="cr-login" href="https://github.com/gasb07" target="_blank" rel="noopener noreferrer">@gasb07</a>
-                <p>PS4Mount: Vorlage und Code für den Reiter „PS4 PKG von USB“, PS4-Spiele (Fake-PKG) vom USB-Laufwerk ohne Installation. Danke!</p>
+                <p>ps4mount: Vorlage für die PS4-Unterstützung in Kraken Mount und früher für den Reiter „PS4 PKG von USB“. Danke!</p>
                 <div class="cr-links">
                   <a href="https://github.com/gasb07/ps4mount" target="_blank" rel="noopener noreferrer">ps4mount</a>
                 </div>

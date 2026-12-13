@@ -58,7 +58,7 @@ class Demo(BaseHTTPRequestHandler):
         if route == "library_cover":
             png = self.cover((query.get("id") or [""])[0])
             return self.send(200, png, "image/png") if png else self.send(404, '{"ok":false,"error":"no_cover"}')
-        if route in ("kraken_icon", "packages_icon", "ps4mount_icon"):
+        if route in ("kraken_icon", "packages_icon"):
             return self.send(404, '{"ok":false,"error":"no_cover"}')
         if route in ("profile_avatar_current", "saves_avatar"):
             p = os.path.join(WEB, "avatars", "05-blau-astronaut.jpg")

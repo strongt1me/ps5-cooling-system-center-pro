@@ -334,26 +334,19 @@ class SpySource final : public Source
             return;
         inner_.split_package(id, target, part_mb);
     }
-    void ps4mount_post(const std::string &route, const std::string &json) override
-    {
-        calls.push_back(std::string("ps4mount_post") + "|" + note(route) + "|" + note(json));
-        if (held("ps4mount_post"))
-            return;
-        inner_.ps4mount_post(route, json);
-    }
-    void ps4mount_fetch(const std::string &what, const std::string &id) override
-    {
-        calls.push_back(std::string("ps4mount_fetch") + "|" + note(what) + "|" + note(id));
-        if (held("ps4mount_fetch"))
-            return;
-        inner_.ps4mount_fetch(what, id);
-    }
     void kraken_post(const std::string &json) override
     {
         calls.push_back(std::string("kraken_post") + "|" + note(json));
         if (held("kraken_post"))
             return;
         inner_.kraken_post(json);
+    }
+    void ps4handover_post(const std::string &json) override
+    {
+        calls.push_back(std::string("ps4handover_post") + "|" + note(json));
+        if (held("ps4handover_post"))
+            return;
+        inner_.ps4handover_post(json);
     }
     void dumpforge_fetch() override
     {

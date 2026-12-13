@@ -63,7 +63,7 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
   <tr>
     <td valign="top">
       <h3>💾 Spela utan installation</h3>
-      PS4-fake-PKG från en USB-enhet med uppdateringar och DLC (PS4Mount), PS5-FPKG, spelmappar och avbilder (Kraken Mount); båda inbyggda.
+      PS5-FPKG, PS4-fake-PKG, spelmappar och avbilder, med inbyggda Kraken Mount (quer3q).
     </td>
     <td valign="top">
       <h3>📦 Paket & spelsparningar</h3>
@@ -95,11 +95,11 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
 <table>
   <tr>
     <td width="50%"><img src="docs/images/en/spiele.jpg" alt="Spelbibliotek"></td>
-    <td width="50%"><img src="docs/images/en/ps4-von-usb.jpg" alt="PS4-spel från USB"></td>
+    <td width="50%"><img src="docs/images/en/spiele-gross.jpg" alt="Spel i stor vy"></td>
   </tr>
   <tr>
     <td align="center"><sub>Spel: bibliotek i kompakt vy med start, kopiering, konvertering</sub></td>
-    <td align="center"><sub>PS4 PKG från USB: fake-PKG utan installation</sub></td>
+    <td align="center"><sub>Spel i stor vy (standard): stora omslag, knappar med text (växlas på sidan Spel)</sub></td>
   </tr>
   <tr>
     <td><img src="docs/images/en/spielzeit.jpg" alt="Speltid"></td>
@@ -134,10 +134,6 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
   <tr>
     <td><img src="docs/images/en/protokoll.jpg" alt="Logg"></td>
     <td align="center"><img src="docs/images/en/kuehlung-mobil.jpg" alt="Kylning på en mobil" width="240"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/en/spiele-gross.jpg" alt="Spel i stor vy"></td>
-    <td align="center" valign="middle"><sub>Spel i stor vy (standard): stora omslag, knappar med text (växlas på sidan Spel)</sub></td>
   </tr>
 </table>
 <sub>Alla bilder använder exempeldata och påhittade spel och togs med version 1.99.0; gränssnittet visas på engelska.</sub>
@@ -180,8 +176,7 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
 - Starta (från konsolens webbläsare stängs sidan direkt), stäng, radera (frågar först), flytta eller packa upp med ShadowMountPlus; kopiera till en annan enhet som spel för ShadowMountPlus (`homebrew`), för Kraken Mount (`Kraken-Games`) eller som säkerhetskopia.
 - Konvertera till exFAT-, ffpkg- och ffpfsc-avbilder utan dator (samma tre mål); allt läses tillbaka och kontrolleras, med en `.sha256`-fil, och osignerade PS5-programfiler fejksigneras. Dessutom ett felsöknings-FPKG (`.pkg`) för Kraken Mount, skrivet av det inbyggda Dump Forge (quer3q).
 - LZ4- och zstd-paket, AMPR-index, APR-EMU (ampr_emu och AMPR EMU NG), PlayGo-stub och DLC-moduler per spel; kontrollera, packa upp och reparera avbilder.
-- PS4 PKG från USB: PS4-fake-PKG från en USB-enhet in i biblioteket utan installation (PS4Mount av gasb07; avstängt från början).
-- KrakenMount: spela FPKG, spelmappar och avbilder från mapparna `Kraken-Games` utan installation, med Kraken Mount från quer3q (inbyggt, avstängt från början). En lampa på fliken visar vilket program som har vilka mappar. Tillsammans med ShadowMountPlus:
+- KrakenMount: spela FPKG, spelmappar och avbilder från mapparna `Kraken-Games` utan installation, med Kraken Mount från quer3q (inbyggt, avstängt från början). Från Kraken Mount 0.5.0 även PS4-spel: fake-signerade PS4-spelpaket (`.pkg`), PS4-spelmappar och avbilder, från den interna SSD:n eller USB (inte från M.2-utbyggnaden). Spel som PS4Mount anmälde i tidigare versioner av appen lämnas över till Kraken Mount med en knapp på fliken (spel, uppdateringar och DLC flyttas till `Kraken-Games`). En lampa på fliken visar vilket program som har vilka mappar. Tillsammans med ShadowMountPlus:
   - **ShadowMountPlus körs och Kraken Mount är påslaget i appen:** båda körs sida vid sida. ShadowMountPlus använder de vanliga spelmapparna (`homebrew`, `etaHEN/games`), Kraken Mount bara spelen i mapparna `Kraken-Games`.
   - **Kraken Mount påslaget i appen, ShadowMountPlus inte laddat:** Kraken Mount startar även spelen i `homebrew` och `etaHEN/games`.
   - **Kraken Mount skickat separat som payload (inte påslaget i appen):** det får inte köra bredvid ShadowMountPlus, annars fungerar Kraken Mount inte och startar inga spel.
@@ -243,7 +238,7 @@ ELF-filen är byggd med PS5-payload-SDK **v0.50**, vars startkod känner till al
 | Sida | Innehåll |
 | --- | --- |
 | **Kylning** | Status, historik, sensorer, måltemperatur, driftläge, profiler per spel med förslag |
-| **Spel** | Bibliotek, speltid, spelsparningar, paket, PS4 PKG från USB, KrakenMount, Skiva (med skivenhet), säkerhetskopior, historik |
+| **Spel** | Bibliotek, speltid, spelsparningar, paket, KrakenMount, Skiva (med skivenhet), säkerhetskopior, historik |
 | **Filhanterare** | Mappar på konsolen och enheterna (även NTFS), sökning |
 | **Payloads** | Pågående, sparade och USB-payloads, profiler, hämta payloads |
 | **System** | Konsol, lagring, nätverk, diagnos |
@@ -324,7 +319,7 @@ Det här projektet står på axlarna av PS5-homebrew-gemenskapen. **Tack!** Ett 
 <details>
 <summary><b>Kod från andra projekt (porterad eller inbyggd)</b></summary>
 
-- **[gasb07](https://github.com/gasb07), [PS4Mount](https://github.com/gasb07/ps4mount)** (GPL-3.0): PS4-fake-PKG från en USB-enhet utan installation; källkoden är inbyggd som fliken ”PS4 PKG från USB”.
+- **[gasb07](https://github.com/gasb07), [PS4Mount](https://github.com/gasb07/ps4mount)** (GPL-3.0): PS4-fake-PKG utan installation; PS4-stödet i Kraken Mount (från 0.5.0) är porterat från ps4mount.
 - **[RenanGBarreto](https://github.com/RenanGBarreto), [rdmrocha](https://github.com/rdmrocha) och de som bidrar till [MkPFS](https://github.com/PSBrew/MkPFS)** ([PSBrew](https://github.com/PSBrew), GPL-3.0): exFAT-, PFS- och PFSC-avbilder.
 - **[SvenGDK](https://github.com/SvenGDK), [UFS2Tool](https://github.com/SvenGDK/UFS2Tool)** (BSD-2-Clause): förebilden för UFS2-/ffpkg-skrivaren.
 - **[drakmor](https://github.com/drakmor)**: [ampr_emu](https://github.com/drakmor/ampr_emu) (LZ4-asset-paket, APR-EMU), [pgo_stub](https://github.com/drakmor/pgo_stub) och [dlc_emu](https://github.com/drakmor/dlc_emu) (inbyggda versioner, GPL-3.0).

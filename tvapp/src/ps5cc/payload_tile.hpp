@@ -68,18 +68,18 @@ inline PayloadTile payload_tile(const std::string &name, const std::string &cate
         const char *category;
     };
     static const Known kKnown[] = {
-        {"shadowmount", "SM", "Utilities"}, {"ps4mount", "P4", "Utilities"},
-        {"pkg-manager", "PK", "Utilities"}, {"backpork", "BP", "Utilities"},
-        {"garlic", "GS", "Utilities"},      {"ps5save", "SV", "Utilities"},
-        {"etahen", "eH", "Jailbreak"},      {"kstuff", "KS", "Jailbreak"},
-        {"onionhen", "oH", "Jailbreak"},    {"ps5debug", "DB", "Jailbreak"},
-        {"elfldr", "EL", "Loader"},         {"pldmgr", "PL", "Loader"},
-        {"ps5-linux", "LX", "Loader"},      {"ftpsrv", "FT", "Network"},
-        {"zftpd", "FT", "Network"},         {"websrv", "WS", "Network"},
-        {"ps5upload", "UP", "Network"},     {"nanodns", "DN", "Network"},
-        {"shsrv", "SH", "Network"},         {"klogsrv", "KL", "Network"},
-        {"cheatrunner", "CR", "Cheat"},     {"ps5tm", "CC", "Network"},
-        {"ps5_cooling", "CC", "Network"},   {"ps5 cooling", "CC", "Network"},
+        {"shadowmount", "SM", "Utilities"}, {"pkg-manager", "PK", "Utilities"},
+        {"backpork", "BP", "Utilities"},    {"garlic", "GS", "Utilities"},
+        {"ps5save", "SV", "Utilities"},     {"etahen", "eH", "Jailbreak"},
+        {"kstuff", "KS", "Jailbreak"},      {"onionhen", "oH", "Jailbreak"},
+        {"ps5debug", "DB", "Jailbreak"},    {"elfldr", "EL", "Loader"},
+        {"pldmgr", "PL", "Loader"},         {"ps5-linux", "LX", "Loader"},
+        {"ftpsrv", "FT", "Network"},        {"zftpd", "FT", "Network"},
+        {"websrv", "WS", "Network"},        {"ps5upload", "UP", "Network"},
+        {"nanodns", "DN", "Network"},       {"shsrv", "SH", "Network"},
+        {"klogsrv", "KL", "Network"},       {"cheatrunner", "CR", "Cheat"},
+        {"ps5tm", "CC", "Network"},         {"ps5_cooling", "CC", "Network"},
+        {"ps5 cooling", "CC", "Network"},
     };
     const std::string stem = payload_stem(name);
     for (const Known &k : kKnown)

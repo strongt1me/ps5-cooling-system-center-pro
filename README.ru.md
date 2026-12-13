@@ -63,7 +63,7 @@ Homebrew-пейлоад (ELF), который читает датчики тем
   <tr>
     <td valign="top">
       <h3>💾 Игры без установки</h3>
-      Fake PKG для PS4 с USB-накопителя с обновлениями и DLC (PS4Mount), FPKG для PS5, папки игр и образы (Kraken Mount); оба встроены.
+      FPKG для PS5, fake PKG для PS4, папки игр и образы — через встроенный Kraken Mount (quer3q).
     </td>
     <td valign="top">
       <h3>📦 Пакеты и сохранения</h3>
@@ -95,11 +95,11 @@ Homebrew-пейлоад (ELF), который читает датчики тем
 <table>
   <tr>
     <td width="50%"><img src="docs/images/en/spiele.jpg" alt="Библиотека игр"></td>
-    <td width="50%"><img src="docs/images/en/ps4-von-usb.jpg" alt="Игры PS4 PKG с USB"></td>
+    <td width="50%"><img src="docs/images/en/spiele-gross.jpg" alt="Игры в крупном виде"></td>
   </tr>
   <tr>
     <td align="center"><sub>Игры: библиотека в компактном виде с запуском, копированием, конвертацией</sub></td>
-    <td align="center"><sub>PS4 PKG с USB: fake PKG без установки</sub></td>
+    <td align="center"><sub>Игры в крупном виде (по умолчанию): большие обложки, кнопки с подписями (переключается на странице «Игры»)</sub></td>
   </tr>
   <tr>
     <td><img src="docs/images/en/spielzeit.jpg" alt="Время игры"></td>
@@ -134,10 +134,6 @@ Homebrew-пейлоад (ELF), который читает датчики тем
   <tr>
     <td><img src="docs/images/en/protokoll.jpg" alt="Журнал"></td>
     <td align="center"><img src="docs/images/en/kuehlung-mobil.jpg" alt="Охлаждение на телефоне" width="240"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/en/spiele-gross.jpg" alt="Игры в крупном виде"></td>
-    <td align="center" valign="middle"><sub>Игры в крупном виде (по умолчанию): большие обложки, кнопки с подписями (переключается на странице «Игры»)</sub></td>
   </tr>
 </table>
 <sub>Все изображения с примерными данными и вымышленными играми, сняты в версии 1.99.0; интерфейс показан на английском.</sub>
@@ -180,8 +176,7 @@ Homebrew-пейлоад (ELF), который читает датчики тем
 - Запуск (из браузера консоли страница закрывается сразу), закрытие, удаление (сначала спрашивает), перенос или распаковка с ShadowMountPlus; копирование на другой накопитель как игра для ShadowMountPlus (`homebrew`), для Kraken Mount (`Kraken-Games`) или как резервная копия.
 - Конвертация в образы exFAT, ffpkg и ffpfsc без ПК (те же три цели); всё перечитывается и проверяется, с файлом `.sha256`, а неподписанные исполняемые файлы PS5 получают поддельную подпись. Кроме того, отладочный FPKG (`.pkg`) для Kraken Mount, который записывает встроенный Dump Forge (quer3q).
 - Пакеты LZ4 и zstd, индекс AMPR, APR-EMU (ampr_emu и AMPR EMU NG), заглушка PlayGo и модули DLC для каждой игры; проверка, распаковка и исправление образов.
-- PS4 PKG с USB: fake PKG PS4 с USB-накопителя в библиотеку без установки (PS4Mount от gasb07; по умолчанию выключен).
-- KrakenMount: запуск FPKG, папок игр и образов из папок `Kraken-Games` без установки через Kraken Mount от quer3q (встроен, по умолчанию выключен). Индикатор на вкладке показывает, какая программа какими папками владеет. Вместе с ShadowMountPlus:
+- KrakenMount: запуск FPKG, папок игр и образов из папок `Kraken-Games` без установки через Kraken Mount от quer3q (встроен, по умолчанию выключен). Начиная с Kraken Mount 0.5.0 — и игры PS4: fake-подписанные пакеты игр PS4 (`.pkg`), папки игр PS4 и образы, с внутреннего SSD или USB (не с расширения M.2). Игры, которые в прежних версиях приложения зарегистрировал PS4Mount, передаются в Kraken Mount одной кнопкой на вкладке (игра, обновления и DLC перемещаются в `Kraken-Games`). Индикатор на вкладке показывает, какая программа какими папками владеет. Вместе с ShadowMountPlus:
   - **ShadowMountPlus запущен, Kraken Mount включён в приложении:** оба работают одновременно. ShadowMountPlus использует обычные папки игр (`homebrew`, `etaHEN/games`), Kraken Mount — только игры из папок `Kraken-Games`.
   - **Kraken Mount включён в приложении, ShadowMountPlus не загружен:** Kraken Mount запускает также игры из `homebrew` и `etaHEN/games`.
   - **Kraken Mount отправлен отдельно как payload (в приложении не включён):** он не должен работать рядом с ShadowMountPlus, иначе Kraken Mount не заработает и не запустит ни одной игры.
@@ -243,7 +238,7 @@ ELF собран с PS5 payload SDK **v0.50**, стартовый код кот�
 | Страница | Содержание |
 | --- | --- |
 | **Охлаждение** | Состояние, история, датчики, целевая температура, режим, профили для игр с предложениями |
-| **Игры** | Библиотека, время игры, сохранения, пакеты, PS4 PKG с USB, KrakenMount, Disc (при наличии дисковода), резервные копии, история |
+| **Игры** | Библиотека, время игры, сохранения, пакеты, KrakenMount, Disc (при наличии дисковода), резервные копии, история |
 | **Файловый менеджер** | Папки консоли и накопителей (и NTFS), поиск |
 | **Пейлоады** | Запущенные, сохранённые и лежащие на USB пейлоады, профили, загрузка пейлоадов |
 | **Система** | Консоль, хранилище, сеть, диагностика |
@@ -324,7 +319,7 @@ make
 <details>
 <summary><b>Код из других проектов (перенесённый или встроенный)</b></summary>
 
-- **[gasb07](https://github.com/gasb07), [PS4Mount](https://github.com/gasb07/ps4mount)** (GPL-3.0): fake PKG PS4 PKG с USB без установки; код встроен как вкладка «PS4 PKG с USB».
+- **[gasb07](https://github.com/gasb07), [PS4Mount](https://github.com/gasb07/ps4mount)** (GPL-3.0): fake PKG PS4 без установки; поддержка PS4 в Kraken Mount (начиная с 0.5.0) перенесена из ps4mount.
 - **[RenanGBarreto](https://github.com/RenanGBarreto), [rdmrocha](https://github.com/rdmrocha) и участники [MkPFS](https://github.com/PSBrew/MkPFS)** ([PSBrew](https://github.com/PSBrew), GPL-3.0): образы exFAT, PFS и PFSC.
 - **[SvenGDK](https://github.com/SvenGDK), [UFS2Tool](https://github.com/SvenGDK/UFS2Tool)** (BSD-2-Clause): образец для записи UFS2/ffpkg.
 - **[drakmor](https://github.com/drakmor)**: [ampr_emu](https://github.com/drakmor/ampr_emu) (LZ4-ассет-паки, APR-EMU), [pgo_stub](https://github.com/drakmor/pgo_stub) и [dlc_emu](https://github.com/drakmor/dlc_emu) (встроенные сборки, GPL-3.0).

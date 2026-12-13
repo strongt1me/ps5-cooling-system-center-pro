@@ -63,7 +63,7 @@ Une seule application, deux façons de l'utiliser. L'application plein écran fa
   <tr>
     <td valign="top">
       <h3>💾 Jouer sans installer</h3>
-      Faux PKG PS4 depuis un disque USB avec mises à jour et DLC (PS4Mount), FPKG PS5, dossiers de jeu et images (Kraken Mount) ; les deux intégrés.
+      FPKG PS5, faux PKG PS4, dossiers de jeu et images, avec Kraken Mount intégré (quer3q).
     </td>
     <td valign="top">
       <h3>📦 Paquets et sauvegardes</h3>
@@ -95,11 +95,11 @@ Une seule application, deux façons de l'utiliser. L'application plein écran fa
 <table>
   <tr>
     <td width="50%"><img src="docs/images/en/spiele.jpg" alt="Bibliothèque de jeux"></td>
-    <td width="50%"><img src="docs/images/en/ps4-von-usb.jpg" alt="Jeux PS4 PKG depuis USB"></td>
+    <td width="50%"><img src="docs/images/en/spiele-gross.jpg" alt="Jeux en grande vue"></td>
   </tr>
   <tr>
     <td align="center"><sub>Jeux : bibliothèque en vue compacte avec lancer, copier, convertir</sub></td>
-    <td align="center"><sub>PS4 PKG depuis USB : faux PKG sans installation</sub></td>
+    <td align="center"><sub>Jeux en grande vue (par défaut) : grandes jaquettes, boutons avec libellé (réglable sur la page Jeux)</sub></td>
   </tr>
   <tr>
     <td><img src="docs/images/en/spielzeit.jpg" alt="Temps de jeu"></td>
@@ -134,10 +134,6 @@ Une seule application, deux façons de l'utiliser. L'application plein écran fa
   <tr>
     <td><img src="docs/images/en/protokoll.jpg" alt="Journal"></td>
     <td align="center"><img src="docs/images/en/kuehlung-mobil.jpg" alt="Refroidissement sur un téléphone" width="240"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/en/spiele-gross.jpg" alt="Jeux en grande vue"></td>
-    <td align="center" valign="middle"><sub>Jeux en grande vue (par défaut) : grandes jaquettes, boutons avec libellé (réglable sur la page Jeux)</sub></td>
   </tr>
 </table>
 <sub>Toutes les images avec des données d'exemple et des jeux inventés, prises avec la version 1.99.0 ; l'interface est montrée en anglais.</sub>
@@ -180,8 +176,7 @@ Une seule application, deux façons de l'utiliser. L'application plein écran fa
 - Lancer (depuis le navigateur de la console la page se ferme aussitôt), fermer, supprimer (demande d'abord), déplacer ou décompresser avec ShadowMountPlus ; copier vers un autre disque comme jeu pour ShadowMountPlus (`homebrew`), pour Kraken Mount (`Kraken-Games`) ou comme copie de sécurité.
 - Convertir en images exFAT, ffpkg et ffpfsc sans PC (les trois mêmes destinations) ; tout est relu et vérifié, avec un fichier `.sha256`, et les exécutables PS5 non signés reçoivent une fausse signature. En plus, un FPKG de débogage (`.pkg`) pour Kraken Mount, écrit par le Dump Forge intégré (quer3q).
 - Paquets LZ4 et zstd, index AMPR, APR-EMU (ampr_emu et AMPR EMU NG), stub PlayGo et modules DLC par jeu ; vérifier, décompresser et réparer des images.
-- PS4 PKG depuis USB : faux PKG PS4 d'un disque USB dans la bibliothèque sans installation (PS4Mount de gasb07 ; désactivé par défaut).
-- KrakenMount : jouer des FPKG, des dossiers de jeu et des images depuis les dossiers `Kraken-Games` sans installation, avec Kraken Mount de quer3q (intégré, désactivé par défaut). Un voyant dans l'onglet indique quel programme détient quels dossiers. Avec ShadowMountPlus :
+- KrakenMount : jouer des FPKG, des dossiers de jeu et des images depuis les dossiers `Kraken-Games` sans installation, avec Kraken Mount de quer3q (intégré, désactivé par défaut). Depuis Kraken Mount 0.5.0, aussi des jeux PS4 : paquets de jeu PS4 fake-signés (`.pkg`), dossiers de jeu PS4 et images, depuis le SSD interne ou l'USB (pas depuis l'extension M.2). Les jeux inscrits par PS4Mount dans les versions précédentes de l'app sont transférés à Kraken Mount par un bouton dans l'onglet (jeu, mises à jour et DLC sont déplacés dans `Kraken-Games`). Un voyant dans l'onglet indique quel programme détient quels dossiers. Avec ShadowMountPlus :
   - **ShadowMountPlus tourne et Kraken Mount est activé dans l'app :** les deux fonctionnent côte à côte. ShadowMountPlus utilise les dossiers de jeu habituels (`homebrew`, `etaHEN/games`), Kraken Mount seulement les jeux des dossiers `Kraken-Games`.
   - **Kraken Mount activé dans l'app, ShadowMountPlus non chargé :** Kraken Mount lance aussi les jeux de `homebrew` et `etaHEN/games`.
   - **Kraken Mount envoyé séparément comme payload (non activé dans l'app) :** il ne doit pas tourner à côté de ShadowMountPlus, sinon Kraken Mount ne fonctionne pas et ne lance aucun jeu.
@@ -243,7 +238,7 @@ L'ELF est compilé avec le PS5 payload SDK **v0.50**, dont le code de démarrage
 | Page | Contenu |
 | --- | --- |
 | **Refroidissement** | État, historique, capteurs, température cible, mode, profils par jeu avec suggestions |
-| **Jeux** | Bibliothèque, temps de jeu, sauvegardes, paquets, PS4 PKG depuis USB, KrakenMount, Disc (avec lecteur), copies, historique |
+| **Jeux** | Bibliothèque, temps de jeu, sauvegardes, paquets, KrakenMount, Disc (avec lecteur), copies, historique |
 | **Gestionnaire de fichiers** | Dossiers de la console et des disques (NTFS aussi), recherche |
 | **Payloads** | Payloads en cours, enregistrés et sur USB, profils, télécharger des payloads |
 | **Système** | Console, stockage, réseau, diagnostic |
@@ -324,7 +319,7 @@ Ce projet repose sur les épaules de la communauté homebrew PS5. **Merci !** Un
 <details>
 <summary><b>Code d'autres projets (porté ou intégré)</b></summary>
 
-- **[gasb07](https://github.com/gasb07), [PS4Mount](https://github.com/gasb07/ps4mount)** (GPL-3.0) : faux PKG PS4 PKG depuis USB sans installation ; le code est intégré comme onglet « PS4 PKG depuis USB ».
+- **[gasb07](https://github.com/gasb07), [PS4Mount](https://github.com/gasb07/ps4mount)** (GPL-3.0) : faux PKG PS4 sans installation ; la prise en charge PS4 de Kraken Mount (depuis 0.5.0) est portée depuis ps4mount.
 - **[RenanGBarreto](https://github.com/RenanGBarreto), [rdmrocha](https://github.com/rdmrocha) et les contributeurs de [MkPFS](https://github.com/PSBrew/MkPFS)** ([PSBrew](https://github.com/PSBrew), GPL-3.0) : images exFAT, PFS et PFSC.
 - **[SvenGDK](https://github.com/SvenGDK), [UFS2Tool](https://github.com/SvenGDK/UFS2Tool)** (BSD-2-Clause) : modèle de l'écriture UFS2/ffpkg.
 - **[drakmor](https://github.com/drakmor)** : [ampr_emu](https://github.com/drakmor/ampr_emu) (asset packs LZ4, APR-EMU), [pgo_stub](https://github.com/drakmor/pgo_stub) et [dlc_emu](https://github.com/drakmor/dlc_emu) (versions intégrées, GPL-3.0).

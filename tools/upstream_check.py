@@ -3,7 +3,7 @@
 
 Aufruf:  python tools/upstream_check.py            Tabelle, Exit-Code 1 wenn etwas neu ist
          python tools/upstream_check.py --json     dasselbe als JSON (für den Skill upstream-update)
-         python tools/upstream_check.py --only ps4mount,patchdl
+         python tools/upstream_check.py --only kraken-mount,dump-forge
 
 Nimmt die GitHub-CLI (gh, angemeldet: höheres Limit), sonst die offene API. Ändert nichts am Projekt.
 Verglichen wird nach Reihenfolge der Fassung (Zahlenfolgen als Zahlen, Buchstabenfolgen ohne Groß/Klein), nicht nach

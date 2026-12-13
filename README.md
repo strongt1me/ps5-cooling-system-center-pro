@@ -63,7 +63,7 @@ One app, two ways to use it. The fullscreen app can do almost everything the bro
   <tr>
     <td valign="top">
       <h3>💾 Play without installing</h3>
-      PS4 fake PKGs from a USB drive with updates and DLC (PS4Mount), PS5 FPKG, game folders and images (Kraken Mount); both built in.
+      PS5 FPKG, PS4 fake PKGs, game folders and images, with the built-in Kraken Mount (quer3q).
     </td>
     <td valign="top">
       <h3>📦 Packages & saves</h3>
@@ -95,11 +95,11 @@ One app, two ways to use it. The fullscreen app can do almost everything the bro
 <table>
   <tr>
     <td width="50%"><img src="docs/images/en/spiele.jpg" alt="Game library"></td>
-    <td width="50%"><img src="docs/images/en/ps4-von-usb.jpg" alt="PS4 games from USB"></td>
+    <td width="50%"><img src="docs/images/en/spiele-gross.jpg" alt="Games in the large view"></td>
   </tr>
   <tr>
     <td align="center"><sub>Games: library in compact view with start, copy, convert</sub></td>
-    <td align="center"><sub>PS4 PKG from USB: fake PKGs without installing</sub></td>
+    <td align="center"><sub>Games in the large view (default): big covers, labelled buttons (switch on the Games page)</sub></td>
   </tr>
   <tr>
     <td><img src="docs/images/en/spielzeit.jpg" alt="Play time"></td>
@@ -134,10 +134,6 @@ One app, two ways to use it. The fullscreen app can do almost everything the bro
   <tr>
     <td><img src="docs/images/en/protokoll.jpg" alt="Log"></td>
     <td align="center"><img src="docs/images/en/kuehlung-mobil.jpg" alt="Cooling on a phone" width="240"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/en/spiele-gross.jpg" alt="Games in the large view"></td>
-    <td align="center" valign="middle"><sub>Games in the large view (default): big covers, labelled buttons (switch on the Games page)</sub></td>
   </tr>
 </table>
 <sub>All pictures use sample data and made-up games and were taken with version 1.99.0.</sub>
@@ -180,8 +176,7 @@ One app, two ways to use it. The fullscreen app can do almost everything the bro
 - Start (from the console's browser the page closes at once), close, delete (asks first), move or unpack with ShadowMountPlus; copy to another drive as a game for ShadowMountPlus (`homebrew`), for Kraken Mount (`Kraken-Games`) or as a backup.
 - Convert to exFAT, ffpkg and ffpfsc images without a PC (same three targets); everything is read back and checked, with a `.sha256` file, and unsigned PS5 executables are fake-signed. Plus a debug FPKG (`.pkg`) for Kraken Mount, written by the built-in Dump Forge (quer3q).
 - LZ4 and zstd packs, AMPR index, APR-EMU (ampr_emu and AMPR EMU NG), PlayGo stub and DLC modules per game; check, unpack and repair images.
-- PS4 PKG from USB: PS4 fake PKGs from a USB drive into the library without installing them (PS4Mount by gasb07; off by default).
-- KrakenMount: play FPKG, game folders and images from the `Kraken-Games` folders without installing them, with Kraken Mount by quer3q (built in, off by default). A lamp on the tab shows which program has which folders. Together with ShadowMountPlus:
+- KrakenMount: play FPKG, game folders and images from the `Kraken-Games` folders without installing them, with Kraken Mount by quer3q (built in, off by default). Since Kraken Mount 0.5.0 also PS4 games: fake-signed PS4 game packages (`.pkg`), PS4 game folders and images, from the internal SSD or USB (not from the M.2 expansion). Games that PS4Mount registered in earlier versions of the app are handed over to Kraken Mount with one button on the tab (game, updates and DLC are moved into `Kraken-Games`). A lamp on the tab shows which program has which folders. Together with ShadowMountPlus:
   - **ShadowMountPlus running, Kraken Mount switched on in the app:** both run side by side. ShadowMountPlus uses the usual game folders (`homebrew`, `etaHEN/games`), Kraken Mount only the games in the `Kraken-Games` folders.
   - **Kraken Mount switched on in the app, ShadowMountPlus not loaded:** Kraken Mount also starts the games in `homebrew` and `etaHEN/games`.
   - **Kraken Mount sent separately as a payload (not switched on in the app):** it must not run next to ShadowMountPlus, otherwise Kraken Mount does not work and starts no games.
@@ -244,7 +239,7 @@ The ELF is built with PS5 payload SDK **v0.50**, whose start-up code knows every
 | Page | Contents |
 | --- | --- |
 | **Cooling** | Status, history, sensors, target temperature, mode, per-game profiles with suggestions |
-| **Games** | Library, play time, saves, packages, PS4 PKG from USB, KrakenMount, Disc (with a drive), backups, history |
+| **Games** | Library, play time, saves, packages, KrakenMount, Disc (with a drive), backups, history |
 | **File manager** | Folders of the console and the drives (NTFS too), search |
 | **Payloads** | Running, saved and USB payloads, profiles, download payloads |
 | **System** | Console, storage, network, diagnostics |
@@ -325,7 +320,7 @@ This project stands on the shoulders of the PS5 homebrew community. **Thank you!
 <details>
 <summary><b>Code from other projects (ported or included)</b></summary>
 
-- **[gasb07](https://github.com/gasb07), [PS4Mount](https://github.com/gasb07/ps4mount)** (GPL-3.0): PS4 fake PKGs from a USB drive without installing; the source is built in as the "PS4 PKG from USB" tab.
+- **[gasb07](https://github.com/gasb07), [PS4Mount](https://github.com/gasb07/ps4mount)** (GPL-3.0): PS4 fake PKGs without installing; the PS4 support in Kraken Mount (0.5.0 and later) is ported from ps4mount.
 - **[RenanGBarreto](https://github.com/RenanGBarreto), [rdmrocha](https://github.com/rdmrocha) and the contributors to [MkPFS](https://github.com/PSBrew/MkPFS)** ([PSBrew](https://github.com/PSBrew), GPL-3.0): exFAT, PFS and PFSC images.
 - **[SvenGDK](https://github.com/SvenGDK), [UFS2Tool](https://github.com/SvenGDK/UFS2Tool)** (BSD-2-Clause): the model for the UFS2/ffpkg writer.
 - **[drakmor](https://github.com/drakmor)**: [ampr_emu](https://github.com/drakmor/ampr_emu) (LZ4 asset packs, APR-EMU), [pgo_stub](https://github.com/drakmor/pgo_stub) and [dlc_emu](https://github.com/drakmor/dlc_emu) (embedded builds, GPL-3.0).

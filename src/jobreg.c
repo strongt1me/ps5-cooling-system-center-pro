@@ -8,6 +8,7 @@
 #include <stdio.h>
 
 #include "emustore.h"
+#include "ps4m.h"
 #include "ps5tm.h"
 
 typedef struct {
@@ -38,6 +39,7 @@ static const job_t k_jobs[PS5TM_JOB_COUNT] = {
   [PS5TM_JOB_DUPIMG]      = { ps5tm_dupimg_busy,      "Es wird nach doppelten Abbildern gesucht", 1 },
   [PS5TM_JOB_GAMEMOVE]    = { ps5tm_gamemove_busy,    "ShadowMountPlus verschiebt oder entpackt gerade ein Spiel für die App", 0 },
   [PS5TM_JOB_EMU]         = { ps5tm_emustore_busy,    "Es wird ein Emulator geladen", 0 },
+  [PS5TM_JOB_PS4OLD]      = { ps5tm_ps4old_busy,      "Alte PS4Mount-Spiele werden an Kraken Mount übergeben", 0 },
 };
 
 int

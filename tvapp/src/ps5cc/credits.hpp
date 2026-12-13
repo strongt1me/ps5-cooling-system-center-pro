@@ -71,8 +71,8 @@ inline constexpr Credit kCredits[] = {
      "Mitwirkenden an kstuff-lite auch am Zugang zur Konsole. Danke für so viel Wissen über die "
      "PS5!"},
     {"Zusammenspiel, Wissen und Vorbilder", "", "gasb07", "@gasb07",
-     "PS4Mount: Vorlage und Code für den Reiter „PS4 PKG von USB“, PS4-Spiele (Fake-PKG) vom "
-     "USB-Laufwerk ohne Installation. Danke!"},
+     "ps4mount: Vorlage für die PS4-Unterstützung in Kraken Mount und früher für den Reiter "
+     "„PS4 PKG von USB“. Danke!"},
     {"Zusammenspiel, Wissen und Vorbilder", "", "quer3q", "@quer3q",
      "AMPR EMU NG (liest auch zstd-Pakete), Kraken Mount (spielt FPKG, Spielordner und Abbilder "
      "ohne Installation) und Dump Forge (Motor für FPKG und das Packen beim Konvertieren) – alle "

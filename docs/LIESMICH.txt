@@ -69,9 +69,16 @@ Neustart der Konsole muss die ELF weiter gesendet werden). Das passiert nur,
 wenn gerade kein Spiel läuft, und nur einmal: Eine später gelöschte Kachel kommt
 nicht von allein zurück.
 
-PS4Mount (Reiter "PS4 PKG von USB") und Kraken Mount (Reiter "KrakenMount")
-sind ab Werk aus. Eingeschaltet startet die App sie bei jedem eigenen Start;
-die Wahl bleibt über Neustarts erhalten.
+Kraken Mount (Reiter "KrakenMount") ist ab Werk aus. Eingeschaltet startet die
+App es bei jedem eigenen Start; die Wahl bleibt über Neustarts erhalten. Ab
+Kraken Mount 0.5.0 spielt es auch PS4-Spiele: PS4-Pakete in einen Ordner
+Kraken-Games legen (interne SSD oder USB, nicht die M.2-Erweiterung).
+
+PS4Mount (früher Reiter "PS4 PKG von USB") ist nicht mehr in der App. Spiele,
+die es angemeldet hat, übergibt im Reiter KrakenMount die Karte "Alte
+PS4Mount-Spiele" an Kraken Mount (Spiel, Updates und DLC kommen nach
+Kraken-Games). Ohne Übergabe starten ihre Kacheln nach einem Neustart der
+Konsole nicht mehr.
 
 ShadowMountPlus und Kraken Mount: Ist Kraken Mount in der App eingeschaltet und
 läuft ShadowMountPlus, laufen beide nebeneinander. ShadowMountPlus nutzt die

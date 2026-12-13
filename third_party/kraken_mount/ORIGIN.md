@@ -1,11 +1,11 @@
 # Kraken Mount
 
-**Version:** v0.4.5 (10.12.2026)
+**Version:** v0.5.0 (13.12.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.4.5`, Commit `acad8c62bd33def5e39f49521de9032c8c5e4278`)
+**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.5.0`, Tag-Objekt `0fd3d589ab2cd34b8b8b8451e93ec066dae7fefe`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext und Hinweise zu Fremdbausteinen im Quellprojekt: `LICENSE`, `THIRD_PARTY_NOTICES`)
-**Datei:** `kraken-mount_v0.4.5.elf` (PS5-ELF, 5 948 056 Bytes), unverändert aus der Veröffentlichung
-**SHA-256:** `aa60afbca183c9f3636a5a381e570af0feab6bb6d371f9acddd1220e8640460f` (gleich `SHA256SUMS` der Veröffentlichung; am 10.12.2026 mit `gh release download v0.4.5` geladen, ELF-Kopf und Kennung `kraken-mount/0.4.5` geprüft)
+**Datei:** `kraken-mount_v0.5.0.elf` (PS5-ELF, 6 308 616 Bytes), unverändert aus der Veröffentlichung
+**SHA-256:** `bc01e55c2f4dc7c65a3a2f4a1abadce2fb2695db836348766af551e2d1409482` (gleich `SHA256SUMS` der Veröffentlichung; am 13.12.2026 mit `gh release download v0.5.0` geladen, ELF-Kopf und Kennung `kraken-mount/0.5.0` geprüft)
 
 ## Verwendung
 
@@ -26,7 +26,22 @@ Datei, und es entsteht keine Kachel (nur eine Zeile „not registered“ im Prot
 löscht die Markierung (`keep_tile_away` in `src/kraken.c`, `src/tilekeep.c`).
 
 Aus dem Quellcode von Kraken Mount ist nichts in diese App übernommen; die ELF wird nur weitergegeben. Den Quellcode zu dieser Fassung
-gibt es unter der oben genannten Adresse (Tag `v0.4.5`).
+gibt es unter der oben genannten Adresse (Tag `v0.5.0`).
+
+## Neu in v0.5.0 (13.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.4.5…v0.5.0)
+
+- **PS4-Spiele:** PS4-Spielordner und -Abbilder werden wie PS5-Spiele angemeldet. Ein fake-signiertes PS4-Spielpaket (`.pkg`, Basis) wird ohne
+  Installation angemeldet („PS4 fake install“, Kind `ps4pkg`; portiert aus ps4mount von gasb07, GPL-3.0): Haltordner
+  `/system_data/krakenmount/app/<TID>`, nullfs über `/user/app/<TID>`, Anmeldung über InstallAll in Fünfergruppen. Ein Titel, den ein anderes
+  Werkzeug in der App-Datenbank hat, bleibt unangetastet. Update- und DLC-Pakete in den Suchordnern zeigt es im Reiter „Install“ seiner Seite
+  (Karten mit `status:"package"`, `install_only:true`; die App blendet sie in ihrer Liste aus). Ein separates Update nutzt es für ein nur
+  angemeldetes Spiel nicht, nur ein mit dem Spiel zusammengeführtes Paket.
+- Neue Route `POST /api/uninstall/<TID>` (Deinstallieren auf der Karte eines installierten Spiels), Einstellungen `exclude`/`include` und
+  `scan_depth` (Vorgabe 2; ein Laufwerksstamm eine Ebene weniger). Ein frisch installiertes FPKG bekommt den PlayGo-Stub wieder; entpackte
+  Dateien sind ausführbar. Mitgebracht: ampr-emu-ng 0.5.3 (Format von `ampr.bundled` unverändert).
+- An der Slim am 13.12.2026 mit 5 PS4-Spielen geprüft (3 von der internen SSD, 2 von USB): alle starteten und liefen, auch nach einem Neustart
+  der Konsole. Mit dieser Fassung nahm die App PS4Mount heraus; alte PS4Mount-Spiele übergibt sie an Kraken Mount (`src/ps4old.c`).
+- Die fünf Stellen der App-Änderungen (unten) sind unverändert vorhanden (22 Bytes).
 
 ## Neu in v0.4.5 (10.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.4.4…v0.4.5)
 
@@ -288,9 +303,9 @@ eine Portnummer und ab v0.4.3 den Namen eines Geräts (ein Byte), jede Änderung
    `config.toml`, das die App mit Kraken-Games, `homebrew` und `etaHEN/games` füllt (`split_config`), und hängt so auch die Kacheln der App ein. Vorher
    las es die Liste der App und durchsuchte `homebrew` nicht. Eine Fassung ohne diesen Text bricht den Bau ab; eine so von GitHub geladene verwirft die App.
 
-Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.4.5.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
+Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.5.0.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
 oben); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
-`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.4.5`,
+`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.5.0`,
 dazu der Pfad der Einstellungsdatei (`config.toml`, siehe DESIGN.md des Quellprojekts).
 
 ## Hinweise des Autors

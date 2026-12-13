@@ -444,6 +444,30 @@ Plan parse_plan(Tool tool, const PlanReply &reply)
     return p;
 }
 
+namespace
+{
+bool starts_with(const std::string &s, const char *prefix)
+{
+    return s.rfind(prefix, 0) == 0;
+}
+
+// A PS4 game, the console's rules already in the choice (as the web page). Ziel B: the console
+// starts no PS4 game from the M.2 expansion (a PS4 package from there failed, a PS4 image from the
+// console's own storage ran: Slim, 13.12.2026; gamecopy.c copy_start_impl, gameconvert.c
+// kraken_ps4). A and C with the image of a PS4 folder: only a USB or M.2 drive (gameconvert.c ps4);
+// the console's own storage is in the list for B only.
+std::string ps4_blocked(const Plan &p, const PlanChoice &c, const PlanDrive &d, bool convert)
+{
+    if (c.mode == kModeKraken)
+        return (p.ps4 || starts_with(p.id, "CUSA")) && starts_with(d.mount, "/mnt/ext")
+                   ? "PS4-Spiele starten nicht von der M.2"
+                   : "";
+    if (convert && p.ps4 && !starts_with(d.mount, "/mnt/usb") && !starts_with(d.mount, "/mnt/ext"))
+        return "PS4-Abbild für A/C nur auf USB oder M.2";
+    return "";
+}
+} // namespace
+
 std::string drive_blocked(const Plan &p, const PlanChoice &c, const PlanDrive &d)
 {
     switch (p.tool)
@@ -460,17 +484,18 @@ std::string drive_blocked(const Plan &p, const PlanChoice &c, const PlanDrive &d
         if (c.mode < 0 || c.mode >= kModes)
             return "";
         const PlanDest &dest = d.copy[static_cast<std::size_t>(c.mode)];
-        if (!dest.present)
-            return "";
-        if (dest.enough_space == 0)
-            return room;
-        if (dest.path_too_long)
-            return "Ein Pfad im Spiel würde dort zu lang";
-        if (dest.path == p.source)
-            return "Hier liegt das Original";
-        if (dest.exists)
-            return "Dort gibt es diesen Ordner schon";
-        return "";
+        if (dest.present)
+        {
+            if (dest.enough_space == 0)
+                return room;
+            if (dest.path_too_long)
+                return "Ein Pfad im Spiel würde dort zu lang";
+            if (dest.path == p.source)
+                return "Hier liegt das Original";
+            if (dest.exists)
+                return "Dort gibt es diesen Ordner schon";
+        }
+        return ps4_blocked(p, c, d, false);
     }
     case Tool::convert:
     {
@@ -491,13 +516,14 @@ std::string drive_blocked(const Plan &p, const PlanChoice &c, const PlanDrive &d
             return "";
         const PlanDest &t =
             d.convert[static_cast<std::size_t>(c.mode)][static_cast<std::size_t>(c.op)];
-        if (!t.present)
-            return "";
-        if (t.enough_space == 0)
-            return room;
-        if (t.exists)
-            return "Dort gibt es diese Datei schon";
-        return "";
+        if (t.present)
+        {
+            if (t.enough_space == 0)
+                return room;
+            if (t.exists)
+                return "Dort gibt es diese Datei schon";
+        }
+        return ps4_blocked(p, c, d, true);
     }
     case Tool::move:
     case Tool::unpack:

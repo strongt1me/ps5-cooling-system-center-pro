@@ -8,14 +8,21 @@
 // (build it again, delete it after a question that names it), triangle the rest (start, stop,
 // search, build all, a newer release from GitHub, its log). Starting and stopping fire at once,
 // nothing is asked twice; only deleting asks first (user, 06.11.2026).
+//
+// PS4Mount left the app on 13.12.2026: Kraken Mount plays PS4 games itself. The games an old
+// PS4Mount still registered head the list ("Alte PS4Mount-Spiele", as the web page's card) with a
+// row that hands them all over to Kraken Mount; the triangle menu has the same entry. Nothing is
+// deleted, so it starts at once without a question.
 
 #include "core/tween.hpp"
+#include "gfx/font.hpp"
 #include "ps5cc/covers.hpp"
 #include "ps5cc/look.hpp"
 #include "ps5cc/pages.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -43,7 +50,20 @@ enum MenuTag
     kPageFetch,
     kPageLog,
     kPageWeb,
+    kPageHandover,
 };
+
+// The rows of the old PS4Mount games carry tags of their own, far above any index into the games
+// of Kraken Mount.
+constexpr int kTagTitle = 1 << 20;  // + the index into Ps4Handover::titles
+constexpr int kTagResult = 2 << 20; // + the index into Ps4Handover::results
+constexpr int kTagButton = 3 << 20; // "An Kraken Mount übergeben"
+
+// One text, as the web page's dictionaries have it (they look a text up whole).
+constexpr const char *kHandoverIntro =
+    "PS4Mount ist nicht mehr Teil der App. Kraken Mount spielt PS4-Spiele jetzt selbst. Diese "
+    "Spiele hat noch PS4Mount angemeldet; nach einem Neustart der Konsole starten ihre Kacheln "
+    "nicht mehr.";
 
 struct StateText
 {
@@ -75,6 +95,8 @@ std::string kind_of(const KrakenGame &g)
 {
     if (g.kind == "pkg")
         return "FPKG-Datei";
+    if (g.kind == "ps4pkg") // Kraken Mount 0.5.0: a PS4 game package it registers
+        return "PS4-PKG";
     if (!g.image.empty())
     {
         // Kraken Mount 0.4.2: "Abbild (exfat)"; a pattern "Abbild ({0})" in the dictionaries
@@ -91,6 +113,22 @@ std::string kind_of(const KrakenGame &g)
     if (g.packing == "lz4")
         return "Spielordner (LZ4)";
     return "Spielordner";
+}
+
+// "1 Update" / "{0} Updates" and "{0} DLC", each a part of its own for the translator.
+std::string handover_contents(const Ps4HandoverTitle &t, const std::string &first)
+{
+    std::string out = first;
+    const auto add = [&](const std::string &part) { out += (out.empty() ? "" : " · ") + part; };
+    if (t.updates == 1)
+        add("1 Update");
+    else if (t.updates > 1)
+        add(std::to_string(t.updates) + " Updates");
+    else if (t.patch) // an app that does not count them yet
+        add("1 Update");
+    if (t.dlc > 0)
+        add(std::to_string(t.dlc) + " DLC");
+    return out;
 }
 
 std::string json_text(const std::string &s)
@@ -133,7 +171,13 @@ class KrakenPage final : public Page
             const float side = std::min(60.0f, row.h - 20.0f);
             const Rect box{row.x + 16.0f, row.y + (row.h - side) * 0.5f, side, side};
             if (const KrakenGame *g = game_of(item))
-                draw_icon(canvas, box, g->title_id, 1.0f);
+                draw_icon(canvas, box, kraken_key(g->title_id), false);
+            else if (const Ps4HandoverTitle *t = title_of(item))
+                draw_icon(canvas, box, t->title_id, true); // the library's picture of the game
+            else if (const Ps4HandoverResult *r = result_of(item))
+                draw_lamp(canvas, box, r->ok ? kGood : kCritical);
+            else if (item.tag == kTagButton)
+                draw_arrow(canvas, box, !item.disabled);
         };
         list_.set_bounds({kLeftX, kTop + 10.0f, kLeftW, kBottom - kTop - 10.0f});
 
@@ -156,12 +200,21 @@ class KrakenPage final : public Page
     void absorb(const Snapshot &data) override
     {
         state_ = data.kraken;
+        handover_ = data.ps4handover;
+        // The names of the old games are kept: a handed-over game leaves `titles` at once, and its
+        // result row would read only the title id until Kraken Mount lists it (review 13.12.2026).
+        for (const Ps4HandoverTitle &t : handover_.titles)
+            if (!t.name.empty())
+                names_[t.title_id] = t.name;
+        if (handover_.job_running)
+            posting_ = 0.0f; // the job's own state holds the button from here
         rebuild();
     }
 
     void enter() override
     {
         list_.enter();
+        touched_ = false;
     }
 
     bool modal() const override
@@ -198,12 +251,22 @@ class KrakenPage final : public Page
         const ui::Event event = list_.handle(input, feedback);
         if (list_.focus() != before)
         {
-            if (const KrakenGame *now = focused())
-            {
-                focus_id_ = now->title_id;
-                focus_path_ = now->path;
-            }
+            touched_ = true;
+            remember_focus();
             refresh_info();
+        }
+        // "An Kraken Mount übergeben": at once, nothing is deleted (a disabled row refuses in the
+        // list)
+        const ui::ListItem *row = focused_row();
+        if (row != nullptr && row->tag == kTagButton)
+        {
+            if (event == ui::Event::activated)
+                post_handover();
+            else if (input.is_pressed(Action::west))
+                feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+            else if (input.is_pressed(Action::north))
+                open_page_menu(feedback);
+            return;
         }
         const KrakenGame *g = focused();
         if (event == ui::Event::activated || input.is_pressed(Action::west))
@@ -231,8 +294,16 @@ class KrakenPage final : public Page
         ask_.update(dt);
         shown_.target = log_open_ ? 1.0f : 0.0f;
         shown_.update(dt, 14.0f);
+        if (posting_ > 0.0f)
+        {
+            posting_ = std::max(0.0f, posting_ - dt);
+            if (posting_ == 0.0f)
+                rebuild(); // no job came (the app refused): the row unlocks again
+        }
         if (const KrakenGame *g = focused())
             covers().prefer(kraken_key(g->title_id));
+        else if (const Ps4HandoverTitle *t = focused_title())
+            covers().prefer(t->title_id);
     }
 
     void draw(ui::Canvas &canvas) const override
@@ -245,15 +316,27 @@ class KrakenPage final : public Page
         paint.panel(card);
 
         const KrakenGame *g = focused();
+        const Ps4HandoverTitle *old = focused_title();
+        const Ps4HandoverResult *result = focused_result();
+        const ui::ListItem *row = focused_row();
+        const bool button = row != nullptr && row->tag == kTagButton;
         float title_w = card.w - 60.0f;
+        const Rect icon{card.x + card.w - 30.0f - 96.0f, card.y + 30.0f, 96.0f, 96.0f};
         if (g != nullptr)
-        {
-            draw_icon(canvas, {card.x + card.w - 30.0f - 96.0f, card.y + 30.0f, 96.0f, 96.0f},
-                      g->title_id, 1.0f);
+            draw_icon(canvas, icon, kraken_key(g->title_id), false);
+        else if (old != nullptr)
+            draw_icon(canvas, icon, old->title_id, true);
+        if (g != nullptr || old != nullptr)
             title_w -= 116.0f;
-        }
-        const std::string title =
-            g != nullptr ? (g->name.empty() ? g->title_id : g->name) : std::string("KrakenMount");
+        std::string title = "KrakenMount";
+        if (g != nullptr)
+            title = g->name.empty() ? g->title_id : g->name;
+        else if (old != nullptr)
+            title = old->name.empty() ? old->title_id : old->name;
+        else if (result != nullptr)
+            title = name_of(result->title_id);
+        else if (button)
+            title = "Alte PS4Mount-Spiele";
         float y = card.y + 66.0f;
         int lines = 0;
         for (const std::string &line : fonts.display.font->wrap(title, 32.0f, title_w))
@@ -263,14 +346,27 @@ class KrakenPage final : public Page
             ui::text(list, fonts.display, line, card.x + 30.0f, y, 32.0f, kInk);
             y += 42.0f;
         }
-        if (g != nullptr)
+        if (old != nullptr)
+            draw_old_game(canvas, card, *old);
+        else if (result != nullptr)
+            draw_result(canvas, card, *result);
+        else if (button)
+            draw_handover(canvas, card);
+        else if (g != nullptr)
         {
             const StateText st = state_of(*g);
             ui::text(list, fonts.semibold, st.text, card.x + 30.0f, card.y + 140.0f, 22.0f,
                      st.color);
             info_.draw(canvas);
             float below = card.y + (g->conflict_with.empty() ? 590.0f : 550.0f);
-            if (!g->conflict_with.empty())
+            // a title an old PS4Mount registration holds too: the hand-over at the top of the list
+            // ends that
+            if (g->conflict_with == "PS4Mount (alt)")
+                below = paragraph(canvas,
+                                  "Dieses Spiel hat noch PS4Mount angemeldet. Übergib es oben "
+                                  "unter „Alte PS4Mount-Spiele“ an Kraken Mount.",
+                                  card.x + 30.0f, below + 10.0f, card.w - 60.0f, kWarning, 5);
+            else if (!g->conflict_with.empty())
                 below = paragraph(canvas,
                                   "Achtung! Lege Spiele für Kraken Mount nur in den Ordner "
                                   "Kraken-Games (auf dem internen Speicher /data/Kraken-Games, auf "
@@ -291,9 +387,9 @@ class KrakenPage final : public Page
         {
             paragraph(canvas,
                       "Spielt Spiele ohne Installation, mit dem Programm Kraken Mount von "
-                      "quer3q: Debug-FPKG (.pkg), Spielordner und Abbilder (.exfat, .ffpkg, "
-                      ".ffpfs, .ffpfsc). Lege sie in den Ordner Kraken-Games; Kraken Mount "
-                      "meldet das Spiel von selbst an.",
+                      "quer3q: Debug-FPKG und PS4-Pakete (.pkg), Spielordner und Abbilder "
+                      "(.exfat, .ffpkg, .ffpfs, .ffpfsc). Lege sie in den Ordner Kraken-Games; "
+                      "Kraken Mount meldet sie an.",
                       card.x + 30.0f, card.y + 130.0f, card.w - 60.0f, kMuted, 5);
             paragraph(canvas, roots_text(), card.x + 30.0f, card.y + 300.0f, card.w - 60.0f, kInk,
                       5);
@@ -347,6 +443,9 @@ class KrakenPage final : public Page
         int n = 0;
         if (focused() != nullptr)
             out[n++] = {ui::Button::square, "Aktionen"};
+        const ui::ListItem *row = focused_row();
+        if (row != nullptr && row->tag == kTagButton && !row->disabled)
+            out[n++] = {ui::Button::cross, "An Kraken Mount übergeben"};
         out[n++] = {ui::Button::triangle, "Mehr"};
         return n;
     }
@@ -354,17 +453,125 @@ class KrakenPage final : public Page
   private:
     const KrakenGame *game_of(const ui::ListItem &item) const
     {
-        if (item.header || item.tag < 0 || item.tag >= static_cast<int>(state_.games.size()))
+        if (item.header || item.tag < 0 || item.tag >= kTagTitle ||
+            item.tag >= static_cast<int>(state_.games.size()))
             return nullptr;
         return &state_.games[static_cast<std::size_t>(item.tag)];
     }
 
-    const KrakenGame *focused() const
+    const Ps4HandoverTitle *title_of(const ui::ListItem &item) const
+    {
+        const int i = item.tag - kTagTitle;
+        if (item.header || i < 0 || item.tag >= kTagResult ||
+            i >= static_cast<int>(handover_.titles.size()))
+            return nullptr;
+        return &handover_.titles[static_cast<std::size_t>(i)];
+    }
+
+    const Ps4HandoverResult *result_of(const ui::ListItem &item) const
+    {
+        const int i = item.tag - kTagResult;
+        if (item.header || i < 0 || item.tag >= kTagButton ||
+            i >= static_cast<int>(handover_.results.size()))
+            return nullptr;
+        return &handover_.results[static_cast<std::size_t>(i)];
+    }
+
+    const ui::ListItem *focused_row() const
     {
         const int i = list_.focus();
         if (i < 0 || i >= static_cast<int>(list_.items().size()))
             return nullptr;
-        return game_of(list_.items()[static_cast<std::size_t>(i)]);
+        return &list_.items()[static_cast<std::size_t>(i)];
+    }
+
+    const KrakenGame *focused() const
+    {
+        const ui::ListItem *row = focused_row();
+        return row != nullptr ? game_of(*row) : nullptr;
+    }
+
+    const Ps4HandoverTitle *focused_title() const
+    {
+        const ui::ListItem *row = focused_row();
+        return row != nullptr ? title_of(*row) : nullptr;
+    }
+
+    const Ps4HandoverResult *focused_result() const
+    {
+        const ui::ListItem *row = focused_row();
+        return row != nullptr ? result_of(*row) : nullptr;
+    }
+
+    // What became of a game; an app that says nothing gets the web page's words.
+    static std::string result_text(const Ps4HandoverResult &r)
+    {
+        if (!r.message.empty())
+            return r.message;
+        return r.ok ? "übergeben" : "fehlgeschlagen";
+    }
+
+    // A handed-over game by its title id: Kraken Mount lists it now, or it is still an old one.
+    std::string name_of(const std::string &title_id) const
+    {
+        for (const KrakenGame &g : state_.games)
+            if (g.title_id == title_id && !g.name.empty())
+                return g.name;
+        for (const Ps4HandoverTitle &t : handover_.titles)
+            if (t.title_id == title_id && !t.name.empty())
+                return t.name;
+        const auto kept = names_.find(title_id);
+        return kept != names_.end() ? kept->second : title_id;
+    }
+
+    // How many of the old games can go now: their package is there and they do not run.
+    int ready_count() const
+    {
+        int n = 0;
+        for (const Ps4HandoverTitle &t : handover_.titles)
+            n += t.ready && !t.running && t.why.empty() ? 1 : 0; // as the web page counts them
+        return n;
+    }
+
+    bool can_hand_over() const
+    {
+        return handover_.loaded && handover_.kraken_running && !handover_.job_running &&
+               posting_ <= 0.0f && ready_count() > 0;
+    }
+
+    // One request per press: the row stays locked until the job's state arrives, or a few seconds
+    // when the app refuses, so a second ✕ queues no second request (review 13.12.2026).
+    void post_handover()
+    {
+        if (!can_hand_over())
+            return;
+        posting_ = 4.0f;
+        source().ps4handover_post("{\"all\":true}");
+        rebuild();
+    }
+
+    // What holds the hand-over back, or how far it has come ("" when it can start). The patterns
+    // are the web page's ("Übergebe {0} … ({1} von {2})"), so one dictionary entry serves both.
+    std::string handover_status() const
+    {
+        if (handover_.job_running)
+        {
+            const std::string of = "(" + std::to_string(std::max(handover_.done, 0)) + " von " +
+                                   std::to_string(std::max(handover_.total, 0)) + ")";
+            if (handover_.current.empty())
+                return "Übergebe … " + of;
+            return "Übergebe " + name_of(handover_.current) + " … " + of;
+        }
+        if (!handover_.kraken_running && !handover_.titles.empty())
+            return "Zuerst Kraken Mount einschalten.";
+        if (ready_count() == 0 && !handover_.titles.empty())
+        {
+            // a game that runs has its package; it waits only for the end of the game
+            const bool runs = std::any_of(handover_.titles.begin(), handover_.titles.end(),
+                                          [](const Ps4HandoverTitle &t) { return t.running; });
+            return runs ? "läuft gerade" : "PKG nicht erreichbar";
+        }
+        return {};
     }
 
     static bool busy(const KrakenGame &g)
@@ -372,25 +579,121 @@ class KrakenPage final : public Page
         return g.running || g.status == "building" || g.status == "checking";
     }
 
-    void draw_icon(ui::Canvas &canvas, const Rect &box, const std::string &title_id,
-                   float alpha) const
+    // The picture under this key in covers(); until it is there a tile: teal "FP" for a game of
+    // Kraken Mount, amber "P4" for an old PS4Mount game (key: its title id, the library's picture).
+    void draw_icon(ui::Canvas &canvas, const Rect &box, const std::string &key, bool old) const
     {
-        const CoverShown pic =
-            title_id.empty() ? CoverShown{} : covers().texture_of(kraken_key(title_id));
+        const CoverShown pic = key.empty() ? CoverShown{} : covers().texture_of(key);
         const float shown = pic.texture == 0 ? 0.0f : pic.alpha;
         if (shown < 1.0f)
         {
             canvas.list.rounded_rect(
                 box, box.w * 0.22f,
-                Color::rgb(0x1f8a8a).with_alpha(0.85f * alpha * (1.0f - shown)));
+                Color::rgb(old ? 0xa86f12 : 0x1f8a8a).with_alpha(0.85f * (1.0f - shown)));
             const float size = box.w * 0.34f;
-            ui::text(canvas.list, canvas.fonts.semibold, "FP", box.x + box.w * 0.5f,
+            ui::text(canvas.list, canvas.fonts.semibold, old ? "P4" : "FP", box.x + box.w * 0.5f,
                      box.y + box.h * 0.5f + size * 0.36f, size,
-                     Color::rgb(0xffffff).with_alpha(alpha * (1.0f - shown)), gfx::Align::center);
+                     Color::rgb(0xffffff).with_alpha(1.0f - shown), gfx::Align::center);
         }
         if (shown > 0.0f)
-            canvas.list.image(pic.texture, box, gfx::kFullUv,
-                              Color{1.0f, 1.0f, 1.0f, shown * alpha}, box.w * 0.22f);
+            canvas.list.image(pic.texture, box, gfx::kFullUv, Color{1.0f, 1.0f, 1.0f, shown},
+                              box.w * 0.22f);
+    }
+
+    // A result of the hand-over: a round lamp, green or red, as the lamp of ShadowMountPlus's
+    // folders below.
+    static void draw_lamp(ui::Canvas &canvas, const Rect &box, Color core)
+    {
+        const float cx = box.cx(), cy = box.cy();
+        canvas.list.circle(cx, cy, 16.0f, core.with_alpha(0.18f));
+        canvas.list.circle(cx, cy, 11.0f, core.with_alpha(0.45f));
+        canvas.list.circle(cx, cy, 8.0f, core);
+        canvas.list.circle(cx - 2.0f, cy - 2.0f, 2.5f, Color::rgb(0xffffff).with_alpha(0.55f));
+    }
+
+    // The row "An Kraken Mount übergeben": an arrow on a blue tile, faint while it cannot start.
+    static void draw_arrow(ui::Canvas &canvas, const Rect &box, bool live)
+    {
+        const float a = live ? 1.0f : 0.35f;
+        canvas.list.rounded_rect(box, box.w * 0.22f, kBlue.with_alpha(0.85f * a));
+        const float s = box.w;
+        const float t = std::max(3.0f, s * 0.09f);
+        const float cy = box.cy();
+        const Color ink = Color::rgb(0xffffff).with_alpha(a);
+        canvas.list.rounded_rect({box.x + s * 0.22f, cy - t * 0.5f, s * 0.42f, t}, t * 0.5f, ink);
+        // a triangle pointing up, turned right about its centre: its width becomes the height
+        canvas.list.triangle({box.x + s * 0.48f, cy - s * 0.12f, s * 0.4f, s * 0.24f}, ink, 0.0f,
+                             1.5707964f);
+    }
+
+    // The card of an old PS4Mount game: where it lies, what goes with it, where it goes, and why it
+    // cannot go now.
+    void draw_old_game(ui::Canvas &canvas, const Rect &card, const Ps4HandoverTitle &t) const
+    {
+        const char *state = t.running  ? "läuft gerade"
+                            : !t.ready ? "PKG nicht erreichbar"
+                                       : "PS4Mount (alt)";
+        ui::text(canvas.list, canvas.fonts.semibold, state, card.x + 30.0f, card.y + 140.0f, 22.0f,
+                 !t.ready ? kCritical : kWarning);
+        info_.draw(canvas);
+        const float x = card.x + 30.0f, w = card.w - 60.0f;
+        // five rows of the details above (as the games of Kraken Mount: 46.5 px each)
+        float y = card.y + 160.0f + 5.0f * 46.5f + 34.0f;
+        // the pattern "Nach: {0}" as one text: the path is wrapped after it is translated
+        if (!t.target.empty())
+            y = paragraph(canvas, "Nach: " + t.target, x, y, w, kInk, 2) + 8.0f;
+        if (!t.why.empty())
+            y = paragraph(canvas, t.why, x, y, w, kWarning, 2) + 8.0f;
+        paragraph(canvas, kHandoverIntro, x, y, w, kMuted, 4);
+    }
+
+    void draw_result(ui::Canvas &canvas, const Rect &card, const Ps4HandoverResult &r) const
+    {
+        ui::text(canvas.list, canvas.fonts.semibold, r.title_id, card.x + 30.0f, card.y + 140.0f,
+                 22.0f, kMuted);
+        paragraph(canvas, result_text(r), card.x + 30.0f, card.y + 200.0f, card.w - 60.0f,
+                  r.ok ? kGood : kCritical, 6);
+    }
+
+    // The card of the row "An Kraken Mount übergeben": what happened to PS4Mount, what the
+    // hand-over does. The notes are drawn line by line as the web page's dictionaries have them
+    // (each line is looked up on its own; one that is too wide wraps after it was translated).
+    void draw_handover(ui::Canvas &canvas, const Rect &card) const
+    {
+        const std::string status = handover_status();
+        if (!status.empty())
+        {
+            const ui::Painter paint(canvas.list, canvas.fonts, theme_);
+            ui::text(canvas.list, canvas.fonts.semibold,
+                     ui::fit_label(paint, status, 22.0f, card.w - 60.0f), card.x + 30.0f,
+                     card.y + 140.0f, 22.0f, handover_.job_running ? kGood : kWarning);
+        }
+        const float x = card.x + 30.0f, w = card.w - 60.0f;
+        float y = card.y + (status.empty() ? 140.0f : 196.0f);
+        y = paragraph(canvas, kHandoverIntro, x, y, w, kInk, 4) + 14.0f;
+        // Each line is a dictionary entry of its own, as the web page has it; on the card (too
+        // narrow for the longer ones at a readable size) a note's lines are translated one by one,
+        // then flow as one paragraph, so that no word is left alone on a line.
+        static const char *const kNotes[][3] = {
+            {"Spiel, Updates und Zusatzinhalte werden auf ihrem Laufwerk",
+             "in den Ordner Kraken-Games verschoben (ein Unterordner je Spiel).",
+             "Kraken Mount meldet das Spiel dann neu an."},
+            {"Updates und Zusatzinhalte (DLC) installierst du danach",
+             "in der Weboberfläche von Kraken Mount (Reiter Installieren).", nullptr},
+            {"Kraken Mount nutzt ein PS4-Update für ein angemeldetes Spiel nur,",
+             "wenn es mit dem Spiel in einem Paket zusammengeführt ist.", nullptr},
+        };
+        for (const auto &note : kNotes)
+        {
+            std::string text;
+            for (const char *line : note)
+            {
+                if (line != nullptr)
+                    text += (text.empty() ? "" : " ") + std::string(gfx::filter_text(line));
+            }
+            const gfx::RawText as_given; // translated already
+            y = paragraph(canvas, text, x, y, w, kMuted, 4) + 8.0f;
+        }
     }
 
     float paragraph(ui::Canvas &canvas, const std::string &text, float x, float y, float width,
@@ -676,6 +979,10 @@ class KrakenPage final : public Page
         menu_stop_ = state_.running;
         add(menu_stop_ ? "Kraken Mount beenden" : "Kraken Mount starten", kPageSwitch,
             !state_.loaded || state_.starting || state_.stopping);
+        // the row at the top of the list, here too, under the list's own condition (with only
+        // results left the list has no button, and neither has the menu)
+        if (!handover_.titles.empty() || handover_.job_running)
+            add("An Kraken Mount übergeben", kPageHandover, !can_hand_over());
         add("Jetzt suchen", kPageScan, !state_.running || state_.stopping);
         add("Alle neu aufbauen", kPageRebuildAll, !state_.running || state_.stopping);
         add("Neue Fassung von GitHub laden", kPageFetch, state_.fetching);
@@ -728,6 +1035,9 @@ class KrakenPage final : public Page
         case kPageWeb:
             source().open_kraken_page();
             break;
+        case kPageHandover:
+            post_handover();
+            break;
         default:
             break;
         }
@@ -735,9 +1045,71 @@ class KrakenPage final : public Page
 
     // ---------------------------------------------------------------- list
 
+    // The old PS4Mount games (13.12.2026): a section of their own above the games of Kraken Mount,
+    // while there is anything to say about them. Their marks are parts of the subtitle (" · "), so
+    // the translator looks each one up.
+    void handover_items(std::vector<ui::ListItem> &out) const
+    {
+        ui::ListItem head;
+        head.title = "Alte PS4Mount-Spiele";
+        head.header = true;
+        head.tag = -1;
+        out.push_back(head);
+        for (std::size_t i = 0; i < handover_.titles.size(); ++i)
+        {
+            const Ps4HandoverTitle &t = handover_.titles[i];
+            ui::ListItem item;
+            item.title = t.name.empty() ? t.title_id : t.name;
+            item.subtitle =
+                handover_contents(t, t.title_id + (t.drive.empty() ? "" : " · " + t.drive));
+            item.value = t.size != 0 ? format_bytes(t.size) : std::string();
+            if (t.running)
+            {
+                item.chip = "läuft gerade";
+                item.chip_color = kWarning;
+            }
+            else if (!t.ready)
+            {
+                item.chip = "PKG nicht erreichbar";
+                item.chip_color = kCritical;
+            }
+            item.tag = kTagTitle + static_cast<int>(i);
+            out.push_back(item);
+        }
+        // the button, while there is a game left to hand over or the hand-over runs
+        if (!handover_.titles.empty() || handover_.job_running)
+        {
+            ui::ListItem go;
+            go.title = "An Kraken Mount übergeben";
+            go.subtitle = handover_status();
+            go.disabled = !can_hand_over();
+            go.tag = kTagButton;
+            out.push_back(go);
+        }
+        for (std::size_t i = 0; i < handover_.results.size(); ++i)
+        {
+            const Ps4HandoverResult &r = handover_.results[i];
+            ui::ListItem item;
+            item.title = name_of(r.title_id);
+            item.subtitle = r.title_id + " · " + result_text(r);
+            if (!r.ok)
+                item.badge = "FEHLER";
+            item.tag = kTagResult + static_cast<int>(i);
+            out.push_back(item);
+        }
+        ui::ListItem games;
+        games.title = "KrakenMount";
+        games.header = true;
+        games.tag = -1;
+        out.push_back(games);
+    }
+
     std::vector<ui::ListItem> items() const
     {
         std::vector<ui::ListItem> out;
+        if (handover_.shown())
+            handover_items(out);
+        const std::size_t first = out.size();
         for (std::size_t i = 0; i < state_.games.size(); ++i)
         {
             const KrakenGame &g = state_.games[i];
@@ -751,7 +1123,7 @@ class KrakenPage final : public Page
             item.tag = static_cast<int>(i);
             out.push_back(item);
         }
-        if (out.empty())
+        if (out.size() == first)
         {
             ui::ListItem n;
             n.title = !state_.loaded    ? "Wird gefragt …"
@@ -765,21 +1137,66 @@ class KrakenPage final : public Page
         return out;
     }
 
+    // What a row is, to find it again in a list filled anew: a game of Kraken Mount by its title id
+    // and path, an old PS4Mount game and a result by the title id, the button by itself.
+    std::string row_key(const ui::ListItem &item) const
+    {
+        if (const KrakenGame *g = game_of(item))
+            return "k:" + g->title_id + '\t' + g->path;
+        if (const Ps4HandoverTitle *t = title_of(item))
+            return "t:" + t->title_id;
+        if (const Ps4HandoverResult *r = result_of(item))
+            return "r:" + r->title_id;
+        return item.tag == kTagButton ? std::string("b") : std::string();
+    }
+
+    void remember_focus()
+    {
+        const ui::ListItem *row = focused_row();
+        if (row == nullptr)
+            return;
+        focus_key_ = row_key(*row);
+        if (const KrakenGame *g = game_of(*row))
+        {
+            focus_id_ = g->title_id;
+            focus_path_ = g->path;
+        }
+    }
+
     void rebuild()
     {
+        // The old games come in a request of their own, often after the games of Kraken Mount: when
+        // their section appears and the person has not moved yet, the focus goes to its first row
+        // instead of staying on a game below it (review 13.12.2026).
+        const bool shown_now = handover_.shown();
+        const bool appeared = shown_now && !handover_was_shown_;
+        handover_was_shown_ = shown_now;
         std::vector<ui::ListItem> next = items();
         std::string key;
+        // the button's line (how far the hand-over has come) is set in place below: the list is
+        // not filled anew every two seconds while it runs
         for (const ui::ListItem &i : next)
-            key += '\n' + i.title + '\t' + i.subtitle + '\t' + i.value + '\t' + i.badge;
+            key += '\n' + i.title + '\t' + (i.tag == kTagButton ? std::string() : i.subtitle) +
+                   '\t' + i.value + '\t' + i.badge + '\t' + i.chip;
         if (key != key_)
         {
             key_ = std::move(key);
             // The focus stays on the same GAME (by its title id): the rows carry the index into
             // state_.games as their tag, which shifts when a game appears above, and `refocus` of
-            // the other pages compares the list that is already replaced here.
+            // the other pages compares the list that is already replaced here. The rows of the old
+            // PS4Mount games are found again by their key.
             int focus =
                 std::clamp(list_.focus(), 0, std::max(static_cast<int>(next.size()) - 1, 0));
-            if (!focus_id_.empty())
+            int by_key = -1;
+            if (!focus_key_.empty() && focus_key_.rfind("k:", 0) != 0)
+            {
+                for (std::size_t i = 0; i < next.size() && by_key < 0; ++i)
+                    if (row_key(next[i]) == focus_key_)
+                        by_key = static_cast<int>(i);
+                if (by_key >= 0)
+                    focus = by_key;
+            }
+            else if (!focus_id_.empty())
             {
                 // A game that lies there twice (folder and image) has two rows with one title id:
                 // the row with the same path wins, else the first of that id. Before, the focus
@@ -802,13 +1219,19 @@ class KrakenPage final : public Page
                 if (by_id >= 0)
                     focus = by_id;
             }
+            if (appeared && !touched_)
+                focus = 0; // the section title: set_focus moves on to its first row
             list_.set_items(next);
             list_.set_focus(focus);
-            if (const KrakenGame *g = focused())
-            {
-                focus_id_ = g->title_id;
-                focus_path_ = g->path;
-            }
+            remember_focus();
+        }
+        for (std::size_t i = 0; i < next.size(); ++i)
+        {
+            if (next[i].tag != kTagButton)
+                continue;
+            ui::ListItem &shown = list_.item(static_cast<int>(i));
+            shown.subtitle = next[i].subtitle;
+            shown.disabled = next[i].disabled;
         }
         refresh_info();
     }
@@ -827,6 +1250,16 @@ class KrakenPage final : public Page
                 {"Zwischenspeicher", g->cache_size != 0 ? format_bytes(g->cache_size) : "-"});
             rows.push_back({"Quelle", g->image.empty() ? g->path : g->image});
             rows.back().middle = true; // a path: its end tells it apart
+        }
+        else if (const Ps4HandoverTitle *t = focused_title())
+        {
+            // five rows: draw_old_game() writes below them
+            rows.push_back({"Titel-ID", t->title_id});
+            rows.push_back({"Laufwerk", t->drive.empty() ? "-" : t->drive});
+            rows.push_back({"Größe", t->size != 0 ? format_bytes(t->size) : "-"});
+            rows.push_back({"Pakete", handover_contents(*t, "Spiel")});
+            rows.push_back({"PKG", t->pkg.empty() ? "-" : t->pkg});
+            rows.back().middle = true;
         }
         std::string key;
         for (const ui::DetailItem &r : rows)
@@ -848,6 +1281,12 @@ class KrakenPage final : public Page
     std::string
         focus_id_; // the game the focus is on (title id): it stays on it when the list is refilled
     std::string focus_path_; // and its path: two rows can share a title id
+    std::string focus_key_;  // the row the focus is on (row_key)
+    Ps4Handover handover_;   // the games an old PS4Mount registered
+    std::map<std::string, std::string> names_; // title id -> name of an old game, kept after it went
+    float posting_ = 0.0f;            // seconds the hand-over row stays locked after a press
+    bool touched_ = false;            // the person moved the focus since the page was entered
+    bool handover_was_shown_ = false; // the section of the old games was there at the last rebuild
     std::string info_key_ = "\x01";
     std::string menu_id_;
     std::string menu_path_;   // sent back to Kraken Mount as it listed it (it checks it)

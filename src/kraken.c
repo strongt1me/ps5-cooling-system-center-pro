@@ -1,5 +1,6 @@
-/* KrakenMount: Kraken Mount (quer3q, GPL-3.0, https://github.com/quer3q/kraken-mount) as a game mounter next to PS4Mount (13.11.2026, wish of
- * the user: "(F)PKG games mounted like PS4Mount, but with the kraken payload").
+/* KrakenMount: Kraken Mount (quer3q, GPL-3.0, https://github.com/quer3q/kraken-mount) as a game mounter, at first next to PS4Mount (13.11.2026,
+ * wish of the user: "(F)PKG games mounted like PS4Mount, but with the kraken payload"); since Kraken Mount 0.5.0 (13.12.2026) it plays the
+ * PS4 packages too and PS4Mount is gone (ps4old.c hands its old games over).
  *
  * Kraken Mount is a program of its own (Rust, with a reader for debug FPKGs and its Kraken block decoder), so it is not ported: the
  * app carries the released ELF (third_party/kraken_mount, packed by tools/gen_blob.py), starts it through the loader on
@@ -44,7 +45,7 @@
 #include "upd_http.h"
 
 #define KR_PORT              8097
-#define KR_EMBEDDED_VERSION  "0.4.5"
+#define KR_EMBEDDED_VERSION  "0.5.0"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"
@@ -368,6 +369,12 @@ valid_tid(const char *t) {
 static int store_games(const cJSON *k, uint64_t now);
 static int kr_drop_installed(cJSON *k);
 
+/* A source that is one file: an FPKG ("pkg") or, from 0.5.0 on, a PS4 base .pkg it fake-installs ("ps4pkg"); else a folder (or an image). */
+static int
+kr_file_kind(const cJSON *kd) {
+  return cJSON_IsString(kd) && (!strcmp(kd->valuestring, "pkg") || !strcmp(kd->valuestring, "ps4pkg"));
+}
+
 struct cJSON *
 ps5tm_kraken_state(void) {
   cJSON *o = cJSON_CreateObject();
@@ -482,6 +489,9 @@ kr_drop_installed(cJSON *k) {
   for(int i = cJSON_GetArraySize(games) - 1; i >= 0; i--) {
     const cJSON *g = cJSON_GetArrayItem(games, i), *kd = cJSON_GetObjectItem(g, "kind"), *t = cJSON_GetObjectItem(g, "title_id");
     if(cJSON_IsString(kd) && !strcmp(kd->valuestring, "installed")) { cJSON_DeleteItemFromArray(games, i); dropped++; }
+    /* From 0.5.0 on a PS4 base .pkg it cannot fake-install is a card of its own (status "package", install_only): a package for the console's
+       installer, not a game it plays. Like an installed one it is no source of a title here; not counted (it is not on the console). */
+    else if(cJSON_IsTrue(cJSON_GetObjectItem(g, "install_only"))) cJSON_DeleteItemFromArray(games, i);
     /* The app's own tiles (FAKE86921, FAKE86922): Kraken Mount registers them like any homebrew in /data/homebrew while it has ShadowMountPlus's
        folders. They are the app, never a game of its page: no "delete", no "rebuild", no duplicate warning (review 28.11.2026). Not counted. */
     else if(cJSON_IsString(t) && ps5tm_is_own_tile(t->valuestring)) cJSON_DeleteItemFromArray(games, i);
@@ -515,7 +525,7 @@ store_games(const cJSON *k, uint64_t now) {
     snprintf(e->title_id, sizeof(e->title_id), "%s", t->valuestring);
     snprintf(e->name, sizeof(e->name), "%s", cJSON_IsString(nm) ? nm->valuestring : "");
     snprintf(e->path, sizeof(e->path), "%s", cJSON_IsString(p) ? p->valuestring : "");
-    snprintf(e->kind, sizeof(e->kind), "%s", cJSON_IsString(kd) && !strcmp(kd->valuestring, "pkg") ? "pkg" : "folder");
+    snprintf(e->kind, sizeof(e->kind), "%s", kr_file_kind(kd) ? "pkg" : "folder");
     snprintf(e->backport, sizeof(e->backport), "%s", cJSON_IsString(bp) ? bp->valuestring : "");   /* null: none applied */
     snprintf(e->image, sizeof(e->image), "%s", cJSON_IsString(im) ? im->valuestring : "");          /* null or absent (before 0.4.2): no image game */
     e->duplicate = cJSON_IsString(stt) && !strcmp(stt->valuestring, "duplicate");
@@ -607,7 +617,7 @@ ps5tm_kraken_icon(const char *id, unsigned char **png, size_t *len) {
 /* ------------------------------------------------------------------ no tile of its own */
 
 /* Kraken Mount puts a home-screen tile of its own (KRKN00001, for its web page) at every start. Here the page KrakenMount is the
-   way in, as the page "PS4 PKG von USB" is for PS4Mount, so when THIS app starts it there is to be no tile (user, 13.11.2026). The
+   way in, as the page "PS4 PKG von USB" was for PS4Mount, so when THIS app starts it there is to be no tile (user, 13.11.2026). The
    program leaves the title's folder alone when /user/app/KRKN00001 exists and its own marker (/data/krakenmount/tile.ok) does not
    (register.rs ensure_tile), so before the start a plain empty file takes the place of the folder. Only for the start (user, 03.12.2026:
    people who start Kraken Mount on its own want their tile): the file goes again KR_TILE_RELEASE_S seconds after the start and at the next
@@ -1357,6 +1367,37 @@ simple_post(const char *path, const char *body, const char *ok_msg, char *msg, s
   return rc;
 }
 
+/* The hand-over of old PS4Mount games (ps4old.c, 13.12.2026): 1 when Kraken Mount answers, its version in out ("" when it does not say);
+   -2 when it listens and does not answer in time (busy with a scan: running, not off; review 13.12.2026); 0 when nothing answers. */
+int
+ps5tm_kraken_running_version(char *out, size_t n) {
+  if(out && n) out[0] = 0;
+  unsigned char *body = NULL;
+  size_t len = 0;
+  const int st = kr_http("GET", "/api/state", NULL, 0, 2000, &body, &len);
+  if(st != 200) {
+    free(body);
+    return st == LHTTP_NO_ANSWER ? -2 : 0;
+  }
+  cJSON *k = body ? cJSON_ParseWithLength((const char *)body, len) : NULL;
+  const cJSON *v = cJSON_GetObjectItem(k, "version");
+  if(out && n && cJSON_IsString(v)) snprintf(out, n, "%s", v->valuestring);
+  cJSON_Delete(k);
+  free(body);
+  return 1;
+}
+
+int
+ps5tm_kraken_alive(void) {
+  return ps5tm_kraken_running_version(NULL, 0) != 0;     /* busy is running too */
+}
+
+int
+ps5tm_kraken_rescan(void) {
+  char m[200];
+  return simple_post("/api/rescan", NULL, "", m, sizeof m) == 200 ? 0 : -1;
+}
+
 /* ------------------------------------------------------------------ a game of Kraken Mount deleted from the page Spiele (28.11.2026) */
 
 /* The page Spiele used to delete a game of Kraken Mount as an installed one: the console uninstalled the tile, the data stayed, and Kraken Mount
@@ -1390,7 +1431,7 @@ entry_from(const cJSON *g, const char *tid, ps5tm_kraken_entry_t *out) {
   out->too_long = strlen(path) >= 1000 || strlen(image) >= 1000;
   snprintf(out->path, sizeof(out->path), "%s", out->too_long ? "" : path);
   snprintf(out->image, sizeof(out->image), "%s", out->too_long ? "" : image);
-  snprintf(out->kind, sizeof(out->kind), "%s", cJSON_IsString(kd) && !strcmp(kd->valuestring, "pkg") ? "pkg" : "folder");
+  snprintf(out->kind, sizeof(out->kind), "%s", kr_file_kind(kd) ? "pkg" : "folder");
 }
 
 /* Kraken Mount's entry of this title (not a duplicate, not an installed game, not one of the app's tiles), asked afresh: 1 found, 0 it answers and
@@ -1850,7 +1891,7 @@ scan_release(unsigned gen) {
       return;
     }
   }
-  PS5TM_WARN("kraken_scan_on_failed", "Kraken Mount ließ sich nach dem Auswerfen nicht wieder auf Suche schalten; die App versucht es bei ihrem nächsten Start.");
+  PS5TM_WARN("kraken_scan_on_failed", "Kraken Mount ließ sich nicht wieder auf Suche schalten; die App versucht es bei ihrem nächsten Start.");
 }
 
 typedef struct { unsigned gen, ms; } kr_release_t;
@@ -1868,6 +1909,16 @@ release_thread(void *arg) {
   }
   scan_release(r.gen);
   return NULL;
+}
+
+/* Scanning on again now, before this returns (the hand-over asks for a new pass right after it, review 13.12.2026) */
+void
+ps5tm_kraken_scan_release_now(void) {
+  pthread_mutex_lock(&g_hold_mu);
+  const int on = g_hold_on;
+  const unsigned gen = g_hold_gen;
+  pthread_mutex_unlock(&g_hold_mu);
+  if(on) scan_release(gen);
 }
 
 void
@@ -1922,7 +1973,7 @@ ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n) {
     else if(!ours) hold_marker(0);                           /* an older Kraken Mount without the switch (404): its pass is only waited for */
     const int now_on = g_hold_on;
     pthread_mutex_unlock(&g_hold_mu);
-    if(now_on && !ours) PS5TM_INFO("kraken_scan_off", "Kraken Mount sucht während des Auswerfens nicht nach Spielen.");
+    if(now_on && !ours) PS5TM_INFO("kraken_scan_off", "Kraken Mount sucht vorübergehend nicht nach Spielen (ein Laufwerk wird ausgeworfen oder alte PS4Mount-Spiele werden übergeben).");
   }
   /* a pass that has begun runs to its end: waited for, at most max_ms */
   for(;;) {
@@ -1939,7 +1990,7 @@ ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n) {
 void
 ps5tm_kraken_scan_release_stale(void) {
   if(access(KR_SCAN_HOLD, F_OK) != 0) return;
-  PS5TM_INFO("kraken_scan_stale", "Die App hatte die Suche von Kraken Mount für ein Auswerfen angehalten und nicht wieder eingeschaltet; das wird jetzt nachgeholt.");
+  PS5TM_INFO("kraken_scan_stale", "Die App hatte die Suche von Kraken Mount angehalten (Auswerfen oder Übergabe) und nicht wieder eingeschaltet; das wird jetzt nachgeholt.");
   /* the last run of the app switched it off and did not get to switch it on: the hold is this run's now. An eject in the next seconds takes it over (a
      newer hold drops this release, and its own release switches the scanning on); without that it is switched on after the delay of the start */
   pthread_mutex_lock(&g_hold_mu);

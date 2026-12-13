@@ -60,8 +60,6 @@ int ps5tm_drive_enter(const char *path) { (void)path; return gate_open ? -1 : 0;
 void ps5tm_drive_leave(int gate) { (void)gate; }
 int ps5tm_usbeject_settling(const char *path) { (void)path; return 0; }
 void ps5tm_sysinfo_get(ps5tm_sysinfo_t *out) { memset(out, 0, sizeof(*out)); }
-int ps4m_running(void) { return 0; }
-int ps4m_standalone_active(char *why, size_t n) { (void)why; (void)n; return 0; }
 #undef pthread_create                                   /* ps5tm.h routes it through ps5tm_thread_create (crash handler per thread) */
 int
 ps5tm_thread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *arg) {

@@ -5895,10 +5895,12 @@
   };
   /* 29.10.2026: ein PS4Mount-Spiel liegt auch als app.pkg in /user/app, läuft aber vom USB-Laufwerk (library.c meldet
      "ps4mount"); es heißt „PS4Mount“, damit man es nicht für ein vom Paket-Installer installiertes hält. */
+  /* 13.12.2026: PS4Mount ist nicht mehr Teil der App (Kraken Mount spielt PS4-Spiele seit 0.5.0 selbst). "ps4mount" heißt jetzt: die alte
+     PS4Mount-Anmeldung hält das Spiel noch; es gehört im Reiter KrakenMount an Kraken Mount übergeben („PS4Mount (alt)“). */
   /* 17.11.2026: ein Spiel, das Kraken Mount (KrakenMount) eingehängt hat, meldet library.c als "fpkgmount"; es heißt „KrakenMount“, wie das PS4Mount-Spiel. */
   const gmFormatLabel = (x) => {
     if (x.format === "pkg" && x.ps4mount)
-      return "PS4Mount";
+      return "PS4Mount (alt)";
     if (x.fpkgmount && (!x.format || x.format === "pkg"))
       return "KrakenMount";
     if (x.format === "pkg")
@@ -5972,7 +5974,7 @@
     const fmt = gmFormatLabel(x);
     const fw = gmFw(x);
     const t = fmt
-      ? [`<span class="gm-tag fmt" title="${esc(x.ps4mount ? "PS4Mount: läuft vom USB-Laufwerk, nicht installiert" : fmt === "KrakenMount" ? "KrakenMount: ein Spiel, das Kraken Mount einhängt (FPKG, Spielordner oder Abbild), nicht installiert" : GM_FORMATS[x.format] || x.format)}">${esc(fmt)}</span>`]
+      ? [`<span class="gm-tag fmt" title="${esc(x.ps4mount ? "PS4Mount (alt): noch von PS4Mount angemeldet – im Reiter KrakenMount an Kraken Mount übergeben" : fmt === "KrakenMount" ? "KrakenMount: ein Spiel, das Kraken Mount einhängt (FPKG, Spielordner oder Abbild), nicht installiert" : GM_FORMATS[x.format] || x.format)}">${esc(fmt)}</span>`]
       : [];
     if (fw && !fw.backport) t.push(gmFwTag(fw));
     gmMarks(x).forEach((s) => t.push(s));
@@ -6108,7 +6110,7 @@
                x.size_bytes > 0 ? bytes(x.size_bytes) : "—"]);
     /* Wo die Daten wirklich liegen: bei einem Abbild die Datei, nicht der
        Ordner unter /mnt/shadowmnt, in den ShadowMountPlus es einhängt. */
-    if (x.format || gmFormatLabel(x) === "KrakenMount") rows.push(["Format", x.ps4mount ? "PS4Mount: läuft vom USB-Laufwerk, nicht installiert" : gmFormatLabel(x) === "KrakenMount" ? "KrakenMount: ein Spiel, das Kraken Mount einhängt (FPKG, Spielordner oder Abbild), nicht installiert" : x.format === "pkg" && x.platform
+    if (x.format || gmFormatLabel(x) === "KrakenMount") rows.push(["Format", x.ps4mount ? "PS4Mount (alt): noch von PS4Mount angemeldet – im Reiter KrakenMount an Kraken Mount übergeben" : gmFormatLabel(x) === "KrakenMount" ? "KrakenMount: ein Spiel, das Kraken Mount einhängt (FPKG, Spielordner oder Abbild), nicht installiert" : x.format === "pkg" && x.platform
       ? `${x.platform} PKG (installiert)` : (GM_FORMATS[x.format] || x.format)]);
     /* AMPR-Packs, egal in welchem Format das Spiel liegt (17.11.2026): bei Abbildern liest die App sie mit dem Abbild */
     if (m && (m.zstd || m.lz4))
@@ -6976,7 +6978,7 @@
         const cvDropMode = () => {
           if (!cv.plan) return;
           const fpkg = cvIsFpkg(cv.op), hk = planHasKraken(cv.plan), p4 = planIsPs4(cv.plan);
-          if ((cv.mode === "homebrew" && fpkg && (hk || p4)) || (cv.mode === "kraken" && (p4 || !hk))) cv.mode = "";
+          if ((cv.mode === "homebrew" && fpkg && (hk || p4)) || (cv.mode === "kraken" && !hk)) cv.mode = "";
         };
         if (n === "cv-ampr") cv.ampr = e.target.checked;
         if (n === "cv-verify") cv.verify = e.target.value;
@@ -7001,7 +7003,8 @@
   };
 
   /* „Als was?“ beim Kopieren und Konvertieren (27.11.2026): spielbar mit ShadowMountPlus (homebrew), spielbar mit Kraken Mount (Kraken-Games, Reiter
-     KrakenMount: .pkg, Spielordner und Abbilder) oder nur aufbewahrt. Ein FPKG bindet ShadowMountPlus nicht ein, ein PS4-Spiel spielt Kraken Mount nicht. */
+     KrakenMount: .pkg, Spielordner und Abbilder) oder nur aufbewahrt. Ein FPKG bindet ShadowMountPlus nicht ein. Ein PS4-Spiel spielt Kraken Mount seit
+     0.5.0 auch (13.12.2026), aber nicht von der M.2-Erweiterung und ein Abbild nur von USB: das sagt die Prüfung bzw. der Start der App. */
   /* Ein PS4-Spiel: der Plan des Konvertierens nennt es nur bei Ordnern (ps4), der des Kopierens gar nicht; die Spieleliste und die Titel-ID sagen es
      auch bei einem Abbild (Prüfung 28.11.2026). */
   const planIsPs4 = (p) => !!p.ps4 || /^CUSA/.test(p.title_id || "") || (gm.list.find((x) => x.title_id === p.title_id) || {}).platform === "PS4";
@@ -7016,11 +7019,11 @@
               : fpkg ? "ShadowMountPlus bindet kein FPKG (.pkg) ein."
               : `In den Ordner <code>homebrew</code> des Ziels. ShadowMountPlus findet das Spiel dort und bindet es ein.`}</span></span>
         </label>
-        <label class="cp-choice${ps4 || !hasKraken ? " off" : ""}">
-          <input type="radio" name="${name}" value="kraken" ${cur === "kraken" && !ps4 && hasKraken ? "checked" : ""} ${ps4 || !hasKraken ? "disabled" : ""}>
+        <label class="cp-choice${!hasKraken ? " off" : ""}">
+          <input type="radio" name="${name}" value="kraken" ${cur === "kraken" && hasKraken ? "checked" : ""} ${!hasKraken ? "disabled" : ""}>
           <span class="cp-choice-text"><b>B · Spielbar mit Kraken Mount</b>
-            <span class="muted">${ps4 ? "Kraken Mount spielt PS5-Spiele, keine PS4-Spiele."
-              : !hasKraken ? "Die App auf der Konsole kennt dieses Ziel noch nicht (ältere Fassung). Die App aktualisieren oder die Seite neu laden."
+            <span class="muted">${!hasKraken ? "Die App auf der Konsole kennt dieses Ziel noch nicht (ältere Fassung). Die App aktualisieren oder die Seite neu laden."
+              : ps4 ? "Ordner Kraken-Games des Ziels (intern oder USB): Kraken Mount meldet das PS4-Spiel dort an. Nicht auf die M.2-Erweiterung, von dort startet die Konsole keine PS4-Spiele."
               : `In den Ordner <code>Kraken-Games</code> des Ziels (intern, M.2-SSD oder USB). Kraken Mount (Reiter „KrakenMount“) findet das Spiel dort und meldet es an; ShadowMountPlus sucht dort nicht.`}</span></span>
         </label>
         <label class="cp-choice">
@@ -7047,6 +7050,9 @@
     if (dest && dest.path_too_long) return "Ein Pfad im Spiel würde dort zu lang";
     if (dest && dest.path === p.source) return "Hier liegt das Original";
     if (dest && dest.exists) return "Dort gibt es diesen Ordner schon";
+    /* Ziel B mit einem PS4-Spiel: dieselbe Regel wie die Konsole (gamecopy.c copy_start_impl), schon bei der Auswahl. Nur die M.2 ist gesperrt:
+       ein PS4-Abbild aus dem Speicher der Konsole lief an der Slim (Test 13.12.2026), ein PS4-Paket von der M.2 startete nicht. */
+    if (cp.mode === "kraken" && planIsPs4(p) && /^\/mnt\/ext/.test(d.mount)) return "PS4-Spiele starten nicht von der M.2";
     return "";
   };
 
@@ -7657,6 +7663,10 @@
        the leftover of this very target gives its room back only to it. */
     if (t && t.enough_space === false) return `Zu wenig Platz: Nötig sind bis zu ${bytes(need)}`;
     if (t && t.exists) return "Dort gibt es diese Datei schon";
+    /* Ziel B mit einem PS4-Spiel: nicht auf die M.2 (gameconvert.c, kraken_ps4). Das Abbild eines PS4-Ordners für A oder C nur auf ein USB- oder
+       M.2-Laufwerk (gameconvert.c, ps4); der Speicher der Konsole steht seit 13.12.2026 nur für B in der Liste. */
+    if (cv.mode === "kraken" && planIsPs4(p) && /^\/mnt\/ext/.test(d.mount)) return "PS4-Spiele starten nicht von der M.2";
+    if (cv.mode !== "kraken" && p.ps4 && !/^\/mnt\/(usb|ext)/.test(d.mount)) return "PS4-Abbild für A/C nur auf USB oder M.2";
     return "";
   };
 
@@ -7914,8 +7924,9 @@
 
       ${p.ps4 ? `<div class="cp-warn"><b>PS4-Spiel</b>: ShadowMountPlus bindet PS4-Abbilder ab Version 1.7beta8 ein,
           in allen drei Formaten. Die App legt eine <code>param.json</code> aus der <code>param.sfo</code> mit ins Abbild,
-          damit auch ältere Versionen es finden. Ziel ist nur ein USB- oder M.2-Laufwerk: Ein PS4-Titel aus dem Speicher
-          der Konsole bringt sie zum Absturz. Trophäen gibt es bei PS4-Spielen aus Abbildern nicht (0x80551618), und manche Titel bleiben bei „Bitte warten“ stehen: Beides verlangt eine echte Installation (Reiter „Pakete“).</div>` : ""}
+          damit auch ältere Versionen es finden. Für ShadowMountPlus und als Sicherung nur auf ein USB- oder M.2-Laufwerk: Mit
+          ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum Absturz. Für Kraken Mount auch in den Speicher der
+          Konsole, nicht auf die M.2-Erweiterung. Trophäen gibt es bei PS4-Spielen aus Abbildern nicht (0x80551618), und manche Titel bleiben bei „Bitte warten“ stehen: Beides verlangt eine echte Installation (Reiter „Pakete“).</div>` : ""}
       ${cvUnsigned(p)}
       <h4 class="cp-step">1. Was soll entstehen?</h4>
       <div class="cp-list">${ops}</div>
@@ -7937,9 +7948,7 @@
           startet.</div>` : ""}
 
       <h4 class="cp-step">3. Wohin?</h4>
-      <div class="cp-list">${drives || (p.ps4
-        ? `<p class="muted">Kein USB- oder M.2-Laufwerk gefunden. Ein PS4-Abbild darf nicht in den Speicher der Konsole.</p>`
-        : `<p class="muted">Kein Laufwerk gefunden.</p>`)}</div>
+      <div class="cp-list">${drives || `<p class="muted">Kein Laufwerk gefunden.</p>`}</div>
 
       <h4 class="cp-step">4. Name der Ausgabe</h4>
       <div class="cv-name">
@@ -8539,19 +8548,32 @@
       if (rm && !rm.disabled) gmRemount(rm.dataset.id, rm.dataset.remount, rm);
     }); }
 
-  /* Titel, die Kraken Mount und ShadowMountPlus (oder PS4Mount) zugleich wollen (src/mounters.c, 14.11.2026): Beide schreiben
+  /* Titel, die Kraken Mount und ShadowMountPlus (oder noch die alte PS4Mount-Anmeldung) zugleich wollen (src/mounters.c, 14.11.2026): Beide schreiben
      /user/app/<ID> und hängen /system_ex/app/<ID> ein, ShadowMountPlus schreibt zudem die param.json um. Die App verschiebt
      nichts selbst; sie nennt den Titel, die Person nimmt ihn aus einem der beiden heraus. Eine Zeile je Titel, höchstens fünf. */
+  /* 13.12.2026: other.by "ps4mount" ist ein Titel, den Kraken Mount listet und den noch die alte PS4Mount-Anmeldung hält („PS4Mount (alt)“).
+     Dafür gilt nicht der Satz über ShadowMountPlus: Solche Spiele übergibt die Karte „Alte PS4Mount-Spiele“ an Kraken Mount. */
   const dupFill = (box, list) => {
     if (!box) return;
-    const has = Array.isArray(list) && list.length > 0;
-    if (!has) { box.hidden = true; box.textContent = ""; box.dataset.key = ""; return; }
-    if (!box.hidden && box.dataset.key === "1") return;
-    box.dataset.key = "1";
+    const all = Array.isArray(list) ? list.filter(Boolean) : [];
+    if (!all.length) { box.hidden = true; box.textContent = ""; box.dataset.key = ""; return; }
+    const old = all.filter((c) => c.other && c.other.by === "ps4mount");
+    const smp = all.length > old.length;
+    const names = old.slice(0, 5).map((c) => c.name || c.title_id).join(", ") + (old.length > 5 ? " …" : "");
+    const key = `${smp ? 1 : 0}|${names}`;
+    if (!box.hidden && box.dataset.key === key) return;
+    box.dataset.key = key;
     box.textContent = "";
-    const p = document.createElement("p");
-    p.textContent = "Achtung! Lege Spiele für Kraken Mount nur in den Ordner Kraken-Games (auf dem internen Speicher /data/Kraken-Games, auf einem USB- oder M.2-Laufwerk der Ordner Kraken-Games im Hauptordner), dort sucht ShadowMountPlus nicht!";
-    box.append(p);
+    if (smp) {
+      const p = document.createElement("p");
+      p.textContent = "Achtung! Lege Spiele für Kraken Mount nur in den Ordner Kraken-Games (auf dem internen Speicher /data/Kraken-Games, auf einem USB- oder M.2-Laufwerk der Ordner Kraken-Games im Hauptordner), dort sucht ShadowMountPlus nicht!";
+      box.append(p);
+    }
+    if (old.length) {
+      const p = document.createElement("p");
+      p.textContent = `Noch von PS4Mount (alt) angemeldet und auch bei Kraken Mount: ${names}. Übergib sie oben unter „Alte PS4Mount-Spiele“ an Kraken Mount.`;
+      box.append(p);
+    }
     box.hidden = false;
   };
 
@@ -9185,13 +9207,12 @@
     $("#gm-pane-time").hidden  = which !== "time";
     $("#gm-pane-saves").hidden = which !== "saves";
     $("#gm-pane-pkg").hidden   = which !== "pkg";
-    $("#gm-pane-p4m").hidden   = which !== "p4m";
     $("#gm-pane-fpkg").hidden  = which !== "fpkg";
     $("#gm-pane-disc").hidden  = which !== "disc";
     $("#gm-pane-bk").hidden    = which !== "bk";
     $("#gm-pane-hist").hidden  = which !== "hist";
     if (which === "lib") gmSharpen();                    /* war die Liste im Verborgenen neu gezeichnet worden, kommen hier die Vorschaubilder */
-    [["lib", "#gm-tab-lib"], ["time", "#gm-tab-time"], ["saves", "#gm-tab-saves"], ["pkg", "#gm-tab-pkg"], ["p4m", "#gm-tab-p4m"], ["fpkg", "#gm-tab-fpkg"], ["disc", "#gm-tab-disc"], ["bk", "#gm-tab-bk"], ["hist", "#gm-tab-hist"]].forEach(([k, sel]) => {
+    [["lib", "#gm-tab-lib"], ["time", "#gm-tab-time"], ["saves", "#gm-tab-saves"], ["pkg", "#gm-tab-pkg"], ["fpkg", "#gm-tab-fpkg"], ["disc", "#gm-tab-disc"], ["bk", "#gm-tab-bk"], ["hist", "#gm-tab-hist"]].forEach(([k, sel]) => {
       const b = $(sel);
       b.classList.toggle("active", which === k);
       b.setAttribute("aria-selected", which === k ? "true" : "false");
@@ -9199,7 +9220,6 @@
     if (which === "time") loadPlaytime();
     if (which === "saves") loadSaves();
     if (which === "pkg") loadPackages();
-    if (which === "p4m") { loadP4m(); loadP4mLog(); }
     if (which === "fpkg") loadFp();
     if (which === "disc") loadDisc();
     if (which === "disc" && typeof dpOpen === "function") dpOpen();
@@ -9209,7 +9229,6 @@
     syncPlaytime();
     svSync();
     pkSync();
-    if (typeof p4mSync === "function") p4mSync();
     if (typeof fpSync === "function") fpSync();
     if (typeof discSync === "function") discSync();
     if (typeof dpSync === "function") dpSync();
@@ -9224,7 +9243,7 @@
 
   /* ── USB auswerfen (usbeject.c, 29.10.2026) ──────────────────────────
    * Über ShadowMountPlus (ab 1.7beta10); läuft keins, bittet die App die Konsole selbst, mit denselben Prüfungen
-   * (03.12.2026). Nur, wenn kein Auftrag der App läuft und kein Ordner des Laufwerks woanders eingehängt ist (PS4Mount-Spiele). Die Konsole sagt sonst, was noch läuft; nichts wird doppelt bestätigt. */
+   * (03.12.2026). Nur, wenn kein Auftrag der App läuft und kein Ordner des Laufwerks woanders eingehängt ist (etwa noch von PS4Mount angemeldete Spiele). Die Konsole sagt sonst, was noch läuft; nichts wird doppelt bestätigt. */
   const usbEject = { running: false, timer: 0, fails: 0, busy: false, okAt: 0, tickAt: 0 };
   const usbEjectStop = () => {
     clearInterval(usbEject.timer);
@@ -9273,7 +9292,7 @@
     if (usbEject.running) return;
     /* Sofort belegt, nicht erst nach der Antwort (21.11.2026): Die Seiten fragen nach „usbEject.running“, bevor sie das Laufwerk anfassen (der Dateimanager alle
        4 s die Orte), und ein zweiter Klick findet den Knopf besetzt. Die Frist ist länger als die Standardfrist: Die App wartet vor dem Auswerfen, bis Kraken
-       Mount und PS4Mount mit ihrer Suche fertig sind und nichts mehr vom Laufwerk liest, lässt einer eben gesendeten Abfrage der Laufwerkstemperatur ein paar
+       Mount mit seiner Suche fertig ist und nichts mehr vom Laufwerk liest, lässt einer eben gesendeten Abfrage der Laufwerkstemperatur ein paar
        Sekunden (03.12.2026), schreibt alles aufs Laufwerk (sync) und fragt dann erst ShadowMountPlus. */
     usbEject.running = true;
     state.driveHoldUntil = Math.max(state.driveHoldUntil, Date.now() + 120000);   /* no ask for the drives until it ends (usbEjectPoll gives the minute after) */
@@ -9308,176 +9327,6 @@
     if (b) usbEjectStart(b.dataset.eject, b);
     if (e.target.closest("button[data-eject-rearm]")) usbEjectRearm();
   });
-
-  /* ── PS4 PKG von USB (ps4m_core.c, 14.10.2026) ──────────────────────────
-   * PS4Mount von gasb07 (GPL-3.0) in der App: PS4-Fake-PKGs vom USB-Laufwerk ohne Installation. Die Seite zeigt die Liste, schaltet
-   * den Dienst ein und aus, löst eine Suche aus, nimmt Spiele aus der Bibliothek und wieder hinein und speichert die Einstellungen. */
-  const p4m = { data: null, timer: 0, busy: false, sel: new Set(), skipOpen: false, skipKey: "" };
-  const P4M_STATE = {
-    ready: ["ok", "Bereit"], running: ["ok", "Läuft"], pending: ["warn", "Wird hinzugefügt"],
-    removed: ["", "Kachel entfernt"], internal: ["warn", "Auf der Konsole installiert, läuft nicht von USB"],
-    duplicate: ["", "Liegt auch auf einem anderen Laufwerk"], addons: ["warn", "Zusatzinhalte werden kopiert"]
-  };
-
-  const p4mPost = async (body) => {
-    try {
-      const r = await api("/api/v1/ps4mount", { method: "POST", body: JSON.stringify(body) });
-      if (r.message) toast(r.message);
-    } catch (e) { toast(e.message, "error"); }
-    await loadP4m();
-  };
-
-  /* Der Knopf der Auswahl: an, sobald etwas gewählt ist, mit der Zahl; die Liste selbst bleibt beim Ankreuzen stehen. */
-  const p4mPickButtons = () => {
-    const b = $("#p4m-restore-sel");
-    b.disabled = !(p4m.data && p4m.data.running) || !p4m.sel.size;
-    b.textContent = p4m.sel.size > 1 ? `${p4m.sel.size} Spiele zurückverschieben` : "Ausgewählte zurückverschieben";
-  };
-
-  /* PS4Mount 0.8.0: ein Spiel, dessen PKG im Ordner <Laufwerk>/ps4/<Titel-ID> liegt, wurde von einer früheren Version dorthin verschoben */
-  const p4mOrganized = (g) => /\/ps4\/CUSA\d{5}$/.test(g.source || "");
-
-  const p4mRender = () => {
-    const d = p4m.data;
-    if (!d) return;
-    const games = d.games || [];
-    /* standalone: the stand-alone ps4mount.elf runs, the app does not load PS4Mount a second time and waits (ps4m_core.c) */
-    const waits = d.enabled && !d.running && !!d.standalone;
-    txt("#p4m-sub", d.busy ? "arbeitet gerade (fügt hinzu, entfernt oder verschiebt) …" : d.enabled
-      ? (d.running ? `eingeschaltet · ${games.length} Spiel${games.length === 1 ? "" : "e"} auf den Laufwerken`
-        : waits ? "wartet: das eigenständige PS4Mount läuft" : "eingeschaltet, startet gleich")
-      : "ausgeschaltet");
-    $("#p4m-on").checked = !!d.enabled;
-    $("#p4m-scan").disabled = !d.running;
-    const note = $("#p4m-note");
-    note.hidden = d.enabled && !waits;
-    if (!d.enabled) note.textContent = "PS4Mount ist ausgeschaltet. Einschalten, damit die Spiele auf den Laufwerken gesucht und eingebunden werden.";
-    else if (waits) note.textContent = "Das eigenständige PS4Mount (ps4mount.elf) läuft schon. Die App lädt PS4Mount deshalb nicht ein "
-      + `zweites Mal und übernimmt von selbst, sobald es beendet ist (Beenden auf der Seite Payloads). ${d.standalone}`;
-    const p4mListHtml = games.length ? games.map((g) => {
-      const st = P4M_STATE[g.state] || ["", g.state];
-      const meta = [g.title_id, `Version ${g.version}`, bytes(g.size)];
-      if (g.has_patch) meta.push("mit Update");
-      if (g.dlc) meta.push(`${g.dlc} Zusatzinhalt${g.dlc === 1 ? "" : "e"}`);
-      const btn = g.state === "removed"
-        ? `<button type="button" class="btn ghost" data-p4m="add" data-id="${esc(g.title_id)}">Kachel wieder anlegen</button>`
-        : (g.state === "ready" || g.state === "pending")
-          ? `<button type="button" class="btn ghost" data-p4m="remove" data-id="${esc(g.title_id)}"
-              title="Die Kachel verschwindet vom Startbildschirm, die PKG bleibt auf dem USB-Laufwerk. „Kachel wieder anlegen“ holt sie zurück.">Kachel entfernen</button>` : "";
-      /* PS4Mount 0.5.0: die PKGs dorthin zurück, woher sie kamen; seit 0.8.0 nur bei Spielen, die eine frühere Version in
-         ps4/<Titel-ID> einsortiert hat (die anderen liegen noch an ihrem Platz), und das Spiel bleibt in der Bibliothek */
-      const back = g.state !== "internal" && p4mOrganized(g)
-        ? `<button type="button" class="btn ghost" data-p4m-back="${esc(g.title_id)}"
-            title="Spiel, Update und Zusatzinhalte kommen an ihren alten Platz auf dem Laufwerk zurück, das Spiel bleibt in der Bibliothek. Ein laufendes Spiel wird vorher geschlossen.">PKGs zurückverschieben</button>` : "";
-      /* PS4Mount 0.7.0: welches Update benutzt wird bzw. welche Zusatzinhalte an sind, nur wenn es etwas zu wählen gibt */
-      const upd = g.updates > 1
-        ? `<button type="button" class="btn ghost" data-p4mg="upd" data-id="${esc(g.title_id)}" data-name="${esc(g.name)}">Updates</button>` : "";
-      const dlcBtn = g.dlc_total
-        ? `<button type="button" class="btn ghost" data-p4mg="dlc" data-id="${esc(g.title_id)}" data-name="${esc(g.name)}">Zusatzinhalte</button>` : "";
-      return `<div class="p4m-row">
-        <img class="p4m-icon" src="/api/v1/ps4mount/icon?id=${esc(g.title_id)}" alt="" loading="lazy">
-        <div class="p4m-main"><div class="p4m-name">${esc(g.name)}</div>
-          <div class="p4m-meta">${esc(meta.join(" · "))}</div>
-          ${g.update_issue ? `<div class="p4m-meta">${esc(g.update_issue)}</div>` : ""}</div>
-        <span class="p4m-state ${st[0]}">${esc(st[1])}</span><div class="p4m-btns">${btn}${upd}${dlcBtn}${back}</div></div>`;
-    }).join("") : `<p class="muted">${(d.skipped || []).length ? "Kein PS4-Spiel ist eingebunden. Was auf den Laufwerken gefunden wurde, steht unten mit dem Grund."
-      : "Keine PS4-Spiele auf den angeschlossenen Laufwerken gefunden."}</p>`;
-    p4mSkipRender(d.skipped || []);
-    /* die Auswahl zum Zurückverschieben: jedes Spiel mit PKGs im Ordner ps4, das nicht fest installiert ist; was mitgeht, steht dabei */
-    const movable = games.filter((g) => g.state !== "internal" && p4mOrganized(g));
-    for (const id of Array.from(p4m.sel)) if (!movable.some((g) => g.title_id === id)) p4m.sel.delete(id);
-    const pickHtml = movable.length ? movable.map((g) => {
-      const what = g.has_patch && g.dlc ? `Spiel, Update und ${g.dlc} Zusatzinhalt${g.dlc === 1 ? "" : "e"}`
-        : g.has_patch ? "Spiel und Update" : g.dlc ? `Spiel und ${g.dlc} Zusatzinhalt${g.dlc === 1 ? "" : "e"}` : "Spiel";
-      return `<label class="cp-check p4m-pickrow"><input type="checkbox" data-p4m-sel="${esc(g.title_id)}">
-        <span><b>${esc(g.name)}</b> <span class="muted">${esc(`${g.title_id} · ${what}`)}</span></span></label>`;
-    }).join("") : `<p class="muted">Kein Spiel hat PKGs im Ordner ps4.</p>`;
-    /* nur bei geänderter Liste neu bauen (Fokus und Scrollstelle bleiben); das Häkchen kommt aus p4m.sel und steht nicht im Vergleichstext,
-       sonst baute jedes Ankreuzen die Liste beim nächsten Abruf doch neu (Prüfung F-270) */
-    { const pickEl = $("#p4m-pick");
-      setHtml(pickEl, pickHtml);
-      pickEl.querySelectorAll("[data-p4m-sel]").forEach((c) => { c.checked = p4m.sel.has(c.dataset.p4mSel); }); }
-    p4mPickButtons();
-    $("#p4m-restore-all").disabled = !d.running || !movable.length;
-    { const el = $("#p4m-list");
-      if (el.__h !== p4mListHtml) {
-        setHtml(el, p4mListHtml);
-        $$("#p4m-list .p4m-icon").forEach((im) => im.addEventListener("error", () => { im.style.visibility = "hidden"; }));
-      } }
-    /* A busy PS4Mount answers with "config":{} (ps4m_core.c): that is not the setting, and filling the form from it would
-       write defaults over the real ones with the next save or restore. */
-    if (!p4m.cfgShown && d.config && d.config.batch_size !== undefined) {
-      p4m.cfgShown = true;
-      $("#p4m-dlc").checked = !!d.config.dlc;
-      $("#p4m-dlccopy").checked = !!d.config.dlc_copy;
-      $("#p4m-batch").checked = !!d.config.batch;
-      $("#p4m-fast").checked = !!d.config.fast_reg;
-      $("#p4m-size").value = d.config.batch_size;
-      $("#p4m-paths").value = (d.config.paths || ["/"]).join("\n");
-      $("#p4m-rsize").value = d.config.restore_batch || 5;
-      $("#p4m-rsize").max = d.config.max_restore_batch || 10;
-    }
-  };
-
-  /* 29.10.2026: die PKGs, die die Suche liegen lässt, mit dem Grund (ps4m_core.c skip_note). Vorher stand nur
-     „Keine PS4-Spiele gefunden“ da, obwohl die PKGs auf dem Laufwerk lagen, etwa weil das Spiel schon installiert ist. */
-  const P4M_WHY = {
-    internal: "Schon auf der Konsole installiert. Um es von USB zu spielen, erst das installierte Spiel löschen.",
-    incomplete: "Die Datei ist kleiner, als ihr Kopf sagt: Sie wird noch kopiert oder ist abgeschnitten.",
-    not_ps4: "Kein PS4-Paket, zum Beispiel ein PS5-PKG. Solche Pakete installiert der Reiter „Pakete“.",
-    not_fake: "Kein Fake-PKG. Von USB spielen lassen sich nur Fake-PKGs.",
-    dlc_foreign: "Zusatzinhalt, der zu keinem PS4-Spiel gehört.",
-    dlc_off: "Zusatzinhalt. Zusatzinhalte sind in den Einstellungen ausgeschaltet.",
-    duplicate: "Eine zweite Kopie einer Datei, die schon benutzt wird.",
-    second_game: "Für dieses Spiel wird schon ein anderes Spielpaket benutzt.",
-    /* 23.11.2026: an der Slim startete ein PS4Mount-Spiel von /mnt/ext1 nie (process_mount, PlayGo 0x80B2150F), vom exFAT-Stick schon */
-    m2: "Liegt auf der M.2-Erweiterung. Von dort startet die Konsole keine PS4-Spiele (Fehler 0x80B2150F); bitte auf einen USB-Stick (exFAT) legen.",
-    damaged: "Das Spielpaket ist beschädigt (Kennungen in der param.sfo fehlerhaft). Es wird nicht angemeldet, weil so ein Paket die Konsole abstürzen lassen und ihren Speicher beschädigen kann."
-  };
-  const p4mSkipRender = (list) => {
-    const box = $("#p4m-skip");
-    box.hidden = !list.length;
-    if (!list.length) { box.innerHTML = ""; p4m.skipKey = ""; return; }
-    /* zugeklappt, bis man es öffnet (Wunsch des Users); aufgeklappt bleibt es auch beim Nachladen alle 5 s, und gleicher
-       Inhalt wird nicht neu gezeichnet */
-    const key = JSON.stringify(list);
-    if (key === p4m.skipKey) return;
-    p4m.skipKey = key;
-    box.innerHTML = `<details class="p4m-skipbox"${p4m.skipOpen ? " open" : ""}><summary class="p4m-skiphead">Gefunden, nicht eingebunden (${list.length})</summary>` + list.map((s) => {
-      const file = s.path.slice(s.path.lastIndexOf("/") + 1);
-      const meta = [s.mount.replace("/mnt/", ""), s.title_id, s.name ? file : ""].filter(Boolean);
-      const icon = /^CUSA\d{5}$/.test(s.title_id) ? `<img class="p4m-icon" src="/api/v1/ps4mount/icon?id=${esc(s.title_id)}" alt="" loading="lazy">`
-        : `<span class="p4m-icon"></span>`;
-      return `<div class="p4m-row p4m-skiprow">${icon}
-        <div class="p4m-main"><div class="p4m-name">${esc(s.name || file)}</div>
-          <div class="p4m-meta">${esc(meta.join(" · "))}</div>
-          <div class="p4m-meta p4m-why">${esc(P4M_WHY[s.why] || s.why)}</div></div></div>`;
-    }).join("") + "</details>";
-    box.querySelector("details").addEventListener("toggle", (e) => { p4m.skipOpen = e.target.open; });
-    $$("#p4m-skip img.p4m-icon").forEach((im) => im.addEventListener("error", () => { im.style.visibility = "hidden"; }));
-  };
-
-  let p4mSeq = 0, p4mBusy = 0;                      /* as with the list of KrakenMount: an older answer is dropped, the timer does not stack */
-  const loadP4m = async () => {
-    const my = ++p4mSeq;
-    p4mBusy++;
-    try {
-      const r = await api("/api/v1/ps4mount");
-      if (my !== p4mSeq) return;
-      /* busy: the console answers from its last list while PS4Mount works; without one the old list stays on the page */
-      if (r.busy && p4m.data && !(r.games && r.games.length)) p4m.data = Object.assign({}, p4m.data, { busy: true });
-      else p4m.data = r;
-      p4mRender();
-    } catch (e) {
-      if (my === p4mSeq) txt("#p4m-sub", e.message);
-    } finally { p4mBusy--; }
-  };
-
-  const loadP4mLog = async () => {
-    try { const r = await api("/api/v1/ps4mount/log"); const el = $("#p4m-log"); el.textContent = r.log || ""; el.scrollTop = el.scrollHeight; }
-    catch (e) { $("#p4m-log").textContent = e.message; }
-  };
-
 
   /* ── KrakenMount (kraken.c, 13.11.2026) ───────────────────────────────
    * Kraken Mount von quer3q (GPL-3.0-or-later) meldet (F)PKG-Spiele und Spielordner an, ohne sie zu installieren. Die App bringt das Programm mit,
@@ -9573,7 +9422,7 @@
       const st = running.has(g.title_id) ? ["ok", "Läuft"] : (FP_STATE[g.status] || ["", g.status]);
       /* Kraken Mount 0.4.2: an image game (.exfat, .ffpkg, .ffpfs, .ffpfsc) is a folder in its own mount; "image" names the file on the drive */
       const img = typeof g.image === "string" && g.image ? g.image : "";
-      const kind = g.kind === "pkg" ? "FPKG" : img ? `Abbild (${(img.match(/\.([^./]+)$/) || ["", "?"])[1].toLowerCase()})` : (FP_PACK[g.packing] || "Ordner");
+      const kind = g.kind === "pkg" ? "FPKG" : g.kind === "ps4pkg" ? "PS4-PKG" : img ? `Abbild (${(img.match(/\.([^./]+)$/) || ["", "?"])[1].toLowerCase()})` : (FP_PACK[g.packing] || "Ordner");
       const meta = [g.title_id, g.version ? `Version ${g.version}` : "", g.size > 0 ? bytes(g.size) : "", drive(g.drive), kind].filter(Boolean);   /* a folder has no size of its own here */
       const busy = g.status === "building" || g.status === "checking" || running.has(g.title_id);
       /* Kraken Mount 0.3.2 (#115): a rebuild asked for and not started yet (rebuild_queued), or a game still waiting: no second one */
@@ -9607,13 +9456,84 @@
     } else if (!k) $("#fp-log").textContent = "";
   };
 
+  /* ── Alte PS4Mount-Spiele an Kraken Mount übergeben (13.12.2026) ─────────
+   * PS4Mount ist nicht mehr Teil der App; Kraken Mount spielt PS4-Spiele seit 0.5.0 selbst. Spiele, die noch PS4Mount angemeldet hat, starten
+   * nach einem Neustart der Konsole nicht mehr. GET /api/v1/ps4handover nennt sie; POST {"all":true} übergibt alle übergebbaren: Spiel, Updates
+   * und Zusatzinhalte kommen auf ihrem Laufwerk in den Ordner Kraken-Games (ein Unterordner je Spiel), Kraken Mount meldet das Spiel neu an.
+   * Gefragt wird im Takt der Seite KrakenMount (loadFp, alle 5 s, nur solange der Reiter offen ist); gezeichnet nur bei geändertem Inhalt, sonst
+   * verlöre ein Knopf mit Fokus ihn alle 5 s. Der Knopf wirkt beim ersten Klick: Gelöscht wird nichts (nichts muss doppelt bestätigt werden). */
+  const ho = { data: null, names: new Map(), posting: false };
+  const hoRender = () => {
+    const card = $("#ho-card");
+    if (!card) return;
+    const d = ho.data;
+    const titles = d && Array.isArray(d.titles) ? d.titles.filter(Boolean) : [];
+    const job = (d && d.job) || {};
+    const results = Array.isArray(job.results) ? job.results.filter(Boolean) : [];
+    const show = !!d && (titles.length > 0 || !!job.running || results.length > 0);
+    card.hidden = !show;
+    if (!show) return;
+    titles.forEach((t) => { if (t.title_id && t.name) ho.names.set(t.title_id, t.name); });   /* a handed-over title leaves the list; its result keeps the name */
+    const k = fp.data && fp.data.kraken;
+    const drive = (m) => { const x = ((k && k.drives) || []).find((v) => v.mount === m); return x ? x.label : m; };
+    const can = titles.filter((t) => t.ready && !t.running && !t.why).length;
+    txt("#ho-sub", job.running ? "Übergabe läuft …"
+      : titles.length === 1 ? "1 Spiel noch von PS4Mount angemeldet"
+      : titles.length ? `${titles.length} Spiele noch von PS4Mount angemeldet` : "Übergabe beendet");
+    const go = $("#ho-go");
+    go.hidden = !titles.length && !job.running;   /* only the result is left: nothing to hand over */
+    go.disabled = ho.posting || !!job.running || !d.kraken_running || !can;
+    const cur = job.current ? ho.names.get(job.current) || job.current : "";
+    const of = [job.done || 0, job.total || 0];
+    const stateTxt = job.running ? (cur ? `Übergebe ${cur} … (${of[0]} von ${of[1]})` : `Übergebe … (${of[0]} von ${of[1]})`)
+      : !d.kraken_running && titles.length ? "Zuerst Kraken Mount einschalten." : "";
+    const st = $("#ho-state");
+    st.hidden = !stateTxt;
+    st.className = job.running ? "muted" : "cp-why";
+    txt("#ho-state", stateTxt);
+    const rows = titles.map((t) => {
+      /* "updates" (count of update packages) since the move of updates and add-ons; "patch" alone from before */
+      const nUpd = Number.isFinite(t.updates) ? t.updates : t.patch ? 1 : 0;
+      const tags = [];
+      if (nUpd === 1) tags.push(`<span class="gm-tag fmt">${esc("1 Update")}</span>`);
+      else if (nUpd > 1) tags.push(`<span class="gm-tag fmt">${esc(`${nUpd} Updates`)}</span>`);
+      if (t.dlc > 0) tags.push(`<span class="gm-tag fmt">${esc(`${t.dlc} DLC`)}</span>`);
+      if (t.running) tags.push(`<span class="gm-tag bp">${esc("läuft gerade")}</span>`);
+      if (!t.ready) tags.push(`<span class="gm-tag bp">${esc("PKG nicht erreichbar")}</span>`);
+      const meta = [t.title_id, t.size > 0 ? bytes(t.size) : "", t.drive ? drive(t.drive) : ""].filter(Boolean);
+      return `<div class="p4m-row ho-row">
+        <div class="p4m-main"><div class="p4m-name" data-no-i18n>${esc(t.name || t.title_id)}</div>
+          <div class="p4m-meta">${esc(meta.join(" · "))}</div>
+          ${tags.length ? `<div class="gm-tags">${tags.join("")}</div>` : ""}
+          ${t.target ? `<div class="p4m-meta">${esc(`Nach: ${t.target}`)}</div>` : ""}
+          ${t.why ? `<div class="p4m-meta p4m-why">${esc(t.why)}</div>` : ""}</div></div>`;
+    }).join("");
+    const res = results.length ? `<div class="ho-res"><div class="p4m-name">${esc("Ergebnis der Übergabe")}</div>` + results.map((r) => {
+      const nm = ho.names.get(r.title_id);
+      const who = nm ? `${nm} (${r.title_id})` : r.title_id || "";
+      const msg = r.message || (r.ok ? "übergeben" : "fehlgeschlagen");
+      return `<div class="p4m-meta"><span data-no-i18n>${esc(who)}</span> · <span${r.ok ? "" : ` class="p4m-why"`}>${esc(msg)}</span></div>`;
+    }).join("") + "</div>" : "";
+    setHtml($("#ho-list"), rows + res);
+  };
+  /* like loadFp: an older answer is dropped. An app without the route (404) has no card. */
+  let hoSeq = 0, hoBusy = 0;
+  const loadHo = async () => {
+    const my = ++hoSeq;
+    hoBusy++;
+    try { const d = await api("/api/v1/ps4handover"); if (my === hoSeq) { ho.data = d; hoRender(); } }
+    catch (e) { if (my === hoSeq && e.status === 404) { ho.data = null; hoRender(); } }
+    finally { hoBusy--; }
+  };
+
   /* An answer that comes after a newer request is dropped (a slow console must not put the switch back after "off"), and the timer
      does not stack requests while one is still on the way. */
   let fpSeq = 0, fpBusy = 0;
   const loadFp = async () => {
+    if (!hoBusy) loadHo();                        /* the card „Alte PS4Mount-Spiele“ in the same beat, on its own (it must not hold up the list) */
     const my = ++fpSeq;
     fpBusy++;
-    try { const d = await api("/api/v1/kraken"); if (my === fpSeq) { fp.data = d; fpRender(); } }
+    try { const d = await api("/api/v1/kraken"); if (my === fpSeq) { fp.data = d; fpRender(); if (ho.data) hoRender(); } }   /* hoRender names the drives from this list */
     catch (e) { if (my === fpSeq) txt("#fp-sub", e.message); }
     finally { fpBusy--; }
   };
@@ -9622,147 +9542,6 @@
     const run = state.page === "games" && pt.tab === "fpkg" && !document.hidden;
     if (run && !fp.timer) fp.timer = setInterval(() => { if (!fpBusy) loadFp(); }, 5000);
     else if (!run && fp.timer) { clearInterval(fp.timer); fp.timer = 0; }
-  };
-
-  const p4mSync = () => {
-    const run = state.page === "games" && pt.tab === "p4m" && !document.hidden;
-    if (run && !p4m.timer) p4m.timer = setInterval(() => { if (!p4mBusy) loadP4m(); }, 5000);
-    else if (!run && p4m.timer) { clearInterval(p4m.timer); p4m.timer = 0; }
-  };
-
-  /* ── PS4Mount-Spiele: Updates wählen, Zusatzinhalte an/aus (26.10.2026, in der Liste „PS4 PKG von USB") ──
-   * Ein eigenes, schlankes Fenster (wie Kopieren/Konvertieren, aber ohne deren Zustand zu teilen) zeigt wahlweise
-   * die Updates oder die Zusatzinhalte eines Spiels (/api/v1/ps4mount/game); „view" sagt, welche Ansicht gerade
-   * drin ist. Keine eigene Seite und kein „Starten“: Das deckt schon die Bibliothek ab, und die Liste hier ist
-   * sonst dieselbe wie „PS4 PKG von USB“ selbst (Wunsch des Users, 26.10.2026). */
-  const p4mg = { id: "", name: "", view: "", data: null, sel: "", seq: 0 };
-
-
-  const p4mgClose = () => {
-    const o = $("#p4mg-overlay");
-    if (o) o.remove();
-    p4mg.view = "";
-    p4mg.seq++;
-  };
-
-  const p4mgShell = () => {
-    let o = $("#p4mg-overlay");
-    if (!o) {
-      o = document.createElement("div");
-      o.id = "p4mg-overlay";
-      o.className = "gm-overlay";
-      o.innerHTML = `<div class="cp-dialog" role="dialog" aria-modal="true" aria-labelledby="p4mg-title">
-          <div class="cp-head"><h3 id="p4mg-title"></h3>
-            <button type="button" class="cp-x" data-p4mg="close" aria-label="Schließen">×</button></div>
-          <div id="p4mg-body"></div>
-        </div>`;
-      document.body.appendChild(o);
-      o.addEventListener("click", (e) => {
-        if (e.target === o) { p4mgClose(); return; }
-        const b = e.target.closest("[data-p4mg]");
-        if (!b || b.disabled) return;
-        const act = b.dataset.p4mg;
-        if (act === "close") p4mgClose();
-        else if (act === "upd-go") p4mgSubmitUpd(b);
-        else if (act === "dlc-all") p4mgDlcAll(b);
-        else if (act === "dlc-go") p4mgSubmitDlc(b);
-      });
-      o.addEventListener("change", (e) => {
-        if (p4mg.view === "upd" && e.target.name === "p4mg-upd") {
-          p4mg.sel = e.target.value;
-          const go = o.querySelector('[data-p4mg="upd-go"]');   /* war keines als benutzt markiert, blieb der Knopf gesperrt (Prüfung 04.12.2026) */
-          if (go) go.disabled = !p4mg.sel;
-        }
-      });
-    }
-    o.hidden = false;
-    return o;
-  };
-
-  const P4MG_COPY = {
-    "": "", missing: "wartet", installing: "wird kopiert", installed: "kopiert", store: "schon vorhanden",
-    problem: "fehlgeschlagen"
-  };
-
-  const p4mgRenderUpd = () => {
-    const j = p4mg.data;
-    if (!j) return;
-    const rows = (j.updates || []).map((u, i) => `<label class="cp-check p4m-pickrow">
-        <input type="radio" name="p4mg-upd" value="${esc(u.file)}" ${u.file === p4mg.sel ? "checked" : ""}>
-        <span><b>${esc(u.name)}</b> <span class="muted">${esc(`Version ${u.version}`)}</span>${u.active ? " <b>· benutzt</b>" : ""}</span></label>`).join("");
-    $("#p4mg-body").innerHTML = `<p class="muted">Ein Update ist jeweils benutzt. Ein anderes gewählt, wird das Spiel damit neu zur Bibliothek hinzugefügt.</p>
-      <div class="p4m-pick">${rows || `<p class="muted">Keine Updates gefunden.</p>`}</div>
-      <div class="cp-actions"><button type="button" class="btn" data-p4mg="close">Schließen</button>
-        <button type="button" class="btn primary" data-p4mg="upd-go" ${p4mg.sel ? "" : "disabled"}>Dieses Update benutzen</button></div>`;
-  };
-
-  const p4mgRenderDlc = () => {
-    const j = p4mg.data;
-    if (!j) return;
-    const limit = j.dlc_limit || 29;
-    /* PS4Mount 0.7.3: only add-ons with data count against the limit; unlock-only ones are always welcome */
-    const withData = (j.dlcs || []).filter((d) => d.data);
-    const on = withData.filter((d) => d.on).length;
-    const rows = (j.dlcs || []).map((d) => `<label class="cp-check p4m-pickrow">
-        <input type="checkbox" data-p4mg-dlc="${esc(d.content_id)}" data-data="${d.data ? 1 : 0}" ${d.on ? "checked" : ""}>
-        <span><b>${esc(d.name)}</b> <span class="muted">${esc(d.data ? "mit Daten" : "nur Freischaltung")}${d.copy ? ` · ${esc(P4MG_COPY[d.copy] || d.copy)}` : ""}${d.reason ? ` (${esc(d.reason)})` : ""}</span></span></label>`).join("");
-    $("#p4mg-body").innerHTML = `<p class="muted">Höchstens ${limit} Zusatzinhalte mit Daten können gleichzeitig an sein; reine Freischaltungen zählen nicht (${on} von ${withData.length} mit Daten jetzt an). Geändert, wird das Spiel damit neu zur Bibliothek hinzugefügt.</p>
-      <label class="cp-check p4m-pickrow"><input type="checkbox" data-p4mg="dlc-all"><span><b>Alle an</b> (bis zum Höchstwert)</span></label>
-      <div class="p4m-pick">${rows || `<p class="muted">Keine Zusatzinhalte gefunden.</p>`}</div>
-      <div class="cp-actions"><button type="button" class="btn" data-p4mg="close">Schließen</button>
-        <button type="button" class="btn primary" data-p4mg="dlc-go">Speichern</button></div>`;
-  };
-
-  const p4mgOpen = async (kind, id, name) => {
-    p4mgShell();
-    const seq = ++p4mg.seq;
-    p4mg.id = id; p4mg.name = name; p4mg.view = kind; p4mg.data = null; p4mg.sel = "";
-    txt("#p4mg-title", `${kind === "upd" ? "Updates" : "Zusatzinhalte"} von „${name}“`);
-    $("#p4mg-body").innerHTML = `<p class="muted">wird geladen …</p>`;
-    try {
-      const j = await api(`/api/v1/ps4mount/game?id=${encodeURIComponent(id)}`);
-      if (seq !== p4mg.seq || !$("#p4mg-overlay")) return;
-      p4mg.data = j;
-      const active = (j.updates || []).find((u) => u.active);
-      p4mg.sel = active ? active.file : "";
-      if (kind === "upd") p4mgRenderUpd(); else p4mgRenderDlc();
-    } catch (e) {
-      if (seq !== p4mg.seq || !$("#p4mg-overlay")) return;
-      $("#p4mg-body").innerHTML = `<p class="cp-err">${esc(e.message)}</p>
-        <div class="cp-actions"><button type="button" class="btn primary" data-p4mg="close">Schließen</button></div>`;
-    }
-  };
-
-  const p4mgDlcAll = (b) => {
-    const limit = (p4mg.data && p4mg.data.dlc_limit) || 29;
-    const boxes = $$("#p4mg-body input[data-p4mg-dlc]");
-    let nd = 0;                                      /* the add-ons with data up to the limit, every unlock-only one */
-    boxes.forEach((box) => {
-      if (!b.checked) { box.checked = false; return; }
-      if (box.dataset.data === "1") { box.checked = nd < limit; nd += 1; } else box.checked = true;
-    });
-  };
-
-  const p4mgSubmitUpd = async (b) => {
-    if (!p4mg.sel) return;
-    b.disabled = true;
-    try {
-      const r = await api("/api/v1/ps4mount/update", { method: "POST", body: JSON.stringify({ id: p4mg.id, file: p4mg.sel }) });
-      if (r.message) toast(r.message);
-      p4mgClose();
-      loadP4m();
-    } catch (e) { toast(e.message, "error"); b.disabled = false; }
-  };
-
-  const p4mgSubmitDlc = async (b) => {
-    b.disabled = true;
-    const on = $$("#p4mg-body input[data-p4mg-dlc]").filter((box) => box.checked).map((box) => box.dataset.p4mgDlc).join(",");
-    try {
-      const r = await api("/api/v1/ps4mount/dlc", { method: "POST", body: JSON.stringify({ id: p4mg.id, on }) });
-      if (r.message) toast(r.message);
-      p4mgClose();
-      loadP4m();
-    } catch (e) { toast(e.message, "error"); b.disabled = false; }
   };
 
   /* ── Das Laufwerk (disc.c, 21.10.2026, nach ps-disc-detect, GPL-3.0) ──
@@ -9894,9 +9673,19 @@
     if (b) discPost({ action: b.dataset.discAct });
   });
 
-  $("#gm-tab-p4m").addEventListener("click", () => ptSelectTab("p4m"));
-
   $("#gm-tab-fpkg").addEventListener("click", () => ptSelectTab("fpkg"));
+  /* Alte PS4Mount-Spiele: alle übergebbaren auf einmal, sofort (es wird nichts gelöscht) */
+  oneClick($("#ho-go"), async () => {
+    const b = $("#ho-go");
+    ho.posting = true;
+    b.disabled = true;
+    try {
+      const r = await api("/api/v1/ps4handover", { method: "POST", body: JSON.stringify({ all: true }), timeoutMs: 20000 });
+      if (r.message) toast(r.message);
+    } catch (e) { toast(e.message, "error"); }
+    ho.posting = false;
+    await loadHo();
+  });
   $("#fp-log-reload").addEventListener("click", loadFp);
   $("#fp-on").addEventListener("change", (e) => fpPost({ action: e.target.checked ? "start" : "stop" }));
   $("#fp-scan").addEventListener("click", () => fpPost({ action: "rescan" }));
@@ -9939,56 +9728,6 @@
       fpPost({ action: "delete", id: b.dataset.id, path: b.dataset.path });
     }
   });
-
-  $("#p4m-log-reload").addEventListener("click", loadP4mLog);
-  $("#p4m-on").addEventListener("change", (e) => p4mPost({ action: e.target.checked ? "enable" : "disable" }));
-  $("#p4m-scan").addEventListener("click", () => p4mPost({ action: "scan" }));
-  /* Die Einstellungen als Ganzes: die Seite schickt immer alle, sonst setzt die Konsole fehlende auf ihre Grundwerte. */
-  const p4mConfig = () => ({
-    action: "config", dlc: $("#p4m-dlc").checked, dlc_copy: $("#p4m-dlccopy").checked, batch: $("#p4m-batch").checked,
-    fast_reg: $("#p4m-fast").checked, batch_size: Number($("#p4m-size").value) || 5, paths: $("#p4m-paths").value,
-    restore_batch: Number($("#p4m-rsize").value) || 5
-  });
-  /* Zurückverschieben: zuerst die Gruppengröße speichern (wie im Original), dann den Auftrag geben. */
-  const p4mRestore = async (body) => {
-    const n = Number($("#p4m-rsize").value), max = Number($("#p4m-rsize").max) || 10;
-    if (!(n >= 1 && n <= max)) { toast(`Spiele pro Gruppe beim Zurückverschieben: eine Zahl von 1 bis ${max}.`, "error"); $("#p4m-list").__h = ""; loadP4m(); return; }
-    try {
-      await api("/api/v1/ps4mount", { method: "POST", body: JSON.stringify(p4mConfig()) });
-      const r = await api("/api/v1/ps4mount", { method: "POST", body: JSON.stringify(body) });
-      if (r.message) toast(r.message);
-      p4m.sel.clear();
-    } catch (e) { toast(e.message, "error"); }
-    $("#p4m-list").__h = "";                      /* der Knopf war per Klick gesperrt: die Liste neu bauen */
-    await loadP4m();
-    setTimeout(loadP4mLog, 2500);
-  };
-  $("#p4m-list").addEventListener("click", (e) => {
-    const back = e.target.closest("[data-p4m-back]");
-    if (back) {
-      back.disabled = true;
-      p4mRestore({ action: "restore", id: back.dataset.p4mBack });
-      return;
-    }
-    const g = e.target.closest("[data-p4mg]");
-    if (g) { p4mgOpen(g.dataset.p4mg, g.dataset.id, g.dataset.name); return; }
-    const b = e.target.closest("[data-p4m]");
-    if (b) p4mPost({ action: b.dataset.p4m, id: b.dataset.id });
-  });
-  $("#p4m-pick").addEventListener("change", (e) => {
-    const c = e.target.closest("[data-p4m-sel]");
-    if (!c) return;
-    if (c.checked) p4m.sel.add(c.dataset.p4mSel); else p4m.sel.delete(c.dataset.p4mSel);
-    p4mPickButtons();
-  });
-  $("#p4m-save").addEventListener("click", () => {
-    /* The form is empty until the console has given the real settings (it answers "config":{} while PS4Mount works): saving then would
-       write defaults over them. */
-    if (!p4m.cfgShown) { toast("Die Einstellungen sind noch nicht geladen. Bitte einen Moment warten.", "error"); return; }
-    p4mPost(p4mConfig());
-  });
-  oneClick($("#p4m-restore-sel"), () => p4mRestore({ action: "restore", ids: Array.from(p4m.sel) }));
-  oneClick($("#p4m-restore-all"), () => p4mRestore({ action: "restore_all" }));
 
   /* ── Verlauf (jobhist.c, 11.10.2026) ────────────────────────────────
      Alle Vorgänge der App mit Ergebnis, aus /api/v1/jobs/history, das neueste zuerst. */
@@ -11071,7 +10810,7 @@
     const what = p.kind === "installed" ? "installiertes Spiel"
       : p.kind === "smp" ? "Spiel von ShadowMountPlus"
       : p.kind === "kraken" ? "Spiel von Kraken Mount"
-      : p.kind === "ps4mount" ? "Spiel von PS4Mount"
+      : p.kind === "ps4mount" ? "Spiel von PS4Mount (alt)"
       : p.kind === "backup" ? "Sicherung der App" : "Spiel";
     const size = p.size_bytes > 0 ? ` · ${bytes(p.size_bytes)}` : "";
     const ver = p.version ? ` · Version ${esc(p.version)}` : "";
@@ -13965,7 +13704,7 @@
     `<button type="button" class="btn ${cls}" data-dm="${esc(act)}"${dis ? ` disabled title="${esc(why || "")}"` : ""}>${esc(label)}</button>`;
 
   const DM_RUN_PS5 = "So startest du den Dump: ShadowMountPlus findet einen Ordner nur, wenn er direkt in einem seiner Suchordner liegt (zum Beispiel „homebrew“ auf dem Laufwerk) und darin „sce_sys/param.json“ hat. Im Standardordner „homebrew/ps5-app-dumper/dumps“ sucht es nicht. Trage dafür oben bei „Ordner auf dem Ziel“ „homebrew“ ein.";
-  const DM_RUN_PS4 = "Dieser PS4-Dump ist eine Sicherung. ShadowMountPlus startet nur PS5-Spiele (es liest „sce_sys/param.json“), und „PS4 PKG von USB“ liest nur PKG-Dateien. Ein PS4-Dump-Ordner lässt sich deshalb nicht direkt starten.";
+  const DM_RUN_PS4 = "Dieser PS4-Dump ist eine Sicherung. ShadowMountPlus startet nur PS5-Spiele (es liest „sce_sys/param.json“). Kraken Mount spielt ihn, wenn er in einem Ordner Kraken-Games liegt: auf einem USB-Laufwerk oder im Speicher der Konsole, nicht auf der M.2-Erweiterung.";
   const dmJobHtml = (j) => {
     const act = !!j.active;
     const withVer = !!j.verify;
@@ -15245,7 +14984,6 @@
       if (pt.tab === "time") loadPlaytime();
       if (pt.tab === "saves") loadSaves();
       if (pt.tab === "pkg") loadPackages();
-      if (pt.tab === "p4m") { loadP4m(); loadP4mLog(); }
       if (pt.tab === "fpkg") loadFp();
       if (pt.tab === "disc") { loadDisc(); dpOpen(); dmOpen(); }   /* their polls stop off the tab and do not restart by themselves */
       if (pt.tab === "bk") loadBackups();         /* these two have no poll: coming back must show what happened meanwhile */
@@ -15254,7 +14992,6 @@
     syncPlaytime();
     svSync();
     pkSync();
-    p4mSync();
     fpSync();
     discSync();
     syncLogTail();
@@ -17194,7 +16931,6 @@
     syncPlaytime();
     svSync();
     pkSync();
-    p4mSync();                                  /* its 5 s poll stopped for a hidden tab like the others, and starts again */
     fpSync();
     psSync();
   });

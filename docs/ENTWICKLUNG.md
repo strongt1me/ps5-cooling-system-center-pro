@@ -313,19 +313,6 @@ per `dlsym` sucht, oder nach einem neuen SDK laufen lassen. „Vorhanden“ hei�
 und Verhalten sind damit nicht belegt, Firmwares ohne Dump (über 12.70) nicht abgedeckt, 7.00 ist verschlüsselt. Mit
 Zwischenspeicher (`~/.cache/ps5cc-fw-imports`) dauert ein Lauf wenige Sekunden. Test des Werkzeugs ohne Dump: `sh test/fwimports/run.sh`.
 
-## PS4Mount-Prüfungen
-
-Die Prüfprogramme aus dem Quellprojekt (`third_party/ps4mount/test/`) prüfen den Port `src/ps4m_*.c`: `unit.c` PKG-Kopf,
-Einträge, Schlüssel, `param.sfo`, Herkunftsliste; seit PS4Mount 0.8.0 dazu `pkgindex_test.c`, `klogdup_test.c` und
-`accopy_test.c`; `test/ps4m/playgo_hostile_test.c` (von der App) prüft feindliche `playgo-chunk.dat`. Unter WSL/Linux mit gcc und python3:
-
-```bash
-sh test/ps4m/run.sh            # baut die Vorlagen-Kopfdatei, übersetzt; jedes Programm meldet „<n> checks, 0 failed“
-```
-
-Der Rückgabewert ist ungleich 0, sobald eine Prüfung scheitert. Bringt ein neues PS4Mount neue Prüfungen in seine Testdateien,
-laufen sie hier mit.
-
 ## Host-Tests
 
 Die Prüfungen ohne Konsole liegen unter `test/<Name>/`, je mit einem `run.sh` (Linux/WSL, gcc, die meisten mit ASan/UBSan;
@@ -479,7 +466,7 @@ src/profile.c       Anzeigename und Profilbild des Benutzers
 src/account.c       Offline-Konto aktivieren (wie OffAct) und Fake-Anmeldung (np-fake-signin senden, Einträge leeren)
 src/regstats.c      Konsolenname aus der Registry (nur lesend)
 src/backdrops.c     Hintergrundbilder der Vollbild-App je Bereich (eigene JPEGs im Datenordner)
-src/library.c       Spiele des Startbildschirms, Start, Cover; Quelle und Format je Spiel (ShadowMountPlus, PS4Mount, Kraken Mount)
+src/library.c       Spiele des Startbildschirms, Start, Cover; Quelle und Format je Spiel (ShadowMountPlus, Kraken Mount, alte PS4Mount-Anmeldungen)
 src/libcache.c      Zwischenspeicher der Spieleliste (covers_and_more: meta.json + icon0.png je Titel), nur speichern und herausgeben; library.c prüft, was es davon glaubt
 src/sqlite_ro.c     Nur-lesender SQLite-Leser für die App-Datenbank der Konsole
 src/smp.c           Schnittstelle zu ShadowMountPlus (Port 10101; erkennt, wenn dort Kraken Mount antwortet)
@@ -487,7 +474,7 @@ src/smpcfg.c        config.ini von ShadowMountPlus: update_emulators bzw. update
 src/smpremount.c    ein Spiel über ShadowMountPlus aus-, ein- oder neu einhängen
 src/smphold.c       ein über ShadowMountPlus eingehängtes, nicht gestartetes Spiel wieder freigeben (smp-mounted.txt)
 src/bgpause.c       Pausieren des Hintergrund-Spiels vor dem Antippen einer Kachel (17.11.2026): `ps5tm_bgpause_decide` (reine Entscheidung, Host-Test `test/bgpause`), `ps5tm_bgpause_tick` (aus der Probe-Schleife, zweimal pro Sekunde solange ein Spiel läuft), startet das Hilfsprogramm über `ps5tm_loader_inject_mem`; liest dessen Antwort aus `bgpause.res`
-src/mounters.c      Titel, die zwei Einbinder zugleich führen (Kraken Mount, ShadowMountPlus, PS4Mount): die Warnliste conflicts
+src/mounters.c      Titel, die zwei Einbinder zugleich führen (Kraken Mount, ShadowMountPlus, alte PS4Mount-Anmeldungen): die Warnliste conflicts
 src/fpkgdup.c       ein Spiel, das Kraken Mount und ShadowMountPlus beide führen, nach dem Beenden bei ShadowMountPlus aushängen
 src/kraken.c        KrakenMount: Kraken Mount (quer3q) eingebettet, starten und beenden, Seite, Suchordner (Kraken-Games; ohne ShadowMountPlus auch dessen Ordner), Löschen über Kraken Mount
 src/krakenboot.h    wann Kraken Mount mit der App startet (Host-Test test/krakenboot)
@@ -503,14 +490,14 @@ src/cvpack.c        prüft die Wahl, ein Spiel beim Schreiben des Abbilds zu pac
 src/origafter.c     „Original danach“: das Original nach Konvertieren, Kopieren oder Entpacken behalten, löschen oder verschieben
 src/fsign.c         Unsignierte PS5-Programmdateien als fake-signierte SELF-Dateien (FSELF) schreiben: beim Konvertieren und beim Packen in einen neuen Ordner
 src/gamemove.c      Verschieben und Entpacken über ShadowMountPlus; scheitert dessen Entpacken an EACCES, entpackt die App selbst
-src/gamedelete.c    Spiele und Sicherungen löschen: Plan mit Einmal-Kennwort, Deinstallation über die Konsole (Helfer), ShadowMountPlus abmelden + Abbild löschen, Spiele von Kraken Mount über Kraken Mount, von PS4Mount über PS4Mount, Sicherungen; löscht nie über Verknüpfungen, Laufwerksgrenzen oder außerhalb von /mnt/usb*, /mnt/ext*, /data
+src/gamedelete.c    Spiele und Sicherungen löschen: Plan mit Einmal-Kennwort, Deinstallation über die Konsole (Helfer), ShadowMountPlus abmelden + Abbild löschen, Spiele von Kraken Mount über Kraken Mount, alte PS4Mount-Anmeldungen entfernen (die Pakete bleiben), Sicherungen; löscht nie über Verknüpfungen, Laufwerksgrenzen oder außerhalb von /mnt/usb*, /mnt/ext*, /data
 src/filemgr.c       Dateimanager: ansehen, laden, hochladen, kopieren, verschieben, umbenennen, löschen; ändern nur unter den Laufwerken und /data, nie über Verknüpfungen
 src/fm_ntfs.inc     NTFS-Laufwerke im Dateimanager (in filemgr.c eingebunden): Knoten Konsole/NTFS, Liste, Ansicht, Hochladen, Kopieren/Verschieben/Löschen, Auswerfen; nie ersetzen oder umbenennen
 src/fm_search.inc   Suche des Dateimanagers (eigener Thread, auch auf NTFS)
 src/fm_title.inc    Spieltitel zu Einträgen, die nach einer Titel-ID heißen (Ordnerliste und Suche)
 src/ntfsvol.c       NTFS-Laufwerke finden (ganze Platten daN ohne Einhängung, höchstens alle 3 s, nie beim Auswerfen), ntfs0..7, nur-lesbar-Gründe, Auswerfen
 src/third_party/ntfsb/  NTFS-Treiber aus PS5-NTFS-BROWSER v1.4.0 (abcde6543, GPL-3.0-or-later); die Änderungen (Prüfungen, Schreib-Cache, Schreibreihenfolge) nennt ORIGIN.md dort
-src/usbeject.c      USB-Laufwerk sicher auswerfen über ShadowMountPlus, oder ohne ShadowMountPlus selbst mit dessen Prüfungen: nur ohne laufenden Auftrag, ohne PS4Mount-Spiel und ohne Abbild von Kraken Mount auf dem Laufwerk
+src/usbeject.c      USB-Laufwerk sicher auswerfen über ShadowMountPlus, oder ohne ShadowMountPlus selbst mit dessen Prüfungen: nur ohne laufenden Auftrag, ohne laufendes altes PS4Mount-Spiel und ohne Abbild von Kraken Mount auf dem Laufwerk
 src/usbipmi.c       das Auswerfen der Konsole über IPMI (SceAutoMounterIpc), Port von ShadowMountPlus src/sm_usb.c (1.7beta12, GPL-3.0); nur, wenn ShadowMountPlus nicht läuft
 src/drivegate.c     Laufwerks-Tor: Lesezugriffe der App melden sich an, ein Auswerfen wartet auf sie (bis 4 s) und lässt keine neuen zu
 src/fskind.c        FAT32 oder exFAT: die Konsole nennt beide `exfatfs`; liest einmal je eingestecktem USB-Laufwerk den ersten Sektor (durch das Laufwerks-Tor, nie rund um ein Auswerfen) und gibt den 4-GiB-Prüfungen den Namen `msdosfs` (und `exfatfs?` = `PS5TM_FS_UNSURE` für ein Laufwerk, das rund um ein Auswerfen noch nicht gefragt werden darf: jede Prüfung lehnt dann eine Datei ab 4 GiB mit „in einer Minute noch einmal“ ab; in den Plänen steht es als `fs: "exfatfs?"`, die Oberflächen zeigen „exFAT/FAT32?“)
@@ -559,7 +546,7 @@ src/savezip.c       die ZIP-Dateien der Spielstände lesen und schreiben
 src/chives.c        chives.json: wie das Abbild eines ausgelesenen Spielstands gebaut war (liegt in der ZIP neben den Dateien)
 src/savesfo.c       die param.sfo eines Spielstands
 src/savedb.c        der Eintrag eines eingespielten Spielstands in der Spielstand-Datenbank der Konsole (SQLite)
-src/ps4m_core.c     PS4Mount 0.8.0 (gasb07, GPL-3.0) in der App: PS4-Fake-PKGs auf USB erkennen, ohne Installation einbinden, zurückverschieben; ps4m_pkg.c, ps4m_build.c, ps4m_crypto.c, ps4m_fw.c, ps4m_origin.c, ps4m_pkgindex.c (PKG-Liste je Laufwerk), ps4m_accopy.c (Zusatzinhalte kopieren), ps4m_klogdup.c (wiederholte Kernel-Zeilen zusammenfassen) und ps4m_keys.h gehören dazu (Quelle: third_party/ps4mount/)
+src/ps4old.c        alte PS4Mount-Spiele (PS4Mount war bis v2.13 eingebaut): finden, an Kraken Mount übergeben (Anmeldung lösen, Spiel, Updates und DLC nach Kraken-Games/<Spielname> [<Titel-ID>]/ umbenennen, erst danach – und nur wenn das Spielpaket angekommen ist – PS4Mounts Haltordner und Merkdateien löschen; GET/POST /api/v1/ps4handover) oder beim Löschen abmelden; nichts neben dem eigenständigen PS4Mount oder einem Kraken Mount vor 0.5.0, jeder Blick auf ein Laufwerk im Laufwerkstor; Test: sh test/ps4old/run.sh
 src/dupimg.c        doppelte Abbilder eines Spiels finden und beiseitelegen (`….off`), nach exFAT2AMPR 1.104 (V-10)
 src/disc.c          Das Laufwerk (nach ps-disc-detect, GPL-3.0): CAM-Durchreichgerät, Disc-Profil, Titelkennung, Abbild einer PS2-DVD/PS3-Disc mit CRC-32/MD5/SHA-1, optionale Redump-Liste (sqlite_ro.c liest ihre WITHOUT-ROWID-Tabellen)
 src/dump_lib.c      Reiter Disc: Marken der Spieleliste und Suche nach vorhandenen Dumps (die dump_*.c nach ps5-app-dumper 2.10, GPL-3.0-or-later)
@@ -575,7 +562,7 @@ src/tile.c          Kachel PSCC69690 für eine ELF ohne die Kacheln FAKE86921/FA
 src/dynsym.c        Symbolsuche in Systemmodulen
 src/sony_api_lock.c gemeinsame Sperre für empfindliche Systemaufrufe
 src/third_party/    cJSON, libdeflate, lz4, zstd, BearSSL, SQLite, ntfsb (siehe THIRD_PARTY_NOTICES.md)
-third_party/        eingebettete Fassungen fremder Programme: ampr_emu (drakmor, AMPR EMU NG von quer3q), dlc_emu und playgo (drakmor), ps4mount (gasb07: Vorlagen und Tests), kraken_mount und dump_forge (quer3q), np_fake_signin (earthonion), lz4_profiles; patchdl nur als Herkunftsnachweis
+third_party/        eingebettete Fassungen fremder Programme: ampr_emu (drakmor, AMPR EMU NG von quer3q), dlc_emu und playgo (drakmor), kraken_mount und dump_forge (quer3q), np_fake_signin (earthonion), lz4_profiles; patchdl nur als Herkunftsnachweis
 web/                Web-Oberfläche (per tools/gen_assets.py eingebettet, gzip), Profilbilder in web/avatars/, Wörterbücher in web/lang/
 tile/               Dateien der Kachel PSCC69690 (sce_sys), eingebettet über tools/gen_tile_files.py
 starter/            Browser-Kachel FAKE86922 (starter/browser/) und die Hintergründe beider Kacheln (starter/sce_sys/)
@@ -601,8 +588,8 @@ tools/gen_blob.py              macht aus einer ELF ein C-Feld (zlib-Strom): beid
 tools/gen_zstd_blob.py         bettet einen schon gepackten zstd-Rahmen ein (Dump Forge)
 tools/gen_emu_blob.py          bettet die APR-EMU-Fassungen, die PlayGo-Stubs und die DLC-Module aus third_party/ ein
 tools/gen_lz4_profiles.py      bettet die erprobten LZ4-Profile aus third_party/lz4_profiles ein
-tools/gen_p4m_templates.py     die PlayGo-Vorlagen von PS4Mount als C-Felder (gen/pdb_template.h)
-tools/patch_kraken.py          die drei Änderungen an Kraken Mount: kein Warten auf ShadowMountPlus, keine eigene Update-Abfrage, Port 18097 statt 10101
+tools/patch_kraken.py          die fünf Änderungen an Kraken Mount: kein Warten auf ShadowMountPlus, keine eigene Update-Abfrage, Port 18097 statt 10101,
+                               kein Zugriff auf den Lüfter (/dev/icc_faX), eigene Einstellungsdatei appcfg.toml statt config.toml
 tools/fetch-dumpforge.sh       lädt die festgelegte Fassung von Dump Forge und prüft die SHA-256; tools/patch_dumpforge.py nimmt den Namen des Konsolenherstellers aus ihren Texten (gleiche Länge, auch in der gepackten Selbstkopie des Programms; braucht zopfli und zstandard); tools/pack-dumpforge.sh legt sie so geändert als zstd-Rahmen nach third_party/dump_forge
 tools/mk_upd_ta.py             schreibt src/upd_ca.h (BearSSL-Vertrauensanker)
 tools/gen_theme_hell.py        Textfarben des hellen Designs in web/style.css

@@ -73,13 +73,15 @@ ihrer Beiträge gibt es in der [README](README.de.md#credits-und-danksagung).
 - **Transmission für die PS5** (GPL-3.0-or-later): Vorbild für zwei Sicherungen beim Auswerfen: die Frage über die Prozesstabelle
   (`sysctl kern.proc.filedesc`), wer Dateien auf einem Laufwerk offen hat (`src/driveholders.c`, eine eigene Fassung), und die Marke eines
   Auswerfens, das nicht zurückkam (`src/ejectmark.c`).
-- **Kraken Mount** (quer3q, GPL-3.0-or-later, Version 0.4.5 vom 10.12.2026, <https://github.com/quer3q/kraken-mount>, Tag `v0.4.5`):
-  Für den Reiter „KrakenMount“ liegt die veröffentlichte `kraken-mount.elf` (5 948 056 Bytes, SHA-256
-  `aa60afbca183c9f3636a5a381e570af0feab6bb6d371f9acddd1220e8640460f`, gleich der `SHA256SUMS` der Veröffentlichung) unverändert in
+- **Kraken Mount** (quer3q, GPL-3.0-or-later, Version 0.5.0 vom 13.12.2026, <https://github.com/quer3q/kraken-mount>, Tag `v0.5.0`):
+  Für den Reiter „KrakenMount“ liegt die veröffentlichte `kraken-mount.elf` (6 308 616 Bytes, SHA-256
+  `bc01e55c2f4dc7c65a3a2f4a1abadce2fb2695db836348766af551e2d1409482`, gleich der `SHA256SUMS` der Veröffentlichung) unverändert in
   `third_party/kraken_mount/`; eingebettet wird sie mit den unten genannten Änderungen als zlib-Blob (`tools/patch_kraken.py`,
   `tools/gen_blob.py`) und bei „Kraken Mount starten“ an den ELF-Lader gesendet; die App bedient es über seine Schnittstelle auf
-  Port 8097 (`src/kraken.c`). **Geänderte Kopie:** Die eingebettete ELF (und eine von GitHub geladene Fassung) trägt vier Änderungen, jede an zwei Stellen: die Zeichenkette `shadowmountplus.elf` (Prozessname, auf den Kraken Mount seit v0.2.0 beim Start wartet, ein Byte), damit es neben ShadowMountPlus arbeitet, ab v0.3.2 die Adresse seiner eigenen Update-Abfrage (`https://` wird `xttps://`, ein Byte), damit seine Seite keine ungeänderte Fassung lädt, die auf ShadowMountPlus wartet, ab v0.4.1 der Port seiner Schnittstelle für Programme, die nur ShadowMountPlus kennen (10101 wird 18097, sonst bekäme es die Verbindungen der App an ShadowMountPlus), und ab v0.4.3 der Name des Lüfter-Geräts (`/dev/icc_fan` wird `/dev/icc_faX`, ein Byte), damit sein Reiter „Fan“ nicht gegen die Lüfterregelung der App schreibt (`tools/patch_kraken.py`, `src/kraken.c`, siehe `third_party/kraken_mount/ORIGIN.md`); Quelltext des Projekts: <https://github.com/quer3q/kraken-mount> (Tag `v0.4.5`). Aus seinem Quelltext ist nichts übernommen
-  (er ist in Rust geschrieben); der Quelltext dieser Fassung steht unter der genannten Adresse. Die ELF enthält ihrerseits ampr-emu-ng 0.5.1 (quer3q), dlc_emu 0.3 und
+  Port 8097 (`src/kraken.c`). **Geänderte Kopie:** Die eingebettete ELF (und eine von GitHub geladene Fassung) trägt fünf Änderungen, jede an zwei Stellen (der Name des Lüfter-Geräts an vier): die Zeichenkette `shadowmountplus.elf` (Prozessname, auf den Kraken Mount seit v0.2.0 beim Start wartet, ein Byte), damit es neben ShadowMountPlus arbeitet, ab v0.3.2 die Adresse seiner eigenen Update-Abfrage (`https://` wird `xttps://`, ein Byte), damit seine Seite keine ungeänderte Fassung lädt, die auf ShadowMountPlus wartet, ab v0.4.1 der Port seiner Schnittstelle für Programme, die nur ShadowMountPlus kennen (10101 wird 18097, sonst bekäme es die Verbindungen der App an ShadowMountPlus), ab v0.4.3 der Name des Lüfter-Geräts (`/dev/icc_fan` wird `/dev/icc_faX`, ein Byte; auch in der Beschreibung seiner Einstellung `fan_on`), damit sein Reiter „Fan“ nicht gegen die Lüfterregelung der App schreibt, und seit dem 12.12.2026 der Name seiner Einstellungsdatei (`/data/krakenmount/config.toml` wird `/data/krakenmount/appcfg.toml`, gleiche Länge), damit eine von Hand gesendete Kopie ihre eigene `config.toml` behält (`tools/patch_kraken.py`, `src/kraken.c`, siehe `third_party/kraken_mount/ORIGIN.md`); Quelltext des Projekts: <https://github.com/quer3q/kraken-mount> (Tag `v0.5.0`). Aus seinem Quelltext ist nichts übernommen
+  (er ist in Rust geschrieben); der Quelltext dieser Fassung steht unter der genannten Adresse. Den PS4-Teil von 0.5.0 (PS4-Spielpakete ohne
+  Installation, „PS4 fake install“) hat Kraken Mount aus ps4mount von gasb07 portiert (GPL-3.0, <https://github.com/gasb07/ps4mount>); die App selbst
+  enthält PS4Mount nicht mehr (bis v2.13 war es als Reiter „PS4 PKG von USB“ eingebaut). Die ELF enthält ihrerseits ampr-emu-ng 0.5.3 (quer3q), dlc_emu 0.3 und
   pgo_stub 0.6 von drakmor (dlc_emu GPL-3.0-or-later, pgo_stub GPL-3.0; Quelltext: <https://github.com/drakmor/dlc_emu/tree/0.3>, <https://github.com/drakmor/pgo_stub/tree/0.6>)
   sowie die Fremdbausteine, die Kraken Mount in seiner Datei `THIRD_PARTY_NOTICES` nennt (unter anderem SQLite, gemeinfrei, und ab v0.4.2 die Abbild-Leser aus Dump Forge). Eine neuere Veröffentlichung lädt die
   App nur auf Knopfdruck von dort (HTTPS, Prüfsumme aus `SHA256SUMS`).
@@ -93,14 +95,6 @@ ihrer Beiträge gibt es in der [README](README.de.md#credits-und-danksagung).
   Knopfdruck von der Veröffentlichung auf GitHub geladen, HTTPS, Prüfsumme aus `SHA256SUMS`) hat Vorrang. Aus seinem Quelltext (Rust) ist nichts übernommen:
   Es bleibt ein eigenes Programm (die geänderte Kopie ist ein Werk unter derselben Lizenz, GPL-3.0-or-later), das mit der App nur zusammen ausgeliefert wird; der Quelltext der Fassung steht unter der genannten Adresse (GPL-3.0-or-later).
   Herkunft: `third_party/dump_forge/ORIGIN.md`.
-- **PS4Mount** (gasb07, GPL-3.0-or-later, Version 0.8.0): Für den Reiter „PS4 PKG von USB“ (PS4-Fake-PKGs vom USB-Laufwerk ohne Installation) ist der
-  Quelltext übernommen: Paket lesen und Schlüssel (`src/ps4m_pkg.c`, `src/ps4m_keys.h`), Erzeugen der Installationsdateien
-  (`src/ps4m_build.c`), Kryptographie (`src/ps4m_crypto.c`), Firmware-Weiche (`src/ps4m_fw.c`), Herkunft verschobener Pakete (`src/ps4m_origin.c`),
-  das Kopieren der Zusatzinhalte (`src/ps4m_accopy.c`, seit 0.7.0), seit 0.8.0 der Paket-Index je Laufwerk (`src/ps4m_pkgindex.c`) und das
-  Zusammenfassen wiederholter Kernel-Zeilen (`src/ps4m_klogdup.c`), dazu der Kern mit Suche, Anmeldung, nullfs-Einbindung und Löschfenster
-  (`src/ps4m_core.c`, angepasst: als Faden der App statt als eigenes Payload). Seine Prüfprogramme laufen mit `sh test/ps4m/run.sh`. Die Funktionen heißen mit dem Vorsatz `p4m_`; Lizenztext und
-  Vorlagen unter `third_party/ps4mount/`. Der Schlüssel in `src/ps4m_keys.h` stammt aus LibOrbisPkg (maxton, LGPL-3.0). Quelltext der
-  Vorlage: <https://github.com/gasb07/ps4mount>.
 - **PatchDL** (Knutwurst, GPL-3.0) – <https://github.com/knutwurst/ps5-patchdl>. Aus 0.3.0 stammen die eigene Namensauflösung
   (`src/upd_dns.c`, aus `patchdl_dns.c`), der HTTPS-Abruf (`src/upd_http.c`) und die Stammzertifikate (`src/upd_ca.h`); der
   Payload-Store benutzt sie. Die Spiel-Updates, für die mehr aus PatchDL portiert war, sind seit dem 29.10.2026 entfernt.

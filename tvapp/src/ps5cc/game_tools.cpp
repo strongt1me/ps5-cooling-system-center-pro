@@ -118,7 +118,8 @@ const char *level_short(int level)
 }
 
 // What decides which kinds of target the row "Ziel" offers (28.11.2026). An FPKG is not for
-// ShadowMountPlus, a PS4 game is not for Kraken Mount; an older app on the console does not know
+// ShadowMountPlus; a PS4 game is for Kraken Mount too since 0.5.0 (13.12.2026: not from the M.2
+// expansion, the app's check says so); an older app on the console does not know
 // the kind "kraken" (its plan names no such target): then B is not there, and an FPKG goes through
 // A as it did (to that app's FPKG-Games).
 struct ModeRules
@@ -150,7 +151,7 @@ ModeRules rules_of(Tool tool, const Plan &plan, const PlanChoice &choice)
 bool mode_fits(int mode, const ModeRules &r)
 {
     if (mode == kModeKraken)
-        return r.has_kraken && !r.ps4;
+        return r.has_kraken;
     if (mode == kModeHomebrew)
         return !(r.fpkg && r.has_kraken);
     return mode == kModeBackup;
@@ -228,10 +229,11 @@ std::string mode_text(int mode, const ModeRules &r)
     case kModeHomebrew:
         if (r.fpkg)
             return "Ordner FPKG-Games: Kraken Mount meldet es an.";
-        return r.ps4 ? "Ordner homebrew: ShadowMountPlus bindet es ein. Kraken Mount spielt keine "
-                       "PS4-Spiele."
-                     : "Ordner homebrew: ShadowMountPlus bindet es ein.";
+        return "Ordner homebrew: ShadowMountPlus bindet es ein.";
     case kModeKraken:
+        if (r.ps4)
+            return "Ordner Kraken-Games: Kraken Mount meldet es an (nicht auf der "
+                   "M.2-Erweiterung).";
         return r.fpkg
                    ? "Ordner Kraken-Games: Kraken Mount meldet es an. ShadowMountPlus bindet "
                      "kein FPKG ein."
@@ -386,8 +388,8 @@ const char *delete_kind(const std::string &kind)
         return "Spiel von ShadowMountPlus";
     if (kind == "kraken")
         return "Spiel von Kraken Mount";
-    if (kind == "ps4mount")
-        return "Spiel von PS4Mount";
+    if (kind == "ps4mount") // an old registration of PS4Mount (it left the app, 13.12.2026)
+        return "Spiel von PS4Mount (alt)";
     return "Spiel";
 }
 
@@ -761,9 +763,7 @@ void GameTools::build_form(int keep_focus)
         for (std::size_t i = 0; i < plan_.drives.size(); ++i)
             form_.add_action(kRowDrive + static_cast<int>(i), plan_.drives[i].label);
         if (plan_.drives.empty())
-            form_.add_value(
-                kRowInfo,
-                plan_.ps4 ? "Kein USB- oder M.2-Laufwerk gefunden" : "Kein Laufwerk gefunden", "");
+            form_.add_value(kRowInfo, "Kein Laufwerk gefunden", "");
     };
     const auto add_mode = [this](const char *header)
     {
@@ -2041,12 +2041,14 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
         if (plan_.ps4)
         {
             heading("PS4-Spiel", kWarning);
-            para("Ziel ist nur ein USB- oder M.2-Laufwerk: Ein PS4-Titel aus dem Speicher der "
-                 "Konsole bringt sie zum "
-                 "Absturz. Kein AMPR-Index. Keine Trophäen aus Abbildern, manche Titel hängen bei "
-                 "„Bitte warten“: "
-                 "Beides geht nur installiert (Pakete).",
-                 kWarning, 5);
+            // The console's own storage only for Kraken Mount (13.12.2026: a PS4 image from it ran
+            // there; gameconvert.c kraken_ps4_drive_ok)
+            para("Für ShadowMountPlus und als Sicherung nur auf ein USB- oder M.2-Laufwerk: Mit "
+                 "ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum "
+                 "Absturz. Für Kraken Mount auch in den Speicher der Konsole, nicht auf die "
+                 "M.2-Erweiterung. Kein AMPR-Index. Keine Trophäen aus Abbildern, manche Titel "
+                 "hängen bei „Bitte warten“: Beides geht nur installiert (Pakete).",
+                 kWarning, 7);
         }
         if (plan_.unsigned_exec.count > 0)
         {

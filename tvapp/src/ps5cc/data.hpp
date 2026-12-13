@@ -538,43 +538,6 @@ struct PackageQueue
     std::vector<PackageQueueItem> items;
 };
 
-// One game of PS4Mount (GET /api/v1/ps4mount).
-struct Ps4Game
-{
-    std::string title_id;
-    std::string name;
-    std::string version;
-    std::string state; // ready, running, pending, removed, internal, duplicate, addons
-    std::string mount;
-    std::string update_issue;
-    std::string source; // the folder the game pkg is read from (PS4Mount 0.8.0: where it lies)
-    bool has_patch = false;
-    std::uint64_t size = 0;
-    int dlc = 0;       // add-ons in use
-    int dlc_total = 0; // add-ons found
-    int updates = 0;   // updates found
-};
-
-// The texture key of a PS4Mount game's picture in covers().
-inline std::string ps4_key(const std::string &title_id)
-{
-    return "p4m:" + title_id;
-}
-
-struct Ps4MountConfig
-{
-    // a busy PS4Mount answers without its settings: never save defaults over them
-    bool valid = false;
-    bool batch = true;
-    bool dlc = true;
-    bool dlc_copy = false;
-    bool fast_reg = false;
-    int batch_size = 5;
-    int restore_batch = 5;
-    int max_restore_batch = 10;
-    std::vector<std::string> paths;
-};
-
 // ---- Phase 4 (29.10.2026): Spielzeit, Spielstände, Sicherungen, as the web app's tabs of the same
 // names ----
 
@@ -1019,31 +982,6 @@ struct UsbEject
     std::string message;
 };
 
-// A pkg on a drive that the search leaves where it is, and why ("skipped" in
-// /api/v1/ps4mount, 29.10.2026).
-struct Ps4Skipped
-{
-    std::string path;
-    std::string mount;    // "/mnt/usb0"
-    std::string title_id; // empty when the header could not be read
-    std::string name;
-    std::string why; // internal, incomplete, not_ps4, not_fake, dlc_foreign, dlc_off, duplicate,
-                     // second_game, damaged
-};
-
-struct Ps4Mount
-{
-    bool loaded = false;
-    bool enabled = false;
-    bool running = false;
-    bool busy = false;
-    std::string standalone; // why it waits: the stand-alone ps4mount.elf runs
-    std::string version;
-    Ps4MountConfig config;
-    std::vector<Ps4Game> games;
-    std::vector<Ps4Skipped> skipped;
-};
-
 // One game of Kraken Mount (KrakenMount, GET /api/v1/kraken: "kraken":{"games":[...]}).
 struct KrakenGame
 {
@@ -1060,8 +998,8 @@ struct KrakenGame
     std::string drive;   // the label of its drive
     std::string status;  // pending, checking, building, ready, error, duplicate
     std::string error;
-    // ShadowMountPlus or PS4Mount manages this title too (GET /api/v1/kraken: "conflicts"); "" when
-    // none does
+    // ShadowMountPlus or an old PS4Mount registration holds this title too (GET /api/v1/kraken:
+    // "conflicts"): "ShadowMountPlus" or "PS4Mount (alt)"; "" when none does
     std::string conflict_with;
     std::uint64_t size = 0;
     std::uint64_t cache_size = 0;
@@ -1130,6 +1068,54 @@ struct KrakenState
     int smp_in_s = -1;
 };
 
+// PS4Mount left the app (13.12.2026): Kraken Mount plays PS4 games itself. A game PS4Mount
+// registered before stays on the home screen until the next restart of the console, then its tile
+// no longer starts. GET /api/v1/ps4handover lists them; the hand-over moves the game, its updates
+// and its add-ons on their drive into Kraken-Games (a folder of their own each), where Kraken Mount
+// registers the game anew.
+struct Ps4HandoverTitle
+{
+    std::string title_id;
+    std::string name;
+    std::string pkg;        // the game's package
+    std::string drive;      // the drive it lies on
+    std::string target;     // the folder it goes to ("/mnt/usb0/Kraken-Games/<name> [<id>]")
+    std::string why;        // why it cannot go now ("" when it can)
+    std::uint64_t size = 0; // all its packages together
+    bool patch = false;     // with an update
+    int updates = 0;
+    int dlc = 0;
+    int files = 0;        // all its packages
+    bool running = false; // the game runs right now
+    bool ready = false;   // its package is there to move
+};
+
+struct Ps4HandoverResult
+{
+    std::string title_id;
+    bool ok = false;
+    std::string message;
+};
+
+struct Ps4Handover
+{
+    bool loaded = false;
+    bool kraken_running = false; // the hand-over needs Kraken Mount
+    std::vector<Ps4HandoverTitle> titles;
+    // the hand-over of all of them ("job")
+    bool job_running = false;
+    int total = 0;
+    int done = 0;
+    std::string current;
+    std::vector<Ps4HandoverResult> results;
+
+    // The card is there while there is anything to say.
+    bool shown() const
+    {
+        return !titles.empty() || job_running || !results.empty();
+    }
+};
+
 // One emulator of the catalog (Emulatoren, 09.12.2026; GET /api/v1/emu: "apps":[...]). The catalog
 // is the one of the ProsperoStore (category "emulators"); an emulator is loaded into the homebrew
 // folder, ShadowMountPlus puts its tile on the home screen, and it is started from this page or
@@ -1182,37 +1168,6 @@ inline std::string emu_key(const std::string &id)
 {
     return "emu:" + id;
 }
-
-struct Ps4Update
-{
-    std::string file;
-    std::string version;
-    std::string name;
-    bool active = false;
-};
-
-struct Ps4Dlc
-{
-    std::string content_id;
-    std::string name;
-    bool on = false;
-    bool data = false; // with data, or only an unlock
-    std::string copy;  // "", missing, installing, installed, store, problem
-    std::string reason;
-};
-
-// GET /api/v1/ps4mount/game?id=… : what one game can choose.
-struct Ps4GameDetail
-{
-    std::string id;
-    // new with every answer, so a dialog never takes an older one for its own
-    std::uint64_t seq = 0;
-    bool loaded = false;
-    std::string error;
-    int dlc_limit = 29;
-    std::vector<Ps4Update> updates;
-    std::vector<Ps4Dlc> dlcs;
-};
 
 // The drive and its images (GET /api/v1/disc, disc.c).
 struct DiscImage
@@ -1392,7 +1347,6 @@ enum class Watch : std::uint8_t
     payloads,
     logs,
     packages,
-    ps4mount,
     kraken,
     emulators, // Emulatoren (09.12.2026)
     disc,
@@ -1588,13 +1542,10 @@ struct Snapshot
     std::vector<PackageDrive> package_drives;
     PackageSplit package_split;
     PackageQueue package_queue;
-    Ps4Mount ps4mount;
     KrakenState kraken;
+    Ps4Handover ps4handover; // the games an old PS4Mount registered (KrakenMount, 13.12.2026)
     EmuState emu;
     DumpForgeState dumpforge;
-    Ps4GameDetail ps4_detail; // the game last asked for with ps4mount_fetch("game", id)
-    std::string ps4_log;      // the end of PS4Mount's log, after ps4mount_fetch("log")
-    std::uint64_t ps4_log_seq = 0;
     DiscState disc;
     DumpState dump;
     DumpList dumps;
@@ -1722,15 +1673,13 @@ class Source
     // POST /api/v1/packages/split: into parts of part_mb on the drive target ("split_cancel" as a
     // package_action stops it).
     virtual void split_package(const std::string &id, const std::string &target, int part_mb) = 0;
-    // PS4 PKG von USB: a JSON body for POST /api/v1/ps4mount (route ""), /ps4mount/update
-    // ("update") or /ps4mount/dlc
-    // ("dlc"); the answer's message comes back as a notice.
-    virtual void ps4mount_post(const std::string &route, const std::string &json) = 0;
-    // "game" (with the title id): Snapshot::ps4_detail; "log": Snapshot::ps4_log.
-    virtual void ps4mount_fetch(const std::string &what, const std::string &id) = 0;
     // KrakenMount: a JSON body for POST /api/v1/kraken (start, stop, rescan, rebuild, rebuild_all,
     // playgo, delete, fetch); the answer's message comes back as a notice.
     virtual void kraken_post(const std::string &json) = 0;
+    // KrakenMount, the old PS4Mount games: a JSON body for POST /api/v1/ps4handover ({"all":true}
+    // hands them all over); the answer's message comes back as a notice, the progress as
+    // Snapshot::ps4handover.
+    virtual void ps4handover_post(const std::string &json) = 0;
     // Emulatoren: a JSON body for POST /api/v1/emu (load, cancel, start, delete, place, refresh);
     // the answer's message comes back as a notice. "start" answers with the title ID, which the
     // source then launches like a game.

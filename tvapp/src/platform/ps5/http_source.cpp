@@ -443,10 +443,6 @@ void HttpSource::split_package(const std::string &id, const std::string &target,
     push({Request::Kind::package, 0, text, "split"});
     cJSON_free(text);
 }
-void HttpSource::ps4mount_post(const std::string &route, const std::string &json)
-{
-    push({Request::Kind::ps4mount, 0, route, json});
-}
 // KrakenMount and Dump Forge go through the tool thread: loading a newer release takes minutes, and
 // the one thread that asks for the temperatures, the jobs and the cancel of everything else must
 // not wait for it (audit 15.11.2026).
@@ -463,6 +459,11 @@ void HttpSource::kraken_post(const std::string &json)
 {
     engine_post("kraken", json);
 }
+// The old PS4Mount games: the app answers at once (202) and moves them in a job of its own.
+void HttpSource::ps4handover_post(const std::string &json)
+{
+    engine_post("ps4handover", json);
+}
 // Emulatoren: through the tool thread, a deletion counts the folder first, which can take a while.
 void HttpSource::emu_post(const std::string &json)
 {
@@ -471,10 +472,6 @@ void HttpSource::emu_post(const std::string &json)
 void HttpSource::dumpforge_fetch()
 {
     engine_post("dumpforge", "{\"action\":\"fetch\"}");
-}
-void HttpSource::ps4mount_fetch(const std::string &what, const std::string &id)
-{
-    push({Request::Kind::ps4mount_fetch, 0, id, what});
 }
 void HttpSource::disc_post(const std::string &route, const std::string &json)
 {
@@ -1348,12 +1345,10 @@ void HttpSource::run()
     std::int64_t last_tick = 0;
     bool look_wanted = false; // opening the app looks for a new version (selfupdate.c)
     bool packages_open = false;
-    std::int64_t last_ps4mount = 0;
-    std::int64_t last_kraken = 0;
-    bool kraken_open = false;
+    std::int64_t last_kraken = 0, last_handover = 0;
+    bool kraken_open = false, handover_busy = false;
     std::int64_t last_emu = 0;
     bool emu_open = false, emu_busy = false;
-    bool ps4_open = false;
     std::int64_t last_storage = 0;
     bool storage_open = false;
     std::int64_t last_playtime = 0, last_save_job = 0, last_curve = 0, last_long = 0;
@@ -1967,13 +1962,19 @@ void HttpSource::run()
         {
             storage_open = false;
         }
-        // KrakenMount: every 5 s while it is open, as the web page; at once when it opens.
+        // KrakenMount: every 5 s while it is open, as the web page; at once when it opens. The old
+        // PS4Mount games with it, every 2 s while their hand-over runs.
         if (page == Watch::kraken)
         {
             if (!kraken_open || now - last_kraken >= 5000000)
             {
                 last_kraken = now;
                 poll_kraken();
+            }
+            if (!kraken_open || now - last_handover >= (handover_busy ? 2000000 : 5000000))
+            {
+                last_handover = now;
+                handover_busy = poll_ps4handover();
             }
             kraken_open = true;
         }
@@ -1995,20 +1996,6 @@ void HttpSource::run()
         else
         {
             emu_open = false;
-        }
-        // PS4 PKG von USB: every 5 s while it is open, as the web page; at once when it opens.
-        if (page == Watch::ps4mount)
-        {
-            if (!ps4_open || now - last_ps4mount >= 5000000)
-            {
-                last_ps4mount = now;
-                poll_ps4mount();
-            }
-            ps4_open = true;
-        }
-        else
-        {
-            ps4_open = false;
         }
         if (page == Watch::logs)
         {
@@ -2399,30 +2386,6 @@ void HttpSource::handle(const Request &request)
         poll_package_queue();
         break;
     }
-    case Request::Kind::ps4mount:
-    {
-        const std::string route =
-            request.id.empty() ? "/api/v1/ps4mount" : "/api/v1/ps4mount/" + request.id;
-        // Adding, removing and moving back can take a while: PS4Mount answers when it is done.
-        const Net net = exchange("POST", route.c_str(), request.text, &status, &body, 30);
-        if (net != Net::ok || status >= 300)
-            notice(Notice::Kind::error, "PS4Mount",
-                   message_of(body, "Die App hat nicht geantwortet."));
-        else
-        {
-            const std::string msg = message_of(body, "");
-            if (!msg.empty())
-                notice(Notice::Kind::success, "PS4Mount", msg);
-        }
-        poll_ps4mount();
-        break;
-    }
-    case Request::Kind::ps4mount_fetch:
-        if (request.text == "game")
-            fetch_ps4_detail(request.id);
-        else
-            fetch_ps4_log();
-        break;
     case Request::Kind::disc:
     {
         const std::string route = "/api/v1/" + request.id;
@@ -3172,13 +3135,13 @@ void HttpSource::handle(const Request &request)
         cJSON_AddStringToObject(root, "mount", request.id.c_str());
         char *text = cJSON_PrintUnformatted(root);
         cJSON_Delete(root);
-        // 60 s: before it asks the console the app waits for Kraken Mount's and PS4Mount's scans,
+        // 60 s: before it asks the console the app waits for Kraken Mount's scan,
         // for what still reads the drive and for the drives to settle after a temperature query,
         // flushes it (sync) and asks ShadowMountPlus (03.12.2026)
         const Net net = exchange("POST", "/api/v1/storage/eject", text != nullptr ? text : "{}",
                                  &status, &body, 60);
         cJSON_free(text);
-        // A refusal (a job of the app runs, PS4Mount games on the drive) says why; the end comes
+        // A refusal (a job of the app runs …) says why; the end comes
         // with the next poll.
         if (net != Net::ok || status >= 300)
         {
@@ -3904,7 +3867,8 @@ void HttpSource::poll_library()
         return;
     std::vector<Game> games;
     const std::string console_fw = str(root, "console_fw");
-    // Titles Kraken Mount lists that ShadowMountPlus or PS4Mount manages too: the row says so
+    // Titles Kraken Mount lists that ShadowMountPlus or an old PS4Mount registration holds too: the
+    // row says so
     std::vector<std::string> conflicts;
     const cJSON *item = nullptr;
     cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "conflicts"))
@@ -3943,8 +3907,8 @@ void HttpSource::poll_library()
             if (mods != nullptr && str(mods, "state") == "checked")
                 g.packing = flag(mods, "zstd") ? "zstd" : flag(mods, "lz4") ? "lz4" : "";
         }
-        // A PS4Mount game is an installed package to the system; shown as what it is, not as
-        // installed (29.10.2026).
+        // A game PS4Mount registered (it left the app on 13.12.2026; Kraken Mount takes such games
+        // over) is an installed package to the system; shown as what it is, not as installed.
         if (g.format == "pkg" && flag(item, "ps4mount"))
             g.format = "ps4mount";
         // A game Kraken Mount (KrakenMount) mounted, the same way (17.11.2026): shown as what it
@@ -4055,17 +4019,6 @@ void HttpSource::fetch_cover()
                 Game g;
                 g.id = emu_key(a.id);
                 g.cover = "/api/v1/emu/icon?id=" + url_encoded(a.id);
-                games.push_back(std::move(g));
-            }
-        }
-        // The PS4Mount games' pictures, only while that page is open.
-        if (watching_.load() == Watch::ps4mount)
-        {
-            for (const Ps4Game &p : data_.ps4mount.games)
-            {
-                Game g;
-                g.id = ps4_key(p.title_id);
-                g.cover = "/api/v1/ps4mount/icon?id=" + url_encoded(p.title_id);
                 games.push_back(std::move(g));
             }
         }
@@ -5303,87 +5256,6 @@ void HttpSource::poll_usb_eject()
     ++data_.serial;
 }
 
-void HttpSource::poll_ps4mount()
-{
-    int status = 0;
-    std::string body;
-    if (exchange("GET", "/api/v1/ps4mount", {}, &status, &body, 8) != Net::ok || status != 200)
-        return;
-    cJSON *root = cJSON_Parse(body.c_str());
-    if (root == nullptr)
-        return;
-    Ps4Mount m;
-    m.loaded = true;
-    m.enabled = flag(root, "enabled");
-    m.running = flag(root, "running");
-    m.busy = flag(root, "busy");
-    m.standalone = str(root, "standalone");
-    m.version = str(root, "version");
-    const cJSON *cfg = cJSON_GetObjectItemCaseSensitive(root, "config");
-    if (cJSON_GetObjectItemCaseSensitive(cfg, "batch_size") != nullptr)
-    {
-        m.config.valid = true;
-        m.config.batch = flag(cfg, "batch");
-        m.config.dlc = flag(cfg, "dlc");
-        m.config.dlc_copy = flag(cfg, "dlc_copy");
-        m.config.fast_reg = flag(cfg, "fast_reg");
-        m.config.batch_size = static_cast<int>(num(cfg, "batch_size", 5));
-        m.config.restore_batch = static_cast<int>(num(cfg, "restore_batch", 5));
-        m.config.max_restore_batch = static_cast<int>(num(cfg, "max_restore_batch", 10));
-        const cJSON *path = nullptr;
-        cJSON_ArrayForEach(path, cJSON_GetObjectItemCaseSensitive(cfg, "paths"))
-        {
-            if (cJSON_IsString(path) && path->valuestring != nullptr)
-                m.config.paths.emplace_back(path->valuestring);
-        }
-    }
-    const cJSON *g = nullptr;
-    cJSON_ArrayForEach(g, cJSON_GetObjectItemCaseSensitive(root, "games"))
-    {
-        Ps4Game x;
-        x.title_id = str(g, "title_id");
-        x.name = str(g, "name");
-        x.version = str(g, "version");
-        x.state = str(g, "state");
-        x.mount = str(g, "mount");
-        x.update_issue = str(g, "update_issue");
-        x.source = str(g, "source");
-        x.has_patch = flag(g, "has_patch");
-        x.size = static_cast<std::uint64_t>(num(g, "size"));
-        x.dlc = static_cast<int>(num(g, "dlc"));
-        x.dlc_total = static_cast<int>(num(g, "dlc_total"));
-        x.updates = static_cast<int>(num(g, "updates"));
-        if (!x.title_id.empty())
-            m.games.push_back(std::move(x));
-    }
-    const cJSON *s = nullptr;
-    cJSON_ArrayForEach(s, cJSON_GetObjectItemCaseSensitive(root, "skipped"))
-    {
-        Ps4Skipped x;
-        x.path = str(s, "path");
-        x.mount = str(s, "mount");
-        x.title_id = str(s, "title_id");
-        x.name = str(s, "name");
-        x.why = str(s, "why");
-        if (!x.path.empty())
-            m.skipped.push_back(std::move(x));
-    }
-    cJSON_Delete(root);
-    std::lock_guard<std::mutex> lock(mutex_);
-    // Busy, PS4Mount answers from its last list or with none: an empty list then is not news, the
-    // old one stays.
-    if (m.busy && m.games.empty() && data_.ps4mount.loaded)
-    {
-        data_.ps4mount.busy = true;
-        ++data_.serial;
-        return;
-    }
-    if (!m.config.valid && data_.ps4mount.config.valid)
-        m.config = data_.ps4mount.config;
-    data_.ps4mount = std::move(m);
-    ++data_.serial;
-}
-
 // One request of KrakenMount ("kraken") or Dump Forge ("dumpforge"). The downloads take minutes and
 // go to a thread of their own, so that the plans and checks on the tool thread do not wait behind
 // them; everything else answers within seconds and stays on the tool thread.
@@ -5495,6 +5367,18 @@ void HttpSource::handle_engine_now(const ToolRequest &request)
                 jobs_wanted_ = true;
         }
         poll_emu(0);
+        return;
+    }
+    if (request.id == "ps4handover")
+    {
+        // 202: the app moves the games in a job of its own; 409: one runs, or Kraken Mount does not
+        const Net net = exchange("POST", "/api/v1/ps4handover", request.body, &status, &body, 40);
+        if (net != Net::ok || status >= 300)
+            notice(Notice::Kind::error, "Alte PS4Mount-Spiele",
+                   message_of(body, "Die App hat nicht geantwortet."));
+        else if (!message_of(body, "").empty())
+            notice(Notice::Kind::success, "Alte PS4Mount-Spiele", message_of(body, ""));
+        poll_ps4handover();
         return;
     }
     if (request.id == "kraken")
@@ -5657,6 +5541,72 @@ bool HttpSource::poll_emu(int refresh)
     return busy;
 }
 
+bool HttpSource::poll_ps4handover()
+{
+    // asked by the data thread and, after a hand-over was started, by the tool thread: one after
+    // the other, so that an older answer never overwrites a newer one
+    std::lock_guard<std::mutex> poll_lock(kraken_poll_mutex_);
+    int status = 0;
+    std::string body;
+    // An app without the route (older than the tile) answers 404: no card then.
+    if (exchange("GET", "/api/v1/ps4handover", {}, &status, &body, 8) != Net::ok || status != 200)
+        return false;
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (root == nullptr)
+        return false;
+    Ps4Handover h;
+    h.loaded = true;
+    h.kraken_running = flag(root, "kraken_running");
+    const cJSON *t = nullptr;
+    cJSON_ArrayForEach(t, cJSON_GetObjectItemCaseSensitive(root, "titles"))
+    {
+        Ps4HandoverTitle x;
+        x.title_id = str(t, "title_id");
+        x.name = str(t, "name");
+        x.pkg = str(t, "pkg");
+        x.drive = str(t, "drive");
+        for (const auto &[mount, label] : kraken_drive_labels_)
+        {
+            if (mount == x.drive)
+                x.drive = label;
+        }
+        x.target = str(t, "target");
+        x.why = str(t, "why");
+        x.size = static_cast<std::uint64_t>(std::max(0.0, num(t, "size")));
+        x.patch = flag(t, "patch");
+        x.updates = static_cast<int>(num(t, "updates"));
+        x.dlc = static_cast<int>(num(t, "dlc"));
+        x.files = static_cast<int>(num(t, "files"));
+        x.running = flag(t, "running");
+        x.ready = flag(t, "ready");
+        if (!x.title_id.empty())
+            h.titles.push_back(std::move(x));
+    }
+    const cJSON *job = cJSON_GetObjectItemCaseSensitive(root, "job");
+    if (cJSON_IsObject(job))
+    {
+        h.job_running = flag(job, "running");
+        h.total = static_cast<int>(num(job, "total"));
+        h.done = static_cast<int>(num(job, "done"));
+        h.current = str(job, "current");
+        const cJSON *r = nullptr;
+        cJSON_ArrayForEach(r, cJSON_GetObjectItemCaseSensitive(job, "results"))
+        {
+            Ps4HandoverResult x;
+            x.title_id = str(r, "title_id");
+            x.ok = flag(r, "ok");
+            x.message = str(r, "message");
+            h.results.push_back(std::move(x));
+        }
+    }
+    cJSON_Delete(root);
+    const bool busy = h.job_running;
+    std::lock_guard<std::mutex> lock(mutex_);
+    data_.ps4handover = std::move(h);
+    ++data_.serial;
+    return busy;
+}
+
 void HttpSource::poll_kraken()
 {
     // The data thread and the tool thread both ask: one after the other, so that an older answer
@@ -5705,14 +5655,22 @@ void HttpSource::poll_kraken()
             }
             return mount;
         };
-        // Titles ShadowMountPlus or PS4Mount manages too (src/mounters.c)
+        kraken_drive_labels_.clear();
+        const cJSON *dl = nullptr;
+        cJSON_ArrayForEach(dl, cJSON_GetObjectItemCaseSensitive(kr, "drives"))
+        {
+            if (!str(dl, "mount").empty() && !str(dl, "label").empty())
+                kraken_drive_labels_.emplace_back(str(dl, "mount"), str(dl, "label"));
+        }
+        // Titles ShadowMountPlus or an old PS4Mount registration holds too (src/mounters.c)
         std::vector<std::pair<std::string, std::string>> conflicts;
         const cJSON *c = nullptr;
         cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(root, "conflicts"))
         {
             const cJSON *other = cJSON_GetObjectItemCaseSensitive(c, "other");
-            conflicts.emplace_back(str(c, "title_id"),
-                                   str(other, "by") == "ps4mount" ? "PS4Mount" : "ShadowMountPlus");
+            conflicts.emplace_back(str(c, "title_id"), str(other, "by") == "ps4mount"
+                                                           ? "PS4Mount (alt)"
+                                                           : "ShadowMountPlus");
         }
         const cJSON *g = nullptr;
         cJSON_ArrayForEach(g, cJSON_GetObjectItemCaseSensitive(kr, "games"))
@@ -5770,72 +5728,6 @@ void HttpSource::poll_kraken()
     std::lock_guard<std::mutex> lock(mutex_);
     k.fetch_result = data_.kraken.fetch_result;
     data_.kraken = std::move(k);
-    ++data_.serial;
-}
-
-void HttpSource::fetch_ps4_detail(const std::string &id)
-{
-    Ps4GameDetail d;
-    d.id = id;
-    d.loaded = true;
-    int status = 0;
-    std::string body;
-    const std::string path = "/api/v1/ps4mount/game?id=" + url_encoded(id);
-    if (exchange("GET", path.c_str(), {}, &status, &body, 8) != Net::ok || status != 200)
-    {
-        d.error = message_of(body, "Die App hat nicht geantwortet.");
-    }
-    else if (cJSON *root = cJSON_Parse(body.c_str()))
-    {
-        d.dlc_limit = static_cast<int>(num(root, "dlc_limit", 29));
-        const cJSON *u = nullptr;
-        cJSON_ArrayForEach(u, cJSON_GetObjectItemCaseSensitive(root, "updates"))
-        {
-            Ps4Update x;
-            x.file = str(u, "file");
-            x.version = str(u, "version");
-            x.name = str(u, "name");
-            x.active = flag(u, "active");
-            d.updates.push_back(std::move(x));
-        }
-        const cJSON *c = nullptr;
-        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(root, "dlcs"))
-        {
-            Ps4Dlc x;
-            x.content_id = str(c, "content_id");
-            x.name = str(c, "name");
-            x.on = flag(c, "on");
-            x.data = flag(c, "data");
-            x.copy = str(c, "copy");
-            x.reason = str(c, "reason");
-            d.dlcs.push_back(std::move(x));
-        }
-        cJSON_Delete(root);
-    }
-    std::lock_guard<std::mutex> lock(mutex_);
-    d.seq = data_.ps4_detail.seq + 1;
-    data_.ps4_detail = std::move(d);
-    ++data_.serial;
-}
-
-void HttpSource::fetch_ps4_log()
-{
-    int status = 0;
-    std::string body;
-    std::string log;
-    if (exchange("GET", "/api/v1/ps4mount/log", {}, &status, &body, 8) == Net::ok && status == 200)
-    {
-        cJSON *root = cJSON_Parse(body.c_str());
-        log = root != nullptr ? str(root, "log") : "";
-        cJSON_Delete(root);
-    }
-    else
-    {
-        log = message_of(body, "Das Protokoll ließ sich nicht lesen.");
-    }
-    std::lock_guard<std::mutex> lock(mutex_);
-    data_.ps4_log = log.empty() ? "(leer)" : log;
-    ++data_.ps4_log_seq;
     ++data_.serial;
 }
 

@@ -136,7 +136,7 @@ SRCS += src/imgjob.c
 SRCS += src/amprlib.c src/amprng.c src/smpcfg.c
 SRCS += src/lz4cfg.c src/lz4pack.c src/zstdpack.c src/blobz.c src/fsign.c src/lhttp.c src/tilekeep.c src/kraken.c src/dumpforge.c
 SRCS += src/trace.c src/plugins.c
-SRCS += src/ps4m_core.c src/ps4m_pkg.c src/ps4m_build.c src/ps4m_crypto.c src/ps4m_fw.c src/ps4m_origin.c src/ps4m_accopy.c src/ps4m_pkgindex.c src/ps4m_klogdup.c
+SRCS += src/ps4old.c
 SRCS += src/qr.c
 SRCS += src/dupimg.c
 SRCS += src/upd_http.c src/upd_dns.c
@@ -382,7 +382,7 @@ gen/npfakesignin_blob.c: $(NPFSI_ELF) tools/gen_blob.py | gen
 	$(PYTHON) tools/gen_blob.py $@ $(NPFSI_ELF) ps5tm_npfakesignin
 
 # Kraken Mount (quer3q, GPL-3.0): the released ELF, started from the page KrakenMount (src/kraken.c) over the loader on 127.0.0.1:9021.
-KRAKEN_ELF := third_party/kraken_mount/kraken-mount_v0.4.5.elf
+KRAKEN_ELF := third_party/kraken_mount/kraken-mount_v0.5.0.elf
 # Since v0.2.0 Kraken Mount waits for ShadowMountPlus to end before it mounts anything; this app runs both side by side (as with v0.0.1-beta),
 # so one string constant of the program is changed, and since v0.4.1 the port of its listener for ShadowMountPlus's API (tools/patch_kraken.py; a downloaded
 # newer version gets the same changes in src/kraken.c).
@@ -413,12 +413,6 @@ gen/playgo_blob.c: $(PLAYGO_FILES) tools/gen_emu_blob.py | gen
 
 # The DLC modules (third_party/dlc_emu), the same way.
 DLC_FILES := $(wildcard third_party/dlc_emu/libSce*.sprx-*)
-# PS4Mount (src/ps4m_*.c): the PlayGo record layouts, third_party/ps4mount/*.bin as C arrays
-gen/pdb_template.h: third_party/ps4mount/pdb_app_template.bin third_party/ps4mount/pdb_patch_template.bin third_party/ps4mount/pdb_addcont_template.bin tools/gen_p4m_templates.py | gen
-	$(PYTHON) tools/gen_p4m_templates.py $@
-
-src/ps4m_build.c: gen/pdb_template.h
-
 gen/dlc_blob.c: $(DLC_FILES) tools/gen_emu_blob.py | gen
 	$(PYTHON) tools/gen_emu_blob.py $@ third_party/dlc_emu dlc
 

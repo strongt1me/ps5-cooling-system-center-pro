@@ -14,10 +14,10 @@
  *              unmounts it, deletes the data, uninstalls the tile and empties its cache. The console's uninstall alone was undone at
  *              Kraken Mount's next pass (0.4.2 registers a title again that was uninstalled behind its back). While Kraken Mount is off,
  *              a title its cache names is not deleted: the plan asks to switch it on first.
- *   ps4mount   a PS4 game PS4Mount serves from a pkg on a drive (22.11.2026): PS4Mount's own "remove", which unmounts
- *              it and then has the system uninstall it, and keeps it from being taken in again. The system's uninstall
- *              alone was refused while the title was still mounted (0x80AF5002, Slim, after its pkgs had been deleted).
- *              The pkgs on the drive stay; the plan says so.
+ *   ps4mount   a PS4 game PS4Mount registered before it left the app (22.11.2026; since 13.12.2026 ps4old.c): the old
+ *              registration out as PS4Mount's own "remove" did - unmount, then the system uninstalls it, then its hold
+ *              folders go. The system's uninstall alone was refused while the title was still mounted (0x80AF5002, Slim).
+ *              The pkgs on the drive stay; the plan says so (to play it on, it is handed over to Kraken Mount instead).
  *   backup     a copy or conversion this app made (PS5-Sicherung/Spiele on a drive): the file or the folder, and its
  *              checksum file.
  * Saved games are never touched: they are not part of any of these.
@@ -649,16 +649,11 @@ make_plan(const char *kind, const char *id, plan_t *p) {
     snprintf(p->version, sizeof(p->version), "%s", li.version);
     p->size = li.size;
     if(ps4m_title_managed(id)) {
-      /* A PS4Mount game: /user/app/<TID> is PS4Mount's mount of its hold folder (looked at on the mount table, so also with the module switched
-         off and after the pkgs were deleted). PS4Mount takes it out; the pkgs on the drive are not touched. First: ShadowMountPlus lists these
-         games as well (with /user/app/<TID>/app.pkg as their data), and its way refused them (Slim, 22.11.2026). */
+      /* A game PS4Mount registered (its hold folder links the package; ps4old.c). The app takes the old registration out; the pkgs on the drive
+         are not touched. First: ShadowMountPlus lists these games as well (with /user/app/<TID>/app.pkg as their data), and its way refused
+         them (Slim, 22.11.2026). */
       snprintf(p->kind, sizeof(p->kind), "ps4mount");
-      snprintf(p->note, sizeof(p->note), "Die PKG-Dateien auf dem USB-Laufwerk bleiben liegen; PS4Mount nimmt das Spiel erst wieder auf, wenn das Laufwerk neu angeschlossen wird.");
-      char why[160];
-      if(!ps4m_running() && ps4m_standalone_active(why, sizeof(why))) {   /* its games are its own: said before the start (review of 22.11.2026) */
-        snprintf(p->why, sizeof(p->why), "Ein eigenständiges PS4Mount läuft. %s Entferne das Spiel dort.", why);
-        return 0;
-      }
+      snprintf(p->note, sizeof(p->note), "Die PKG-Dateien auf dem USB-Laufwerk bleiben liegen. Wer das Spiel weiter spielen will, übergibt es stattdessen im Reiter KrakenMount an Kraken Mount.");
     } else if(li.smp || smp_knows_now(id)) {
       snprintf(p->kind, sizeof(p->kind), "smp");
       ps5tm_smp_game_t s;
@@ -750,7 +745,7 @@ ps5tm_gamedelete_plan(const char *kind, const char *id, int *http) {
     cJSON_AddItemToArray(items, cJSON_CreateString("das Spiel, deinstalliert über die Konsole (wie im Menü „Löschen“)"));
     cJSON_AddItemToArray(items, cJSON_CreateString("seine Updates und Zusatzinhalte"));
   } else if(!strcmp(p.kind, "ps4mount")) {
-    cJSON_AddItemToArray(items, cJSON_CreateString("das Spiel in der Bibliothek: PS4Mount hängt es aus, dann deinstalliert es die Konsole"));
+    cJSON_AddItemToArray(items, cJSON_CreateString("die alte PS4Mount-Anmeldung: die App hängt das Spiel aus, dann deinstalliert es die Konsole"));
     cJSON_AddItemToArray(items, cJSON_CreateString("die Updates und Zusatzinhalte, die PS4Mount dafür eingehängt hat"));
   } else if(!strcmp(p.kind, "kraken")) {
     cJSON_AddItemToArray(items, cJSON_CreateString("der Eintrag bei Kraken Mount (das Spiel wird ausgehängt und abgemeldet)"));
@@ -901,22 +896,22 @@ run_installed(const dl_args_t *a) {
   job_end(DL_DONE, NULL, note);
 }
 
-/* A PS4Mount game: PS4Mount's own "remove" (it unmounts the title, then the system uninstalls it). The module may be at work on a drive for a
-   while (a scan, an add-on copy), so it is asked again until it lets the delete in, for two minutes at most. */
+/* An old PS4Mount game: its registration out (ps4old.c: unmount, then the system uninstalls it). A hand-over to Kraken Mount may run for a
+   while, so it is asked again until it lets the delete in, for two minutes at most. */
 static void
 run_ps4mount(const dl_args_t *a) {
-  job_phase("PS4Mount hängt das Spiel aus, die Konsole deinstalliert es");
+  job_phase("Die App hängt das Spiel aus, die Konsole deinstalliert es");
   job_stage(5, 5, 0);
   char msg[400] = "";
   int pkg_left = 0, rc;
   const uint64_t t0 = ps5tm_mono_ms();
-  /* -2: the module is busy; -3: the system uninstall is still running (the game is unmounted already, asking again is safe and only
+  /* -2: a hand-over is busy; -3: the system uninstall is still running (the game is unmounted already, asking again is safe and only
      asks the system again). Both are tried again for two minutes (review of 22.11.2026: a retry by hand found no PS4Mount game any more). */
   while(((rc = ps4m_remove_title(a->id, 3000, &pkg_left, msg, sizeof(msg))) == -2 || rc == -3) && ps5tm_mono_ms() - t0 < 120000)
     usleep(2000 * 1000);
   if(rc != 0) {
     char e[640];
-    snprintf(e, sizeof(e), "PS4Mount hat das Spiel nicht entfernt: %s", msg[0] ? msg : "ohne Angabe.");
+    snprintf(e, sizeof(e), "Die alte PS4Mount-Anmeldung wurde nicht entfernt: %s", msg[0] ? msg : "ohne Angabe.");
     PS5TM_WARN("game_delete_failed", "Löschen von %s: %.150s", a->id, e);
     job_end(DL_FAILED, e, NULL);
     return;
@@ -934,8 +929,8 @@ run_ps4mount(const dl_args_t *a) {
   ps5tm_smp_forget();
   ps5tm_library_forget();
   const char *pkg = pkg_left ? "bleibt auf dem Laufwerk" : "nicht gefunden";   /* not found: deleted, or the drive is not plugged in */
-  if(gone) PS5TM_INFO("game_delete_done", "%s über PS4Mount aus der Bibliothek entfernt (PKG %s).", a->id, pkg);
-  else     PS5TM_INFO("game_delete_done", "%s über PS4Mount aus der Bibliothek entfernt, Aufräumen noch nicht fertig (PKG %s).", a->id, pkg);
+  if(gone) PS5TM_INFO("game_delete_done", "%s (alte PS4Mount-Anmeldung) aus der Bibliothek entfernt (PKG %s).", a->id, pkg);
+  else     PS5TM_INFO("game_delete_done", "%s (alte PS4Mount-Anmeldung) aus der Bibliothek entfernt, Aufräumen noch nicht fertig (PKG %s).", a->id, pkg);
   job_end(DL_DONE, NULL, note[0] ? note : NULL);
 }
 
