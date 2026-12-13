@@ -261,8 +261,8 @@ drive_in_use(const char *mount, char *why, size_t n) {
   }
   free(list);
   if(ps4) {
-    snprintf(why, n, "PS4Mount spielt %d PS4-Spiel(e) von diesem Laufwerk, zum Beispiel %s. Auswerfen würde ihnen die Daten "
-             "nehmen; erst mit „Kachel entfernen“ herausnehmen oder die Konsole neu starten.", ps4, first);
+    snprintf(why, n, "Alte PS4Mount-Spiele sind noch von diesem Laufwerk eingehängt (%d, zum Beispiel %s). Auswerfen würde ihnen "
+             "die Daten nehmen; erst im Reiter KrakenMount an Kraken Mount übergeben oder die Konsole neu starten.", ps4, first);
     return 1;
   }
   if(other) {
@@ -823,7 +823,7 @@ ps5tm_usbeject_start(const char *mount, char *msg, size_t n) {
      Cutting a drive off under a walk that is still reading it is what the console does not forgive (reports of 21.11.2026: system storage to
      repair after an eject from the file manager, now and then, not every time - the timing of the walk). */
   if(ps4m_wait_drive_free(mount, 10000) != 0) {
-    snprintf(msg, n, "%s wurde nicht ausgeworfen: PS4Mount arbeitet gerade (Spiele anmelden, Zusatzinhalte kopieren oder zurücklegen). Gleich noch einmal versuchen.", label);
+    snprintf(msg, n, "%s wurde nicht ausgeworfen: Die Übergabe alter PS4Mount-Spiele an Kraken Mount läuft gerade auf diesem Laufwerk. Nach ihrem Ende noch einmal versuchen.", label);
     PS5TM_INFO("usb_eject_held", "%s", msg);
     ps5tm_kraken_scan_release_after(0);
     finish("failed", msg);
