@@ -792,6 +792,8 @@ class FilesPage final : public Page
                                        16.0f, card.w - 60.0f),
                          card.x + 30.0f, jy + 64.0f, 16.0f, kMuted);
                 std::string amount = std::to_string(job_.files_total) + " Dateien gezählt";
+                if (job_.folders_total > 0)
+                    amount += " · " + std::to_string(job_.folders_total) + " Ordner";
                 if (job_.bytes_total > 0)
                     amount += " · " + format_bytes(job_.bytes_total);
                 ui::text(list, fonts.regular, ui::fit_label(paint, amount, 18.0f, card.w - 60.0f),
@@ -827,11 +829,11 @@ class FilesPage final : public Page
                     {bar.x, bar.y,
                      bar.w * static_cast<float>(std::clamp(job_.percent, 0, 100)) / 100.0f, bar.h},
                     6.0f, kBlue);
-                std::string amount =
+                std::string amount = format_job_amount(
+                    job_.kind, job_.files_done, job_.files_total, job_.folders_done,
                     job_.bytes_total > 0
                         ? format_bytes(job_.bytes_done) + " von " + format_bytes(job_.bytes_total)
-                        : std::to_string(job_.files_done) + " von " +
-                              std::to_string(job_.files_total) + " Dateien";
+                        : std::string());
                 // how fast, and how long it still takes (the app measures it)
                 if (job_.rate_bps > 0)
                     amount += " · " + format_rate(job_.rate_bps);

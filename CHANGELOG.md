@@ -12,6 +12,7 @@
 - **Neueste NG im Abbild:** Hängt der Bearbeitungsauftrag von Dump Forge oder geht er verloren, wird Dump Forge danach sicher beendet (wie bei den anderen Stufen); eine Datei blieb dabei offen.
 - **Kraken Mount:** Die Aufteilung der Einstellungsdatei schreibt die Datei eines selbst gesendeten Kraken Mount nur noch bei einer Fassung um, die `appcfg.toml` kennt.
 - **Vollbild-App:** Der Satz „Danach prüft die Konsole den Platz im Ziel und beginnt.“ wird gekürzt statt über die Karte hinaus gezeichnet (Französisch); die Rundgänge springen zum Seitenleisten-Knopf „Jetzt aktualisieren“ ohne leere Schritte.
+- **Löschen vieler leerer Ordner (Test an der Slim mit 200.000 leeren Testordnern):** Die Karte stand über zehn Minuten unverändert auf „0 von 0 Dateien · 0 %“, weil nur Dateien Fortschritt meldeten. Jetzt zählt ein Löschen auch die entfernten Ordner („… Ordner gelöscht“) und nennt den aktuellen Ordner; beim Zählen davor steht die Zahl der gefundenen Ordner neben den Dateien. Browser und Vollbild-App, neue Felder `folders_total`/`folders_done` in `GET /api/v1/files/job`, Wörterbücher ×6.
 - Handbuch ×7: Liste der Bereiche (Mikrofon-Taste unter System), FAQ „Device busy“ (System → Weitere Einstellungen), Bildunterschrift und Bildschirmfotos der Kühlung ×7.
 
 ### Browser aus der Vollbild-App: O lang schließt nur den Browser (12.12.2026)

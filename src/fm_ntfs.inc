@@ -996,7 +996,9 @@ fmn_delete(fmn_node_t *n, char *vp, size_t vl, dev_t dev, int depth, int live) {
     }
     fmn_dir_free(&d);
     if(rc) return rc;
-    return fmn_remove(n, 'd');
+    if((rc = fmn_remove(n, 'd')) != 0) return rc;
+    if(live) job_folder_gone(vp);
+    return 0;
   }
   if(live) job_current(vp);
   /* the job's own deleting waits for no download: it stops with a message while a file of the drive is read, its clusters stay

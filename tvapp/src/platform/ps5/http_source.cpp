@@ -5136,6 +5136,8 @@ void HttpSource::poll_fs_job()
     j.bytes_done = static_cast<std::uint64_t>(num(root, "bytes_done"));
     j.files_total = static_cast<int>(num(root, "files_total"));
     j.files_done = static_cast<int>(num(root, "files_done"));
+    j.folders_total = static_cast<int>(num(root, "folders_total"));
+    j.folders_done = static_cast<int>(num(root, "folders_done"));
     j.finished_ago_s = static_cast<int>(num(root, "finished_ago_s", -1));
     j.rate_bps = static_cast<std::uint64_t>(num(root, "rate_bps"));
     j.eta_s = static_cast<int>(num(root, "eta_s"));

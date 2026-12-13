@@ -83,6 +83,8 @@ typedef struct {
   char     error[800];
   char     note[800];                     /* up to four sentences after a copy or move (NTFS: also originals kept because they were read) */
   uint64_t bytes_total, bytes_done, files_total, files_done;
+  /* folders (test 13.12.2026: 200,000 empty folders showed "0 von 0 Dateien" for ten minutes): counted by the job's own count, gone in a delete */
+  uint64_t folders_total, folders_done;
   unsigned items, items_done, skipped;
   uint64_t started_ms, finished_ms;
   /* speed (04.11.2026): a sample of the bytes done every second or more, smoothed; rate_ms/rate_bytes are the last sample */
@@ -1871,6 +1873,15 @@ common_parent(const fm_args_t *a, char *out, size_t n) {
   }
 }
 
+/* A folder a delete has removed: counted and shown, so a delete of many empty folders does not stand still on screen. */
+static void
+job_folder_gone(const char *vpath) {
+  pthread_mutex_lock(&g_lock);
+  snprintf(g_job.current, sizeof(g_job.current), "%s", vpath);
+  g_job.folders_done++;
+  pthread_mutex_unlock(&g_lock);
+}
+
 static void
 job_add(uint64_t bytes, uint64_t files) {
 #ifdef FM_TEST_HOOK
@@ -1925,7 +1936,7 @@ typedef struct {
   uint64_t deadline_ms;               /* 0: none; else counting stops there, partial = 1 (the numbers are a lower bound) */
   int      partial;
   int      live;                      /* counted by a job: shown as it goes (g_job.*_total = base + counted) and stopped by "Abbrechen" (ECANCELED) */
-  uint64_t base_files, base_bytes;
+  uint64_t base_files, base_bytes, base_dirs;
 } count_t;
 
 #ifdef FM_TEST_HOOK_COUNT
@@ -1941,6 +1952,7 @@ count_publish(count_t *c) {
   pthread_mutex_lock(&g_lock);
   g_job.files_total = c->base_files + c->files;
   g_job.bytes_total = c->base_bytes + c->bytes;
+  g_job.folders_total = c->base_dirs + c->dirs;
   pthread_mutex_unlock(&g_lock);
 }
 
@@ -2269,7 +2281,9 @@ delete_tree(const char *real, const char *vpath, dev_t dev, int depth, int live)
     }
     closedir(d);
     if(rc) return rc;
-    return rmdir(real) == 0 ? 0 : errno;
+    if(rmdir(real) != 0) return errno;
+    if(live) job_folder_gone(vpath);
+    return 0;
   }
   if(live) job_current(vpath);
   uint64_t cut = 0;
@@ -2753,7 +2767,7 @@ run_copy(fm_args_t *a, int move) {
 static int
 job_count(fm_args_t *a, int ntfs, int move) {
   const int del = !strcmp(a->kind, "delete");
-  uint64_t bytes = 0, files = 0;
+  uint64_t bytes = 0, files = 0, dirs = 0;
   char err[800] = "", rs[FM_PATH + 64];
   /* a count only for the bar (a delete, a rename) stops after FM_PLAN_BUDGET_MS for all entries together, on NTFS too (review 13.12.2026: it was
      per entry, and an NTFS delete had none) */
@@ -2763,6 +2777,7 @@ job_count(fm_args_t *a, int ntfs, int move) {
     c.live = 1;
     c.base_files = files;
     c.base_bytes = bytes;
+    c.base_dirs = dirs;
     int bar_only = 0;
     if(ntfs) {
       fmn_node_t sn;
@@ -2799,6 +2814,7 @@ job_count(fm_args_t *a, int ntfs, int move) {
       break;
     }
     files += c.files;
+    dirs += c.dirs;
     bytes += c.err ? 0 : c.bytes;
   }
   if(!err[0] && !del && (ntfs || a->needs_room)) {
@@ -2816,6 +2832,7 @@ job_count(fm_args_t *a, int ntfs, int move) {
   pthread_mutex_lock(&g_lock);
   g_job.files_total = files;
   g_job.bytes_total = bytes;
+  g_job.folders_total = dirs;
   g_job.current[0] = 0;
   pthread_mutex_unlock(&g_lock);
   PS5TM_INFO("files_job_counted", "Dateien: %s gezählt: %llu Dateien, %llu MB.", a->kind, (unsigned long long)files, (unsigned long long)(bytes >> 20));
@@ -3276,6 +3293,8 @@ job_json(void) {
   cJSON_AddNumberToObject(o, "bytes_done", (double)done);
   cJSON_AddNumberToObject(o, "files_total", (double)j.files_total);
   cJSON_AddNumberToObject(o, "files_done", (double)j.files_done);
+  cJSON_AddNumberToObject(o, "folders_total", (double)j.folders_total);
+  cJSON_AddNumberToObject(o, "folders_done", (double)j.folders_done);
   cJSON_AddNumberToObject(o, "items", j.items);
   cJSON_AddNumberToObject(o, "items_done", j.items_done);
   cJSON_AddNumberToObject(o, "skipped", j.skipped);

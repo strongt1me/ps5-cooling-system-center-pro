@@ -12197,7 +12197,8 @@
       const route = j.kind === "delete" ? (j.from ? `Ordner: ${j.from}` : "")
         : j.dest ? (j.from ? `von ${j.from} nach ${j.dest}` : `Ziel: ${j.dest}`) : "";
       const head = j.kind === "delete" ? "Löschen: zähle Dateien …" : j.kind === "move" ? "Verschieben: zähle Dateien …" : "Kopieren: zähle Dateien …";
-      const counted = `${num(j.files_total)} Dateien gezählt`;
+      /* Ordner mit (Test 13.12.2026: 200.000 leere Ordner zählten lange „0 Dateien“) */
+      const counted = `${num(j.files_total)} Dateien gezählt${j.folders_total > 0 ? ` · ${num(j.folders_total)} Ordner` : ""}`;
       const size = j.bytes_total > 0 ? ` · ${esc(bytes(j.bytes_total))}` : "";
       const since = j.elapsed_s > 0 ? ` · seit ${esc(ptDur(j.elapsed_s))}` : "";
       paintJob(box, `<p class="cp-num"><b>${esc(head)}</b></p>
@@ -12223,10 +12224,13 @@
       const route = j.kind === "delete" ? (j.from ? `Ordner: ${j.from}` : "")
         : j.dest ? (j.from ? `von ${j.from} nach ${j.dest}` : `Ziel: ${j.dest}`) : "";
       const files = j.bytes_total > 0 && j.files_total > 1 ? ` · ${num(j.files_done)} von ${num(j.files_total)} Dateien` : "";
+      /* ein Löschen zählt auch die Ordner, die weg sind: lauter leere Ordner standen sonst minutenlang auf „0 von 0 Dateien“ (Test 13.12.2026) */
+      const gone = j.kind === "delete" && j.folders_done > 0 ? `${num(j.folders_done)} Ordner gelöscht` : "";
+      const shown = gone && !j.bytes_total && !j.files_total ? gone : amount + files + (gone ? ` · ${gone}` : "");
       paintJob(box, `<p class="cp-num"><b>${esc(head)}</b> · ${pc} %</p>
         ${route ? `<p class="muted cp-cur">${esc(route)}</p>` : ""}
         <div class="cp-bar" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><div style="width:${pc}%"></div></div>
-        <p class="muted cp-cur">${amount}${files}${pace}${j.elapsed_s > 0 ? ` · seit ${esc(ptDur(j.elapsed_s))}` : ""}${j.current ? `<br><code>${esc(j.current)}</code>` : ""}</p>`,
+        <p class="muted cp-cur">${shown}${pace}${j.elapsed_s > 0 ? ` · seit ${esc(ptDur(j.elapsed_s))}` : ""}${j.current ? `<br><code>${esc(j.current)}</code>` : ""}</p>`,
         `<button type="button" class="btn" id="fm-cancel">Abbrechen</button>`);
       fm.poll = setTimeout(fmFollow, 800);
       return;

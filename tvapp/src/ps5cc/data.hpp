@@ -942,6 +942,8 @@ struct FsJob
     std::uint64_t bytes_done = 0;
     int files_total = 0;
     int files_done = 0;
+    int folders_total = 0; // folders the job's own count found (counting)
+    int folders_done = 0;  // folders a delete has removed
     int finished_ago_s = -1;
     std::uint64_t rate_bps = 0; // bytes per second of a copy or move, 0 when not known yet
     int eta_s = 0;              // seconds left at that speed, 0 when not known
@@ -1843,6 +1845,11 @@ std::string format_job_title(const std::string &kind, int items_done, int items)
 // delete "Ordner: …".
 std::string format_job_route(const std::string &kind, const std::string &from,
                              const std::string &dest);
+// "17 von 40 Dateien"; a delete adds the folders it has removed ("· 3 Ordner gelöscht"), and one of
+// only empty folders shows just those ("200 Ordner gelöscht", test 13.12.2026: it stood on "0 von 0
+// Dateien" for ten minutes). lead replaces the files part when given (bytes of a copy).
+std::string format_job_amount(const std::string &kind, int files_done, int files_total,
+                              int folders_done, const std::string &lead = "");
 // "2,9 h", "35 min", "–" for nothing.
 std::string format_playtime(std::uint64_t seconds);
 // A PS5 game whose param.json asks for a newer firmware than the console's (newer): whether it

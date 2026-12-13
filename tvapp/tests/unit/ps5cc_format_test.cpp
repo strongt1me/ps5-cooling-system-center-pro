@@ -103,6 +103,18 @@ TEST(Ps5ccFormat, JobRouteNamesSourceAndTarget)
     EXPECT_EQ(hui::ps5cc::format_job_route("copy", "/a", ""), "");
 }
 
+TEST(Ps5ccFormat, JobAmountCountsRemovedFolders)
+{
+    EXPECT_EQ(hui::ps5cc::format_job_amount("copy", 17, 40, 0), "17 von 40 Dateien");
+    EXPECT_EQ(hui::ps5cc::format_job_amount("copy", 17, 40, 5), "17 von 40 Dateien");
+    EXPECT_EQ(hui::ps5cc::format_job_amount("delete", 0, 0, 0), "0 von 0 Dateien");
+    EXPECT_EQ(hui::ps5cc::format_job_amount("delete", 0, 0, 1200), "1200 Ordner gelöscht");
+    EXPECT_EQ(hui::ps5cc::format_job_amount("delete", 3, 9, 2), "3 von 9 Dateien · 2 Ordner gelöscht");
+    EXPECT_EQ(hui::ps5cc::format_job_amount("delete", 3, 9, 2, "1 MB von 2 MB"),
+              "1 MB von 2 MB · 2 Ordner gelöscht");
+    EXPECT_EQ(hui::ps5cc::format_job_amount("copy", 0, 0, 0, "1 MB von 2 MB"), "1 MB von 2 MB");
+}
+
 TEST(Ps5ccKlog, AppendsOnlyNewerLinesAndKeepsTheNewest)
 {
     std::vector<KlogLine> ring;

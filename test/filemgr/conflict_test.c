@@ -1036,6 +1036,8 @@ main(void) {
     call("GET", "/api/v1/files/job", NULL);
     CHECK(strstr(g_body, "\"state\":\"done\"") && strstr(g_body, "\"files_total\":700") && strstr(g_body, "\"files_done\":700"),
           "counted 700, deleted 700: %s", g_body);
+    /* the folders too (test 13.12.2026: a delete of only empty folders stood on "0 von 0 Dateien"): big and s00 to s06 */
+    CHECK(strstr(g_body, "\"folders_total\":8") && strstr(g_body, "\"folders_done\":8"), "counted 8 folders, deleted 8: %s", g_body);
     CHECK(!has("/data/big"), "the folder is gone");
     g_delplan_ms = 8000;
   }

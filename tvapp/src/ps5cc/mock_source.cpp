@@ -346,6 +346,7 @@ class MockSource final : public Source
             j.dest = "/mnt/ext1/Sicherung";
             j.items = 3;
             j.files_total = 128734;
+            j.folders_total = 2412;
             j.bytes_total = static_cast<std::uint64_t>(21.4e9);
             j.current = "/mnt/usb0/daten";
         }
@@ -4768,6 +4769,20 @@ std::string format_job_route(const std::string &kind, const std::string &from,
     if (dest.empty())
         return "";
     return from.empty() ? "Ziel: " + dest : "von " + from + " nach " + dest;
+}
+
+std::string format_job_amount(const std::string &kind, int files_done, int files_total,
+                              int folders_done, const std::string &lead)
+{
+    const std::string gone = kind == "delete" && folders_done > 0
+                                 ? std::to_string(folders_done) + " Ordner gelöscht"
+                                 : std::string();
+    if (lead.empty() && files_total <= 0 && !gone.empty())
+        return gone;
+    const std::string files =
+        lead.empty() ? std::to_string(files_done) + " von " + std::to_string(files_total) + " Dateien"
+                     : lead;
+    return gone.empty() ? files : files + " · " + gone;
 }
 
 namespace
