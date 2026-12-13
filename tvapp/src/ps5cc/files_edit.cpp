@@ -149,4 +149,18 @@ std::vector<bool> edit_marks(const std::vector<std::string> &now,
     return marks;
 }
 
+int paste_wait_step(int wait, bool seen, bool active, int finished_ago_s, const std::string &state,
+                    bool &clear)
+{
+    clear = false;
+    if (wait == 1 && seen)
+        wait = 2;
+    if (wait == 2 && !active && finished_ago_s >= 0)
+    {
+        clear = state == "done";
+        wait = 0;
+    }
+    return wait;
+}
+
 } // namespace hui::ps5cc

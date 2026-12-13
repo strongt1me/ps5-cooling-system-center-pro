@@ -363,9 +363,10 @@ class FilesPage final : public Page
         note_eject(data.usb_eject);
         job_ = data.fs_job;
         // the clipboard after "Hier einfügen" (audit 30.11.2026 abends, as the browser): forgotten
-        // once its job is done; a refused paste keeps it, to paste again elsewhere. A copy too waits
-        // for the end since 13.12.2026: it counts and checks the room in the job now (12.12.2026), so
-        // "nicht genug Platz" or "Abbrechen" while it counts came after the clipboard was gone
+        // once its job is done; a refused paste keeps it, to paste again elsewhere. A copy too
+        // waits for the end since 13.12.2026: it counts and checks the room in the job now
+        // (12.12.2026), so "nicht genug Platz" or "Abbrechen" while it counts came after the
+        // clipboard was gone (paste_wait_step, files_edit.hpp)
         if (paste_wait_ != 0 && job_.dest == paste_dest_ &&
             job_.kind == (clip_move_ ? "move" : "copy"))
         {
@@ -378,14 +379,11 @@ class FilesPage final : public Page
                 (paste_base_ago_ < 0 || static_cast<float>(job_.finished_ago_s) + 1.0f <
                                             static_cast<float>(paste_base_ago_) + since);
             const bool seen = job_.active || new_end;
-            if (paste_wait_ == 1 && seen)
-                paste_wait_ = 2;
-            if (paste_wait_ == 2 && !job_.active && job_.finished_ago_s >= 0)
-            {
-                if (job_.state == "done")
-                    clip_paths_.clear();
-                paste_wait_ = 0;
-            }
+            bool clear = false;
+            paste_wait_ = paste_wait_step(paste_wait_, seen, job_.active, job_.finished_ago_s,
+                                          job_.state, clear);
+            if (clear)
+                clip_paths_.clear();
         }
         // No job came: the console refused the paste, the clipboard stays. The job is looked at
         // first and the time runs from the last thing that can delay it - the console counts the

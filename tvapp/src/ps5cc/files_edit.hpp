@@ -60,4 +60,12 @@ std::string edit_display(const std::string &line);
 std::vector<bool> edit_marks(const std::vector<std::string> &now,
                              const std::vector<std::string> &before);
 
+// The clipboard after "Hier einfügen", one poll of the job at a time (as the web app's fmFollow).
+// wait: 0 nothing pasted, 1 until the paste's job is seen, 2 while it runs. seen: the job runs or
+// ended after the paste. Gives the new wait; clear is set when the clipboard is to be forgotten:
+// only when the job ended "done". A copy that ran out of room or was cancelled (also while it
+// counted, which it does in the job since 12.12.2026) keeps it, to paste again (review 13.12.2026).
+int paste_wait_step(int wait, bool seen, bool active, int finished_ago_s, const std::string &state,
+                    bool &clear);
+
 } // namespace hui::ps5cc

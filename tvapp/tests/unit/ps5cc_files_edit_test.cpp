@@ -226,4 +226,34 @@ TEST(FilesPage, AnAnswerNobodyAskedForOpensNothing)
     EXPECT_LE(page->hints(hints), 4);
 }
 
+// The clipboard after "Hier einfügen" (review 13.12.2026): forgotten only when the job is done.
+TEST(Ps5ccPasteWait, ForgottenOnlyWhenDone)
+{
+    bool clear = true;
+    // not seen yet: waits, keeps
+    EXPECT_EQ(paste_wait_step(1, false, false, -1, "idle", clear), 1);
+    EXPECT_FALSE(clear);
+    // seen running (counting, copying): waits for the end, keeps
+    EXPECT_EQ(paste_wait_step(1, true, true, -1, "counting", clear), 2);
+    EXPECT_FALSE(clear);
+    EXPECT_EQ(paste_wait_step(2, true, true, -1, "copying", clear), 2);
+    EXPECT_FALSE(clear);
+    // done: forgotten
+    EXPECT_EQ(paste_wait_step(2, true, false, 0, "done", clear), 0);
+    EXPECT_TRUE(clear);
+    // cancelled (also while counting), failed (no room): kept, to paste again
+    EXPECT_EQ(paste_wait_step(2, true, false, 0, "cancelled", clear), 0);
+    EXPECT_FALSE(clear);
+    EXPECT_EQ(paste_wait_step(2, true, false, 1, "failed", clear), 0);
+    EXPECT_FALSE(clear);
+    // a job that ran between two polls: seen and ended in one step
+    EXPECT_EQ(paste_wait_step(1, true, false, 0, "done", clear), 0);
+    EXPECT_TRUE(clear);
+    EXPECT_EQ(paste_wait_step(1, true, false, 0, "cancelled", clear), 0);
+    EXPECT_FALSE(clear);
+    // nothing pasted: nothing happens
+    EXPECT_EQ(paste_wait_step(0, true, false, 0, "done", clear), 0);
+    EXPECT_FALSE(clear);
+}
+
 } // namespace
