@@ -11912,7 +11912,10 @@
       const n = Number(plan.files) || 0;
       /* zwei Textstücke: „… · {1}“ als Ganzes träfe ein anderes Muster („{0} Dateien · {1}“) und ließe „Insgesamt“ stehen */
       /* plan.partial: die Konsole zählt höchstens 8 s (12.12.2026: 205.000 Dateien auf einem USB-Stick) – dann „mehr als“, den Rest zählt das Löschen selbst */
-      $("#fm-del-sum").innerHTML = plan.partial
+      /* bis zum Ende der 8 s nur Ordner gesehen: kein „Mehr als 0 Dateien“ (Prüfung 13.12.2026) */
+      $("#fm-del-sum").innerHTML = plan.partial && n === 0
+        ? `<span>${esc("Sehr viele Ordner: Die Konsole zählt beim Löschen weiter.")}</span>`
+        : plan.partial
         ? `<span>Mehr als ${num(n)} Dateien</span> · <span>mehr als ${esc(bytes(plan.bytes || 0))}</span>`
         : `<span>${n === 0 ? "Insgesamt keine Dateien" : n === 1 ? "Insgesamt 1 Datei" : `Insgesamt ${num(n)} Dateien`}</span> · <span>${esc(bytes(plan.bytes || 0))}</span>`;
     }
@@ -12190,7 +12193,9 @@
        länger, als die Seite auf die Antwort wartete). Ohne Prozent: wie viel es wird, steht erst danach fest. */
     if (j.active && j.state === "counting") {
       fm.jobSeenAgo = Infinity;
-      const route = j.dest ? (j.from ? `von ${j.from} nach ${j.dest}` : `Ziel: ${j.dest}`) : "";
+      /* wie beim laufenden Auftrag: ein Löschen hat kein Ziel, es zeigt seinen Ordner (Prüfung 13.12.2026) */
+      const route = j.kind === "delete" ? (j.from ? `Ordner: ${j.from}` : "")
+        : j.dest ? (j.from ? `von ${j.from} nach ${j.dest}` : `Ziel: ${j.dest}`) : "";
       const head = j.kind === "delete" ? "Löschen: zähle Dateien …" : j.kind === "move" ? "Verschieben: zähle Dateien …" : "Kopieren: zähle Dateien …";
       const counted = `${num(j.files_total)} Dateien gezählt`;
       const size = j.bytes_total > 0 ? ` · ${esc(bytes(j.bytes_total))}` : "";

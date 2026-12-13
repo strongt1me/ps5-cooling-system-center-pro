@@ -1181,9 +1181,13 @@ df_result_ok(const cv_args_t *a, char *why, size_t why_len) {
    12.12.2026: "NG 0.5.3 wie von mir gewünscht"). It goes into the image afterwards, by Dump Forge's own edit job (ps5tm_dumpforge_job_start_put: undo
    journal, check through the image's reader, rollback on a failure), and is read back through the image's file system. Dump Forge keeps a newer NG
    it finds in a game, so nothing puts the old one back. 1 when it was put in, 0 when there was nothing to do, -1 when it failed (the image keeps
-   Dump Forge's NG, which reads the packs too: the job stays done). */
+   Dump Forge's NG, which reads the packs too: the job stays done).
+   *force is set when the edit may still run in Dump Forge (no answer to the start, no answer any more, 15 min over): the caller then ends Dump
+   Forge for good instead of asking it to quit only when idle, so that it does not go on writing the image after the job reports done (review
+   13.12.2026). */
 static int
-cv_ng_upgrade(const cv_args_t *a) {
+cv_ng_upgrade(const cv_args_t *a, int *force) {
+  *force = 0;
   char have[32] = "", want[32] = "", sha_have[65] = "";
   if(!ps5tm_amprlib_image_ng(a->target, have, sizeof(have), sha_have)) {
     PS5TM_WARN("game_convert_ng", "%s: Im Abbild liegt keine fakelib/libSceAmpr.sprx; die AMPR EMU NG der App wird nicht eingesetzt.", a->title_id);
@@ -1219,7 +1223,10 @@ cv_ng_upgrade(const cv_args_t *a) {
     if(w <= 0) { if(w < 0 && errno == EINTR) continue; wrote = 0; break; }
     off += (size_t)w;
   }
-  if(fd >= 0 && (fsync(fd) != 0 || close(fd) != 0)) wrote = 0;
+  if(fd >= 0) {                                          /* closed in any case: an fsync error must not leak the descriptor (review 13.12.2026) */
+    if(fsync(fd) != 0) wrote = 0;
+    if(close(fd) != 0) wrote = 0;
+  }
   free(data);
   if(!wrote) {
     unlink(CV_NG_PUT);
@@ -1231,7 +1238,9 @@ cv_ng_upgrade(const cv_args_t *a) {
   pthread_mutex_unlock(&g_lock);
   int job = 0, rc = -1;
   char err[400] = "";
-  if(ps5tm_dumpforge_job_start_put(a->target, df_format(a), CV_NG_PUT, "fakelib/libSceAmpr.sprx", &job, err, sizeof(err)) == 0) {
+  const int put = ps5tm_dumpforge_job_start_put(a->target, df_format(a), CV_NG_PUT, "fakelib/libSceAmpr.sprx", &job, err, sizeof(err));
+  if(put == -2) *force = 1;                              /* no answer: the job may have been taken all the same */
+  if(put == 0) {
     ps5tm_dumpforge_job_t jb;
     int lost = 0, cancel_sent = 0;
     const uint64_t t0 = ps5tm_mono_ms();
@@ -1242,9 +1251,9 @@ cv_ng_upgrade(const cv_args_t *a) {
       const int st = ps5tm_dumpforge_job_poll(job, &jb);
       if(st == 1) { rc = 0; break; }
       if(st == 2) { snprintf(err, sizeof(err), "%s", jb.error); break; }
-      if(st < 0 && st != -2 && ++lost >= 40) { snprintf(err, sizeof(err), "Dump Forge antwortet nicht mehr."); ps5tm_dumpforge_job_cancel(job); break; }
+      if(st < 0 && st != -2 && ++lost >= 40) { snprintf(err, sizeof(err), "Dump Forge antwortet nicht mehr."); ps5tm_dumpforge_job_cancel(job); *force = 1; break; }
       if(st >= 0) lost = 0;
-      if(ps5tm_mono_ms() - t0 > 15ull * 60 * 1000) { snprintf(err, sizeof(err), "Zeitüberschreitung (15 min)."); ps5tm_dumpforge_job_cancel(job); break; }
+      if(ps5tm_mono_ms() - t0 > 15ull * 60 * 1000) { snprintf(err, sizeof(err), "Zeitüberschreitung (15 min)."); ps5tm_dumpforge_job_cancel(job); *force = 1; break; }
     }
   }
   unlink(CV_NG_PUT);
@@ -1415,14 +1424,15 @@ cv_run_dumpforge(const cv_args_t *a) {
      request to cancel, or a program that does not answer, is ended for good. */
   /* an image with packs gets the app's newest AMPR EMU NG while Dump Forge still runs (12.12.2026) */
   /* (a failure leaves a sentence in the note; the image keeps Dump Forge's NG and the job stays done) */
-  if(final == CV_DONE && packing && !cancelled) (void)cv_ng_upgrade(a);
+  int ng_force = 0;
+  if(final == CV_DONE && packing && !cancelled) (void)cv_ng_upgrade(a, &ng_force);
   const int dlc_force = final == CV_DONE && !packing && a->ndlc > 0 && !cancelled ? cv_run_dlc(a) : 0;
   if(final == CV_DONE && !packing && a->ndlc > 0 && cancelled) {   /* the game's package is done, the DLC were not begun: cancelled */
     pthread_mutex_lock(&g_lock);
     g_job.dlc_state = 4;
     pthread_mutex_unlock(&g_lock);
   }
-  if(started_here) ps5tm_dumpforge_stop(hung || lost_out || dlc_force);
+  if(started_here) ps5tm_dumpforge_stop(hung || lost_out || dlc_force || ng_force);
   if(final == CV_DONE) {
     cv_state(CV_DONE);
     PS5TM_INFO("game_convert_done", "%s von %s fertig: %s (%llu Bytes).", what, a->title_id, a->target, (unsigned long long)jb.bytes);

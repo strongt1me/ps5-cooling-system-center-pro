@@ -307,26 +307,21 @@ class SystemPage final : public Page
         storage_->absorb(data);
         {
             // the self-update: rows rebuilt only when what they show changes
+            // (the three switches come from the console's configuration the System area reads
+            // every 4 s, below: the snapshot's Config is refreshed only while the cooling
+            // settings are open, review 13.12.2026)
             const SelfUpdate &u = data.selfupdate;
-            if (data.config.valid && update_hold_ <= 0.0f)
-                update_check_ = data.config.update_check;
-            if (data.config.valid && more_hold_ <= 0.0f)
-            {
-                mic_status_ = data.config.mic_status;
-                bg_pause_ = data.config.bg_pause;
-            }
             const std::string key =
                 u.state + "|" + u.latest + "|" + u.current + "|" + (u.newer ? "n" : "") +
                 (u.checking ? "c" : "") + "|" + u.check_error + "|" +
                 std::to_string(u.checked_at > 0.0 ? 1 : 0) + "|" +
                 std::to_string(u.total > 0.0 ? (int)(u.done * 100.0 / u.total) : -1) +
-                (update_check_ ? "|u1" : "|u0") + (data.config.valid ? "|v" : "") +
+                (update_check_ ? "|u1" : "|u0") + (update_known_ ? "|v" : "") +
                 (mic_status_ ? "|m1" : "|m0") + (bg_pause_ ? "|b1" : "|b0");
             if (key != update_key_)
             {
                 update_key_ = key;
                 update_ = u;
-                update_known_ = data.config.valid;
                 if (view_ == kConsole)
                     rebuild();
             }
@@ -354,6 +349,20 @@ class SystemPage final : public Page
                     smp_version_ = str(c.root, "smp_version");
                     smp_update_ = !cJSON_IsFalse(get(c.root, "smp_update_emulators"));
                 }
+                // App-Aktualisierung and Weitere Einstellungen: a missing field (an older app)
+                // counts as on, the default; each switch made here holds until the console has it
+                const auto on = [&](const char *key)
+                {
+                    const cJSON *v = get(c.root, key);
+                    return !(cJSON_IsFalse(v) || (cJSON_IsNumber(v) && v->valuedouble == 0.0));
+                };
+                if (update_hold_ <= 0.0f)
+                    update_check_ = on("update_check");
+                if (mic_hold_ <= 0.0f)
+                    mic_status_ = on("ps_button_status");
+                if (bg_hold_ <= 0.0f)
+                    bg_pause_ = on("bg_pause");
+                update_known_ = true;
                 config_loaded_ = true;
             }
             Json q(d_.qr);
@@ -428,8 +437,10 @@ class SystemPage final : public Page
             smp_hold_ = std::max(smp_hold_ - dt, 0.0f);
         if (update_hold_ > 0.0f)
             update_hold_ = std::max(update_hold_ - dt, 0.0f);
-        if (more_hold_ > 0.0f)
-            more_hold_ = std::max(more_hold_ - dt, 0.0f);
+        if (mic_hold_ > 0.0f)
+            mic_hold_ = std::max(mic_hold_ - dt, 0.0f);
+        if (bg_hold_ > 0.0f)
+            bg_hold_ = std::max(bg_hold_ - dt, 0.0f);
         // a switch the console never confirmed (save timed out or was refused) gives way to what it
         // reports
         if (wanted_mask_ >= 0 && (wanted_age_ += dt) > 12.0f)
@@ -733,15 +744,17 @@ class SystemPage final : public Page
                 return;
             }
             feedback.play(audio::Cue::select);
-            more_hold_ = 8.0f; // until the console reports it
+            // each its own hold: toggling one must not keep the other from the console's word
             if (tag == kMicSwitch)
             {
+                mic_hold_ = 8.0f; // until the console reports it
                 mic_status_ = !mic_status_;
                 source().save_config(mic_status_ ? "{\"ps_button_status\":1}"
                                                  : "{\"ps_button_status\":0}");
             }
             else
             {
+                bg_hold_ = 8.0f;
                 bg_pause_ = !bg_pause_;
                 source().save_config(bg_pause_ ? "{\"bg_pause\":1}" : "{\"bg_pause\":0}");
             }
@@ -1424,7 +1437,8 @@ class SystemPage final : public Page
     // "Weitere Einstellungen": the mic button display and pausing a game in the background
     bool mic_status_ = true;
     bool bg_pause_ = true;
-    float more_hold_ = 0.0f;
+    float mic_hold_ = 0.0f;
+    float bg_hold_ = 0.0f;
 };
 
 } // namespace

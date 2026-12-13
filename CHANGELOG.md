@@ -4,6 +4,16 @@
 
 ## Unveröffentlicht
 
+### Prüfrunde 13.12.2026 (seit v2.13.0)
+
+- **Vollbild-App, System → Konsole:** Die Schalter „App-Aktualisierung“, „Anzeige per Mikrofon-Taste“ und „Spiel im Hintergrund pausieren“ lesen ihren Stand jetzt aus der Konfiguration, die der Reiter System ohnehin alle 4 s holt. Vorher kam er nur aus den Kühlungs-Einstellungen: Wer die App direkt im Reiter System öffnete, sah „…“, und ein im Browser umgestellter Schalter blieb dort alt. Jeder Schalter hält seinen eigenen Stand, bis die Konsole ihn meldet (vorher hielt das Umschalten des einen auch den anderen fest).
+- **Browser schließen mit O lang:** Die App holt die Vollbild-App nur noch zurück, wenn sie noch läuft. Wurde sie inzwischen beendet, bleibt es beim Startbildschirm, statt sie neu zu starten.
+- **Löschen sehr großer Ordner:** Ein Ordner mit mehr als einer Million Einträgen wurde vom Löschplan abgelehnt, wenn das Zählen schnell ging, und gelöscht, wenn es langsam ging. Jetzt nennt das Fenster in beiden Fällen „Mehr als … Dateien“ und löscht. Das Zählen für den Balken eines Löschauftrags endet nach 60 s für alle Einträge zusammen, auch auf NTFS-Laufwerken (vorher je Eintrag, auf NTFS ohne Frist). Sah das Zählen in 8 s nur Ordner, steht im Fenster „Sehr viele Ordner: Die Konsole zählt beim Löschen weiter.“ statt „Mehr als 0 Dateien“. Beim Zählen vor dem Löschen zeigt die Karte den Ordner wie beim Löschen selbst.
+- **Neueste NG im Abbild:** Hängt der Bearbeitungsauftrag von Dump Forge oder geht er verloren, wird Dump Forge danach sicher beendet (wie bei den anderen Stufen); eine Datei blieb dabei offen.
+- **Kraken Mount:** Die Aufteilung der Einstellungsdatei schreibt die Datei eines selbst gesendeten Kraken Mount nur noch bei einer Fassung um, die `appcfg.toml` kennt.
+- **Vollbild-App:** Der Satz „Danach prüft die Konsole den Platz im Ziel und beginnt.“ wird gekürzt statt über die Karte hinaus gezeichnet (Französisch); die Rundgänge springen zum Seitenleisten-Knopf „Jetzt aktualisieren“ ohne leere Schritte.
+- Handbuch ×7: Liste der Bereiche (Mikrofon-Taste unter System), FAQ „Device busy“ (System → Weitere Einstellungen), Bildunterschrift und Bildschirmfotos der Kühlung ×7.
+
 ### Browser aus der Vollbild-App: O lang schließt nur den Browser (12.12.2026)
 
 - **Fehler (gemeldet vom User):** Wer aus der Vollbild-App die Browser-App öffnete und sie mit langem Druck auf die O-Taste schloss, landete auf dem Startbildschirm; die Vollbild-App wirkte mit geschlossen.

@@ -1411,7 +1411,7 @@ fmn_delete_check(const fm_args_t *a, int count, uint64_t deadline_ms, int *parti
       *files += c.files;
       *bytes += c.bytes;
       if(c.partial && partial) *partial = 1;
-      if(c.err == E2BIG) { http = 400; snprintf(err, en, "%.300s enthält zu viele Dateien für einen Vorgang.", a->src[i]); }
+      if(c.err == E2BIG && partial) *partial = 1;  /* no reason to refuse a delete (filemgr.c delete_plan_body, review 13.12.2026) */
     }
     fmn_unmake(&n);
     if(http) return http;

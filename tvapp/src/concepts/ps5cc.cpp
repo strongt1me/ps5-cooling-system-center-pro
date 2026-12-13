@@ -2021,11 +2021,7 @@ class Ps5cc final : public app::Concept
             {0.8f, 0, Direction::none, "aktualisierung-options"},
             {0.3f, action_bit(Action::back)},
             {0.4f, action_bit(Action::touch)},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
+            // from System (the rail's sixth entry) to its bottom entry: three steps, no knock at the end
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},

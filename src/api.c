@@ -5869,6 +5869,9 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
       back_tv = cJSON_IsString(jb) && !strcmp(jb->valuestring, "fullscreen");
       if(b) cJSON_Delete(b);
     }
+    /* only while it still runs: the page remembers where it came from for the whole visit, and a full-screen app ended meanwhile ("App beenden")
+       would be started anew by the hand-over (review 13.12.2026). Unknown (-1): as asked. */
+    if(back_tv && ps5tm_procmgr_title_running(PS5TM_TV_TITLE_ID) == 0) back_tv = 0;
     int rc = back_tv ? ps5tm_library_hand_over(PS5TM_TV_TITLE_ID, 1) : ps5tm_library_close_browser();
     if(rc == 0 && back_tv) PS5TM_INFO("browser_close", "Browser der Konsole wird geschlossen (O-Taste lang gedrückt), danach kommt die Vollbild-App nach vorn.");
     else if(rc == 0) PS5TM_INFO("browser_close", "Browser der Konsole wird geschlossen (O-Taste lang gedrückt).");

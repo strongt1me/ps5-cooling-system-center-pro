@@ -796,10 +796,13 @@ class FilesPage final : public Page
                     amount += " · " + format_bytes(job_.bytes_total);
                 ui::text(list, fonts.regular, ui::fit_label(paint, amount, 18.0f, card.w - 60.0f),
                          card.x + 30.0f, jy + 100.0f, 18.0f, kMuted);
+                // fitted like the lines around it: the French sentence is wider than the card
                 ui::text(list, fonts.regular,
-                         job_.kind == "delete"
-                             ? "Danach beginnt das Löschen."
-                             : "Danach prüft die Konsole den Platz im Ziel und beginnt.",
+                         ui::fit_label(paint,
+                                       job_.kind == "delete"
+                                           ? "Danach beginnt das Löschen."
+                                           : "Danach prüft die Konsole den Platz im Ziel und beginnt.",
+                                       18.0f, card.w - 60.0f),
                          card.x + 30.0f, jy + 126.0f, 18.0f, kMuted);
                 ui::text(list, fonts.regular,
                          ui::fit_label(paint, job_.current, 18.0f, card.w - 60.0f), card.x + 30.0f,

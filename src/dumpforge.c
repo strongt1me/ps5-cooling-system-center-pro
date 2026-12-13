@@ -478,7 +478,13 @@ ps5tm_dumpforge_job_start(const char *source, const char *output, const char *fo
 int
 ps5tm_dumpforge_job_start_put(const char *image, const char *format, const char *from, const char *to, int *job, char *err, size_t n) {
   *job = 0;
-  cJSON *req = cJSON_CreateObject();
+  cJSON *body = cJSON_CreateObject(), *req = cJSON_CreateObject();
+  if(!body || !req || !cJSON_AddItemToObject(body, "request", req)) {   /* not attached: both go, nothing leaks on low memory (review 13.12.2026) */
+    cJSON_Delete(body);
+    cJSON_Delete(req);
+    snprintf(err, n, "Zu wenig Speicher.");
+    return -1;
+  }
   cJSON_AddStringToObject(req, "source", image);
   cJSON_AddStringToObject(req, "format", format);
   cJSON_AddStringToObject(req, "output", image);         /* an edit writes its source; the field is required */
@@ -488,9 +494,7 @@ ps5tm_dumpforge_job_start_put(const char *image, const char *format, const char 
   cJSON_AddStringToObject(ed, "op", "add");
   cJSON_AddStringToObject(ed, "from", from);
   cJSON_AddStringToObject(ed, "to", to);
-  cJSON_AddItemToArray(edits, ed);
-  cJSON *body = cJSON_CreateObject();
-  cJSON_AddItemToObject(body, "request", req);
+  if(!cJSON_AddItemToArray(edits, ed)) cJSON_Delete(ed);
   char *text = cJSON_PrintUnformatted(body);
   cJSON_Delete(body);
   if(!text) { snprintf(err, n, "Zu wenig Speicher."); return -1; }

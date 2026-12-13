@@ -2755,6 +2755,9 @@ job_count(fm_args_t *a, int ntfs, int move) {
   const int del = !strcmp(a->kind, "delete");
   uint64_t bytes = 0, files = 0;
   char err[800] = "", rs[FM_PATH + 64];
+  /* a count only for the bar (a delete, a rename) stops after FM_PLAN_BUDGET_MS for all entries together, on NTFS too (review 13.12.2026: it was
+     per entry, and an NTFS delete had none) */
+  const uint64_t bar_deadline = ps5tm_mono_ms() + FM_PLAN_BUDGET_MS;
   for(unsigned i = 0; !err[0] && i < a->n && i < FM_SEL_MAX; i++) {
     count_t c = { 0 };
     c.live = 1;
@@ -2768,10 +2771,11 @@ job_count(fm_args_t *a, int ntfs, int move) {
       if(!rc && (rc = fmn_stat(&sn, &ss)) != 0) fmn_unmake(&sn);
       if(rc && del) continue;
       if(rc) { snprintf(err, sizeof(err), "%.300s gibt es nicht (mehr).", a->src[i]); break; }
+      bar_only = del;
+      if(bar_only) c.deadline_ms = bar_deadline;
       job_current(a->src[i]);
       fmn_count(&sn, ss.dev, 0, &c);
       fmn_unmake(&sn);
-      bar_only = del;
     } else {
       struct stat ss;
       if(!del && !a->how[i]) continue;
@@ -2781,7 +2785,7 @@ job_count(fm_args_t *a, int ntfs, int move) {
         break;
       }
       bar_only = del || a->how[i] == 2;           /* a delete takes no room: its count is only for the bar */
-      if(bar_only) c.deadline_ms = ps5tm_mono_ms() + FM_PLAN_BUDGET_MS;   /* a rename takes no room: a lower bound for the bar is enough */
+      if(bar_only) c.deadline_ms = bar_deadline;  /* a rename takes no room: a lower bound for the bar is enough */
       job_current(a->src[i]);
       count_tree(rs, ss.st_dev, 0, &c);
     }
@@ -2944,8 +2948,9 @@ start_job(fm_args_t *a, uint64_t bytes_total, uint64_t files_total, char *err, s
 }
 
 /* 1 (with the message in err) when one of the selected paths or the target (as given and below the root) lies on a drive that is being ejected or
-   settles after it. Copy, move and delete count the tree before their job starts; they are entered as reads first (with_count), so an eject that starts
-   beside them sees them, and they ask here before the first look at a drive (review of 21.11.2026, F1). */
+   settles after it. Copy, move and delete count the tree (the delete plan before, copy and move since 12.12.2026 as the job's first step); they are
+   entered as reads first (with_count), so an eject that starts beside them sees them, and they ask here before the first look at a drive (review of
+   21.11.2026, F1). */
 static int
 paths_settling(const fm_args_t *a, const char *dest, char *err, size_t n) {
   char real[FM_PATH + 64];
@@ -3124,9 +3129,11 @@ identities(const fm_args_t *a) {
   return s;
 }
 
-/* POST delete/plan {paths}: what goes, and the token to start it with. Counts the whole tree of each path (no time limit: the numbers decide about the
-   bar and about what is asked), so it is a long read on a drive: it counts itself as a read for its whole time (with_read below, 22.11.2026; until then
-   it had no check at all) and is refused for a drive that is being ejected. */
+/* POST delete/plan {paths}: what goes, and the token to start it with. Counts the tree of each path until FM_DELPLAN_BUDGET_MS (then "more than":
+   partial, and the job counts for its bar first, 12.12.2026), so it is a long read on a drive: it counts itself as a read for its whole time (with_read
+   below, 22.11.2026; until then it had no check at all) and is refused for a drive that is being ejected. A tree of more than FM_COUNT_MAX entries
+   is no reason to refuse a delete (it needs no list of them): its count stops there and is "more than" too (review 13.12.2026; before, such a tree
+   was refused when counting was fast and deleted when it was slow). */
 static void
 delete_plan_body(int fd, const ps5tm_request_t *req) {
   cJSON *b = parse_body(req);
@@ -3161,7 +3168,7 @@ delete_plan_body(int fd, const ps5tm_request_t *req) {
     files += c.files;
     bytes += c.bytes;
     if(c.partial) partial = 1;
-    if(c.err == E2BIG) { http = 400; snprintf(err, sizeof(err), "%.300s enthält zu viele Dateien für einen Vorgang.", a.src[i]); break; }
+    if(c.err == E2BIG) partial = 1;
   }
   if(http) {
     free(a.src);

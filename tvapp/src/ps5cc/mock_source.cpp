@@ -591,12 +591,20 @@ class MockSource final : public Source
                 take("overheat_slow_min", &data_.config.overheat_slow_min);
                 changed();
             }
-            const cJSON *upd = cJSON_GetObjectItemCaseSensitive(root, "update_check");
-            if (cJSON_IsNumber(upd))
+            // the switches on System → Konsole (App-Aktualisierung, Weitere Einstellungen): kept
+            // in the configuration and in what the System area reads, as the app keeps them
+            const auto flag = [&](const char *key, bool *to)
             {
-                data_.config.update_check = upd->valuedouble != 0.0;
+                const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, key);
+                if (!cJSON_IsNumber(item))
+                    return;
+                *to = item->valuedouble != 0.0;
+                sync_system_config();
                 changed();
-            }
+            };
+            flag("update_check", &data_.config.update_check);
+            flag("ps_button_status", &data_.config.mic_status);
+            flag("bg_pause", &data_.config.bg_pause);
             const cJSON *serial = cJSON_GetObjectItemCaseSensitive(root, "serial_full");
             if (cJSON_IsNumber(serial))
             {
@@ -1971,7 +1979,10 @@ class MockSource final : public Source
         return std::string(std::string(R"({"probe_mask":)") + (demo_drives_ ? "93" : "13") +
                            R"(,"probe_revert_in_s":0,"probe_revert_mask":0,"smp_version":")") +
                data_.config.smp_version + R"(","smp_update_emulators":)" +
-               (smp_update_off_ ? "false" : "true") + "}";
+               (smp_update_off_ ? "false" : "true") + R"(,"update_check":)" +
+               (data_.config.update_check ? "1" : "0") + R"(,"ps_button_status":)" +
+               (data_.config.mic_status ? "1" : "0") + R"(,"bg_pause":)" +
+               (data_.config.bg_pause ? "1" : "0") + "}";
     }
 
     // the System page's serial number: shortened ("serial_full":false) or, with the whole number,

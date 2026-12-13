@@ -888,7 +888,11 @@ split_config(void) {
     PS5TM_INFO("kraken_config", "Die Einstellungen von Kraken Mount in der App stehen jetzt in appcfg.toml (übernommen aus config.toml).");
   }
   char *out = NULL;
-  if(ps5tm_krmig_solo((const char *)raw, len, &out) == 1 && out && write_config_at(KR_CONFIG_SOLO, out, strlen(out)) == 0)
+  /* Not while the app's own list still names FPKG-Games (review 13.12.2026): the folders are renamed only when the app starts Kraken Mount
+     (migrate_folders); a list with Kraken-Games written now would lose the games of a copy sent by hand. That copy keeps its old list until then,
+     and the next start of the app does it with the folders renamed. */
+  if(!ps5tm_kraken_config_old() &&
+     ps5tm_krmig_solo((const char *)raw, len, &out) == 1 && out && write_config_at(KR_CONFIG_SOLO, out, strlen(out)) == 0)
     PS5TM_INFO("kraken_config_solo", "config.toml: Ein einzeln gesendetes Kraken Mount sucht jetzt auch in homebrew und etaHEN/games (dort liegen die "
                "Kacheln der App) und weiter in Kraken-Games.");
   free(out);
