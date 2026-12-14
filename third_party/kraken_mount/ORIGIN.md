@@ -6,11 +6,11 @@
 **Lizenz:** GPL-3.0-or-later (Lizenztext und Hinweise zu Fremdbausteinen im Quellprojekt: `LICENSE`, `THIRD_PARTY_NOTICES`)
 **Datei der Veröffentlichung:** `kraken-mount_v0.5.0.elf` (PS5-ELF, 6 308 616 Bytes), unverändert
 **SHA-256:** `bc01e55c2f4dc7c65a3a2f4a1abadce2fb2695db836348766af551e2d1409482` (gleich `SHA256SUMS` der Veröffentlichung; am 13.12.2026 mit `gh release download v0.5.0` geladen, ELF-Kopf und Kennung `kraken-mount/0.5.0` geprüft)
-**Eingebettet seit 14.12.2026:** `kraken-mount_v0.5.0-fixes.elf`, ein **eigener Bau** von v0.5.0 mit drei Quelltext-Änderungen (PS4-Pakete von der M.2-SSD, Namen installierter PS4-Spiele aus ihrem `app.pkg`, kein InstallAll unter Firmware 6.00; siehe „Eigener Bau mit drei Fixes“ unten), 6 276 416 Bytes, SHA-256 `b5edd76f3f54001b622f09db687f4ee49c65ac110a22e2988f0bdf8f2055a892` (steht in `SHA256SUMS`, gegen die der Bau prüft). Vom 13. bis 14.12.2026 war es `kraken-mount_v0.5.0-m2fix.elf` (nur der M.2-Fix, 6 276 400 Bytes, SHA-256 `6657be29…7988ab`); die Datei bleibt als Rückweg im Ordner.
+**Eingebettet seit 14.12.2026:** `kraken-mount_v0.5.0-fixes.elf`, ein **eigener Bau** von v0.5.0 mit vier Quelltext-Änderungen (PS4-Pakete von der M.2-SSD, Namen installierter PS4-Spiele aus ihrem `app.pkg`, kein InstallAll unter Firmware 6.00, PS4-Pakete auf USB vor dem Ruhemodus lösen, mit Zusatz für laufende Spiele; siehe „Eigener Bau mit vier Fixes“ unten), 6 276 416 Bytes, SHA-256 `d5a7b3ae63e7863e2dd0c7d9264febf7cedc545f094d39dba86ec9c98d11ab58` (steht in `SHA256SUMS`, gegen die der Bau prüft). Vom 13. bis 14.12.2026 war es `kraken-mount_v0.5.0-m2fix.elf` (nur der M.2-Fix, 6 276 400 Bytes, SHA-256 `6657be29…7988ab`); die Datei bleibt als Rückweg im Ordner.
 
-## Eigener Bau mit drei Fixes (14.12.2026)
+## Eigener Bau mit vier Fixes (14.12.2026)
 
-Derselbe Bau wie unten beim M.2-Fix (gleiche Werkzeuge und Schritte), Quelltext Tag `v0.5.0` plus drei Commits im Zweig `app-build-0.5.0` (lokal, aus den
+Derselbe Bau wie unten beim M.2-Fix (gleiche Werkzeuge und Schritte), Quelltext Tag `v0.5.0` plus fünf Commits (vier Fixes, der vierte mit einem Zusatz) im Zweig `app-build-0.5.0` (lokal, aus den
 Zweigen von <https://github.com/strongt1me/kraken-mount>), als Patches in `patches/`:
 
 1. `0001` – **PS4-Pakete von der M.2-SSD** (`src/ps4fake.rs`), <https://github.com/quer3q/kraken-mount/pull/163>, Einzelheiten unten.
@@ -22,13 +22,25 @@ Zweigen von <https://github.com/strongt1me/kraken-mount>), als Patches in `patch
    Auf 4.50 und 5.50 ließ `sceAppInstUtilAppInstallAll` die Konsole ihre ganze App-Datenbank prüfen und als beschädigt markieren (ps4mount #11/#13).
    Unter 6.00 (`kernel_get_fw_version`, einmal gelesen und als `register: firmware <x.yy>` protokolliert) meldet Kraken Mount jeden Titel einzeln über
    `sceAppInstUtilAppInstallTitleDir` an; `install_all` lehnt dort ab. Ab 6.00 unverändert.
+4. `0004` – **PS4-Pakete auf USB vor dem Ruhemodus lösen** (`src/ps4fake.rs`, `src/shutdown.rs`), <https://github.com/quer3q/kraken-mount/pull/168>
+   (bezieht sich auf #162): v0.5.0 löste im Ruhemodus die PS5-Einhängungen und Abbilder auf USB-Laufwerken und `/mnt/ext0`, ließ aber jede
+   PS4-Fake-Installation unter `/user/app/<TID>` eingehängt, deren Verweis dann auf ein ausgeschaltetes Laufwerk zeigt (ps4mount warnt, dass das die
+   Systemsoftware beschädigen kann, und rät „Stop (before rest mode)“). Jetzt ruft der Ruhemodus auch `ps4fake::release_all` auf, gefiltert auf Pakete,
+   deren Verweis auf ein auswerfbares Laufwerk zeigt (`storage::on_ejectable`, Abbilder werden verfolgt). Pakete auf der internen SSD und der M.2
+   bleiben eingehängt; nach dem Aufwachen hängt der nächste Suchlauf sie wieder ein. Beenden und Ausschalten lösen wie bisher alle.
+5. `0005` – **Zusatz zu 0004: laufendes PS4-Spiel von USB** (`src/storage.rs`, `src/launch.rs`, `src/ps4fake.rs`, `src/shutdown.rs`, eigene Prüfung
+   vom 14.12.2026): Mit 0004 allein blieb ein PS4-Spiel, das beim Ruhemodus von USB lief, eingehängt – `storage::usb_backed` sah nur
+   `/system_ex/app/<TID>` und die Paket-Quelle des Caches, `launch::prepare_sleep` beendete es also nicht, es blieb in `running`, und
+   `release_all` lässt laufende Titel aus. Jetzt folgt `usb_backed` auch dem Verweis unserer PS4-Fake-Installationen (`ps4fake::package`),
+   der Rückfall von `prepare_sleep` sieht auch `/user/app/<TID>`, und der Ruhemodus wiederholt das Lösen jede Sekunde bis `SLEEP_EXIT_TIMEOUT`
+   (5 s), weil ein eben beendetes Spiel noch in `running` stehen kann und das System sein PFS kurz hält (`pfs_free`).
 
-Alle drei ließen sich ohne Konflikt auf v0.5.0 anwenden; Bau ohne Warnungen; `tools/patch_kraken.py` greift an allen fünf Stellen der App (2/2/2/4/2).
+Alle vier ließen sich ohne Konflikt auf v0.5.0 anwenden; Bau ohne Warnungen; `tools/patch_kraken.py` greift an allen fünf Stellen der App (2/2/2/4/2).
 Die ELF meldet sich weiter als `kraken-mount/0.5.0` (deshalb bleibt `KR_EMBEDDED_VERSION` „0.5.0“). An der Konsole: der Bau wird an der Slim (FW 12.00)
 geprüft; Fix 0003 greift erst unter Firmware 6.00 und lässt sich dort nicht prüfen (keine solche Konsole), Fix 0002 nur mit einem auf der Erweiterung
 installierten PS4-Spiel.
 
-**Zurück zur Veröffentlichung:** Enthält eine Veröffentlichung alle drei Fixes, die offizielle ELF einbetten (Makefile `KRAKEN_ELF`, `SHA256SUMS`) und
+**Zurück zur Veröffentlichung:** Enthält eine Veröffentlichung alle vier Fixes, die offizielle ELF einbetten (Makefile `KRAKEN_ELF`, `SHA256SUMS`) und
 `patches/`, diesen Abschnitt und die eigenen Bauten entfernen; enthält sie nur einen Teil, die übrigen Patches auf ihren Quelltext anwenden und neu bauen.
 
 ## Eigener Bau mit M.2-Fix (13.12.2026)

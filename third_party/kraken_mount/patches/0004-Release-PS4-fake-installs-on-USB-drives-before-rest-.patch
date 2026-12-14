@@ -1,0 +1,127 @@
+From 28d502a26177ab28b55c01101a281251ceaa7717 Mon Sep 17 00:00:00 2001
+From: strongt1me <279990554+strongt1me@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 07:59:25 +0100
+Subject: [PATCH 4/5] Release PS4 fake installs on USB drives before rest mode
+
+Rest mode kept every PS4 fake-install mount at /user/app/<TID>, with the
+hold link pointing to a drive that powers off. ps4mount warns that rest
+mode with its games mounted can corrupt the system software, and its
+answer is to unmount every game first ("Stop (before rest mode)").
+
+Rest mode now releases the nullfs of each fake install whose package is
+on a USB drive or /mnt/ext0, as it already does for the PS5 stacks on
+those drives. Packages on the internal SSD or the M.2 drive stay mounted.
+The scan mounts them again after wake. Stop and shutdown are unchanged.
+
+Refs #162
+---
+ DESIGN.md       | 14 ++++++++------
+ src/ps4fake.rs  |  9 +++++++--
+ src/shutdown.rs |  8 +++++---
+ 3 files changed, 20 insertions(+), 11 deletions(-)
+
+diff --git a/DESIGN.md b/DESIGN.md
+index 708dbbd..0e70e4b 100644
+--- a/DESIGN.md
++++ b/DESIGN.md
+@@ -421,7 +421,7 @@ staged for the pass's single `register::install_all` (at most 5 new titles per p
+ `RETRY_FAILED` or Rebuild). A fake install whose `.pkg` is gone (`ps4fake::owned`, the hold link dangles) while a folder or image of the title is the
+ library source now: `ps4fake::remove` first, the next pass registers that source. A changed package while registered: `ps4fake::remove`, placed again next pass; an unreadable one (`pkg_id` fails) is not a changed one. Auto-remove of a missing source calls `ps4fake::remove` for stamp kind `ps4pkg`.
+ Launch: the title is in `titles`, so the watcher tracks its sandbox as running; nothing is mounted in it (as an installed game). The system mounts the PFS at launch (ps4mount's claim: kstuff's fake-PKG support).
+-Rest mode keeps the mounts (the hold dir is internal; the link dangles while the drive is off). Home-screen Delete of such a tile is unsupported: use Remove/Hide/Delete in the UI. Rest mode and a drive unplug with these mounts are untested on a console.
++Rest mode releases the mounts of packages on an ejectable drive (see Shutdown) and keeps the others; the scan mounts them again after wake. Home-screen Delete of such a tile is unsupported: use Remove/Hide/Delete in the UI. Rest mode and a drive unplug with these mounts are untested on a console.
+ A moved game (`Fresh::Moved`, not forced): a folder's `/system_ex/app/<TID>` stack is redone on the
+ new folder first (`register::remount`, backport unionfs included, never MNT_FORCE), then
+ `cache::relink`; logged with the title id and both paths, toast `i18n::moved`; then the usual
+@@ -883,20 +883,22 @@ A target that exists is refused (`already exists; nothing is replaced`) unless t
+   (`shutdown::sleeping()`; `stopping()` is true too, so register and image mounts refuse and the scan loop starts
+   no pass), `launch::log_rest_mode(true)`, `launch::prepare_sleep(5 s)` (SMP `GAME_SLEEP_EXIT_TIMEOUT_US`; titles
+   left are logged), `files::cancel()` and up to 5 s for the job to end, then `release_all`'s work filtered: only the titles `storage::usb_backed`
+-  (same `ours`/running filters, `lock_stacks` taken once, never MNT_FORCE) and `image::release_unused` keeping every
++  (same `ours`/running filters, `lock_stacks` taken once, never MNT_FORCE), the PS4 fake installs whose hold link
++  points to an ejectable drive (`storage::on_ejectable`; ps4mount's "Stop (before rest mode)", #162; one whose PFS
++  the system still holds after prepare_sleep's kill stays and is logged) and `image::release_unused` keeping every
+   image mount whose image file is not on an ejectable drive (an inner image followed up to its container). While
+   asleep: a queued install does not start (polled each second), `get_retry` (ng update, self-update check) waits,
+   and the auto-remove timers are cleared each second, so they restart at wake. The return to `WORKING` (1000)
+   while asleep starts a 10 s grace (SMP `RUNTIME_RESUME_GRACE_US`; a new sleep edge in it cancels it); then the
+-  flag clears, `launch::log_rest_mode(false)`, the scan loop is woken and its next pass mounts images and stacks
+-  back through the normal path. The poll stays every 100 ms (SMP slows to 500 ms asleep).
++  flag clears, `launch::log_rest_mode(false)`, the scan loop is woken and its next pass mounts images, stacks and
++  fake installs back through the normal path. The poll stays every 100 ms (SMP slows to 500 ms asleep).
+ - `release_all`: sets `shutdown::STOPPING` (the scan loop starts no pass and stops a running one before its next
+   title; it stays set until restart), waits up to 3 s for `State::work` (logged and done without it otherwise:
+   a build under way can no longer mount: register refuses while stopping; `release_all` takes `lock_stacks` once
+   so a mount in progress finishes first), then `register::unmount_title` for every `/system_ex/app/<TID>` whose
+   top is ours by main's `ours` rules (a nullfs/unionfs of the title's cache dir, a scan root or a backport dir;
+   `register::controlled_titles`; another tool's layers stay), skipping the launch
+-  watcher's `running` titles; then (not in rest mode) `ps4fake::release_all(running)`: the nullfs at `/user/app/<TID>` whose `from` is our hold dir, never forced, not while the title runs or `/mnt/sandbox/pfsmnt/<TID>-*` exists; then `image::release_unused` with an empty keep set and the running list (inner
++  watcher's `running` titles; then `ps4fake::release_all(running, only)` (`only` takes every package; in rest mode see above): the nullfs at `/user/app/<TID>` whose `from` is our hold dir, never forced, not while the title runs or `/mnt/sandbox/pfsmnt/<TID>-*` exists; then `image::release_unused` with an empty keep set and the running list (inner
+   images first; an image with a title layer still on it, or a running title's, stays). Summary line: titles
+   released/left, PS4 fake installs released/left, images released/left.
+ - Never touched: a foreign top or a layer under it, `/user/app` sources, a running title; never MNT_FORCE (EBUSY =
+@@ -1099,7 +1101,7 @@ pub fn unmount(tid: &str, running: &HashSet<String>) -> std::io::Result<()>; //
+ pub fn mounted(tid: &str) -> bool;                          // ours is the top layer
+ pub fn registered(tid: &str) -> bool;                       // app.db + hold link + d0.pdb
+ pub fn remove(tid: &str, running: &HashSet<String>) -> std::io::Result<()>; // unmount (a mount left = Err), register::uninstall when in app.db, delete the hold dir; the .pkg is never touched; Err when the hold dir's app.pkg is a file (a real package)
+-pub fn release_all(running: &[String]) -> (usize, usize);   // shutdown/Stop: unmount every one of ours; (released, left)
++pub fn release_all(running: &[String], only: impl Fn(&Path) -> bool) -> (usize, usize); // shutdown/Stop: every one of ours; rest mode: those whose hold link target `only` takes; (released, left)
+ pub fn footprint(tid: &str) -> u64;                           // internal bytes of its install files (hold dir, playgo, appmeta, license); in cache::size
+ pub fn footprints() -> u64;                                   // every hold dir's footprint; in cache::total_size
+ // kraken_mount_pkg::ps4fake: Pkg::{new,parse,content_id,title_id,pkg_size}, id_like(s, pat) -> bool, sfo_check(sfo, &Pkg) -> Result<app_ver, String>,
+diff --git a/src/ps4fake.rs b/src/ps4fake.rs
+index accf0de..a15e9bf 100644
+--- a/src/ps4fake.rs
++++ b/src/ps4fake.rs
+@@ -398,8 +398,9 @@ pub fn remove(tid: &str, running: &HashSet<String>) -> io::Result<()> {
+     }
+ }
+ 
+-/// Shutdown and Stop: unmounts every one of ours; (released, left). Running titles are left.
+-pub fn release_all(running: &[String]) -> (usize, usize) {
++/// Shutdown and Stop: unmounts every one of ours; rest mode: those whose hold link target `only` takes.
++/// (released, left). Running titles are left.
++pub fn release_all(running: &[String], only: impl Fn(&Path) -> bool) -> (usize, usize) {
+     let table = match crate::register::mount_table() {
+         Ok(t) => t,
+         Err(e) => {
+@@ -415,6 +416,10 @@ pub fn release_all(running: &[String]) -> (usize, usize) {
+         if !paths(&tid).is_ok_and(|(hold, _)| ours(&m, &hold)) {
+             continue;
+         }
++        // No link (or an unreadable one): an empty path, which rest mode's filter keeps mounted.
++        if !only(&fs::read_link(format!("{HOLD}/{tid}/app.pkg")).unwrap_or_default()) {
++            continue;
++        }
+         let _stack = crate::register::lock_stacks();
+         match unmount_locked(&tid, running.contains(&tid)) {
+             Ok(()) => released += 1,
+diff --git a/src/shutdown.rs b/src/shutdown.rs
+index 34c28e6..fef5b54 100644
+--- a/src/shutdown.rs
++++ b/src/shutdown.rs
+@@ -1,7 +1,7 @@
+ //! Console power-off/restart (#140, SMP sm_shellcore_flags.c + main.c teardown) and the UI's Stop:
+ //! our /system_ex/app/<TID> stacks, then the PS4 fake-install mounts (/user/app/<TID>), then our image
+ //! mounts, are released. Rest mode: mounts pause and what reads from an ejectable drive is released
+-//! (the fake-install mounts stay: their hold dirs are internal); after wake the scan remounts it.
++//! (fake installs too, by their package's drive); after wake the scan remounts it.
+ 
+ use crate::web::State;
+ use std::collections::HashSet;
+@@ -177,8 +177,10 @@ fn release(state: &State, usb_only: bool) {
+         }
+     }
+     let left: HashSet<String> = crate::register::controlled_titles(ours).unwrap_or_default().into_iter().collect();
+-    // Rest mode keeps them, as ps4mount does: the hold dir is internal, the link dangles while the drive is off.
+-    let (fake, fake_left) = if usb_only { (0, 0) } else { crate::ps4fake::release_all(&running) };
++    // Rest mode: only those whose package is on an ejectable drive, as ps4mount's "Stop (before rest mode)"
++    // (#162). The scan mounts them again after wake. ponytail: a USB game killed by prepare_sleep can still
++    // be in `running` or have its PFS held by the system here; it is left mounted and logged.
++    let (fake, fake_left) = crate::ps4fake::release_all(&running, |pkg| !usb_only || crate::storage::on_ejectable(pkg, &all));
+     // Rest mode keeps the image mounts whose image file stays powered.
+     let keep: HashSet<PathBuf> = all.iter().filter(|(_, img)| usb_only && !crate::storage::on_ejectable(img, &all))
+         .map(|(mp, _)| mp.clone()).collect();
+-- 
+2.54.0.windows.1
+

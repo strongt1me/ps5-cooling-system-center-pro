@@ -778,7 +778,8 @@ des Geräts ist geändert, Kraken Mount erreicht den Lüfter nicht); den Lüfter
   Die App spricht Kraken Mount über 127.0.0.1 an und ist davon nicht betroffen.
 - **Ausschalten und Ruhemodus (ab 0.4.4):** Kraken Mount gibt seine Einhängungen (Spielordner und Abbilder) beim Ausschalten
   der Konsole selbst frei; vorher konnte die Konsole dabei hängen. Vor dem Ruhemodus beendet es Spiele von USB-Laufwerken und
-  gibt deren Einhängungen frei.
+  gibt deren Einhängungen frei. Das gilt auch für PS4-Spielpakete auf USB-Laufwerken (auch in Abbildern darauf); PS4-Pakete
+  auf der internen SSD und der M.2 bleiben eingehängt. Nach dem Aufwachen hängt Kraken Mount die gelösten Pakete selbst wieder ein.
 - **Fehlt die Quelle 5 Minuten** (abgezogenes Laufwerk), nimmt Kraken Mount das Spiel vom Startbildschirm; es kommt mit der
   Quelle zurück. Ein Spiel, das noch kopiert wird, wird übersprungen, bis sich seine Dateien 10 s nicht mehr ändern.
 - **Abbilder und Auswerfen:** Kraken Mount hängt Abbilder schreibgeschützt über `/dev/lvdN` ein. Hält es ein Abbild von einem

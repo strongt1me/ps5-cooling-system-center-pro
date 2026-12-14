@@ -46,7 +46,8 @@
 
 #define KR_PORT              8097
 /* Embedded since 13.12.2026: our own build of v0.5.0 with the M.2 fix for PS4 packages, since 14.12.2026 also with the app.pkg names of
-   installed PS4 games and no InstallAll below firmware 6.00 (third_party/kraken_mount/ORIGIN.md, PRs quer3q/kraken-mount#163, #165, #166). It reports itself as 0.5.0 (Cargo.toml unchanged), so the version stays "0.5.0": a downloaded official 0.5.0
+   installed PS4 games, no InstallAll below firmware 6.00 and PS4 packages on USB released before rest mode (third_party/kraken_mount/ORIGIN.md,
+   PRs quer3q/kraken-mount#163, #165, #166, #168). It reports itself as 0.5.0 (Cargo.toml unchanged), so the version stays "0.5.0": a downloaded official 0.5.0
    is not newer and does not replace it, and a running build never looks like it needs a restart. */
 #define KR_EMBEDDED_VERSION  "0.5.0"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"

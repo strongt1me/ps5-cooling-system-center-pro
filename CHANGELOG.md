@@ -4,14 +4,15 @@
 
 ## Unveröffentlicht
 
-### Kraken Mount: zwei weitere Korrekturen im eigenen Bau (14.12.2026)
+### Kraken Mount: drei weitere Korrekturen im eigenen Bau (14.12.2026)
 
-Der eingebettete eigene Bau von Kraken Mount 0.5.0 enthält jetzt neben der M.2-Korrektur (#163) zwei weitere Änderungen, die beim Projekt als Pull-Requests eingereicht sind (Wunsch des Users):
+Der eingebettete eigene Bau von Kraken Mount 0.5.0 enthält jetzt neben der M.2-Korrektur (#163) drei weitere Änderungen, die beim Projekt als Pull-Requests eingereicht sind (Wunsch des Users):
 
 - **Namen und Bilder installierter PS4-Spiele** (quer3q/kraken-mount#165, Issue #160): Auf der Erweiterung installierte PS4-Spiele (FW 13.60) haben weder `param.json` noch ein `param.sfo` im appmeta-Ordner; Kraken Mount zeigte nur die CUSA-Nummer und kein Bild. Jetzt liest es Name, Version, Symbol und Hintergrundbild aus dem unverschlüsselten Teil des `app.pkg` der Installation (die Titel-ID muss passen).
 - **Kein InstallAll unter Firmware 6.00** (quer3q/kraken-mount#166, Issue #162): Auf 4.50 und 5.50 ließ das Anmelden über `sceAppInstUtilAppInstallAll` die Konsole ihre App-Datenbank als beschädigt markieren (wie bei ps4mount). Unter 6.00 meldet Kraken Mount jeden Titel einzeln über `sceAppInstUtilAppInstallTitleDir` an und protokolliert die Firmware (`register: firmware x.yy`). Ab 6.00 unverändert.
+- **PS4-Pakete auf USB vor dem Ruhemodus lösen** (quer3q/kraken-mount#168, zu Issue #162): Im Ruhemodus blieben PS4-Fake-Installationen unter `/user/app/<TID>` eingehängt, auch wenn ihr Paket auf einem USB-Laufwerk liegt, das dabei abgeschaltet wird (ps4mount warnt, dass das die Systemsoftware beschädigen kann). Jetzt löst Kraken Mount vor dem Ruhemodus die Pakete auf USB-Laufwerken und `/mnt/ext0` (auch in Abbildern darauf); Pakete auf der internen SSD und der M.2 bleiben eingehängt. Nach dem Aufwachen hängt der nächste Suchlauf sie wieder ein. Eigener Zusatz nach Prüfung des PR: Mit #168 allein wäre ein PS4-Spiel, das beim Ruhemodus gerade von USB läuft, eingehängt geblieben (Kraken Mount beendete nur PS5-Spiele von USB, ließ laufende Titel aus). Jetzt beendet es auch ein solches PS4-Spiel und versucht das Lösen bis zu 5 s lang jede Sekunde erneut, weil das System das Paket kurz nach dem Ende noch hält; was danach noch gehalten wird, bleibt eingehängt und wird protokolliert (Patch `0005`).
 
-Bau: `third_party/kraken_mount/kraken-mount_v0.5.0-fixes.elf` (6 276 416 Bytes, SHA-256 `b5edd76f…`), Patches `0001`–`0003` in `third_party/kraken_mount/patches/`, ohne Warnungen gebaut; `tools/patch_kraken.py` greift an allen fünf Stellen. Die vorige Datei `kraken-mount_v0.5.0-m2fix.elf` bleibt als Rückweg liegen. Beide Korrekturen greifen an der Slim (FW 12.00) nicht sichtbar: #166 erst unter 6.00, #165 nur bei einem auf der Erweiterung installierten PS4-Spiel ohne appmeta-Dateien.
+Bau: `third_party/kraken_mount/kraken-mount_v0.5.0-fixes.elf` (6 276 416 Bytes, SHA-256 `d5a7b3ae…`), Patches `0001`–`0005` in `third_party/kraken_mount/patches/`, ohne Warnungen gebaut; `tools/patch_kraken.py` greift an allen fünf Stellen. Die vorige Datei `kraken-mount_v0.5.0-m2fix.elf` bleibt als Rückweg liegen. #165 und #166 greifen an der Slim (FW 12.00) nicht sichtbar: #166 erst unter 6.00, #165 nur bei einem auf der Erweiterung installierten PS4-Spiel ohne appmeta-Dateien. #168 zeigt sich im Kraken-Protokoll beim Ruhemodus mit einem PS4-Paket auf USB.
 
 ### Prüfrunde vor dem Release (14.12.2026)
 
