@@ -1299,7 +1299,8 @@
     const o = adShell();
     if (adDone) adDone(false);
     txt("#ad-title", title);
-    $("#ad-body").innerHTML = `${paras.map((p) => `<p>${esc(p)}</p>`).join("")}
+    /* Ein Absatz als { data } ist Inhalt (Spielnamen), nicht Oberfläche: nicht übersetzt (Prüfung von 6df3ed1d, 14.12.2026). */
+    $("#ad-body").innerHTML = `${paras.map((p) => (p && typeof p === "object" ? `<p data-no-i18n>${esc(p.data)}</p>` : `<p>${esc(p)}</p>`)).join("")}
       <div class="cp-actions">
         <button type="button" class="btn" data-ad="no">${esc(no)}</button>
         <button type="button" class="btn ${danger ? "danger" : "primary"}" data-ad="yes">${esc(yes)}</button>
@@ -9686,7 +9687,7 @@
       title: "An Kraken Mount übergeben?",
       paras: [
         games.length === 1 ? "Übergeben wird 1 Spiel:" : `Übergeben werden ${games.length} Spiele:`,
-        games.map((t) => `${t.name || t.title_id} (${t.title_id})`).join(", "),
+        { data: games.map((t) => `${t.name || t.title_id} (${t.title_id})`).join(", ") },
         "Die Konsole meldet die alten Kacheln dieser Spiele ab, und die Haltordner und Merkdateien von PS4Mount werden gelöscht.",
         "Spiel, Updates und Zusatzinhalte werden nicht gelöscht, sondern auf ihrem Laufwerk in den Ordner Kraken-Games verschoben; Kraken Mount meldet das Spiel danach neu an.",
       ],
@@ -12011,7 +12012,7 @@
     if (fresh && j.state === "done" && fm.clip && fm.clip.pasted && j.kind === (fm.clip.move ? "move" : "copy")) { fm.clip = null; fmRenderBars(); }
     /* Gescheitert oder abgebrochen: Die Merkliste bleibt, gilt aber wieder als nicht eingefügt. Sonst zeigte „Hier einfügen“ bei jedem späteren
        Auftrag „…“, und das Ende eines anderen Kopierens warf sie weg (Prüfung 14.12.2026). */
-    else if (fresh && (j.state === "failed" || j.state === "cancelled") && fm.clip && fm.clip.pasted) { fm.clip.pasted = false; fmRenderBars(); }
+    else if (fresh && (j.state === "failed" || j.state === "cancelled") && fm.clip && fm.clip.pasted && j.kind === (fm.clip.move ? "move" : "copy")) { fm.clip.pasted = false; fmRenderBars(); }
     if (fresh && j.finished_ago_s < 5) fmLoad(fm.want || fm.path, true);
     if (j.finished_ago_s >= 0) fm.jobSeenAgo = j.finished_ago_s;
   };

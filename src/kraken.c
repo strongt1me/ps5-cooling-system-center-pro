@@ -1546,10 +1546,11 @@ ps5tm_kraken_source_of(const char *tid, char *out, size_t n) {
   for(size_t i = 0; i < sizeof(app) / sizeof(app[0]); i++) {
     snprintf(inst, sizeof inst, app[i], tid);
     /* /user/app/<TID>/app.pkg as a link is Kraken Mount's own PS4 fake install (0.5.0: the nullfs of its hold dir), not an install (review 14.12.2026) */
-    /* the extended storage through the drive gate: while it is ejected nothing reads it, and the title counts as not Kraken Mount's (the delete
-       then takes the console's own way, which touches no drive of Kraken Mount; review 14.12.2026) */
+    /* the extended storage through the drive gate: while it is ejected (or just was) nothing reads it, and it counts as not there, as it did when
+       the lstat failed on the gone drive; the hold dir and the stamp below are still looked at (review of 6df3ed1d, 14.12.2026: returning 0 here
+       let a delete in those 30 s take the console's own way for a Kraken Mount title, undone at its next pass) */
     const int tok = ps5tm_drive_enter(inst);
-    if(tok == 0) return 0;
+    if(tok == 0) continue;
     const int there = lstat(inst, &st) == 0 && (i != 0 || S_ISREG(st.st_mode));
     ps5tm_drive_leave(tok);
     if(there) return 0;
@@ -1574,7 +1575,12 @@ ps5tm_kraken_source_of(const char *tid, char *out, size_t n) {
   free(raw);
   const cJSON *kd = j ? cJSON_GetObjectItem(j, "kind") : NULL, *src = j ? cJSON_GetObjectItem(j, "source") : NULL;
   int ok = cJSON_IsString(src) && src->valuestring[0] == '/' && !(cJSON_IsString(kd) && !strcmp(kd->valuestring, "installed")) &&
-           strncmp(src->valuestring, "/user/app/", 10) && lstat(src->valuestring, &st) == 0;
+           strncmp(src->valuestring, "/user/app/", 10);
+  if(ok) {                                                  /* the source on a drive: through the gate; refused = not there, as on a gone drive */
+    const int stok = ps5tm_drive_enter(src->valuestring);
+    ok = stok != 0 && lstat(src->valuestring, &st) == 0;
+    ps5tm_drive_leave(stok);
+  }
   /* Kraken Mount gets ShadowMountPlus's folders (homebrew, etaHEN/games) only while that does not run: with ShadowMountPlus answering, an old
      stamp for a game there is a leftover, not Kraken Mount's game (Slim, 11.12.2026: a test copy in /data/homebrew could not be deleted -
      "Kraken Mount ist gerade aus" - because of a stamp from an earlier test under the same title id). Its own folder Kraken-Games stays its. */
@@ -2002,7 +2008,8 @@ ps5tm_kraken_scan_hold_ex(unsigned max_ms, char *msg, size_t n, int *really_off)
     else if(!ours) hold_marker(0);                           /* an older Kraken Mount without the switch (404): its pass is only waited for */
     const int now_on = g_hold_on;
     pthread_mutex_unlock(&g_hold_mu);
-    if(really_off) *really_off = now_on;
+    if(really_off) *really_off = st == 200 || st == 204 || off;   /* this call's answer: an older hold's g_hold_on says nothing after a restart of
+                                                                     Kraken Mount (review of 6df3ed1d, 14.12.2026) */
     if(now_on && !ours) PS5TM_INFO("kraken_scan_off", "Kraken Mount sucht vorübergehend nicht nach Spielen (ein Laufwerk wird ausgeworfen oder alte PS4Mount-Spiele werden übergeben).");
   }
   /* a pass that has begun runs to its end: waited for, at most max_ms */

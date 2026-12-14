@@ -230,7 +230,12 @@ class KrakenPage final : public Page
             if (ask_.handle(input, feedback))
             {
                 if (ask_handover_)
-                    post_handover();
+                {
+                    // The state changed while the question was open (a job began, a game left):
+                    // nothing is sent, and the press says so.
+                    if (!post_handover())
+                        feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+                }
                 else
                     source().kraken_post("{\"action\":\"delete\",\"id\":" + json_text(menu_id_) +
                                          ",\"path\":" + json_text(menu_path_) + "}");
@@ -580,13 +585,14 @@ class KrakenPage final : public Page
 
     // One request per press: the row stays locked until the job's state arrives, or a few seconds
     // when the app refuses, so a second ✕ queues no second request (review 13.12.2026).
-    void post_handover()
+    bool post_handover()
     {
         if (!can_hand_over())
-            return;
+            return false;
         posting_ = 4.0f;
         source().ps4handover_post("{\"all\":true}");
         rebuild();
+        return true;
     }
 
     // What holds the hand-over back, or how far it has come ("" when it can start). The patterns

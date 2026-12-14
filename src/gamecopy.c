@@ -1306,7 +1306,7 @@ copy_start_impl(const char *title_id, const char *mount, const char *mode, const
      has no copy here anyway). So no rule for PS4 titles here. */
   /* Target A (homebrew, ShadowMountPlus) is another matter: a PS4 title it mounts from the console's own storage crashes the console, the rule the
      conversion has (gameconvert.c, check "ps4"). The copy had no such rule (review 14.12.2026). */
-  if(!dest_dir && !strcmp(mode, "homebrew") && !strncmp(title_id, "CUSA", 4) &&
+  if(!dest_dir && !strcmp(mode, "homebrew") && (!strncmp(title_id, "CUSA", 4) || ps5tm_library_is_ps4(title_id)) &&
      (strncmp(mount, "/mnt/usb", 8) && strncmp(mount, "/mnt/ext", 8))) {
     snprintf(err, err_len, "Ein PS4-Spiel für ShadowMountPlus darf nur auf ein USB- oder M.2-Laufwerk: aus dem Speicher der Konsole bringt es sie zum Absturz.");
     return 400;

@@ -822,6 +822,8 @@ int           ps5tm_open_ui(const char *url);
 int           ps5tm_library_copy_info(const char *title_id,
                                       char *name, size_t name_len,
                                       char *source, size_t source_len);
+/* 1 when the list has the title as a PS4 game (its param.json or param.sfo says so), 0 when not or not listed. */
+int           ps5tm_library_is_ps4(const char *title_id);
 
 /* For deleting a game (gamedelete.c): what the title is and where it lies. */
 typedef struct {

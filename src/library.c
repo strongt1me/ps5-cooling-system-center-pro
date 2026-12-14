@@ -2420,6 +2420,18 @@ ps5tm_library_copy_info(const char *title_id, char *name, size_t name_len,
   return rc;
 }
 
+int
+ps5tm_library_is_ps4(const char *title_id) {
+  if(!title_id || !is_title_id(title_id)) return 0;
+  ensure_fresh(0);
+  pthread_mutex_lock(&g_lock);
+  int ps4 = 0;
+  for(int i = 0; i < g_count; i++)
+    if(!strcmp(g_games[i].title_id, title_id)) { ps4 = g_games[i].platform == 1; break; }
+  pthread_mutex_unlock(&g_lock);
+  return ps4;
+}
+
 
 /* For deleting (gamedelete.c): what the title is and where it lies, for a title on the list only. format as on
    the list ("pkg" for what the system installed), smp when ShadowMountPlus mounts it (then path is its image or

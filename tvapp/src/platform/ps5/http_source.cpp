@@ -5604,8 +5604,14 @@ bool HttpSource::poll_ps4handover()
     std::lock_guard<std::mutex> lock(mutex_);
     // A hand-over that ended: the library shows the games as Kraken Mount's now. It is only in
     // the busy register, not in the job list, so poll_jobs never asks for the library
-    // (review 14.12.2026).
-    if (data_.ps4handover.job_running && !h.job_running)
+    // (review 14.12.2026). A short job may be over before any poll saw it run: new results
+    // count as an end too (review of 6df3ed1d).
+    const auto &old = data_.ps4handover.results;
+    bool new_results = old.size() != h.results.size();
+    for (std::size_t i = 0; !new_results && i < old.size(); ++i)
+        new_results = old[i].title_id != h.results[i].title_id || old[i].ok != h.results[i].ok ||
+                      old[i].message != h.results[i].message;
+    if (!h.job_running && (data_.ps4handover.job_running || new_results))
         library_wanted_ = true;
     data_.ps4handover = std::move(h);
     ++data_.serial;
