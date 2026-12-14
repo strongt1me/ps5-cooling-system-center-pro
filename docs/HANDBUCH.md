@@ -729,10 +729,10 @@ die Liste der losen Dateien, die Rechte 0777, die Reparatur beim Prüfen und die
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren, ab 0.5.0 auch PS4-Spiele (siehe
 [PS4-Spiele mit Kraken Mount](#ps4-spiele-mit-kraken-mount)). Dafür bringt die App **Kraken Mount** von quer3q mit
-(GPL-3.0-or-later, Version 0.5.0 als eigener Bau mit vier Korrekturen, die das Projekt übernommen hat; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+(GPL-3.0-or-later, Version 0.5.1; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
-Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.5.0: AMPR EMU NG 0.5.3). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.3)
+Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.5.1: AMPR EMU NG 0.5.3). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.3)
 nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte `libSceAmpr.sprx` bleibt.
 
 **Neben ShadowMountPlus:** Drei Fälle.
@@ -842,6 +842,9 @@ Spiel die Art `ps4pkg`; der Reiter KrakenMount zeigt „PS4-PKG“.
   auch nach einem Neustart der Konsole.
 - **Außerdem neu in 0.5.0** (seine eigene Seite): Deinstallieren auf der Karte eines installierten Spiels, ein frisch
   installiertes FPKG bekommt den PlayGo-Stub wieder, ausgepackte Dateien sind ausführbar; mitgebracht wird ampr-emu-ng 0.5.3.
+- **Neu in 0.5.1:** PS4-Pakete auf der M.2-SSD starten (vorher Fehler 0x80b2150f), installierte PS4-Spiele auf der Erweiterung zeigen Name und Bild,
+  vor dem Ruhemodus löst Kraken Mount PS4-Pakete auf USB-Laufwerken und beendet vorher ein PS4-Spiel, das davon läuft. Beim Start zeigt es sofort die Liste
+  des letzten Suchlaufs. Homebrew mit einer PPSA- oder CUSA-Titel-ID darf wieder auf USB-Laufwerke und die M.2 schreiben.
 
 ### Alte PS4Mount-Spiele übergeben
 

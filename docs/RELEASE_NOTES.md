@@ -1,20 +1,20 @@
 # PS5 Cooling & System Center – Pro v2.14.0
 
 ## Highlights
-- **Kraken Mount 0.5.0 plays PS4 games:** PS4 game folders, images and fake-signed PS4 game packages (`.pkg`) run without installation – from the internal SSD, USB and now also the M.2 SSD.
-- **PS4 games from the M.2 SSD:** the app embeds its own Kraken Mount 0.5.0 build with a small fix (merged by the project, not in a release yet), so a PS4 package on the M.2 starts instead of failing with 0x80b2150f.
+- **Kraken Mount 0.5.1 plays PS4 games:** PS4 game folders, images and fake-signed PS4 game packages (`.pkg`) run without installation – from the internal SSD, USB and now also the M.2 SSD.
+- **PS4 games from the M.2 SSD:** a PS4 package on the M.2 now starts instead of failing with 0x80b2150f. The fix comes from this project and is part of Kraken Mount 0.5.1, together with three more.
 - **PS4Mount is no longer part of the app.** A new card hands old PS4Mount games over to Kraken Mount in one step.
 - **Copy and convert PS4 games for Kraken Mount** onto any drive, in the browser and in the fullscreen app.
 
 ## New
 ### Kraken Mount and PS4 games
-- Kraken Mount 0.4.5 → **0.5.0**: PS4 game folders and images are registered like PS5 games, a fake-signed PS4 game package without installation. Update and DLC packages appear in the "Install" tab of Kraken Mount's web page. The app shows such games as "PS4-PKG" in the KrakenMount tab.
-- **Own Kraken Mount build with the M.2 fix:** for a package outside the paths the console accepts at launch (the M.2 is `/mnt/ext1`), Kraken Mount now enters its mount point `/user/app/<title ID>/app.pkg`. USB and internal SSD are unchanged. As soon as an official release contains the fix (quer3q/kraken-mount#163), the app goes back to the official file.
-- The same build has three more fixes, also merged by the project: installed PS4 games without metadata files (extended storage, FW 13.60) get their name and pictures from their `app.pkg` (quer3q/kraken-mount#165), and below firmware 6.00 Kraken Mount no longer uses InstallAll, which made the console flag its app database as corrupted on 4.50 and 5.50 (quer3q/kraken-mount#166). Before rest mode it now also releases PS4 packages on USB drives, which stayed mounted while their drive powered off (quer3q/kraken-mount#168); a PS4 game running from USB is closed first, like PS5 games from USB.
+- Kraken Mount 0.4.5 → **0.5.1**: PS4 game folders and images are registered like PS5 games, a fake-signed PS4 game package without installation. Update and DLC packages appear in the "Install" tab of Kraken Mount's web page. The app shows such games as "PS4-PKG" in the KrakenMount tab. At start Kraken Mount shows the list of its last scan right away, and homebrew with a PPSA or CUSA title ID can write to USB drives and the M.2 again.
+- **Fixes from this project in Kraken Mount 0.5.1:** for a package outside the paths the console accepts at launch (the M.2 is `/mnt/ext1`), Kraken Mount enters its mount point `/user/app/<title ID>/app.pkg` (quer3q/kraken-mount#163). USB and internal SSD are unchanged.
+- Three more fixes from this project are in 0.5.1, too: installed PS4 games without metadata files (extended storage, FW 13.60) get their name and pictures from their `app.pkg` (quer3q/kraken-mount#165), and below firmware 6.00 Kraken Mount no longer uses InstallAll, which made the console flag its app database as corrupted on 4.50 and 5.50 (quer3q/kraken-mount#166). Before rest mode it now also releases PS4 packages on USB drives, which stayed mounted while their drive powered off (quer3q/kraken-mount#168); a PS4 game running from USB is closed first, like PS5 games from USB.
 - **Copy and convert to "B · Playable with Kraken Mount"** now also works for PS4 games, onto every drive. For ShadowMountPlus and as a backup, the image of a PS4 game (folder or image) still goes to USB or M.2 only.
 
 ### Handing over old PS4Mount games
-- The KrakenMount tab shows the card "Old PS4Mount games". "Hand over to Kraken Mount" removes the old registration of each game and moves the game, its updates and add-ons on the same drive into `Kraken-Games/<name> [<title ID>]/`; Kraken Mount then registers it again. Without the hand-over, the old tiles no longer start after a restart of the console.
+- The KrakenMount tab shows the card "Old PS4Mount games". "Hand over to Kraken Mount" removes the old registration of each game and moves the game, its updates and add-ons on the same drive into `Kraken-Games/<name> [<title ID>]/`; Kraken Mount then registers it again. Without the hand-over, the old tiles no longer start after a restart of the console. Before it starts, a window names the games and what is deleted (the old tiles, PS4Mount's holding folders and record files); the packages are only moved.
 
 ## Improvements
 - Fullscreen app, System → Console: the switches "App update", "Display via the microphone button" and "Pause the game in the background" now show their real state right away, also when the app was opened directly in the System tab.
@@ -27,6 +27,7 @@
 - The switch for update checks is now under System and is called "Search for new PS5 Cooling & System Center versions".
 
 ## Fixes
+- The KrakenMount tab names drives as the rest of the app does ("Internal SSD", usb0, usb1 …, "M.2 expansion"), no longer "USB 1" for usb0.
 - Closing the browser opened from the fullscreen app with a long press on O brings the fullscreen app back (only if it is still running) instead of ending on the home screen.
 - Convert with "Original afterwards": if putting the newest NG into the image failed after Dump Forge had accepted the edit, the original could be deleted. Now the app reads the image back and keeps the original if it is not certainly intact.
 - Paste from the clipboard list: the list is only forgotten when the copy has finished, no longer also after "not enough space" or a cancel while counting.
@@ -43,7 +44,7 @@
 
 ## Notes
 - **Updating:** "Update now" in the app is enough (from v2.8.0 on). Otherwise send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that), then reload an open web page once.
-- **Tried on the console (firmware 12.00):** PS4 packages from USB and the M.2 SSD, a PS4 image from the internal SSD and from the M.2 SSD, and a PS4 folder from the internal SSD and from the M.2 SSD all started and ran (test copies); the hand-over of old PS4Mount games including updates and add-ons; DLC of a handed-over game installed through Kraken Mount's "Install" tab; rest mode with a PS4 package on USB, and unplugging the USB drive without ejecting, while idle and while a PS4 game ran from it (only a drive missing for longer than 300 s is untested).
+- **Tried on the console (firmware 12.00):** PS4 packages from USB and the M.2 SSD, a PS4 image from the internal SSD and from the M.2 SSD, and a PS4 folder from the internal SSD and from the M.2 SSD all started and ran (test copies); the hand-over of old PS4Mount games including updates and add-ons, with the new question before it (cancel and hand over, in the browser and in the fullscreen app); DLC of a handed-over game installed through Kraken Mount's "Install" tab; rest mode with a PS4 package on USB, and unplugging the USB drive without ejecting, while idle and while a PS4 game ran from it (only a drive missing for longer than 300 s is untested).
 - With ShadowMountPlus running, Kraken Mount only searches the `Kraken-Games` folders.
 
 ## Downloads

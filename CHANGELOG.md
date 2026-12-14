@@ -4,6 +4,10 @@
 
 ## Unveröffentlicht
 
+### Kraken Mount 0.5.1: wieder die offizielle Fassung (14.12.2026)
+
+- **Kraken Mount 0.5.0 (eigener Bau) → 0.5.1 (Fremdbaustein):** Die Veröffentlichung enthält alle vier Korrekturen, die die App bisher als eigenen Bau mitbrachte (#163 M.2, #165 Namen installierter PS4-Spiele, #166 kein InstallAll unter FW 6.00, #168 PS4-Pakete auf USB vor dem Ruhemodus lösen samt laufendem Spiel). Eingebettet ist wieder die unveränderte `kraken-mount.elf` (6 439 880 Bytes, SHA-256 `7afb7150…`, gleich der `SHA256SUMS` der Veröffentlichung); `third_party/kraken_mount/patches/` und die eigenen Bauten sind entfernt. Neu in 0.5.1 außerdem: schneller Start (die Bibliothek zeigt sofort die Liste des letzten Suchlaufs), Homebrew mit PPSA-/CUSA-Titel-ID darf wieder auf USB und M.2 schreiben, ein Seitensymbol. `tools/patch_kraken.py` greift an allen fünf Stellen (2/2/2/4/2), `src/kraken.c` ändert an der ELF dieselben Bytes; die Ablage des AMPR EMU NG der App ist unverändert, mitgebracht wird weiter ampr-emu-ng 0.5.3. `KR_EMBEDDED_VERSION` 0.5.1: Läuft nach dem Update noch 0.5.0, zeigt die App wie gewohnt „Neustart nötig“. Handbuch ×7, ORIGIN.md, Hinweise, `tools/upstream.json`.
+
 ### Kraken Mount: drei weitere Korrekturen im eigenen Bau (14.12.2026)
 
 Der eingebettete eigene Bau von Kraken Mount 0.5.0 enthält jetzt neben der M.2-Korrektur (#163) drei weitere Änderungen (Wunsch des Users). Alle vier hat das Projekt am 14.12.2026 übernommen, eine Veröffentlichung damit gibt es noch nicht:

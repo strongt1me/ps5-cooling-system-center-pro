@@ -1,77 +1,24 @@
 # Kraken Mount
 
-**Version:** v0.5.0 (13.12.2026)
+**Version:** v0.5.1 (14.12.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.5.0`, Tag-Objekt `0fd3d589ab2cd34b8b8b8451e93ec066dae7fefe`)
+**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.5.1`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext und Hinweise zu Fremdbausteinen im Quellprojekt: `LICENSE`, `THIRD_PARTY_NOTICES`)
-**Datei der Veröffentlichung:** `kraken-mount_v0.5.0.elf` (PS5-ELF, 6 308 616 Bytes), unverändert
-**SHA-256:** `bc01e55c2f4dc7c65a3a2f4a1abadce2fb2695db836348766af551e2d1409482` (gleich `SHA256SUMS` der Veröffentlichung; am 13.12.2026 mit `gh release download v0.5.0` geladen, ELF-Kopf und Kennung `kraken-mount/0.5.0` geprüft)
-**Eingebettet seit 14.12.2026:** `kraken-mount_v0.5.0-fixes.elf`, ein **eigener Bau** von v0.5.0 mit vier Quelltext-Änderungen (PS4-Pakete von der M.2-SSD, Namen installierter PS4-Spiele aus ihrem `app.pkg`, kein InstallAll unter Firmware 6.00, PS4-Pakete auf USB vor dem Ruhemodus lösen, mit Zusatz für laufende Spiele; siehe „Eigener Bau mit vier Fixes“ unten), 6 276 416 Bytes, SHA-256 `d5a7b3ae63e7863e2dd0c7d9264febf7cedc545f094d39dba86ec9c98d11ab58` (steht in `SHA256SUMS`, gegen die der Bau prüft). Vom 13. bis 14.12.2026 war es `kraken-mount_v0.5.0-m2fix.elf` (nur der M.2-Fix, 6 276 400 Bytes, SHA-256 `6657be29…7988ab`); die Datei bleibt als Rückweg im Ordner.
+**Datei der Veröffentlichung:** `kraken-mount_v0.5.1.elf` (PS5-ELF, 6 439 880 Bytes), unverändert
+**SHA-256:** `7afb715058e9dbf4c82b1d5523bac1a7a2d624812a85339c3375677ae79de642` (gleich `SHA256SUMS` der Veröffentlichung; am 14.12.2026 mit `gh release download v0.5.1` geladen, ELF-Kopf und Kennung `kraken-mount/0.5.1` geprüft)
 
-## Eigener Bau mit vier Fixes (14.12.2026)
+`tools/patch_kraken.py` greift an allen fünf Stellen (2/2/2/4/2), und `src/kraken.c` (`patch_*`, für eine von GitHub geladene Fassung) ändert an
+dieser ELF genau dieselben Bytes (am 14.12.2026 verglichen).
 
-Derselbe Bau wie unten beim M.2-Fix (gleiche Werkzeuge und Schritte), Quelltext Tag `v0.5.0` plus fünf Commits (vier Fixes, der vierte mit einem Zusatz) im Zweig `app-build-0.5.0` (lokal, aus den
-Zweigen von <https://github.com/strongt1me/kraken-mount>), als Patches in `patches/`:
+## Eigener Bau vom 13. bis 14.12.2026 (beendet)
 
-1. `0001` – **PS4-Pakete von der M.2-SSD** (`src/ps4fake.rs`), <https://github.com/quer3q/kraken-mount/pull/163>, Einzelheiten unten.
-2. `0002` – **Namen installierter PS4-Spiele aus ihrem `app.pkg`** (`src/installed.rs`, `src/web.rs`), <https://github.com/quer3q/kraken-mount/pull/165>
-   (Issue #160): Auf der Erweiterung installierte PS4-Spiele (FW 13.60) hatten weder `param.json` noch eines der beiden appmeta-`param.sfo`; die Liste
-   zeigte nur die CUSA-Nummer und kein Bild. Danach liest Kraken Mount Name und Version aus dem unverschlüsselten `param.sfo` im `app.pkg` der Installation
-   (`scan::cnt_file`, die `TITLE_ID` muss passen), `/icon` und `/pic` die Bilder ebenso.
-3. `0003` – **Kein InstallAll unter Firmware 6.00** (`src/register.rs`, `src/main.rs`), <https://github.com/quer3q/kraken-mount/pull/166> (Issue #162):
-   Auf 4.50 und 5.50 ließ `sceAppInstUtilAppInstallAll` die Konsole ihre ganze App-Datenbank prüfen und als beschädigt markieren (ps4mount #11/#13).
-   Unter 6.00 (`kernel_get_fw_version`, einmal gelesen und als `register: firmware <x.yy>` protokolliert) meldet Kraken Mount jeden Titel einzeln über
-   `sceAppInstUtilAppInstallTitleDir` an; `install_all` lehnt dort ab. Ab 6.00 unverändert.
-4. `0004` – **PS4-Pakete auf USB vor dem Ruhemodus lösen** (`src/ps4fake.rs`, `src/shutdown.rs`), <https://github.com/quer3q/kraken-mount/pull/168>
-   (bezieht sich auf #162): v0.5.0 löste im Ruhemodus die PS5-Einhängungen und Abbilder auf USB-Laufwerken und `/mnt/ext0`, ließ aber jede
-   PS4-Fake-Installation unter `/user/app/<TID>` eingehängt, deren Verweis dann auf ein ausgeschaltetes Laufwerk zeigt (ps4mount warnt, dass das die
-   Systemsoftware beschädigen kann, und rät „Stop (before rest mode)“). Jetzt ruft der Ruhemodus auch `ps4fake::release_all` auf, gefiltert auf Pakete,
-   deren Verweis auf ein auswerfbares Laufwerk zeigt (`storage::on_ejectable`, Abbilder werden verfolgt). Pakete auf der internen SSD und der M.2
-   bleiben eingehängt; nach dem Aufwachen hängt der nächste Suchlauf sie wieder ein. Beenden und Ausschalten lösen wie bisher alle.
-5. `0005` – **Zusatz zu 0004: laufendes PS4-Spiel von USB** (`src/storage.rs`, `src/launch.rs`, `src/ps4fake.rs`, `src/shutdown.rs`, eigene Prüfung
-   vom 14.12.2026, nachgereicht in <https://github.com/quer3q/kraken-mount/pull/168> und mit übernommen): Mit 0004 allein blieb ein PS4-Spiel, das beim Ruhemodus von USB lief, eingehängt – `storage::usb_backed` sah nur
-   `/system_ex/app/<TID>` und die Paket-Quelle des Caches, `launch::prepare_sleep` beendete es also nicht, es blieb in `running`, und
-   `release_all` lässt laufende Titel aus. Jetzt folgt `usb_backed` auch dem Verweis unserer PS4-Fake-Installationen (`ps4fake::package`),
-   der Rückfall von `prepare_sleep` sieht auch `/user/app/<TID>`, und der Ruhemodus wiederholt das Lösen jede Sekunde bis `SLEEP_EXIT_TIMEOUT`
-   (5 s), weil ein eben beendetes Spiel noch in `running` stehen kann und das System sein PFS kurz hält (`pfs_free`).
-
-Alle fünf Patches ließen sich ohne Konflikt auf v0.5.0 anwenden; Bau ohne Warnungen; `tools/patch_kraken.py` greift an allen fünf Stellen der App (2/2/2/4/2).
-Die ELF meldet sich weiter als `kraken-mount/0.5.0` (deshalb bleibt `KR_EMBEDDED_VERSION` „0.5.0“). Geprüft an der Slim (FW 12.00, 14.12.2026):
-Ruhemodus mit einem PS4-Paket auf USB (auch mit laufendem Spiel), USB-Laufwerk ohne Auswerfen abgezogen, im Leerlauf und während ein PS4-Spiel davon
-lief – alles bestanden. Ungeprüft ist nur ein Laufwerk, das länger als 300 s (`auto_remove_delay_seconds`) fehlt. Fix 0003 greift erst unter
-Firmware 6.00 und lässt sich hier nicht prüfen (keine solche Konsole), Fix 0002 nur mit einem auf der Erweiterung installierten PS4-Spiel.
-
-**Stand beim Projekt:** quer3q hat #163, #165, #166 und #168 (samt 0005) am 14.12.2026 übernommen; eine Veröffentlichung danach gibt es noch nicht.
-
-**Zurück zur Veröffentlichung:** Enthält eine Veröffentlichung alle vier Fixes, die offizielle ELF einbetten (Makefile `KRAKEN_ELF`, `SHA256SUMS`) und
-`patches/`, diesen Abschnitt und die eigenen Bauten entfernen; enthält sie nur einen Teil, die übrigen Patches auf ihren Quelltext anwenden und neu bauen.
-
-## Eigener Bau mit M.2-Fix (13.12.2026)
-
-**Warum:** Ein fake-installiertes PS4-Spielpaket von der M.2-SSD (`/mnt/ext1`) startete mit v0.5.0 nicht (0x80b2150f, PlayGo `invalid content_uri : ""`).
-Kraken Mount schreibt den Pfad des Pakets als content_uri in `app.json` und in die PlayGo-Datenbank (`d0.pdb`). Die Startprüfung der Konsole
-(SceShellCore, FW 12.00) nimmt nur die Anfänge `/mnt/usb`, `/mnt/disc/`, `/user/`, `/host` und `/mnt/ext0/ps5` an; `/mnt/ext1` gehört nicht dazu.
-
-**Änderung** (`src/ps4fake.rs`, 15 Zeilen, plus 3 Zeilen `DESIGN.md`; als Patch in `patches/0001-Launch-PS4-fake-installs-from-the-M.2-drive.patch`):
-Beginnt der Paketpfad mit keinem dieser Anfänge, nennen `app.json` und `d0.pdb` den Einhängepunkt `/user/app/<TID>/app.pkg` (dort legt das nullfs des
-Haltordners die Verknüpfung `app.pkg` ab). Die Verknüpfung zeigt weiter auf das echte Paket; Pfade von USB und interner SSD bleiben, wie sie waren.
-
-**Quelltext:** Tag `v0.5.0` (Commit `ffc7dfb`) plus Commit `e6514bf` im Zweig `ps4-m2-content-uri` von <https://github.com/strongt1me/kraken-mount>;
-eingereicht als <https://github.com/quer3q/kraken-mount/pull/163> (am 14.12.2026 übernommen). Die Patch-Datei hier ist derselbe Commit. Lizenz unverändert GPL-3.0-or-later.
-
-**Bau** (WSL Ubuntu 26.04, nicht das Docker-Abbild des Projekts, deshalb nicht bytegleich mit einem Bau aus `ps5/build.sh`): PS5-Payload-SDK v0.50
-(clang/lld 21.1.8), Rust 1.100.1 mit `-Z build-std` (wie `rust-toolchain.toml` und `ps5/build.sh` des Projekts), SQLite-Amalgamation 3.46.1
-(SHA-256 der ZIP `77823cb1…dbbe5784`), mitgelieferte Bausteine gegen ihre `SHA256SUMS` geprüft; zweistufig wie `ps5/build.sh` (Stufe 1, dann Stufe 2
-mit `self-copy`). Vorher die Zeilenenden der Dateien unter `ps5/` auf LF setzen (aus einem Windows-Checkout scheitert sonst das Binden an
-`syscalls.link`). Zum Vergleich ergab der gleiche Bau ohne die Änderung ebenfalls 6 276 400 Bytes.
-
-**Geprüft an der Slim (FW 12.00, 13.12.2026, ShadowMountPlus aus):** eine Testkopie von Tetris (CUSA00775, fake-signiertes Basispaket) in
-`/mnt/ext1/homebrew`: vorher 0x80b2150f, mit dem Bau `app.json` → `/user/app/CUSA00775/app.pkg`, Start gelungen (Spielstand-Dienst geladen, als laufend
-gemeldet, kein Startfehler im Kernel-Log). Dieselbe Spiel-Kopie von USB behielt danach ihren `/mnt/usb0/…`-Pfad und startet wie vorher.
-`tools/patch_kraken.py` greift an diesem Bau wie an der Veröffentlichung (alle fünf Änderungen der App).
-
-**Zurück zur Veröffentlichung:** Sobald eine Veröffentlichung von Kraken Mount den Fix enthält, die offizielle ELF wieder einbetten (Makefile
-`KRAKEN_ELF`, `SHA256SUMS`) und diesen Abschnitt, `patches/` und `kraken-mount_v0.5.0-m2fix.elf` entfernen.
+Vom 13. bis 14.12.2026 bettete die App einen eigenen Bau von v0.5.0 mit vier Korrekturen ein (PS4-Pakete von der M.2-SSD, Namen installierter
+PS4-Spiele aus ihrem `app.pkg`, kein InstallAll unter Firmware 6.00, PS4-Pakete auf USB vor dem Ruhemodus lösen samt laufendem Spiel):
+<https://github.com/quer3q/kraken-mount/pull/163>, <https://github.com/quer3q/kraken-mount/pull/165>, <https://github.com/quer3q/kraken-mount/pull/166>
+und <https://github.com/quer3q/kraken-mount/pull/168>. quer3q hat sie am 14.12.2026 übernommen, v0.5.1 enthält alle; die Patches und die eigenen
+Bauten sind entfernt (die Patches stehen in der git-Geschichte und in den Zweigen von <https://github.com/strongt1me/kraken-mount>).
+Gebaut wurde damals in WSL (PS5-Payload-SDK v0.50, Rust 1.100.1 mit `-Z build-std`, SQLite 3.46.1, zweistufig wie `ps5/build.sh`; Zeilenenden unter
+`ps5/` vorher auf LF setzen).
 
 ## Verwendung
 
@@ -92,7 +39,18 @@ Datei, und es entsteht keine Kachel (nur eine Zeile „not registered“ im Prot
 löscht die Markierung (`keep_tile_away` in `src/kraken.c`, `src/tilekeep.c`).
 
 Aus dem Quellcode von Kraken Mount ist nichts in diese App übernommen; die ELF wird nur weitergegeben. Den Quellcode zu dieser Fassung
-gibt es unter der oben genannten Adresse (Tag `v0.5.0`), die Änderung des eigenen Baus als Patch in `patches/` und im genannten Zweig.
+gibt es unter der oben genannten Adresse (Tag `v0.5.1`).
+
+## Neu in v0.5.1 (14.12.2026, laut Veröffentlichung und Vergleich v0.5.0…v0.5.1)
+
+- Die vier Korrekturen des früheren eigenen Baus (#163, #165, #166, #168 samt Zusatz für ein laufendes PS4-Spiel von USB).
+- **Schneller Start:** Kraken Mount speichert die Liste des letzten vollständigen Suchlaufs (`/data/krakenmount/last_pass.json`) und das Gelesene
+  je Paket und Abbild (`/data/krakenmount/scan_memo.json`); beim nächsten Start zeigt die Bibliothek sie sofort und meldet bekannte Spiele gleich an.
+  `/api/state` hat dafür das Feld `scan` (`phase`, `done`, `total`); die App liest es nicht.
+- Homebrew mit einer PPSA- oder CUSA-Titel-ID darf wieder auf `/mnt/usbN` und `/mnt/extN` schreiben (Laufwerks-Aliasse beschreibbar).
+- Seine Seite hat ein Symbol; Auswerfen über seine eigene Seite löst vorher PS4-Fake-Installationen auf dem Laufwerk (die App wirft über
+  ShadowMountPlus aus und nutzt diese Schnittstelle nicht); ein Update über seine Seite wartet, solange eine Installation oder ein Dateiauftrag läuft.
+- Mitgebracht wird weiter ampr-emu-ng 0.5.3. Die Ablage des AMPR EMU NG der App (`/data/krakenmount/ampr/`, `ampr.bundled`) ist unverändert.
 
 ## Neu in v0.5.0 (13.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.4.5…v0.5.0)
 
@@ -369,9 +327,9 @@ eine Portnummer und ab v0.4.3 den Namen eines Geräts (ein Byte), jede Änderung
    `config.toml`, das die App mit Kraken-Games, `homebrew` und `etaHEN/games` füllt (`split_config`), und hängt so auch die Kacheln der App ein. Vorher
    las es die Liste der App und durchsuchte `homebrew` nicht. Eine Fassung ohne diesen Text bricht den Bau ab; eine so von GitHub geladene verwirft die App.
 
-Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.5.0.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
-oben), `kraken-mount_v0.5.0-fixes.elf` der eigene Bau mit den vier Fixes und dem Zusatz 0005 (wird eingebettet), `kraken-mount_v0.5.0-m2fix.elf` der Bau davor nur mit dem M.2-Fix; die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
-`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.5.0`,
+Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.5.1.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
+oben, wird eingebettet); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
+`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.5.1`,
 dazu der Pfad der Einstellungsdatei (`config.toml`, siehe DESIGN.md des Quellprojekts).
 
 ## Hinweise des Autors
