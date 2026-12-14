@@ -419,6 +419,22 @@ ps5tm_kraken_state(void) {
     const uint64_t started_ms = g_started_ms;
     pthread_mutex_unlock(&g_lock);
     cJSON_AddBoolToObject(o, "smp_port_taken", ps5tm_smp_port_kraken_after(started_ms));
+    /* Its drive names are its own ("Internal", "USB 1" for usb0, "Extended 2"): the app names them as everywhere else - usb0 as the console does
+       (31.10.2026), the internal SSD and the expansions as on the system page (Slim, 14.12.2026: the hand-over card said "USB 1" for /mnt/usb0) */
+    cJSON *dl = NULL;
+    cJSON_ArrayForEach(dl, cJSON_GetObjectItem(k, "drives")) {
+      const cJSON *m = cJSON_GetObjectItem(dl, "mount");
+      if(!cJSON_IsString(m)) continue;
+      const char *mp = m->valuestring;
+      char name[24];
+      if(!strcmp(mp, "/data")) snprintf(name, sizeof name, "Interne SSD");
+      else if(!strncmp(mp, "/mnt/usb", 8) && mp[8] >= '0' && mp[8] <= '9') snprintf(name, sizeof name, "usb%.2s", mp + 8);
+      else if(!strcmp(mp, "/mnt/ext0")) snprintf(name, sizeof name, "M.2-Erweiterung");            /* as the system page (sysinfo.c) */
+      else if(!strcmp(mp, "/mnt/ext1")) snprintf(name, sizeof name, "M.2-Erweiterung 2");
+      else continue;
+      cJSON_DeleteItemFromObject(dl, "label");
+      cJSON_AddStringToObject(dl, "label", name);
+    }
     cJSON_AddItemToObject(o, "kraken", k);
     /* its settings: the page names the folders it searches (scanpath; empty = its own defaults) */
     st = kr_http("GET", "/api/settings", NULL, 0, 2000, &body, &n);

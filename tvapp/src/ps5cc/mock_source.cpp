@@ -3732,13 +3732,12 @@ class MockSource final : public Source
             bool live;
         };
         static const Seed kSeeds[] = {
-            {"PPSA01325", "Lantern Pass", "01.002", "pkg", "", "USB 1", "ready", 24.8, false},
+            {"PPSA01325", "Lantern Pass", "01.002", "pkg", "", "usb0", "ready", 24.8, false},
             {"PPSA04311", "Harbor Lights", "01.000", "folder", "zstd", "Interne SSD", "ready", 11.2,
              true},
-            {"PPSA07720", "Pixel Garden", "01.001", "pkg", "", "USB 2", "building", 8.1, false},
+            {"PPSA07720", "Pixel Garden", "01.001", "pkg", "", "usb1", "building", 8.1, false},
             // Kraken Mount 0.4.2: an image game (a folder in its own mount of the image)
-            {"PPSA09105", "Quiet Orbit", "01.000", "folder", "plain", "USB 1", "ready", 14.6,
-             false},
+            {"PPSA09105", "Quiet Orbit", "01.000", "folder", "plain", "usb0", "ready", 14.6, false},
         };
         for (const Seed &s : kSeeds)
         {
@@ -3795,9 +3794,9 @@ class MockSource final : public Source
             const char *why;
         };
         static const Seed kSeeds[] = {
-            {"CUSA20220", "Brick Breakers HD", "USB 1", "/mnt/usb0", 1.3, 1, 3, true, ""},
-            {"CUSA18842", "Tidebreaker", "USB 1", "/mnt/usb0", 23.4, 2, 0, true, ""},
-            {"CUSA05530", "Moorhen Racer", "USB 2", "/mnt/usb1", 14.1, 0, 0, false,
+            {"CUSA20220", "Brick Breakers HD", "usb0", "/mnt/usb0", 1.3, 1, 3, true, ""},
+            {"CUSA18842", "Tidebreaker", "usb0", "/mnt/usb0", 23.4, 2, 0, true, ""},
+            {"CUSA05530", "Moorhen Racer", "usb1", "/mnt/usb1", 14.1, 0, 0, false,
              "Das Laufwerk mit dem Spiel ist nicht angeschlossen."},
         };
         for (const Seed &s : kSeeds)
@@ -3828,7 +3827,7 @@ class MockSource final : public Source
         e.loaded = true;
         e.catalog_date = "09.12.2026";
         e.places = {{"Interne SSD", 312ull * 1000000000ull},
-                    {"USB 1", 118ull * 1000000000ull},
+                    {"usb0", 118ull * 1000000000ull},
                     {"M.2", 412ull * 1000000000ull}};
         e.place = "Interne SSD";
         e.free_bytes = e.places[0].free_bytes;
@@ -3841,8 +3840,7 @@ class MockSource final : public Source
         static const Seed kSeeds[] = {
             {"PPSA99131", "PSP5", "tsuramatsu1", "v1.000.100", "v1.000.100", "leaves", "ready",
              "Interne SSD", "Native PSP port for the ps5 based on PPSSPP.", 39569154ull, 0.0f},
-            {"PPSA99203", "PS5SX2", "Sword", "vk-285-355", "vk-285-340", "leaves", "update",
-             "USB 1",
+            {"PPSA99203", "PS5SX2", "Sword", "vk-285-355", "vk-285-340", "leaves", "update", "usb0",
              "PCSX2 port for PS5 that runs PS2 games natively with a Vulkan renderer, up to 6x "
              "resolution and settings from your phone. Bring your own BIOS and games.",
              32199065ull, 0.0f},

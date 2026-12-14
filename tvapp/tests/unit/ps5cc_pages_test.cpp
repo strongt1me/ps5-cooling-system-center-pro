@@ -560,7 +560,7 @@ Ps4Handover old_games()
         Ps4HandoverTitle t;
         t.title_id = id;
         t.name = std::string("Game ") + id;
-        t.drive = "USB 1";
+        t.drive = "usb0";
         t.size = 1u << 30;
         t.updates = 1;
         t.patch = true;
