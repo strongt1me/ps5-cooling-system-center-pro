@@ -4,6 +4,29 @@
 
 ## Unveröffentlicht
 
+### Kraken Mount: zwei weitere Korrekturen im eigenen Bau (14.12.2026)
+
+Der eingebettete eigene Bau von Kraken Mount 0.5.0 enthält jetzt neben der M.2-Korrektur (#163) zwei weitere Änderungen, die beim Projekt als Pull-Requests eingereicht sind (Wunsch des Users):
+
+- **Namen und Bilder installierter PS4-Spiele** (quer3q/kraken-mount#165, Issue #160): Auf der Erweiterung installierte PS4-Spiele (FW 13.60) haben weder `param.json` noch ein `param.sfo` im appmeta-Ordner; Kraken Mount zeigte nur die CUSA-Nummer und kein Bild. Jetzt liest es Name, Version, Symbol und Hintergrundbild aus dem unverschlüsselten Teil des `app.pkg` der Installation (die Titel-ID muss passen).
+- **Kein InstallAll unter Firmware 6.00** (quer3q/kraken-mount#166, Issue #162): Auf 4.50 und 5.50 ließ das Anmelden über `sceAppInstUtilAppInstallAll` die Konsole ihre App-Datenbank als beschädigt markieren (wie bei ps4mount). Unter 6.00 meldet Kraken Mount jeden Titel einzeln über `sceAppInstUtilAppInstallTitleDir` an und protokolliert die Firmware (`register: firmware x.yy`). Ab 6.00 unverändert.
+
+Bau: `third_party/kraken_mount/kraken-mount_v0.5.0-fixes.elf` (6 276 416 Bytes, SHA-256 `b5edd76f…`), Patches `0001`–`0003` in `third_party/kraken_mount/patches/`, ohne Warnungen gebaut; `tools/patch_kraken.py` greift an allen fünf Stellen. Die vorige Datei `kraken-mount_v0.5.0-m2fix.elf` bleibt als Rückweg liegen. Beide Korrekturen greifen an der Slim (FW 12.00) nicht sichtbar: #166 erst unter 6.00, #165 nur bei einem auf der Erweiterung installierten PS4-Spiel ohne appmeta-Dateien.
+
+### Prüfrunde vor dem Release (14.12.2026)
+
+- **Kraken-PS4-Spiele galten an drei Stellen als „normal installiert“:** Kraken Mount 0.5.0 legt für ein PS4-Spielpaket einen Verweis `/user/app/<Titel-ID>/app.pkg` an. Die App las das wie ein installiertes Paket. War Kraken Mount gerade aus oder beschäftigt, hätte „Spiel löschen“ den Titel von der Konsole deinstallieren lassen, statt wie bei jedem Kraken-Spiel abzulehnen und den Grund zu nennen. Jetzt zählt dort (Löschplan, Paket-Installation, Spieleliste ohne ShadowMountPlus) nur eine echte Datei als Installation, und Kraken Mounts Halteordner für PS4-Spiele zeigt das Spiel als seines an. An der Slim nachgesehen: Der Eintrag ist dort ein Verweis.
+- **Vollbild-App, Ziel B:** Für PS4-Spiele stand noch „(nicht auf der M.2-Erweiterung)“, obwohl die Sperre aufgehoben ist; jetzt derselbe Text wie für PS5-Spiele. Der alte Eintrag ist aus den Wörterbüchern ×6 entfernt. Kommentar und Bildname im Rundgang angepasst.
+- **Konvertieren:** Auch ein PS4-Abbild (nicht nur ein PS4-Ordner) geht für A und C nie in den Speicher der Konsole: Die Prüfung und der Start der App, Browser und Vollbild-App erkennen es jetzt auch an der Titel-ID (vorher nur bei Ordnern; bestand schon in v2.13.0).
+- **Löschen:** Konnte beim Zählen für den Löschplan ein Ordner nicht gelesen werden, nennt das Fenster die Zahlen jetzt als „mindestens“ (vorher als genaue Zahl), auch auf NTFS-Laufwerken.
+- **Neueste NG im Abbild:** Antwortet Dump Forge mit „200“, aber ohne lesbare Auftragsnummer, gilt das als „ohne Antwort“ statt als Ablehnung; das Original bleibt dann liegen, und Dump Forge wird sicher beendet.
+- **Browser, Dateimanager:** „Hier einfügen“ ist gesperrt („…“), solange das eingefügte Kopieren noch läuft; ein zweiter Klick bekam vorher „beschäftigt“.
+- **Dateimanager, Verschieben auf demselben Laufwerk (Wunsch des Users):** Nach dem Umbenennen zählte der Auftrag den verschobenen Ordner noch einmal, ohne Frist und ohne „Abbrechen“; bei sehr vielen Dateien stand er danach minutenlang still. Jetzt nimmt er die Zahlen, die er vor dem Verschieben gezählt hat. Ging das Zählen davor nicht, endet ein Ersatz-Zählen nach 60 s.
+- **Dateimanager, Platzprüfung (Wunsch des Users):** Beim Verschieben zählten Einträge, die auf demselben Laufwerk nur umbenannt werden, zum gebrauchten Platz mit. Wer einen großen Ordner auf einem Laufwerk verschob und dazu eine kleine Datei von einem anderen, bekam „nicht genug Platz“. Jetzt zählt nur, was wirklich kopiert wird. Host-Test `test/filemgr` Nr. 23: einmal gezählt, und eine 4-TB-Datei (dünn belegt) lässt sich auf demselben Laufwerk verschieben.
+- **Übergabe alter PS4Mount-Spiele:** Die Liste laufender Titel fasst jetzt 128 statt 32 Einträge (Systemprogramme zählen mit), die Obergrenze für Zusatzinhalte ist überall dieselbe (16), und ein Spielname mit führendem Punkt ergibt keinen versteckten Ordner mehr (Host-Test ergänzt).
+- **Handbuch und FAQ ×7:** Die Sätze zum Ordner `Kraken-Games` für PS4-Pakete nennen jetzt auch die M.2-SSD.
+- **Vollbild-App:** 12 Dateien nach den Formatregeln des Projekts neu umbrochen (`make lint` schlug fehl); am Code ändert sich nichts.
+
 ### Kraken Mount: PS4-Spiele auch von der M.2-SSD (13.12.2026)
 
 - **Fehler:** Ein PS4-Spielpaket (`.pkg`, fake-signiert), das Kraken Mount von der M.2-SSD angemeldet hatte, startete nicht (0x80b2150f). Ursache: Kraken Mount trug den Pfad des Pakets als Inhaltsadresse ein, und die Startprüfung der Konsole nimmt Pfade unter `/mnt/ext1` nicht an (nur USB, Disc, `/user/…`, `/host` und `/mnt/ext0/ps5`).

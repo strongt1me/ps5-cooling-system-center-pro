@@ -7004,7 +7004,8 @@
 
   /* „Als was?“ beim Kopieren und Konvertieren (27.11.2026): spielbar mit ShadowMountPlus (homebrew), spielbar mit Kraken Mount (Kraken-Games, Reiter
      KrakenMount: .pkg, Spielordner und Abbilder) oder nur aufbewahrt. Ein FPKG bindet ShadowMountPlus nicht ein. Ein PS4-Spiel spielt Kraken Mount seit
-     0.5.0 auch (13.12.2026), aber nicht von der M.2-Erweiterung und ein Abbild nur von USB: das sagt die Prüfung bzw. der Start der App. */
+     0.5.0 auch (13.12.2026), von jedem Laufwerk, auch von der M.2-Erweiterung (an der Slim erprobt); nur A und C bringen ein PS4-Abbild nie in
+     den Speicher der Konsole (cvBlocked). */
   /* Ein PS4-Spiel: der Plan des Konvertierens nennt es nur bei Ordnern (ps4), der des Kopierens gar nicht; die Spieleliste und die Titel-ID sagen es
      auch bei einem Abbild (Prüfung 28.11.2026). */
   const planIsPs4 = (p) => !!p.ps4 || /^CUSA/.test(p.title_id || "") || (gm.list.find((x) => x.title_id === p.title_id) || {}).platform === "PS4";
@@ -7663,7 +7664,7 @@
     if (t && t.exists) return "Dort gibt es diese Datei schon";
     /* Ziel B mit einem PS4-Spiel: jedes Laufwerk (Slim, 13.12.2026: PS4-Abbild und -Ordner liefen auch von der M.2). Das Abbild eines PS4-Ordners
        für A oder C nur auf ein USB- oder M.2-Laufwerk (gameconvert.c, ps4); der Speicher der Konsole steht seit 13.12.2026 nur für B in der Liste. */
-    if (cv.mode !== "kraken" && p.ps4 && !/^\/mnt\/(usb|ext)/.test(d.mount)) return "PS4-Abbild für A/C nur auf USB oder M.2";
+    if (cv.mode !== "kraken" && planIsPs4(p) && !/^\/mnt\/(usb|ext)/.test(d.mount)) return "PS4-Abbild für A/C nur auf USB oder M.2";
     return "";
   };
 
@@ -11386,8 +11387,10 @@
         : `${cn} ${cn === 1 ? "Eintrag" : "Einträge"} zum ${c.move ? "Verschieben" : "Kopieren"} gemerkt`);
       /* solange die Konsole für das Einfügen zählt: gesperrt und „…“, wie der Knopf im Fenster „Kopieren nach“ (Prüfung 04.12.2026: Die Leiste
          zeigte nichts, und ein zweiter Klick wirkte wie ein Fehler) */
-      $("#fm-paste").disabled = !!fm.pasting || !(fm.list && fm.list.writable) || c.from === fm.path;
-      txt("#fm-paste", fm.pasting ? "…" : "Hier einfügen");
+      /* auch solange der eingefügte Auftrag noch läuft: Ein zweiter Klick bekam sonst „beschäftigt“ (Prüfung 14.12.2026) */
+      const pasteRuns = !!fm.pasting || (!!c.pasted && !!fm.jobActive);
+      $("#fm-paste").disabled = pasteRuns || !(fm.list && fm.list.writable) || c.from === fm.path;
+      txt("#fm-paste", pasteRuns ? "…" : "Hier einfügen");
       $("#fm-paste").title = c.from === fm.path ? "Erst in den Zielordner wechseln" : (fm.list && fm.list.writable ? "" : "Hierhin darf nichts kopiert werden");
     }
   };
@@ -11921,6 +11924,8 @@
       return;
     }
     if (my !== fm.gen) return;
+    const active = !!(j && j.active);
+    if (active !== !!fm.jobActive) { fm.jobActive = active; if (fm.clip && fm.clip.pasted) fmRenderBars(); }
     const box = $("#fm-job");
     if (!j || (!j.active && j.state === "idle")) { box.hidden = true; return; }
     box.hidden = false;

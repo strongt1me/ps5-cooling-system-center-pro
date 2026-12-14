@@ -1,0 +1,136 @@
+From 4e3c26e745e8b1bec16ade63acad2661ac957525 Mon Sep 17 00:00:00 2001
+From: strongt1me <279990554+strongt1me@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 01:35:21 +0100
+Subject: [PATCH 3/3] Never call InstallAll below firmware 6.00
+
+On FW 4.50 and 5.50 sceAppInstUtilAppInstallAll made the system check its
+whole app database and flag it as corrupted (ps4mount issues #11 and #13;
+ps4mount uses AppInstallTitleDir there since). A PS4 fake install always
+went through InstallAll, also on those firmwares, where PS5 games already
+use AppInstallTitleDir (#162).
+
+Below 6.00, read once with kernel_get_fw_version, each staged title now
+goes through AppInstallTitleDir and install_all refuses. Where TitleDir
+does not resolve, the title fails and is not registered. 6.00 and newer
+are unchanged.
+---
+ DESIGN.md       |  7 ++++++-
+ src/main.rs     | 19 ++++++++++++++-----
+ src/register.rs | 24 +++++++++++++++++++++++-
+ 3 files changed, 43 insertions(+), 7 deletions(-)
+
+diff --git a/DESIGN.md b/DESIGN.md
+index 9ce8af6..708dbbd 100644
+--- a/DESIGN.md
++++ b/DESIGN.md
+@@ -538,7 +538,12 @@ for it even with no game staged (not while a game runs), and `tile.ok` gets its
+ row (`SELECT COUNT(*)`; an unreadable app.db trusts `tile.ok`).
+ PS4 title (SMP 03d93f8): the appmeta files for a `CUSA` id are written as SMP does; `register::staged` and
+ `register::is_ours` accept `sce_sys/param.sfo` where a PS5 title has `param.json`. No `snd0info` row is written for it. Console-tested with one PS4 folder (FW 13.60).
+-A PS4 fake install registers through the same `install_all` and writes no app.db row itself; `register::in_app_db(tid)` is `is_registered` without the staged files. Its mount is `ps4fake`'s nullfs over `/user/app/<TID>`, never a `/system_ex/app` stack: `unmount_title`/`uninstall` are not used for it, `ps4fake::remove` is (it calls `register::uninstall` after the unmount).
++A PS4 fake install registers through the same `install_all` and writes no app.db row itself;
++below FW 6.00 (`register::install_all_unsafe`, `kernel_get_fw_version` read once and logged as `register: firmware
++<x.yy> (<raw>)`) there is no InstallAll at all (`install_all` refuses): on 4.50 and 5.50 it made the system flag
++its app database as corrupted (ps4mount issues #11/#13, kraken-mount #162), so each staged title goes through
++`register::install_title_dir`, and where that does not resolve it fails and is not registered (ps4mount `fw_reg_mode`);
++`register::in_app_db(tid)` is `is_registered` without the staged files. Its mount is `ps4fake`'s nullfs over `/user/app/<TID>`, never a `/system_ex/app` stack: `unmount_title`/`uninstall` are not used for it, `ps4fake::remove` is (it calls `register::uninstall` after the unmount).
+ Every staged copy is written to `<name>.krkn-tmp` beside its target and renamed over it (the temp is removed on error), so a cut-off copy never counts as staged. Every staged copy (sce_sys, `icon0.png`, appmeta, trophy files) is set to 0666 after writing: a
+ copy keeps the source's mode, and a 0600 file from a game folder would stay unreadable for the
+ trophy and save services. A copied file named `param.json` gets SMP `copy_param_json_rewrite`: the
+diff --git a/src/main.rs b/src/main.rs
+index 25c2193..4cb72ef 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -441,7 +441,8 @@ fn drop_old_mount(s: &Settings, tid: &str) {
+     log!("{tid}: installed: {dst} still has a mount of ours after 4 unmounts; retried next pass");
+ }
+ 
+-/// FW 12+: one sceAppInstUtilAppInstallAll for the titles staged this pass, then `finish` for each.
++/// FW 12+ and PS4 fake installs: one sceAppInstUtilAppInstallAll for the titles staged this pass (below FW 6.00 one
++/// AppInstallTitleDir each), then `finish` for each.
+ fn install_staged(
+     state: &State, s: &Settings, staged: &mut Vec<Source>, registered: &mut HashSet<String>,
+     failed: &mut Failed,
+@@ -461,16 +462,24 @@ fn install_staged(
+         return;
+     }
+     DEFERRED_LOGGED.store(false, Ordering::SeqCst);
+-    let r = register::install_all(&tids);
++    // Below FW 6.00 (`register::install_all_unsafe`) no InstallAll: each title through AppInstallTitleDir.
++    let one_by_one = register::install_all_unsafe();
++    let r = if one_by_one { Ok(()) } else { register::install_all(&tids) };
+     let (one, mut report) = (tids.len() == 1, false);
++    let mut batch_ok = r.is_ok();
+     // ps4mount waits up to 30 s for the databases: a PS4 title not in app.db by then is an error for it.
+     let deadline = Instant::now() + Duration::from_secs(30);
+     for src in staged.drain(..) {
+-        let mut r = r.as_ref().map(|_| true).map_err(|e| std::io::Error::new(e.kind(), e.to_string()));
++        let mut r = if one_by_one {
++            register::install_title_dir(&src.title_id).map(|()| true)
++        } else {
++            r.as_ref().map(|_| true).map_err(|e| std::io::Error::new(e.kind(), e.to_string()))
++        };
++        batch_ok &= r.is_ok();
+         if src.kind == Kind::Ps4Pkg && r.is_ok() {
+             while !ps4fake::registered(&src.title_id) {
+                 if Instant::now() >= deadline {
+-                    r = Err(std::io::Error::other("not registered 30 s after sceAppInstUtilAppInstallAll"));
++                    r = Err(std::io::Error::other("not registered 30 s after it was handed to the system"));
+                     break;
+                 }
+                 std::thread::sleep(Duration::from_secs(1));
+@@ -481,7 +490,7 @@ fn install_staged(
+     // One toast per batch: queued toasts show one by one and the PS button opens the one on screen.
+     if tids.len() > 1 && report {
+         let l = i18n::lang();
+-        toast(s, &if r.is_ok() { i18n::registered_many(l, tids.len()) } else { i18n::failed_many(l, tids.len()) });
++        toast(s, &if batch_ok { i18n::registered_many(l, tids.len()) } else { i18n::failed_many(l, tids.len()) });
+     }
+ }
+ 
+diff --git a/src/register.rs b/src/register.rs
+index 18f945b..cf79bb9 100644
+--- a/src/register.rs
++++ b/src/register.rs
+@@ -559,8 +559,27 @@ pub fn forget(tid: &str) {
+     }
+ }
+ 
++/// Below FW 6.00 sceAppInstUtilAppInstallAll made the system check its whole app database and flag it as corrupted
++/// (ps4mount issues #11 on 5.50 and #13 on 4.50, its `fw_reg_mode`; kraken-mount #162 with PS4 fake installs on 4.50
++/// and 5.50). There no InstallAll is made: staged titles go through `install_title_dir` one by one, and where that
++/// does not resolve they are not registered. The firmware is read once and logged.
++pub fn install_all_unsafe() -> bool {
++    extern "C" {
++        fn kernel_get_fw_version() -> u32;
++    }
++    static BELOW_6: OnceLock<bool> = OnceLock::new();
++    *BELOW_6.get_or_init(|| {
++        // BCD: 0x05500000 is 5.50.
++        let raw = unsafe { kernel_get_fw_version() };
++        let (major, minor) = ((raw >> 28 & 0xf) * 10 + (raw >> 24 & 0xf), (raw >> 20 & 0xf) * 10 + (raw >> 16 & 0xf));
++        let below = major < 6;
++        log!("register: firmware {major}.{minor:02} ({raw:#010x}){}", if below { ": below 6.00, no InstallAll" } else { "" });
++        below
++    })
++}
++
+ /// sceAppInstUtilAppInstallTitleDir(tid, "/user/app/", NULL); 0 and 0x80990002 are success.
+-fn install_title_dir(title_id: &str) -> io::Result<()> {
++pub fn install_title_dir(title_id: &str) -> io::Result<()> {
+     let f = *INSTALL_FN.get_or_init(resolve_install).as_ref().map_err(|e| err(e.clone()))?;
+     let tid = CString::new(title_id).map_err(|_| err(format!("NUL in {title_id}")))?;
+     let base = CString::new(format!("{APP_BASE}/")).expect("no NUL");
+@@ -581,6 +600,9 @@ pub fn install_all(title_ids: &[String]) -> io::Result<()> {
+     extern "C" {
+         fn sceAppInstUtilAppInstallAll(reserved: *mut c_void) -> i32;
+     }
++    if install_all_unsafe() {
++        return Err(err("sceAppInstUtilAppInstallAll is not used below firmware 6.00".into()));
++    }
+     let why = INSTALL_FN.get_or_init(resolve_install).as_ref().err().cloned().unwrap_or_default();
+     // Taken before the call so a tile staged meanwhile waits for the next pass.
+     // ponytail: taken even on failure, so a failing call does not repeat (~20 s) every pass.
+-- 
+2.54.0.windows.1
+

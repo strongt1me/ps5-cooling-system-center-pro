@@ -613,10 +613,9 @@ class SettingsPage final : public Page
             c.night_enabled ? 1 : 0, c.night_start_min, c.night_end_min, c.night_target_c,
             c.target_min_c, c.target_max_c, c.warning_cpu_c, c.warning_countdown_s,
             c.lightbar_enabled ? 1 : 0, c.lightbar_warn_c, c.lightbar_hot_c, c.target_temp_c,
-            c.fan_cap_pct, c.warning_follows_target ? 1 : 0,
-            c.overheat_shutdown ? 1 : 0, c.overheat_fast_c, c.overheat_fast_s, c.overheat_slow_c,
-            c.overheat_slow_min, c.fan_reapply_sec,
-            c.telemetry_retention_days);
+            c.fan_cap_pct, c.warning_follows_target ? 1 : 0, c.overheat_shutdown ? 1 : 0,
+            c.overheat_fast_c, c.overheat_fast_s, c.overheat_slow_c, c.overheat_slow_min,
+            c.fan_reapply_sec, c.telemetry_retention_days);
         return text;
     }
 

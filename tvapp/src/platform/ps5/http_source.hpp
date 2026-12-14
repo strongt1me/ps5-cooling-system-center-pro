@@ -311,7 +311,7 @@ class HttpSource final : public Source
     // and its row stayed until the page was left (review 04.12.2026).
     std::atomic<std::int64_t> backups_recheck_until_{0};
     bool orig_status_missing_ = false; // an older app has no /library/orig/status (worker only)
-    bool jobs_cards_missing_ = false; // an older app has no /api/v1/jobs/cards (worker only)
+    bool jobs_cards_missing_ = false;  // an older app has no /api/v1/jobs/cards (worker only)
     bool leaving_for_delete_ = false;  // the app ends itself for a delete (worker thread only)
     bool leaving_for_storage_ = false; // ... or for a move or an unpack of ShadowMountPlus
     std::atomic<bool> library_wanted_{false}; // a job ended: games may have moved or gone

@@ -3094,8 +3094,8 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
 
   /* Kraken Mount plays PS4 games too since 0.5.0 (13.12.2026), from every drive (kraken_ps4 was the check for the M.2 expansion until a PS4 image
      and a PS4 folder from there started on the Slim, the same day): no check for it. */
-  /* for ShadowMountPlus and as a backup, a PS4 folder's image only goes to a plugged-in drive */
-  if(pc.ps4 && strcmp(mode, "kraken") && !image_drive_ok(mount)) {
+  /* for ShadowMountPlus and as a backup, the image of a PS4 title (a folder, or an image known by its id) only goes to a plugged-in drive */
+  if((pc.ps4 || !strncmp(title_id, "CUSA", 4)) && strcmp(mode, "kraken") && !image_drive_ok(mount)) {
     chk_add(arr, "ps4", "error", "Ein PS4-Titel aus dem Speicher der Konsole bringt sie zum Absturz.",
             "Das Abbild eines PS4-Spiels darf nur auf ein USB- oder M.2-Laufwerk.");
     errors++;
@@ -3474,13 +3474,14 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
   }
 
   int ps4 = ps4_folder(source);
+  /* a PS4 image (known by its id) as well as a PS4 folder: for ShadowMountPlus and as a backup only on a plugged-in drive (review 14.12.2026) */
+  if((ps4 || !strncmp(title_id, "CUSA", 4)) && strcmp(mode, "kraken") && !image_drive_ok(mount)) {
+    snprintf(err, err_len, "Das Abbild eines PS4-Spiels darf nur auf ein USB- oder M.2-Laufwerk, nie in den "
+             "Speicher der Konsole: Ein PS4-Titel von dort bringt die Konsole zum Absturz.");
+    return 400;
+  }
   dimg_info_t pi;
   if(ps4) {
-    if(strcmp(mode, "kraken") && !image_drive_ok(mount)) {
-      snprintf(err, err_len, "Das Abbild eines PS4-Spiels darf nur auf ein USB- oder M.2-Laufwerk, nie in den "
-               "Speicher der Konsole: Ein PS4-Titel von dort bringt die Konsole zum Absturz.");
-      return 400;
-    }
     if(dimg_check(source, NULL, &pi, err, err_len) != 0) return 409;
     if(strcmp(pi.title_id, title_id) != 0) {
       snprintf(err, err_len, "Die param.sfo im Ordner nennt %s, nicht %s.", pi.title_id, title_id);

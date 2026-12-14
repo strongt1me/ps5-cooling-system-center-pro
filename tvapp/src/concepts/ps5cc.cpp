@@ -1318,8 +1318,8 @@ class Ps5cc final : public app::Concept
             {0.3f, action_bit(Action::jump_prev)},
             {0.3f, action_bit(Action::jump_prev)},
             {0.3f, action_bit(Action::jump_prev)},
-            // A PS4 title (Two Point Hospital, a folder): for A and C only USB and M.2, the console's
-            // own storage is greyed out.
+            // A PS4 title (Two Point Hospital, a folder): for A and C only USB and M.2, the
+            // console's own storage is greyed out.
             {0.4f, 0, Direction::down},
             {0.15f, 0, Direction::down},
             {0.15f, 0, Direction::down},
@@ -1336,7 +1336,7 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.7f, 0, Direction::none, "plan-packen-ps4"},
             // The PS4 title as Ziel A: the console's own storage is greyed out with the reason; as
-            // Ziel B (13.12.2026) it is offered and the M.2 expansion is greyed out instead
+            // Ziel B (13.12.2026) every drive is offered, the M.2 expansion too
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::right},
             {0.8f, 0, Direction::none, "plan-ps4-homebrew"},
@@ -1345,7 +1345,7 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
-            {0.6f, 0, Direction::none, "plan-ps4-kraken-m2"},
+            {0.6f, 0, Direction::none, "plan-ps4-kraken-m2-frei"},
             {0.2f, action_bit(Action::back)},
             // Arcade Game Zone (a PS5 folder that lies in LZ4 packs already): the row of packing is
             // greyed out with the reason
@@ -2001,16 +2001,16 @@ class Ps5cc final : public app::Concept
             {0.9f, 0, Direction::none, "system-seriennummer-voll"},
             {0.3f, action_bit(Action::confirm)},
             {0.6f},
-            // System → Konsole → App-Aktualisierung (12.12.2026, before in the cooling settings): the
-            // switch, then "Jetzt suchen" finds a newer one, the question opens
+            // System → Konsole → App-Aktualisierung (12.12.2026, before in the cooling settings):
+            // the switch, then "Jetzt suchen" finds a newer one, the question opens
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.6f, 0, Direction::none, "system-aktualisierung"},
             {0.2f, 0, Direction::down},
-            // the app's own update (08.12.2026): "Jetzt suchen" finds a newer one, the question opens
-            // on its own, "Aktualisieren" shows the band; then it has ended
+            // the app's own update (08.12.2026): "Jetzt suchen" finds a newer one, the question
+            // opens on its own, "Aktualisieren" shows the band; then it has ended
             {0.6f, 0, Direction::none, "system-aktualisierung-suchen"},
             // System → Konsole → Weitere Einstellungen (12.12.2026, before in the cooling settings)
             {0.2f, 0, Direction::down},
@@ -2030,7 +2030,8 @@ class Ps5cc final : public app::Concept
             {0.8f, 0, Direction::none, "aktualisierung-options"},
             {0.3f, action_bit(Action::back)},
             {0.4f, action_bit(Action::touch)},
-            // from System (the rail's sixth entry) to its bottom entry: three steps, no knock at the end
+            // from System (the rail's sixth entry) to its bottom entry: three steps, no knock at
+            // the end
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
@@ -3135,8 +3136,8 @@ class Ps5cc final : public app::Concept
         if (event == ui::Event::activated)
         {
             // read before the rail loses the focus: it then points at the current page again
-            const bool update = nav_.entries()[static_cast<std::size_t>(nav_.focus())].tag ==
-                                kNavUpdate;
+            const bool update =
+                nav_.entries()[static_cast<std::size_t>(nav_.focus())].tag == kNavUpdate;
             set_nav_focus(false, feedback);
             if (update)
                 ps5cc::source().selfupdate_action("ask");
@@ -3514,9 +3515,9 @@ class Ps5cc final : public app::Concept
                                    kMargin + brand + 14.0f + pro + ver + 20.0f, 53.0f, 18.0f,
                                    kWarning);
             // where the button is without the rail: the Options menu (10.12.2026)
-            ver += 8.0f + ui::text(list, fonts.regular, "(Options-Taste)",
-                                   kMargin + brand + 14.0f + pro + ver + 20.0f, 53.0f, 18.0f,
-                                   kMuted);
+            ver +=
+                8.0f + ui::text(list, fonts.regular, "(Options-Taste)",
+                                kMargin + brand + 14.0f + pro + ver + 20.0f, 53.0f, 18.0f, kMuted);
         }
         const int area = nav_.current();
         if (area >= 0 && area < static_cast<int>(nav_.entries().size()))

@@ -1283,7 +1283,8 @@ class KrakenPage final : public Page
     std::string focus_path_; // and its path: two rows can share a title id
     std::string focus_key_;  // the row the focus is on (row_key)
     Ps4Handover handover_;   // the games an old PS4Mount registered
-    std::map<std::string, std::string> names_; // title id -> name of an old game, kept after it went
+    std::map<std::string, std::string>
+        names_;                       // title id -> name of an old game, kept after it went
     float posting_ = 0.0f;            // seconds the hand-over row stays locked after a press
     bool touched_ = false;            // the person moved the focus since the page was entered
     bool handover_was_shown_ = false; // the section of the old games was there at the last rebuild

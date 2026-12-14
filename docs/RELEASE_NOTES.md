@@ -10,7 +10,8 @@
 ### Kraken Mount and PS4 games
 - Kraken Mount 0.4.5 → **0.5.0**: PS4 game folders and images are registered like PS5 games, a fake-signed PS4 game package without installation. Update and DLC packages appear in the "Install" tab of Kraken Mount's web page. The app shows such games as "PS4-PKG" in the KrakenMount tab.
 - **Own Kraken Mount build with the M.2 fix:** for a package outside the paths the console accepts at launch (the M.2 is `/mnt/ext1`), Kraken Mount now enters its mount point `/user/app/<title ID>/app.pkg`. USB and internal SSD are unchanged. As soon as an official release contains the fix (quer3q/kraken-mount#163), the app goes back to the official file.
-- **Copy and convert to "B · Playable with Kraken Mount"** now also works for PS4 games, onto every drive. For ShadowMountPlus and as a backup, the image of a PS4 folder still goes to USB or M.2 only.
+- The same build has two more fixes, also submitted as pull requests: installed PS4 games without metadata files (extended storage, FW 13.60) get their name and pictures from their `app.pkg` (quer3q/kraken-mount#165), and below firmware 6.00 Kraken Mount no longer uses InstallAll, which made the console flag its app database as corrupted on 4.50 and 5.50 (quer3q/kraken-mount#166).
+- **Copy and convert to "B · Playable with Kraken Mount"** now also works for PS4 games, onto every drive. For ShadowMountPlus and as a backup, the image of a PS4 game (folder or image) still goes to USB or M.2 only.
 
 ### Handing over old PS4Mount games
 - The KrakenMount tab shows the card "Old PS4Mount games". "Hand over to Kraken Mount" removes the old registration of each game and moves the game, its updates and add-ons on the same drive into `Kraken-Games/<name> [<title ID>]/`; Kraken Mount then registers it again. Without the hand-over, the old tiles no longer start after a restart of the console.
@@ -30,6 +31,12 @@
 - Convert with "Original afterwards": if putting the newest NG into the image failed after Dump Forge had accepted the edit, the original could be deleted. Now the app reads the image back and keeps the original if it is not certainly intact.
 - Paste from the clipboard list: the list is only forgotten when the copy has finished, no longer also after "not enough space" or a cancel while counting.
 - 16 messages of Kraken Mount, the NG in the image and "long press O" were not translated yet.
+- A Kraken Mount PS4 game was taken for an installed game in some places. With Kraken Mount switched off or busy, "Delete game" could have let the console uninstall it; now it refuses and says why, as for every Kraken Mount game.
+- Fullscreen app: target B no longer says "not on the M.2 expansion" for PS4 games.
+- File manager in the browser: "Paste here" stays locked while the pasted copy is running.
+- File manager, move on the same drive: the job no longer counts the moved folder a second time after renaming it (that count had no time limit and could not be cancelled).
+- File manager, free space check: entries that are only renamed on the same drive no longer count towards the space needed, so moving a big folder within a drive is no longer refused with "not enough space".
+- Delete: if a folder could not be read while counting, the window shows the numbers as "at least".
 
 ## Notes
 - **Updating:** "Update now" in the app is enough (from v2.8.0 on). Otherwise send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that), then reload an open web page once.

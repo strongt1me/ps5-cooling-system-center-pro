@@ -10,7 +10,8 @@
 ### Kraken Mount und PS4-Spiele
 - Kraken Mount 0.4.5 → **0.5.0**: PS4-Spielordner und -Abbilder werden wie PS5-Spiele angemeldet, ein fake-signiertes PS4-Spielpaket ohne Installation. Update- und DLC-Pakete stehen im Reiter „Installieren“ der Weboberfläche von Kraken Mount. Die App zeigt solche Spiele im Reiter KrakenMount als „PS4-PKG“.
 - **Eigener Bau von Kraken Mount mit M.2-Korrektur:** Liegt ein Paket außerhalb der Pfade, die die Konsole beim Start annimmt (die M.2 ist `/mnt/ext1`), trägt Kraken Mount jetzt seinen Einhängepunkt `/user/app/<Titel-ID>/app.pkg` ein. USB und interne SSD bleiben unverändert. Sobald eine offizielle Fassung die Korrektur enthält (quer3q/kraken-mount#163), nimmt die App wieder die offizielle Datei.
-- **Kopieren und Konvertieren nach „B · Spielbar mit Kraken Mount“** geht jetzt auch für PS4-Spiele, auf jedes Laufwerk. Für ShadowMountPlus und als Sicherung kommt das Abbild eines PS4-Ordners weiter nur auf USB oder M.2.
+- Derselbe Bau hat zwei weitere Korrekturen, ebenfalls als Pull-Requests eingereicht: Installierte PS4-Spiele ohne Metadaten-Dateien (Erweiterung, FW 13.60) bekommen Name und Bilder aus ihrem `app.pkg` (quer3q/kraken-mount#165), und unter Firmware 6.00 meldet Kraken Mount nicht mehr über InstallAll an, das auf 4.50 und 5.50 die App-Datenbank der Konsole als beschädigt markieren ließ (quer3q/kraken-mount#166).
+- **Kopieren und Konvertieren nach „B · Spielbar mit Kraken Mount“** geht jetzt auch für PS4-Spiele, auf jedes Laufwerk. Für ShadowMountPlus und als Sicherung kommt das Abbild eines PS4-Spiels (Ordner oder Abbild) weiter nur auf USB oder M.2.
 
 ### Alte PS4Mount-Spiele übergeben
 - Der Reiter KrakenMount zeigt die Karte „Alte PS4Mount-Spiele“. „An Kraken Mount übergeben“ nimmt bei jedem Spiel die alte Anmeldung heraus und verschiebt Spiel, Updates und Zusatzinhalte auf demselben Laufwerk nach `Kraken-Games/<Name> [<Titel-ID>]/`; Kraken Mount meldet es danach neu an. Ohne Übergabe starten die alten Kacheln nach einem Neustart der Konsole nicht mehr.
@@ -30,6 +31,12 @@
 - Konvertieren mit „Original danach“: Scheiterte das Einsetzen der neuesten NG, nachdem Dump Forge die Bearbeitung angenommen hatte, konnte das Original gelöscht werden. Jetzt liest die App das Abbild nach und behält das Original, wenn es nicht sicher heil ist.
 - Einfügen aus der Merkliste: Die Merkliste wird erst vergessen, wenn das Kopieren fertig ist, nicht mehr auch bei „nicht genug Platz“ oder Abbrechen beim Zählen.
 - 16 Meldungen von Kraken Mount, der NG im Abbild und „O lang“ waren noch nicht übersetzt.
+- Ein PS4-Spiel von Kraken Mount galt an einigen Stellen als installiertes Spiel. War Kraken Mount aus oder beschäftigt, hätte „Spiel löschen“ es von der Konsole deinstallieren lassen können; jetzt lehnt die App ab und nennt den Grund, wie bei jedem Kraken-Spiel.
+- Vollbild-App: Ziel B sagt bei PS4-Spielen nicht mehr „nicht auf der M.2-Erweiterung“.
+- Dateimanager im Browser: „Hier einfügen“ bleibt gesperrt, solange das eingefügte Kopieren läuft.
+- Dateimanager, Verschieben auf demselben Laufwerk: Der Auftrag zählt den verschobenen Ordner nach dem Umbenennen nicht noch einmal (dieses Zählen hatte keine Frist und ließ sich nicht abbrechen).
+- Dateimanager, Platzprüfung: Einträge, die auf demselben Laufwerk nur umbenannt werden, zählen nicht mehr zum gebrauchten Platz; ein großer Ordner lässt sich innerhalb eines Laufwerks verschieben, ohne „nicht genug Platz“.
+- Löschen: Konnte beim Zählen ein Ordner nicht gelesen werden, nennt das Fenster die Zahlen als „mindestens“.
 
 ## Hinweise
 - **Aktualisieren:** „Jetzt aktualisieren“ in der App genügt (ab v2.8.0). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.

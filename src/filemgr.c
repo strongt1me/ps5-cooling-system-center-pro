@@ -133,6 +133,10 @@ typedef struct {
   unsigned char how[FM_SEL_MAX];      /* per entry: 1 = counted for the room it needs, 2 = for the bar only (a rename), 0 = not at all */
   int      needs_room;                /* the counted bytes must fit into the target (not for renames on one drive) */
   uint64_t folders_total;             /* a delete: the folders its plan counted (all of them, for the bar); 0 when unknown */
+  /* what job_count found per entry (14.12.2026): a move on one drive adds these after its rename instead of counting the moved tree again
+     (that second count had no deadline and no "Abbrechen", and ran minutes on a tree of 205,000 files) */
+  uint64_t cnt_files[FM_SEL_MAX], cnt_bytes[FM_SEL_MAX];
+  unsigned char counted[FM_SEL_MAX];
 } fm_args_t;
 
 /* NTFS drives (/ntfsN/..., 23.11.2026): fm_ntfs.inc, included further down where the job's parts are defined. */
@@ -2674,9 +2678,13 @@ run_copy(fm_args_t *a, int move) {
       job_current(a->src[i]);
       rc = rename(rs, rt) == 0 ? 0 : errno;
       if(!rc) {
-        count_t c = { 0 };
-        count_tree(rt, ss.st_dev, 0, &c);
-        job_add(c.bytes, c.files);
+        if(i < FM_SEL_MAX && a->counted[i]) job_add(a->cnt_bytes[i], a->cnt_files[i]);   /* counted before the rename (job_count) */
+        else {
+          count_t c = { 0 };
+          c.deadline_ms = ps5tm_mono_ms() + FM_PLAN_BUDGET_MS;    /* only for the bar: never minutes without an end */
+          count_tree(rt, ss.st_dev, 0, &c);
+          job_add(c.err ? 0 : c.bytes, c.files);
+        }
       }
     } else {
       pthread_mutex_lock(&g_lock);
@@ -2770,6 +2778,7 @@ static int
 job_count(fm_args_t *a, int ntfs, int move) {
   const int del = !strcmp(a->kind, "delete");
   uint64_t bytes = 0, files = 0, dirs = 0;
+  uint64_t room = 0;                              /* what must fit into the target: only entries that are copied, not renamed (14.12.2026) */
   char err[800] = "", rs[FM_PATH + 64];
   /* a count only for the bar (a delete, a rename) stops after FM_PLAN_BUDGET_MS for all entries together, on NTFS too (review 13.12.2026: it was
      per entry, and an NTFS delete had none) */
@@ -2818,6 +2827,12 @@ job_count(fm_args_t *a, int ntfs, int move) {
     files += c.files;
     dirs += c.dirs;
     bytes += c.err ? 0 : c.bytes;
+    if(ntfs || del || a->how[i] != 2) room += c.err ? 0 : c.bytes;   /* a rename on one drive takes no room */
+    if(!ntfs && i < FM_SEL_MAX) {
+      a->cnt_files[i] = c.files;
+      a->cnt_bytes[i] = c.err ? 0 : c.bytes;      /* as in the totals: a cut count adds no bytes */
+      a->counted[i] = 1;
+    }
   }
   if(!err[0] && !del && (ntfs || a->needs_room)) {
     uint64_t fr = 0;
@@ -2826,9 +2841,9 @@ job_count(fm_args_t *a, int ntfs, int move) {
       fmn_node_t t;
       if(fmn_make(a->dest, &t) == 0) { have = fmn_free_space(&t, &fr); fmn_unmake(&t); }
     } else have = space_free(a->dest, &fr);
-    if(have == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < bytes))
+    if(have == 0 && (fr < FM_SPACE_SPARE || fr - FM_SPACE_SPARE < room))
       snprintf(err, sizeof(err), "Im Ziel ist nicht genug Platz: gebraucht %llu MB, frei %llu MB.",
-               (unsigned long long)(bytes >> 20), (unsigned long long)(fr >> 20));
+               (unsigned long long)(room >> 20), (unsigned long long)(fr >> 20));
   }
   if(err[0]) { job_finish(FM_FAILED, err, NULL); return -1; }
   pthread_mutex_lock(&g_lock);
@@ -3189,7 +3204,7 @@ delete_plan_body(int fd, const ps5tm_request_t *req) {
     bytes += c.bytes;
     tree += c.dirs;
     if(c.partial) partial = 1;
-    if(c.err == E2BIG) partial = 1;
+    if(c.err) partial = 1;                       /* E2BIG, or a folder that could not be read: the numbers are a lower bound (review 14.12.2026) */
   }
   if(http) {
     free(a.src);

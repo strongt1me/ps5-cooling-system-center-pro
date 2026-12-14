@@ -1414,7 +1414,7 @@ fmn_delete_check(const fm_args_t *a, int count, uint64_t deadline_ms, int *parti
       *bytes += c.bytes;
       *tree += c.dirs;
       if(c.partial && partial) *partial = 1;
-      if(c.err == E2BIG && partial) *partial = 1;  /* no reason to refuse a delete (filemgr.c delete_plan_body, review 13.12.2026) */
+      if(c.err && partial) *partial = 1;           /* E2BIG or an unreadable folder: a lower bound, no reason to refuse (filemgr.c, review 14.12.2026) */
     }
     fmn_unmake(&n);
     if(http) return http;

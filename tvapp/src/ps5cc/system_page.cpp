@@ -53,14 +53,14 @@ constexpr int kRiskyMeasure = 60;
 constexpr int kSmpVersionRow = 70;
 constexpr int kSmpUpdateRow = 71;
 constexpr int kSerialRow = 72; // the serial number: shortened (the default) or whole
-// the app's own update from GitHub (selfupdate.c): the switch and "Jetzt suchen" / "Auf … aktualisieren"
-// (moved here from the cooling settings, user 12.12.2026)
+// the app's own update from GitHub (selfupdate.c): the switch and "Jetzt suchen" / "Auf …
+// aktualisieren" (moved here from the cooling settings, user 12.12.2026)
 constexpr int kUpdateSwitch = 73;
 constexpr int kUpdateNow = 74;
 // "Weitere Einstellungen" (moved here from the cooling settings, user 12.12.2026)
-constexpr int kMicSwitch = 75;     // ps_button_status: CPU temperature and fan speed by the mic button
+constexpr int kMicSwitch = 75; // ps_button_status: CPU temperature and fan speed by the mic button
 constexpr int kBgPauseSwitch = 76; // bg_pause: pause a game in the background
-constexpr int kPart = 100;     // + part index * 100 + row, Experte
+constexpr int kPart = 100;         // + part index * 100 + row, Experte
 
 struct Probe
 {
@@ -496,12 +496,13 @@ class SystemPage final : public Page
                         : "Geht ein Spiel in den Hintergrund und der Startbildschirm ist vorn, "
                           "pausiert die App es selbst, noch bevor du eine Kachel der App startest.",
                     x, card.y + 130.0f, w, kInk, 6);
-                paragraph(canvas,
-                          mic ? "Das Mikrofon wird dabei zweimal umgeschaltet und ist danach wieder "
-                                "wie vorher. Höchstens alle 5 Sekunden."
-                              : "So startet die Kachel ohne Fehlstart und ohne Fehlermeldung. Das "
-                                "Spiel macht danach dort weiter, wo es war.",
-                          x, y + 20.0f, w, kMuted, 6);
+                paragraph(
+                    canvas,
+                    mic ? "Das Mikrofon wird dabei zweimal umgeschaltet und ist danach wieder "
+                          "wie vorher. Höchstens alle 5 Sekunden."
+                        : "So startet die Kachel ohne Fehlstart und ohne Fehlermeldung. Das "
+                          "Spiel macht danach dort weiter, wo es war.",
+                    x, y + 20.0f, w, kMuted, 6);
             }
             else if (tag == kUpdateSwitch || tag == kUpdateNow)
             {
@@ -873,7 +874,9 @@ class SystemPage final : public Page
 
         out.push_back(header("APP-AKTUALISIERUNG"));
         ui::ListItem search = row("Nach neuen PS5 Cooling & System Center Versionen suchen",
-                                  !update_known_ ? "…" : update_check_ ? "An" : "Aus",
+                                  !update_known_  ? "…"
+                                  : update_check_ ? "An"
+                                                  : "Aus",
                                   kUpdateSwitch);
         search.subtitle = "Beim Öffnen und einmal am Tag auf GitHub nachsehen.";
         out.push_back(search);
@@ -881,11 +884,17 @@ class SystemPage final : public Page
 
         out.push_back(header("WEITERE EINSTELLUNGEN"));
         ui::ListItem mic = row("Anzeige per Mikrofon-Taste",
-                               !update_known_ ? "…" : mic_status_ ? "An" : "Aus", kMicSwitch);
+                               !update_known_ ? "…"
+                               : mic_status_  ? "An"
+                                              : "Aus",
+                               kMicSwitch);
         mic.subtitle = "Zweimal kurz drücken: Temperatur und Lüfter oben links.";
         out.push_back(mic);
         ui::ListItem pause = row("Spiel im Hintergrund pausieren",
-                                 !update_known_ ? "…" : bg_pause_ ? "An" : "Aus", kBgPauseSwitch);
+                                 !update_known_ ? "…"
+                                 : bg_pause_    ? "An"
+                                                : "Aus",
+                                 kBgPauseSwitch);
         pause.subtitle = "So starten die Kacheln der App ohne Fehlstart.";
         out.push_back(pause);
 
@@ -1301,19 +1310,19 @@ class SystemPage final : public Page
         const SelfUpdate &u = update_;
         if (update_running(u))
         {
-            ui::ListItem it = row("Aktualisierung läuft",
-                                  u.state == "downloading" && u.total > 0.0
-                                      ? std::to_string(static_cast<int>(u.done * 100.0 / u.total)) +
-                                            " %"
-                                      : "…",
-                                  kUpdateNow);
+            ui::ListItem it =
+                row("Aktualisierung läuft",
+                    u.state == "downloading" && u.total > 0.0
+                        ? std::to_string(static_cast<int>(u.done * 100.0 / u.total)) + " %"
+                        : "…",
+                    kUpdateNow);
             it.subtitle = "Die App startet danach von selbst neu.";
             return it;
         }
         if (u.newer)
         {
-            ui::ListItem it = row("Auf v" + u.latest + " aktualisieren", "Installiert: v" + u.current,
-                                  kUpdateNow);
+            ui::ListItem it = row("Auf v" + u.latest + " aktualisieren",
+                                  "Installiert: v" + u.current, kUpdateNow);
             it.subtitle = "Ersetzt die App und nur die Kacheln, die auf der Konsole sind.";
             return it;
         }

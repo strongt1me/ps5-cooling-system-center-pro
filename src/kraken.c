@@ -45,8 +45,8 @@
 #include "upd_http.h"
 
 #define KR_PORT              8097
-/* Embedded since 13.12.2026: our own build of v0.5.0 with the M.2 fix for PS4 packages (third_party/kraken_mount/ORIGIN.md, PR
-   quer3q/kraken-mount#163). It reports itself as 0.5.0 (Cargo.toml unchanged), so the version stays "0.5.0": a downloaded official 0.5.0
+/* Embedded since 13.12.2026: our own build of v0.5.0 with the M.2 fix for PS4 packages, since 14.12.2026 also with the app.pkg names of
+   installed PS4 games and no InstallAll below firmware 6.00 (third_party/kraken_mount/ORIGIN.md, PRs quer3q/kraken-mount#163, #165, #166). It reports itself as 0.5.0 (Cargo.toml unchanged), so the version stays "0.5.0": a downloaded official 0.5.0
    is not newer and does not replace it, and a running build never looks like it needs a restart. */
 #define KR_EMBEDDED_VERSION  "0.5.0"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
@@ -1544,7 +1544,18 @@ ps5tm_kraken_source_of(const char *tid, char *out, size_t n) {
   static const char *const app[] = { "/user/app/%s/app.pkg", "/mnt/ext0/user/app/%s", "/mnt/ext1/user/app/%s" };
   for(size_t i = 0; i < sizeof(app) / sizeof(app[0]); i++) {
     snprintf(inst, sizeof inst, app[i], tid);
-    if(lstat(inst, &st) == 0) return 0;
+    /* /user/app/<TID>/app.pkg as a link is Kraken Mount's own PS4 fake install (0.5.0: the nullfs of its hold dir), not an install (review 14.12.2026) */
+    if(lstat(inst, &st) == 0 && (i != 0 || S_ISREG(st.st_mode))) return 0;
+  }
+  /* its PS4 fake install (0.5.0): the hold dir names the package by a link; its own, whether or not a stamp is there (review 14.12.2026) */
+  char hold[96];
+  snprintf(hold, sizeof hold, "/system_data/krakenmount/app/%s/app.pkg", tid);
+  if(lstat(hold, &st) == 0) {
+    char to[512];
+    ssize_t k = S_ISLNK(st.st_mode) ? readlink(hold, to, sizeof to - 1) : -1;
+    if(k > 0 && to[0] == '/') { to[k] = 0; snprintf(out, n, "%s", to); }
+    else snprintf(out, n, "%s", hold);
+    return 1;
   }
   char dir[sizeof(g_cache_dir)], stamp[sizeof(g_cache_dir) + 32];
   ps5tm_kraken_cache_dir(dir, sizeof dir);

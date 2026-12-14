@@ -118,14 +118,13 @@ const char *level_short(int level)
 }
 
 // What decides which kinds of target the row "Ziel" offers (28.11.2026). An FPKG is not for
-// ShadowMountPlus; a PS4 game is for Kraken Mount too since 0.5.0 (13.12.2026: from every drive, the M.2
-// expansion too); an older app on the console does not know
-// the kind "kraken" (its plan names no such target): then B is not there, and an FPKG goes through
-// A as it did (to that app's FPKG-Games).
+// ShadowMountPlus; a PS4 game is for Kraken Mount too since 0.5.0 (13.12.2026: from every drive,
+// the M.2 expansion too); an older app on the console does not know the kind "kraken" (its plan
+// names no such target): then B is not there, and an FPKG goes through A as it did (to that app's
+// FPKG-Games).
 struct ModeRules
 {
     bool fpkg = false;
-    bool ps4 = false;
     bool has_kraken = false;
 };
 
@@ -133,8 +132,6 @@ ModeRules rules_of(Tool tool, const Plan &plan, const PlanChoice &choice)
 {
     ModeRules r;
     r.fpkg = tool == Tool::convert && choice.op == kOpFpkg;
-    // the copy plan carries no "ps4": the title id says it
-    r.ps4 = plan.ps4 || plan.id.rfind("CUSA", 0) == 0;
     for (const PlanDrive &d : plan.drives)
     {
         if (d.copy[static_cast<std::size_t>(kModeKraken)].present)
@@ -231,9 +228,7 @@ std::string mode_text(int mode, const ModeRules &r)
             return "Ordner FPKG-Games: Kraken Mount meldet es an.";
         return "Ordner homebrew: ShadowMountPlus bindet es ein.";
     case kModeKraken:
-        if (r.ps4)
-            return "Ordner Kraken-Games: Kraken Mount meldet es an (nicht auf der "
-                   "M.2-Erweiterung).";
+        // A PS4 game too, on every drive (13.12.2026: the M.2 expansion ran on the Slim)
         return r.fpkg
                    ? "Ordner Kraken-Games: Kraken Mount meldet es an. ShadowMountPlus bindet "
                      "kein FPKG ein."

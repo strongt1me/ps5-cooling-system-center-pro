@@ -509,10 +509,10 @@ ps5tm_dumpforge_job_start_put(const char *image, const char *format, const char 
     cJSON_Delete(j);
   }
   if(rc != 0) {
-    if(st < 0) rc = -2;
+    if(st < 0 || st == 200) rc = -2;                /* a 200 without a job number may still be a taken job: no answer, not a refusal (review 14.12.2026) */
     cJSON *j = reply ? cJSON_Parse((char *)reply) : NULL;
     const cJSON *e = j ? cJSON_GetObjectItem(j, "error") : NULL;
-    snprintf(err, n, "Dump Forge hat den Auftrag abgelehnt: %s", cJSON_IsString(e) ? e->valuestring : st < 0 ? "keine Antwort" : "ohne Angabe");
+    snprintf(err, n, "Dump Forge hat den Auftrag abgelehnt: %s", cJSON_IsString(e) ? e->valuestring : rc == -2 ? "keine Antwort" : "ohne Angabe");
     cJSON_Delete(j);
   }
   free(reply);

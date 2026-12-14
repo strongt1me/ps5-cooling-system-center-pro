@@ -1729,9 +1729,9 @@ class MockSource final : public Source
         {
             const std::string id = handover_queue_.front();
             handover_queue_.erase(handover_queue_.begin());
-            const auto next = std::find_if(h.titles.begin(), h.titles.end(),
-                                           [&](const Ps4HandoverTitle &t)
-                                           { return t.title_id == id; });
+            const auto next =
+                std::find_if(h.titles.begin(), h.titles.end(),
+                             [&](const Ps4HandoverTitle &t) { return t.title_id == id; });
             Ps4HandoverResult r;
             r.title_id = id;
             if (next != h.titles.end() && next->ready)
@@ -2737,9 +2737,10 @@ class MockSource final : public Source
             u.files = {{"PS5_Cooling_System_Center_v2.11.0.elf", "app", 24945600.0, true},
                        {"FAKE86921.zip", "tile_fullscreen", 83812352.0, true},
                        {"FAKE86922.zip", "tile_browser", 45704806.0, true}};
-            u.highlights_de = {"Lüfterkurve je Spiel: die App merkt sich die Einstellung für jedes Spiel.",
-                               "Schnellere Suche im Dateimanager, auch auf USB-Laufwerken.",
-                               "Die Kühlungsseite zeigt die Temperatur der letzten Stunde."};
+            u.highlights_de = {
+                "Lüfterkurve je Spiel: die App merkt sich die Einstellung für jedes Spiel.",
+                "Schnellere Suche im Dateimanager, auch auf USB-Laufwerken.",
+                "Die Kühlungsseite zeigt die Temperatur der letzten Stunde."};
             u.highlights_en = {"Fan curve per game: the app remembers the setting for every game.",
                                "Faster search in the file manager, also on USB drives.",
                                "The cooling page shows the temperature of the last hour."};
@@ -3012,8 +3013,9 @@ class MockSource final : public Source
             for (const MockDrive &m : kDrives)
             {
                 // The console's own storage is in the list for a PS4 folder too since 13.12.2026,
-                // but only for Ziel B (Kraken Mount); the page greys it out for A and C, as the app's
-                // check does (with ShadowMountPlus a PS4 title from there brings the console down).
+                // but only for Ziel B (Kraken Mount); the page greys it out for A and C, as the
+                // app's check does (with ShadowMountPlus a PS4 title from there brings the console
+                // down).
                 cJSON *d = cJSON_CreateObject();
                 drive_base(d, m);
                 cJSON_AddBoolToObject(d, "fat32_too_big", fat32(m, raw));
@@ -3951,7 +3953,7 @@ class MockSource final : public Source
                               entry("System Volume Information", "dir", 0, 40, false),
                               entry("liesmich.txt", "file", 0.001, 40, true)};
         for (FsEntry &e : fs_tree_["/ntfs0"])
-            e.mode = -1; // NTFS: the app names no rights
+            e.mode = -1;                               // NTFS: the app names no rights
         fs_tree_["/mnt/usb0/homebrew"][0].mode = 0700; // a folder only its owner may open
         fs_tree_["/ntfs0/Spiele-Backup"] = {entry("PPSA01325", "dir", 0, 3, true),
                                             entry("Lantern Pass.ffpfsc", "file", 31200, 3, true)};
@@ -4601,7 +4603,7 @@ class MockSource final : public Source
     float scan_left_ = 0.0f;
     std::deque<Notice> notices_;
     float clock_ = 0.0f;
-    float su_left_ = 0.0f; // the self-update's next step (PC preview)
+    float su_left_ = 0.0f;       // the self-update's next step (PC preview)
     float handover_left_ = 0.0f; // the next game the hand-over of the old PS4Mount games moves
     std::vector<std::string> handover_queue_; // title ids the running hand-over still takes
     float second_ = 0.0f;
@@ -4745,9 +4747,9 @@ std::string format_job_amount(const std::string &kind, int files_done, int files
                                  : std::string();
     if (lead.empty() && files_total <= 0 && !gone.empty())
         return gone;
-    const std::string files =
-        lead.empty() ? std::to_string(files_done) + " von " + std::to_string(files_total) + " Dateien"
-                     : lead;
+    const std::string files = lead.empty() ? std::to_string(files_done) + " von " +
+                                                 std::to_string(files_total) + " Dateien"
+                                           : lead;
     return gone.empty() ? files : files + " · " + gone;
 }
 

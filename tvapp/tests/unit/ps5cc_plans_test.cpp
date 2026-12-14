@@ -176,8 +176,8 @@ TEST(Ps5ccPlans, ConvertBodyHasNoAmprIndexForAPs4Title)
         R"({"id":"CUSA05041","op":"exfat","target":"/mnt/ext0","mode":"homebrew","ampr_index":false,"verify":"full","name":""})");
 }
 
-// A PS4 folder (13.12.2026, tests on the Slim): Ziel B on every drive, the M.2 expansion too; A and C
-// only on a USB or M.2 drive.
+// A PS4 folder (13.12.2026, tests on the Slim): Ziel B on every drive, the M.2 expansion too; A and
+// C only on a USB or M.2 drive.
 constexpr const char *kConvertPs4Drives = R"({"ok":true,"title_id":"CUSA05041","name":"Two Point",
   "source":"/mnt/usb0/homebrew/CUSA05041","kind":"folder","ps4":true,"stem":"CUSA05041","raw_bytes":1000,
   "ops":["exfat"],"running":false,"busy":false,"other_busy":false,"targets":[

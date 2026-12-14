@@ -451,15 +451,16 @@ bool starts_with(const std::string &s, const char *prefix)
     return s.rfind(prefix, 0) == 0;
 }
 
-// A PS4 game, the console's rules already in the choice (as the web page). Ziel B: every drive (Slim,
-// 13.12.2026: a PS4 image from the console's own storage, a PS4 image and a PS4 folder from the M.2
-// expansion all ran). A and C with the image of a PS4 folder: only a USB or M.2 drive (gameconvert.c ps4);
-// the console's own storage is in the list for B only.
+// A PS4 game, the console's rules already in the choice (as the web page). Ziel B: every drive
+// (Slim, 13.12.2026: a PS4 image from the console's own storage, a PS4 image and a PS4 folder from
+// the M.2 expansion all ran). A and C with the image of a PS4 folder: only a USB or M.2 drive
+// (gameconvert.c ps4); the console's own storage is in the list for B only.
 std::string ps4_blocked(const Plan &p, const PlanChoice &c, const PlanDrive &d, bool convert)
 {
     if (c.mode == kModeKraken)
         return "";
-    if (convert && p.ps4 && !starts_with(d.mount, "/mnt/usb") && !starts_with(d.mount, "/mnt/ext"))
+    if (convert && (p.ps4 || starts_with(p.id, "CUSA")) && !starts_with(d.mount, "/mnt/usb") &&
+        !starts_with(d.mount, "/mnt/ext"))
         return "PS4-Abbild für A/C nur auf USB oder M.2";
     return "";
 }

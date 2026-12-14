@@ -603,9 +603,20 @@ kraken_own_lib(const char *nm, int dlc_ini) {
 static void
 kraken_pkg_mark(lib_game_t *g, const ps5tm_kraken_game_t *kr, int n) {
   g->kraken_pkg = 0;
-  if(!kr || n <= 0 || g->kraken_held || g->ps4mount || g->format[0]) return;
+  if(!kr || n <= 0 || g->kraken_held || g->ps4mount) return;
+  /* Kraken Mount's PS4 fake install (0.5.0) looks like an installed package to ShadowMountPlus (format "pkg"): its app.pkg in /user/app is a link
+     into Kraken Mount's hold dir, a real install's is a file (review 14.12.2026). Those count as Kraken Mount's too; the format stays. */
+  int ps4fake = 0;
+  if(!strcmp(g->format, "pkg")) {
+    char ap[64];
+    struct stat st;
+    snprintf(ap, sizeof ap, "/user/app/%s/app.pkg", g->title_id);
+    ps4fake = lstat(ap, &st) == 0 && S_ISLNK(st.st_mode);
+  }
+  if(g->format[0] && !ps4fake) return;
   for(int i = 0; i < n; i++) {
     if(strcmp(kr[i].title_id, g->title_id) || kr[i].duplicate) continue;
+    if(ps4fake && strcmp(kr[i].kind, "ps4pkg")) continue;
     if(strcmp(kr[i].kind, "folder")) { g->kraken_pkg = 1; return; }
     /* a folder or an image in Kraken-Games (kraken_source leaves those as they are): the pages name Kraken Mount, not ShadowMountPlus */
     const char *data = kr[i].image[0] ? kr[i].image : kr[i].path;
@@ -848,6 +859,8 @@ detect_storage(lib_game_t *g) {
       struct stat st;
       snprintf(path, sizeof(path), "%s%s/app.pkg", roots[i], g->title_id);
       if(stat(path, &st) != 0) continue;
+      /* /user/app/<TID>/app.pkg as a link: Kraken Mount's PS4 fake install (0.5.0), not an installed game (review 14.12.2026) */
+      if(i == 0 && (lstat(path, &st) != 0 || !S_ISREG(st.st_mode))) continue;
       snprintf(g->real_path, sizeof(g->real_path), "%s%s", roots[i], g->title_id);
       fmt = "pkg";
       break;

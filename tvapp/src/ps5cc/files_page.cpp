@@ -699,21 +699,23 @@ class FilesPage final : public Page
 
         float y = card.y + 400.0f;
         if (!folder_.path.empty() && !folder_.writable)
-            y = !folder_.read_only_why.empty() ? note_card(canvas, paint, card, y, "Nur lesbar",
-                                                           folder_.read_only_why, kWarning)
-                                               : note_card(canvas, paint, card, y, "Nur ansehen",
-                                                           "Gesperrt: \xE2\x80\x9E/\xE2\x80\x9C selbst, "
-                                                           "/dev, /proc, Verknüpfungen und "
-                                                           "nicht eingesteckte Laufwerke",
-                                                           kWarning);
+            y = !folder_.read_only_why.empty()
+                    ? note_card(canvas, paint, card, y, "Nur lesbar", folder_.read_only_why,
+                                kWarning)
+                    : note_card(canvas, paint, card, y, "Nur ansehen",
+                                "Gesperrt: \xE2\x80\x9E/\xE2\x80\x9C selbst, "
+                                "/dev, /proc, Verknüpfungen und "
+                                "nicht eingesteckte Laufwerke",
+                                kWarning);
         // the system area may be changed since 11.12.2026 (user: "wirklich alles"); the page says
         // that a mistake there can cost games, saves or the console
         if (!folder_.path.empty() && folder_.system && folder_.writable)
-            y = note_card(canvas, paint, card, y, "Systembereich der Konsole",
-                          "Hier l\xC3\xA4sst sich alles \xC3\xA4ndern. Ein Fehlgriff kann Spiele, Apps, "
-                          "Spielst\xC3\xA4nde oder die Konsole selbst unbrauchbar machen \xE2\x80\x93 "
-                          "bitte vorsichtig arbeiten.",
-                          kWarning);
+            y = note_card(
+                canvas, paint, card, y, "Systembereich der Konsole",
+                "Hier l\xC3\xA4sst sich alles \xC3\xA4ndern. Ein Fehlgriff kann Spiele, Apps, "
+                "Spielst\xC3\xA4nde oder die Konsole selbst unbrauchbar machen \xE2\x80\x93 "
+                "bitte vorsichtig arbeiten.",
+                kWarning);
         if (!clip_paths_.empty())
             y = note_card(canvas, paint, card, y,
                           std::string(clip_move_ ? "Ausgeschnitten: " : "Kopiert: ") +
@@ -755,11 +757,12 @@ class FilesPage final : public Page
             y = eject_.available
                     ? note_card(canvas, paint, card, y, "Sicher auswerfen",
                                 "Quadrat-Taste · vor dem Abziehen des Laufwerks", kBlue)
-                    : note_card(canvas, paint, card, y, "Auswerfen nicht möglich",
-                                "ShadowMountPlus läuft, ist aber älter als 1.7beta10 oder antwortet "
-                                "nicht. Aktualisieren oder beenden: Ohne ShadowMountPlus wirft die "
-                                "App selbst aus.",
-                                kWarning);
+                    : note_card(
+                          canvas, paint, card, y, "Auswerfen nicht möglich",
+                          "ShadowMountPlus läuft, ist aber älter als 1.7beta10 oder antwortet "
+                          "nicht. Aktualisieren oder beenden: Ohne ShadowMountPlus wirft die "
+                          "App selbst aus.",
+                          kWarning);
         if (!saved_name_.empty() && clock_ - saved_t_ < 6.0f)
             y = note_card(canvas, paint, card, y, "Gespeichert", saved_name_, kGood);
 
@@ -777,12 +780,12 @@ class FilesPage final : public Page
             {
                 // copy and move count what they take first, in the job (12.12.2026: 205,000
                 // files on a USB stick took the request past the two minutes this page waited,
-                // and the screen stood still); no percent yet: the total is what is counted. A delete
-                // counts first when its plan ran out of time (more than 8 s of counting)
+                // and the screen stood still); no percent yet: the total is what is counted. A
+                // delete counts first when its plan ran out of time (more than 8 s of counting)
                 ui::text(list, fonts.semibold,
                          std::string(job_.kind == "delete" ? "Löschen: zähle Dateien …"
-                                     : job_.kind == "move"  ? "Verschieben: zähle Dateien …"
-                                                            : "Kopieren: zähle Dateien …"),
+                                     : job_.kind == "move" ? "Verschieben: zähle Dateien …"
+                                                           : "Kopieren: zähle Dateien …"),
                          card.x + 30.0f, jy + 40.0f, 22.0f, kInk);
                 ui::text(list, fonts.regular,
                          ui::fit_label(paint, format_job_route(job_.kind, job_.from, job_.dest),
@@ -796,13 +799,14 @@ class FilesPage final : public Page
                 ui::text(list, fonts.regular, ui::fit_label(paint, amount, 18.0f, card.w - 60.0f),
                          card.x + 30.0f, jy + 100.0f, 18.0f, kMuted);
                 // fitted like the lines around it: the French sentence is wider than the card
-                ui::text(list, fonts.regular,
-                         ui::fit_label(paint,
-                                       job_.kind == "delete"
-                                           ? "Danach beginnt das Löschen."
-                                           : "Danach prüft die Konsole den Platz im Ziel und beginnt.",
-                                       18.0f, card.w - 60.0f),
-                         card.x + 30.0f, jy + 126.0f, 18.0f, kMuted);
+                ui::text(
+                    list, fonts.regular,
+                    ui::fit_label(paint,
+                                  job_.kind == "delete"
+                                      ? "Danach beginnt das Löschen."
+                                      : "Danach prüft die Konsole den Platz im Ziel und beginnt.",
+                                  18.0f, card.w - 60.0f),
+                    card.x + 30.0f, jy + 126.0f, 18.0f, kMuted);
                 ui::text(list, fonts.regular,
                          ui::fit_label(paint, job_.current, 18.0f, card.w - 60.0f), card.x + 30.0f,
                          jy + 150.0f, 18.0f, kMuted);
@@ -1482,20 +1486,21 @@ class FilesPage final : public Page
                 deep = m.checked;
         }
         const char *mode = tag == kPerm777 ? "777" : tag == kPerm755 ? "755" : "644";
-        // remembered for "Rückgängig" when something changes at all (the app keeps no record otherwise)
+        // remembered for "Rückgängig" when something changes at all (the app keeps no record
+        // otherwise)
         if (menu_entry_.mode >= 0)
         {
             char old[8];
-            std::snprintf(old, sizeof(old), "%03o", static_cast<unsigned>(menu_entry_.mode) & 0777u);
+            std::snprintf(old, sizeof(old), "%03o",
+                          static_cast<unsigned>(menu_entry_.mode) & 0777u);
             if (deep || std::string(old) != mode)
             {
                 undo_path_ = perm_path_;
                 undo_old_ = old;
             }
         }
-        source().files_post("chmod", "{\"path\":" + json_text(perm_path_) + ",\"mode\":\"" +
-                                         mode + "\",\"recursive\":" + (deep ? "true" : "false") +
-                                         "}");
+        source().files_post("chmod", "{\"path\":" + json_text(perm_path_) + ",\"mode\":\"" + mode +
+                                         "\",\"recursive\":" + (deep ? "true" : "false") + "}");
     }
 
     // A USB drive in the list of places: the one action it has besides opening.
@@ -2767,7 +2772,7 @@ class FilesPage final : public Page
     bool conflict_menu_ = false; // the menu on screen is that question
     std::string undo_path_;      // the entry of the last rights change, and its rights before
     std::string undo_old_;
-    std::string perm_path_;      // the entry the rights menu was opened for
+    std::string perm_path_; // the entry the rights menu was opened for
     ui::Keyboard keys_;
     tween::Spring shown_;
     float clock_ = 0.0f;
@@ -2832,7 +2837,7 @@ class FilesPage final : public Page
     std::string gone_mount_; // a drive just ejected: its folders are left at the next update
 
     bool clip_move_ = false;
-    int paste_wait_ = 0; // after "Hier einfügen": 1 until its job is seen, 2 while it runs
+    int paste_wait_ = 0;       // after "Hier einfügen": 1 until its job is seen, 2 while it runs
     std::string paste_dest_;   // where it was pasted
     float paste_clock_ = 0.0f; // clock_ at the paste
     // how long a paste waits for its job: the console counts the tree inside the request (the

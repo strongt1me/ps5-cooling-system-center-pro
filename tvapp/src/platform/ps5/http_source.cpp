@@ -6200,9 +6200,9 @@ void HttpSource::poll_jobs()
             }
         }
         else
-            have_queue = exchange("GET", "/api/v1/library/convert/queue", {}, &qstatus, &qbody) ==
-                             Net::ok &&
-                         qstatus == 200;
+            have_queue =
+                exchange("GET", "/api/v1/library/convert/queue", {}, &qstatus, &qbody) == Net::ok &&
+                qstatus == 200;
         if (have_queue)
         {
             std::lock_guard<std::mutex> lock(mutex_);

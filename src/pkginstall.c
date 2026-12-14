@@ -439,7 +439,7 @@ kraken_plays(const char *title_id) {
   for(size_t i = 0; i < sizeof(app) / sizeof(app[0]); i++) {
     char p[64];
     snprintf(p, sizeof(p), app[i], title_id);
-    if(lstat(p, &st) == 0) return 0;
+    if(lstat(p, &st) == 0 && (i != 0 || S_ISREG(st.st_mode))) return 0;   /* a link there is Kraken Mount's PS4 fake install (review 14.12.2026) */
   }
   ps5tm_kraken_game_t *kg = calloc(PS5TM_KRAKEN_MAX, sizeof(*kg));
   if(!kg) return 0;

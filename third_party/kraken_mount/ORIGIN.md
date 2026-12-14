@@ -6,7 +6,30 @@
 **Lizenz:** GPL-3.0-or-later (Lizenztext und Hinweise zu Fremdbausteinen im Quellprojekt: `LICENSE`, `THIRD_PARTY_NOTICES`)
 **Datei der Veröffentlichung:** `kraken-mount_v0.5.0.elf` (PS5-ELF, 6 308 616 Bytes), unverändert
 **SHA-256:** `bc01e55c2f4dc7c65a3a2f4a1abadce2fb2695db836348766af551e2d1409482` (gleich `SHA256SUMS` der Veröffentlichung; am 13.12.2026 mit `gh release download v0.5.0` geladen, ELF-Kopf und Kennung `kraken-mount/0.5.0` geprüft)
-**Eingebettet seit 13.12.2026:** `kraken-mount_v0.5.0-m2fix.elf`, ein **eigener Bau** von v0.5.0 mit einer Quelltext-Änderung (PS4-Pakete von der M.2-SSD, siehe „Eigener Bau mit M.2-Fix“ unten), 6 276 400 Bytes, SHA-256 `6657be2923f980e20c8ffe427de214e60cbe4de882944f24444b00d42d7988ab` (steht in `SHA256SUMS`, gegen die der Bau prüft)
+**Eingebettet seit 14.12.2026:** `kraken-mount_v0.5.0-fixes.elf`, ein **eigener Bau** von v0.5.0 mit drei Quelltext-Änderungen (PS4-Pakete von der M.2-SSD, Namen installierter PS4-Spiele aus ihrem `app.pkg`, kein InstallAll unter Firmware 6.00; siehe „Eigener Bau mit drei Fixes“ unten), 6 276 416 Bytes, SHA-256 `b5edd76f3f54001b622f09db687f4ee49c65ac110a22e2988f0bdf8f2055a892` (steht in `SHA256SUMS`, gegen die der Bau prüft). Vom 13. bis 14.12.2026 war es `kraken-mount_v0.5.0-m2fix.elf` (nur der M.2-Fix, 6 276 400 Bytes, SHA-256 `6657be29…7988ab`); die Datei bleibt als Rückweg im Ordner.
+
+## Eigener Bau mit drei Fixes (14.12.2026)
+
+Derselbe Bau wie unten beim M.2-Fix (gleiche Werkzeuge und Schritte), Quelltext Tag `v0.5.0` plus drei Commits im Zweig `app-build-0.5.0` (lokal, aus den
+Zweigen von <https://github.com/strongt1me/kraken-mount>), als Patches in `patches/`:
+
+1. `0001` – **PS4-Pakete von der M.2-SSD** (`src/ps4fake.rs`), <https://github.com/quer3q/kraken-mount/pull/163>, Einzelheiten unten.
+2. `0002` – **Namen installierter PS4-Spiele aus ihrem `app.pkg`** (`src/installed.rs`, `src/web.rs`), <https://github.com/quer3q/kraken-mount/pull/165>
+   (Issue #160): Auf der Erweiterung installierte PS4-Spiele (FW 13.60) hatten weder `param.json` noch eines der beiden appmeta-`param.sfo`; die Liste
+   zeigte nur die CUSA-Nummer und kein Bild. Danach liest Kraken Mount Name und Version aus dem unverschlüsselten `param.sfo` im `app.pkg` der Installation
+   (`scan::cnt_file`, die `TITLE_ID` muss passen), `/icon` und `/pic` die Bilder ebenso.
+3. `0003` – **Kein InstallAll unter Firmware 6.00** (`src/register.rs`, `src/main.rs`), <https://github.com/quer3q/kraken-mount/pull/166> (Issue #162):
+   Auf 4.50 und 5.50 ließ `sceAppInstUtilAppInstallAll` die Konsole ihre ganze App-Datenbank prüfen und als beschädigt markieren (ps4mount #11/#13).
+   Unter 6.00 (`kernel_get_fw_version`, einmal gelesen und als `register: firmware <x.yy>` protokolliert) meldet Kraken Mount jeden Titel einzeln über
+   `sceAppInstUtilAppInstallTitleDir` an; `install_all` lehnt dort ab. Ab 6.00 unverändert.
+
+Alle drei ließen sich ohne Konflikt auf v0.5.0 anwenden; Bau ohne Warnungen; `tools/patch_kraken.py` greift an allen fünf Stellen der App (2/2/2/4/2).
+Die ELF meldet sich weiter als `kraken-mount/0.5.0` (deshalb bleibt `KR_EMBEDDED_VERSION` „0.5.0“). An der Konsole: der Bau wird an der Slim (FW 12.00)
+geprüft; Fix 0003 greift erst unter Firmware 6.00 und lässt sich dort nicht prüfen (keine solche Konsole), Fix 0002 nur mit einem auf der Erweiterung
+installierten PS4-Spiel.
+
+**Zurück zur Veröffentlichung:** Enthält eine Veröffentlichung alle drei Fixes, die offizielle ELF einbetten (Makefile `KRAKEN_ELF`, `SHA256SUMS`) und
+`patches/`, diesen Abschnitt und die eigenen Bauten entfernen; enthält sie nur einen Teil, die übrigen Patches auf ihren Quelltext anwenden und neu bauen.
 
 ## Eigener Bau mit M.2-Fix (13.12.2026)
 
@@ -332,7 +355,7 @@ eine Portnummer und ab v0.4.3 den Namen eines Geräts (ein Byte), jede Änderung
    las es die Liste der App und durchsuchte `homebrew` nicht. Eine Fassung ohne diesen Text bricht den Bau ab; eine so von GitHub geladene verwirft die App.
 
 Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.5.0.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
-oben), `kraken-mount_v0.5.0-m2fix.elf` der eigene Bau mit dem M.2-Fix (wird eingebettet); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
+oben), `kraken-mount_v0.5.0-fixes.elf` der eigene Bau mit den drei Fixes (wird eingebettet), `kraken-mount_v0.5.0-m2fix.elf` der Bau davor nur mit dem M.2-Fix; die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
 `SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.5.0`,
 dazu der Pfad der Einstellungsdatei (`config.toml`, siehe DESIGN.md des Quellprojekts).
 

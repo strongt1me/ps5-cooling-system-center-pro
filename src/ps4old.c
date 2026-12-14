@@ -73,6 +73,7 @@ ps4old_folder_name(const char *name, const char *tid, char *out, size_t n) {
   for(const unsigned char *c = (const unsigned char *)(name ? name : ""); *c && k < PS4OLD_MAX_NAME; c++) {
     unsigned char ch = *c;
     if(ch < 0x20 || ch == 0x7F || strchr("/\\:*?\"<>|", ch)) ch = ' ';
+    if(ch == '.' && k == 0) continue;              /* no leading dot either: a dot folder is hidden (review 14.12.2026) */
     if(ch == ' ') {
       if(space) continue;
       space = 1;
@@ -133,7 +134,8 @@ ps4old_free_name(const char *dir, const char *file, int (*exists)(const char *),
 #define P4O_DEPTH   8                  /* as deep as PS4Mount searched */
 #define P4O_VISIT   20000              /* folder entries of one walk at most */
 #define P4O_DRIVES  9                  /* /mnt/usb0../mnt/usb7, /mnt/ext0 */
-#define P4O_RUNNING 32
+#define P4O_RUNNING 128                         /* sandboxes of running titles, system apps too (review 14.12.2026: 32 could drop one) */
+#define P4O_ADDONS  17                          /* add-on title ids of one game, the same cap everywhere (review 14.12.2026) */
 #define P4O_LIST_TTL_MS 60000          /* the list is looked at again at most once a minute (the page asks every 5 s) */
 #define UNINSTALL_WAIT 60
 #define UNINSTALL_KEEP_MS (10u * 60u * 1000u)   /* an uninstall that ended late answers the next call for its title within this time only */
@@ -408,8 +410,8 @@ addon_shared(const char *atid, const char *game) {
     if(l != 17 || strcmp(e->d_name + 9, ".addcont") || !strncmp(e->d_name, game, 9)) continue;
     char g[12];
     snprintf(g, sizeof g, "%.9s", e->d_name);
-    char ids[16][12];
-    int n = addon_tids(g, ids, 16);
+    char ids[P4O_ADDONS][12];
+    int n = addon_tids(g, ids, P4O_ADDONS);
     for(int i = 0; i < n; i++) shared |= !strcmp(ids[i], atid);
   }
   closedir(d);
@@ -523,8 +525,8 @@ release_title(const char *tid, int *un_rc, char *msg, size_t n) {
     snprintf(msg, n, "Das eigenständige PS4Mount (ps4mount.elf) läuft noch: %s Bitte es zuerst beenden; es meldet dieselben Spiele an.", why);
     return -1;
   }
-  char ids[17][12];
-  const int nids = addon_tids(tid, ids, 17);
+  char ids[P4O_ADDONS][12];
+  const int nids = addon_tids(tid, ids, P4O_ADDONS);
   char t[64];
   snprintf(t, sizeof t, "/user/app/%s", tid);
   for(int k = 0; k < 8 && mounted_from_hold(t); k++) unmount(t, MNT_FORCE);
@@ -573,8 +575,8 @@ release_title(const char *tid, int *un_rc, char *msg, size_t n) {
 /* Step two: PS4Mount's folders and records of the title go; nothing of PS4Mount is left for it. Called with g_take_mu held. */
 static void
 forget_title(const char *tid, int un_rc) {
-  char ids[17][12], p[96];
-  const int nids = addon_tids(tid, ids, 17);
+  char ids[P4O_ADDONS][12], p[96];
+  const int nids = addon_tids(tid, ids, P4O_ADDONS);
   snprintf(p, sizeof p, HOLD "/app/%s", tid);
   rm_hold_tree(p, 0);
   snprintf(p, sizeof p, HOLD "/patch/%s", tid);
@@ -819,8 +821,8 @@ collect(p4o_title_t *t, p4o_cache_t *cache) {
   snprintf(link, sizeof link, HOLD "/patch/%s/patch.pkg", t->tid);
   if(hold_link(link, target, sizeof target) && ps4old_drive_of(target, dl, sizeof dl) && !stat_on_drive(target, &st) && S_ISREG(st.st_mode))
     add_file(t, target, "update", (uint64_t)st.st_size);
-  char ids[17][12];
-  const int nids = addon_tids(t->tid, ids, 17);
+  char ids[P4O_ADDONS][12];
+  const int nids = addon_tids(t->tid, ids, P4O_ADDONS);
   for(int i = 0; i < nids; i++) {
     char adir[96];
     snprintf(adir, sizeof adir, HOLD "/addcont/%s", ids[i]);

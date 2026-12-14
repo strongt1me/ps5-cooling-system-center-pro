@@ -120,7 +120,8 @@ static int g_slow_ms;
 void fm_slow(void) { if(g_slow_ms > 0) usleep((useconds_t)g_slow_ms * 1000); }
 /* and in every 256 entries a copy or move counts before it starts (-DFM_TEST_HOOK_COUNT): a test that cancels while counting sets g_count_slow_ms */
 static int g_count_slow_ms;
-void fm_count_slow(void) { if(g_count_slow_ms > 0) usleep((useconds_t)g_count_slow_ms * 1000); }
+static int g_count_calls;                       /* how often counting reached a step of 256 entries (test 23) */
+void fm_count_slow(void) { g_count_calls++; if(g_count_slow_ms > 0) usleep((useconds_t)g_count_slow_ms * 1000); }
 /* how long the delete plan counts (8 s in the app): a test makes it short to see "more than" */
 static unsigned g_delplan_ms = 8000;
 unsigned fm_delplan_ms(void) { return g_delplan_ms; }
@@ -969,7 +970,7 @@ main(void) {
     uint64_t took = ps5tm_mono_ms() - t0;
     CHECK(g_status == 200 && took < 60, "the request does not count: %d after %llu ms %s", g_status, (unsigned long long)took, g_body);
     int seen_counting = 0;
-    for(int i = 0; i < 6000 && ps5tm_filemgr_busy(); i++) {   /* the copy itself writes each file safely: some seconds */
+    for(int i = 0; i < 60000 && ps5tm_filemgr_busy(); i++) {  /* the copy itself writes each file safely: some seconds (more under load) */
       call("GET", "/api/v1/files/job", NULL);
       if(strstr(g_body, "\"state\":\"counting\"")) seen_counting = 1;
       usleep(5000);
@@ -1062,6 +1063,46 @@ main(void) {
     CHECK(strstr(g_body, "\"state\":\"done\"") && strstr(g_body, "\"folders_done\":41") && strstr(g_body, "\"percent\":100"),
           "41 folders gone: %s", g_body);
     CHECK(!has("/data/leer"), "the folder is gone");
+  }
+
+  /* 23. a move on one drive (14.12.2026): it counts once, in the job, and not again after its rename (that count had no end and no "Abbrechen");
+     and a rename takes no room, so the room check leaves it out (a 4-TB sparse file moves on a drive with far less free) */
+  {
+    fresh();
+    char rel[96];
+    for(int i = 0; i < 700; i++) { snprintf(rel, sizeof(rel), "/data/big/s%02d/f%03d.txt", i % 7, i); put(rel, "x"); }
+    put("/data/mv/keep", "y");
+    g_count_calls = 0;
+    call("POST", "/api/v1/files/copy", "{\"paths\":[\"/data/big\"],\"dest\":\"/data/dst\"}");
+    CHECK(g_status == 200, "copy starts: %d %s", g_status, g_body);
+    for(int i = 0; i < 60000 && ps5tm_filemgr_busy(); i++) usleep(5000);   /* up to 5 min: each file is written safely */
+    const int one = g_count_calls;
+    CHECK(one >= 2, "the copy counted (%d steps)", one);
+    g_count_calls = 0;
+    call("POST", "/api/v1/files/move", "{\"paths\":[\"/data/big\"],\"dest\":\"/data/mv\"}");
+    CHECK(g_status == 200, "move starts: %d %s", g_status, g_body);
+    for(int i = 0; i < 60000 && ps5tm_filemgr_busy(); i++) usleep(5000);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"state\":\"done\"") && strstr(g_body, "\"files_total\":700") && strstr(g_body, "\"files_done\":700"),
+          "moved 700, counted 700: %s", g_body);
+    CHECK(g_count_calls == one, "counted once, not again after the rename: %d steps against %d", g_count_calls, one);
+    CHECK(is("/data/mv/big/s06/f699.txt", "x") && !has("/data/big"), "the folder moved");
+
+    char huge[1200];
+    snprintf(huge, sizeof(huge), "%s/data/huge.bin", ROOT);
+    int fd = open(huge, O_CREAT | O_WRONLY | O_TRUNC, 0644);
+    int sparse = fd >= 0 && ftruncate(fd, (off_t)4 << 40) == 0;
+    if(fd >= 0) close(fd);
+    if(sparse) {
+      call("POST", "/api/v1/files/move", "{\"paths\":[\"/data/huge.bin\"],\"dest\":\"/data/mv\"}");
+      CHECK(g_status == 200, "move of the sparse file starts: %d %s", g_status, g_body);
+      for(int i = 0; i < 60000 && ps5tm_filemgr_busy(); i++) usleep(5000);
+      call("GET", "/api/v1/files/job", NULL);
+      CHECK(strstr(g_body, "\"state\":\"done\"") && !strstr(g_body, "nicht genug Platz"), "a rename needs no room: %s", g_body);
+      CHECK(has("/data/mv/huge.bin") && !has("/data/huge.bin"), "the big file moved");
+      snprintf(huge, sizeof(huge), "%s/data/mv/huge.bin", ROOT);
+      unlink(huge);
+    } else printf("(no sparse file of 4 TB here: the room part of test 23 is left out)\n");
   }
 
   printf("%d checks passed, %d failed\n", g_ok, g_fail);

@@ -38,6 +38,10 @@ int main(void) {
   CHECK(!strcmp(f, "A B C D E F G H [CUSA00001]"));
   ps4old_folder_name("Name...", "CUSA00002", f, sizeof f);
   CHECK(!strcmp(f, "Name [CUSA00002]"));
+  ps4old_folder_name(".hack//G.U. Last Recode", "CUSA00006", f, sizeof f);   /* no hidden dot folder (review 14.12.2026) */
+  CHECK(!strcmp(f, "hack G.U. Last Recode [CUSA00006]"));
+  ps4old_folder_name(" . .x", "CUSA00007", f, sizeof f);
+  CHECK(!strcmp(f, "x [CUSA00007]"));
   ps4old_folder_name("", "CUSA00003", f, sizeof f);
   CHECK(!strcmp(f, "CUSA00003"));
   ps4old_folder_name(NULL, "CUSA00004", f, sizeof f);
