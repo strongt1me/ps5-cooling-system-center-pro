@@ -320,7 +320,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 
 <div class='warn'><code>.ffpkg</code>-Abbilder aus App-Versionen vor 1.48.0 bitte neu erzeugen (alter Aufbau).</div>
 <h3>Spiele mit Kraken Mount (KrakenMount)</h3>
-<p>Der Reiter <b>KrakenMount</b> spielt Debug-FPKG (<code>.pkg</code>), Spielordner (ungepackt, zstd, LZ4) und Abbilder (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>) ohne Installation. Dafür bringt die App das Programm <b>Kraken Mount</b> von quer3q mit (GPL-3.0-or-later, Version 0.5.0), startet es und zeigt seine Spiele. Jedes Spiel bekommt eine eigene Kachel. AMPR EMU NG, den PlayGo-Stub und dlc_emu bringt Kraken Mount selbst mit und legt sie einem Spiel, das sie braucht, in den <code>fakelib</code>; sie zählen nicht als Backport. Vor jedem Start von Kraken Mount legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.3) in <code>/data/krakenmount/ampr/</code>, auch ohne Internet. Eine dort von Hand abgelegte <code>libSceAmpr.sprx</code> bleibt. Ab 0.5.0 spielt Kraken Mount auch PS4-Spiele (siehe „PS4-Spiele mit Kraken Mount“ unten).</p>
+<p>Der Reiter <b>KrakenMount</b> spielt Debug-FPKG (<code>.pkg</code>), Spielordner (ungepackt, zstd, LZ4) und Abbilder (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>) ohne Installation. Dafür bringt die App das Programm <b>Kraken Mount</b> von quer3q mit (GPL-3.0-or-later, Version 0.5.0 als eigener Bau mit vier Korrekturen, die das Projekt übernommen hat), startet es und zeigt seine Spiele. Jedes Spiel bekommt eine eigene Kachel. AMPR EMU NG, den PlayGo-Stub und dlc_emu bringt Kraken Mount selbst mit und legt sie einem Spiel, das sie braucht, in den <code>fakelib</code>; sie zählen nicht als Backport. Vor jedem Start von Kraken Mount legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.3) in <code>/data/krakenmount/ampr/</code>, auch ohne Internet. Eine dort von Hand abgelegte <code>libSceAmpr.sprx</code> bleibt. Ab 0.5.0 spielt Kraken Mount auch PS4-Spiele (siehe „PS4-Spiele mit Kraken Mount“ unten).</p>
 <p><b>Neben ShadowMountPlus:</b> Drei Fälle.</p>
 <table>
 <tr><th>Fall</th><th>Was gilt</th></tr>
@@ -366,6 +366,7 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li>Erst wenn das Spielpaket in <code>Kraken-Games</code> angekommen ist, löscht die App die Haltordner und Merkdateien von PS4Mount. Sonst bleibt das Spiel auf der Karte, und die nächste Übergabe versucht es wieder.</li>
 <li>Kraken Mount meldet das Spiel neu an.</li>
 </ol>
+<p>Vor dem Start fragt die App: Sie nennt die Spiele und was gelöscht wird, nämlich die alten Kacheln (die Konsole meldet sie ab) sowie die Haltordner und Merkdateien von PS4Mount. Die Pakete selbst werden nur verschoben.</p>
 <ul>
 <li>Kraken Mount (ab 0.5.0) muss eingeschaltet sein. Läuft nach einem Update der App noch ein älteres Kraken Mount, schalte es im Reiter KrakenMount aus und wieder ein. Solange das eigenständige PS4Mount (<code>ps4mount.elf</code>) läuft, übergibt die App nichts, und auch <b>Löschen</b> nimmt dann kein altes PS4Mount-Spiel heraus. Lässt sich ein Spiel gerade nicht übergeben (etwa weil es läuft), nennt die Karte den Grund.</li>
 <li>Während der Übergabe startet kein anderer Auftrag der App und kein Auswerfen.</li>

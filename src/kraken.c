@@ -1546,7 +1546,13 @@ ps5tm_kraken_source_of(const char *tid, char *out, size_t n) {
   for(size_t i = 0; i < sizeof(app) / sizeof(app[0]); i++) {
     snprintf(inst, sizeof inst, app[i], tid);
     /* /user/app/<TID>/app.pkg as a link is Kraken Mount's own PS4 fake install (0.5.0: the nullfs of its hold dir), not an install (review 14.12.2026) */
-    if(lstat(inst, &st) == 0 && (i != 0 || S_ISREG(st.st_mode))) return 0;
+    /* the extended storage through the drive gate: while it is ejected nothing reads it, and the title counts as not Kraken Mount's (the delete
+       then takes the console's own way, which touches no drive of Kraken Mount; review 14.12.2026) */
+    const int tok = ps5tm_drive_enter(inst);
+    if(tok == 0) return 0;
+    const int there = lstat(inst, &st) == 0 && (i != 0 || S_ISREG(st.st_mode));
+    ps5tm_drive_leave(tok);
+    if(there) return 0;
   }
   /* its PS4 fake install (0.5.0): the hold dir names the package by a link; its own, whether or not a stamp is there (review 14.12.2026) */
   char hold[96];
@@ -1959,6 +1965,12 @@ ps5tm_kraken_scan_release_after(unsigned ms) {
 
 int
 ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n) {
+  return ps5tm_kraken_scan_hold_ex(max_ms, msg, n, NULL);
+}
+
+int
+ps5tm_kraken_scan_hold_ex(unsigned max_ms, char *msg, size_t n, int *really_off) {
+  if(really_off) *really_off = 0;
   if(msg && n) msg[0] = 0;
   pthread_mutex_lock(&g_hold_mu);                            /* waits for a POST "on" under way: it cannot overtake the "off" below */
   g_hold_gen++;                                              /* a release that waits is dropped: this hold takes it over */
@@ -1968,6 +1980,7 @@ ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n) {
   int off = 0;
   int s = kr_scan_state(&off);
   if(s < 0) {                                                /* nothing listens: Kraken Mount does not run */
+    if(really_off) *really_off = 1;
     if(ours) {
       pthread_mutex_lock(&g_hold_mu);
       g_hold_on = 0;
@@ -1976,6 +1989,7 @@ ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n) {
     }
     return 0;
   }
+  if(really_off) *really_off = off;                        /* switched off already (by the person, or by us before) */
   if(!off || ours) {
     /* the marker first: a crash between the two leaves at worst a needless "on" for the next start */
     pthread_mutex_lock(&g_hold_mu);
@@ -1988,6 +2002,7 @@ ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n) {
     else if(!ours) hold_marker(0);                           /* an older Kraken Mount without the switch (404): its pass is only waited for */
     const int now_on = g_hold_on;
     pthread_mutex_unlock(&g_hold_mu);
+    if(really_off) *really_off = now_on;
     if(now_on && !ours) PS5TM_INFO("kraken_scan_off", "Kraken Mount sucht vorübergehend nicht nach Spielen (ein Laufwerk wird ausgeworfen oder alte PS4Mount-Spiele werden übergeben).");
   }
   /* a pass that has begun runs to its end: waited for, at most max_ms */

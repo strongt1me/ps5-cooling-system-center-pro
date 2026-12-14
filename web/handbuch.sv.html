@@ -334,7 +334,7 @@ Med ShadowMountPlus får en PS4-titel från konsolens lagringsutrymme den att kr
 <div class='warn'>
 Skapa <code>.ffpkg</code>-avbilder från appversioner före 1.48.0 på nytt (gammal uppbyggnad).</div>
 <h3>Spel med Kraken Mount (KrakenMount)</h3>
-<p>Fliken <b>KrakenMount</b> spelar debug-FPKG (<code>.pkg</code>), spelmappar (opackade, zstd, LZ4) och avbilder (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>) utan installation. För detta har appen med sig programmet <b>Kraken Mount</b> av quer3q (GPL-3.0-or-later, version 0.5.0), startar det och visar dess spel. Varje spel får en egen bricka. AMPR EMU NG, PlayGo-stubben och dlc_emu har Kraken Mount med sig och lägger dem i <code>fakelib</code> för ett spel som behöver dem; de räknas inte som backport. Före varje start av Kraken Mount lägger appen sin nyaste AMPR EMU NG (just nu 0.5.3) i <code>/data/krakenmount/ampr/</code>, även utan internet. En <code>libSceAmpr.sprx</code> som lagts dit för hand behålls. Från 0.5.0 spelar Kraken Mount även PS4-spel (se ”PS4-spel med Kraken Mount” nedan).</p>
+<p>Fliken <b>KrakenMount</b> spelar debug-FPKG (<code>.pkg</code>), spelmappar (opackade, zstd, LZ4) och avbilder (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>) utan installation. För detta har appen med sig programmet <b>Kraken Mount</b> av quer3q (GPL-3.0-or-later, version 0.5.0 som eget bygge med fyra rättelser som projektet har tagit in), startar det och visar dess spel. Varje spel får en egen bricka. AMPR EMU NG, PlayGo-stubben och dlc_emu har Kraken Mount med sig och lägger dem i <code>fakelib</code> för ett spel som behöver dem; de räknas inte som backport. Före varje start av Kraken Mount lägger appen sin nyaste AMPR EMU NG (just nu 0.5.3) i <code>/data/krakenmount/ampr/</code>, även utan internet. En <code>libSceAmpr.sprx</code> som lagts dit för hand behålls. Från 0.5.0 spelar Kraken Mount även PS4-spel (se ”PS4-spel med Kraken Mount” nedan).</p>
 <p><b>Bredvid ShadowMountPlus:</b> tre fall.</p>
 <table>
 <tr><th>Fall</th><th>Vad som gäller</th></tr>
@@ -383,6 +383,7 @@ Skapa <code>.ffpkg</code>-avbilder från appversioner före 1.48.0 på nytt (gam
 <li>Först när spelpaketet har kommit fram till <code>Kraken-Games</code> raderar appen PS4Mounts hållmappar och anteckningsfiler. Annars blir spelet kvar på kortet och nästa överlämning försöker igen.</li>
 <li>Kraken Mount anmäler spelet på nytt.</li>
 </ol>
+<p>Innan den börjar frågar appen: den nämner spelen och vad som raderas, nämligen de gamla brickorna (konsolen avregistrerar dem) samt PS4Mounts hållmappar och anteckningsfiler. Själva paketen flyttas bara.</p>
 <ul>
 <li>Kraken Mount (0.5.0 eller senare) måste vara påslaget. Körs fortfarande ett äldre Kraken Mount efter en uppdatering av appen, stäng av och slå på det igen på fliken KrakenMount. Så länge det fristående PS4Mount (<code>ps4mount.elf</code>) körs lämnar appen inte över något, och då tar inte heller <b>Ta bort</b> bort något gammalt PS4Mount-spel. Kan ett spel inte lämnas över just nu (till exempel för att det körs) anger kortet orsaken.</li>
 <li>Medan överlämningen pågår startar inget annat jobb i appen och ingen utmatning.</li>

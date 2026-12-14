@@ -7052,6 +7052,9 @@
     if (dest && dest.path === p.source) return "Hier liegt das Original";
     if (dest && dest.exists) return "Dort gibt es diesen Ordner schon";
     /* Ziel B mit einem PS4-Spiel: jedes Laufwerk (Slim, 13.12.2026: PS4-Abbild und -Ordner liefen auch von der M.2). */
+    /* Ziel A (ShadowMountPlus) mit einem PS4-Spiel: nur USB oder M.2, wie beim Konvertieren (Prüfung 14.12.2026) */
+    if (cp.mode === "homebrew" && planIsPs4(p) && !/^\/mnt\/(usb|ext)/.test(d.mount || ""))
+      return "Ein PS4-Spiel für ShadowMountPlus nur auf USB oder M.2";
     return "";
   };
 
@@ -9459,7 +9462,8 @@
    * nach einem Neustart der Konsole nicht mehr. GET /api/v1/ps4handover nennt sie; POST {"all":true} übergibt alle übergebbaren: Spiel, Updates
    * und Zusatzinhalte kommen auf ihrem Laufwerk in den Ordner Kraken-Games (ein Unterordner je Spiel), Kraken Mount meldet das Spiel neu an.
    * Gefragt wird im Takt der Seite KrakenMount (loadFp, alle 5 s, nur solange der Reiter offen ist); gezeichnet nur bei geändertem Inhalt, sonst
-   * verlöre ein Knopf mit Fokus ihn alle 5 s. Der Knopf wirkt beim ersten Klick: Gelöscht wird nichts (nichts muss doppelt bestätigt werden). */
+   * verlöre ein Knopf mit Fokus ihn alle 5 s. Der Knopf fragt vorher (14.12.2026, Wunsch des Users): Die Konsole meldet die alten Kacheln ab,
+   * und PS4Mounts Haltordner und Merkdateien werden gelöscht. Die Pakete selbst werden nur verschoben. */
   const ho = { data: null, names: new Map(), posting: false };
   const hoRender = () => {
     const card = $("#ho-card");
@@ -9672,9 +9676,23 @@
   });
 
   $("#gm-tab-fpkg").addEventListener("click", () => ptSelectTab("fpkg"));
-  /* Alte PS4Mount-Spiele: alle übergebbaren auf einmal, sofort (es wird nichts gelöscht) */
+  /* Alte PS4Mount-Spiele: alle übergebbaren auf einmal, nach einer Frage, die nennt, was wegkommt (14.12.2026) */
   oneClick($("#ho-go"), async () => {
     const b = $("#ho-go");
+    const d = ho.data;
+    const games = (d && Array.isArray(d.titles) ? d.titles.filter(Boolean) : []).filter((t) => t.ready && !t.running && !t.why);
+    if (!games.length) return;
+    const yes = await askYesNo({
+      title: "An Kraken Mount übergeben?",
+      paras: [
+        games.length === 1 ? "Übergeben wird 1 Spiel:" : `Übergeben werden ${games.length} Spiele:`,
+        games.map((t) => `${t.name || t.title_id} (${t.title_id})`).join(", "),
+        "Die Konsole meldet die alten Kacheln dieser Spiele ab, und die Haltordner und Merkdateien von PS4Mount werden gelöscht.",
+        "Spiel, Updates und Zusatzinhalte werden nicht gelöscht, sondern auf ihrem Laufwerk in den Ordner Kraken-Games verschoben; Kraken Mount meldet das Spiel danach neu an.",
+      ],
+      yes: "Übergeben", danger: true,
+    });
+    if (!yes) return;
     ho.posting = true;
     b.disabled = true;
     try {
@@ -11991,6 +12009,9 @@
        13.12.2026 wartet auch das Kopieren auf sein Ende: Es zählt und prüft den Platz im Auftrag, „nicht genug Platz“ oder „Abbrechen“ beim
        Zählen kamen sonst, nachdem die Merkliste schon weg war. Nur die Merkliste, die eingefügt wurde (pasted), nicht eine neue. */
     if (fresh && j.state === "done" && fm.clip && fm.clip.pasted && j.kind === (fm.clip.move ? "move" : "copy")) { fm.clip = null; fmRenderBars(); }
+    /* Gescheitert oder abgebrochen: Die Merkliste bleibt, gilt aber wieder als nicht eingefügt. Sonst zeigte „Hier einfügen“ bei jedem späteren
+       Auftrag „…“, und das Ende eines anderen Kopierens warf sie weg (Prüfung 14.12.2026). */
+    else if (fresh && (j.state === "failed" || j.state === "cancelled") && fm.clip && fm.clip.pasted) { fm.clip.pasted = false; fmRenderBars(); }
     if (fresh && j.finished_ago_s < 5) fmLoad(fm.want || fm.path, true);
     if (j.finished_ago_s >= 0) fm.jobSeenAgo = j.finished_ago_s;
   };

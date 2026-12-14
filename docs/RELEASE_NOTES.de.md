@@ -2,7 +2,7 @@
 
 ## Highlights
 - **Kraken Mount 0.5.0 spielt PS4-Spiele:** PS4-Spielordner, -Abbilder und fake-signierte PS4-Spielpakete (`.pkg`) laufen ohne Installation – von der internen SSD, von USB und jetzt auch von der M.2-SSD.
-- **PS4-Spiele von der M.2-SSD:** Die App bringt einen eigenen Bau von Kraken Mount 0.5.0 mit einer kleinen Korrektur mit (beim Projekt als Pull-Request eingereicht). Ein PS4-Paket auf der M.2 startet damit, statt mit 0x80b2150f abzubrechen.
+- **PS4-Spiele von der M.2-SSD:** Die App bringt einen eigenen Bau von Kraken Mount 0.5.0 mit einer kleinen Korrektur mit (beim Projekt übernommen, noch in keiner Veröffentlichung). Ein PS4-Paket auf der M.2 startet damit, statt mit 0x80b2150f abzubrechen.
 - **PS4Mount ist nicht mehr in der App.** Eine neue Karte übergibt alte PS4Mount-Spiele in einem Schritt an Kraken Mount.
 - **PS4-Spiele für Kraken Mount kopieren und konvertieren**, auf jedes Laufwerk, im Browser und in der Vollbild-App.
 
@@ -10,7 +10,7 @@
 ### Kraken Mount und PS4-Spiele
 - Kraken Mount 0.4.5 → **0.5.0**: PS4-Spielordner und -Abbilder werden wie PS5-Spiele angemeldet, ein fake-signiertes PS4-Spielpaket ohne Installation. Update- und DLC-Pakete stehen im Reiter „Installieren“ der Weboberfläche von Kraken Mount. Die App zeigt solche Spiele im Reiter KrakenMount als „PS4-PKG“.
 - **Eigener Bau von Kraken Mount mit M.2-Korrektur:** Liegt ein Paket außerhalb der Pfade, die die Konsole beim Start annimmt (die M.2 ist `/mnt/ext1`), trägt Kraken Mount jetzt seinen Einhängepunkt `/user/app/<Titel-ID>/app.pkg` ein. USB und interne SSD bleiben unverändert. Sobald eine offizielle Fassung die Korrektur enthält (quer3q/kraken-mount#163), nimmt die App wieder die offizielle Datei.
-- Derselbe Bau hat drei weitere Korrekturen, ebenfalls als Pull-Requests eingereicht: Installierte PS4-Spiele ohne Metadaten-Dateien (Erweiterung, FW 13.60) bekommen Name und Bilder aus ihrem `app.pkg` (quer3q/kraken-mount#165), und unter Firmware 6.00 meldet Kraken Mount nicht mehr über InstallAll an, das auf 4.50 und 5.50 die App-Datenbank der Konsole als beschädigt markieren ließ (quer3q/kraken-mount#166). Vor dem Ruhemodus löst es jetzt auch PS4-Pakete auf USB-Laufwerken, die bisher eingehängt blieben, während ihr Laufwerk abgeschaltet wird (quer3q/kraken-mount#168); ein PS4-Spiel, das gerade von USB läuft, wird vorher beendet, wie PS5-Spiele von USB.
+- Derselbe Bau hat drei weitere Korrekturen, ebenfalls beim Projekt übernommen: Installierte PS4-Spiele ohne Metadaten-Dateien (Erweiterung, FW 13.60) bekommen Name und Bilder aus ihrem `app.pkg` (quer3q/kraken-mount#165), und unter Firmware 6.00 meldet Kraken Mount nicht mehr über InstallAll an, das auf 4.50 und 5.50 die App-Datenbank der Konsole als beschädigt markieren ließ (quer3q/kraken-mount#166). Vor dem Ruhemodus löst es jetzt auch PS4-Pakete auf USB-Laufwerken, die bisher eingehängt blieben, während ihr Laufwerk abgeschaltet wird (quer3q/kraken-mount#168); ein PS4-Spiel, das gerade von USB läuft, wird vorher beendet, wie PS5-Spiele von USB.
 - **Kopieren und Konvertieren nach „B · Spielbar mit Kraken Mount“** geht jetzt auch für PS4-Spiele, auf jedes Laufwerk. Für ShadowMountPlus und als Sicherung kommt das Abbild eines PS4-Spiels (Ordner oder Abbild) weiter nur auf USB oder M.2.
 
 ### Alte PS4Mount-Spiele übergeben
@@ -37,10 +37,13 @@
 - Dateimanager, Verschieben auf demselben Laufwerk: Der Auftrag zählt den verschobenen Ordner nach dem Umbenennen nicht noch einmal (dieses Zählen hatte keine Frist und ließ sich nicht abbrechen).
 - Dateimanager, Platzprüfung: Einträge, die auf demselben Laufwerk nur umbenannt werden, zählen nicht mehr zum gebrauchten Platz; ein großer Ordner lässt sich innerhalb eines Laufwerks verschieben, ohne „nicht genug Platz“.
 - Löschen: Konnte beim Zählen ein Ordner nicht gelesen werden, nennt das Fenster die Zahlen als „mindestens“.
+- Ein PS4-Spiel für ShadowMountPlus kopieren (Ziel A): nur noch auf USB oder M.2, nicht mehr in den Speicher der Konsole, dieselbe Regel wie beim Konvertieren (ein PS4-Titel von dort bringt die Konsole zum Absturz).
+- Dateimanager im Browser: Nach einem gescheiterten oder abgebrochenen Einfügen bleibt die Merkliste und lässt sich wieder einfügen.
+- Alte PS4Mount-Spiele, die bis zum Neustart der Konsole noch eingehängt sind, zeigen ohne ShadowMountPlus in der Bibliothek wieder ihre Marke.
 
 ## Hinweise
 - **Aktualisieren:** „Jetzt aktualisieren“ in der App genügt (ab v2.8.0). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
-- **An der Konsole ausprobiert (Firmware 12.00):** PS4-Pakete von USB und von der M.2-SSD, ein PS4-Abbild von der internen SSD und von der M.2-SSD und ein PS4-Ordner von der M.2-SSD starteten und liefen (Testkopien); die Übergabe alter PS4Mount-Spiele samt Updates und Zusatzinhalten; DLC eines übergebenen Spiels über den Reiter „Installieren“ von Kraken Mount installiert.
+- **An der Konsole ausprobiert (Firmware 12.00):** PS4-Pakete von USB und von der M.2-SSD, ein PS4-Abbild von der internen SSD und von der M.2-SSD und ein PS4-Ordner von der internen SSD und von der M.2-SSD starteten und liefen (Testkopien); die Übergabe alter PS4Mount-Spiele samt Updates und Zusatzinhalten; DLC eines übergebenen Spiels über den Reiter „Installieren“ von Kraken Mount installiert; Ruhemodus mit einem PS4-Paket auf USB sowie das USB-Laufwerk ohne Auswerfen abgezogen, im Leerlauf und während ein PS4-Spiel davon lief (ungeprüft ist nur ein Laufwerk, das länger als 300 s fehlt).
 - Solange ShadowMountPlus läuft, durchsucht Kraken Mount nur die Ordner `Kraken-Games`.
 
 ## Downloads

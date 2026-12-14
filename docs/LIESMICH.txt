@@ -72,7 +72,7 @@ nicht von allein zurück.
 Kraken Mount (Reiter "KrakenMount") ist ab Werk aus. Eingeschaltet startet die
 App es bei jedem eigenen Start; die Wahl bleibt über Neustarts erhalten. Ab
 Kraken Mount 0.5.0 spielt es auch PS4-Spiele: PS4-Pakete in einen Ordner
-Kraken-Games legen (interne SSD oder USB, nicht die M.2-Erweiterung).
+Kraken-Games legen (interne SSD, USB oder M.2).
 
 PS4Mount (früher Reiter "PS4 PKG von USB") ist nicht mehr in der App. Spiele,
 die es angemeldet hat, übergibt im Reiter KrakenMount die Karte "Alte

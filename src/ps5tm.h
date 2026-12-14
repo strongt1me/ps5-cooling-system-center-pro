@@ -1117,6 +1117,10 @@ int ps5tm_kraken_smp_handover(void);
    -1: it was still busy after max_ms (scanning is switched on again, msg says why). release_after: switches its scanning on again after ms (0: now), only
    when the app switched it off; a later hold cancels a release that has not come yet. A marker file brings it back after a crash of the app. */
 int  ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n);
+/* The same, and *off says whether Kraken Mount really does not look now (it does not run, or its scanning is switched off): 0 when the switch
+   did not answer and only no pass happened to run. The eject keeps ps5tm_kraken_scan_hold as it is; the hand-over of old PS4Mount games
+   needs the switch (review 14.12.2026). */
+int  ps5tm_kraken_scan_hold_ex(unsigned max_ms, char *msg, size_t n, int *off);
 void ps5tm_kraken_scan_release_after(unsigned ms);
 void ps5tm_kraken_scan_release_now(void);
 void ps5tm_kraken_scan_release_stale(void);              /* at the start of the app: a hold the last run did not give back */

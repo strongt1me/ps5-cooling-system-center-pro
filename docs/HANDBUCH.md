@@ -729,7 +729,7 @@ die Liste der losen Dateien, die Rechte 0777, die Reparatur beim Prüfen und die
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren, ab 0.5.0 auch PS4-Spiele (siehe
 [PS4-Spiele mit Kraken Mount](#ps4-spiele-mit-kraken-mount)). Dafür bringt die App **Kraken Mount** von quer3q mit
-(GPL-3.0-or-later, Version 0.5.0; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+(GPL-3.0-or-later, Version 0.5.0 als eigener Bau mit vier Korrekturen, die das Projekt übernommen hat; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
 Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.5.0: AMPR EMU NG 0.5.3). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.3)
@@ -865,6 +865,8 @@ nicht mehr angemeldet hat (eine frühere Übergabe, deren Spielpaket nicht versc
    (`/system_data/ps4mount/…`, `/data/ps4mount/<Titel-ID>.*`). Sonst bleibt das Spiel auf der Karte, und die nächste Übergabe
    versucht es wieder.
 4. Kraken Mount meldet das Spiel neu an (die App hält seine Suche während der Übergabe an und stößt danach einen Durchgang an).
+
+Vor dem Start fragt die App: Sie nennt die Spiele und was gelöscht wird, nämlich die alten Kacheln (die Konsole meldet sie ab) sowie die Haltordner und Merkdateien von PS4Mount. Die Pakete selbst werden nur verschoben. Kann die App die Suche von Kraken Mount nicht sicher anhalten, beginnt die Übergabe nicht.
 
 - Kraken Mount ab 0.5.0 muss laufen. Läuft nach einem Update der App noch ein älteres Kraken Mount, lehnt die App ab und bittet,
   es im Reiter KrakenMount aus- und wieder einzuschalten.

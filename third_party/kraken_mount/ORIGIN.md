@@ -29,16 +29,19 @@ Zweigen von <https://github.com/strongt1me/kraken-mount>), als Patches in `patch
    deren Verweis auf ein auswerfbares Laufwerk zeigt (`storage::on_ejectable`, Abbilder werden verfolgt). Pakete auf der internen SSD und der M.2
    bleiben eingehängt; nach dem Aufwachen hängt der nächste Suchlauf sie wieder ein. Beenden und Ausschalten lösen wie bisher alle.
 5. `0005` – **Zusatz zu 0004: laufendes PS4-Spiel von USB** (`src/storage.rs`, `src/launch.rs`, `src/ps4fake.rs`, `src/shutdown.rs`, eigene Prüfung
-   vom 14.12.2026): Mit 0004 allein blieb ein PS4-Spiel, das beim Ruhemodus von USB lief, eingehängt – `storage::usb_backed` sah nur
+   vom 14.12.2026, nachgereicht in <https://github.com/quer3q/kraken-mount/pull/168> und mit übernommen): Mit 0004 allein blieb ein PS4-Spiel, das beim Ruhemodus von USB lief, eingehängt – `storage::usb_backed` sah nur
    `/system_ex/app/<TID>` und die Paket-Quelle des Caches, `launch::prepare_sleep` beendete es also nicht, es blieb in `running`, und
    `release_all` lässt laufende Titel aus. Jetzt folgt `usb_backed` auch dem Verweis unserer PS4-Fake-Installationen (`ps4fake::package`),
    der Rückfall von `prepare_sleep` sieht auch `/user/app/<TID>`, und der Ruhemodus wiederholt das Lösen jede Sekunde bis `SLEEP_EXIT_TIMEOUT`
    (5 s), weil ein eben beendetes Spiel noch in `running` stehen kann und das System sein PFS kurz hält (`pfs_free`).
 
-Alle vier ließen sich ohne Konflikt auf v0.5.0 anwenden; Bau ohne Warnungen; `tools/patch_kraken.py` greift an allen fünf Stellen der App (2/2/2/4/2).
-Die ELF meldet sich weiter als `kraken-mount/0.5.0` (deshalb bleibt `KR_EMBEDDED_VERSION` „0.5.0“). An der Konsole: der Bau wird an der Slim (FW 12.00)
-geprüft; Fix 0003 greift erst unter Firmware 6.00 und lässt sich dort nicht prüfen (keine solche Konsole), Fix 0002 nur mit einem auf der Erweiterung
-installierten PS4-Spiel.
+Alle fünf Patches ließen sich ohne Konflikt auf v0.5.0 anwenden; Bau ohne Warnungen; `tools/patch_kraken.py` greift an allen fünf Stellen der App (2/2/2/4/2).
+Die ELF meldet sich weiter als `kraken-mount/0.5.0` (deshalb bleibt `KR_EMBEDDED_VERSION` „0.5.0“). Geprüft an der Slim (FW 12.00, 14.12.2026):
+Ruhemodus mit einem PS4-Paket auf USB (auch mit laufendem Spiel), USB-Laufwerk ohne Auswerfen abgezogen, im Leerlauf und während ein PS4-Spiel davon
+lief – alles bestanden. Ungeprüft ist nur ein Laufwerk, das länger als 300 s (`auto_remove_delay_seconds`) fehlt. Fix 0003 greift erst unter
+Firmware 6.00 und lässt sich hier nicht prüfen (keine solche Konsole), Fix 0002 nur mit einem auf der Erweiterung installierten PS4-Spiel.
+
+**Stand beim Projekt:** quer3q hat #163, #165, #166 und #168 (samt 0005) am 14.12.2026 übernommen; eine Veröffentlichung danach gibt es noch nicht.
 
 **Zurück zur Veröffentlichung:** Enthält eine Veröffentlichung alle vier Fixes, die offizielle ELF einbetten (Makefile `KRAKEN_ELF`, `SHA256SUMS`) und
 `patches/`, diesen Abschnitt und die eigenen Bauten entfernen; enthält sie nur einen Teil, die übrigen Patches auf ihren Quelltext anwenden und neu bauen.
@@ -54,7 +57,7 @@ Beginnt der Paketpfad mit keinem dieser Anfänge, nennen `app.json` und `d0.pdb`
 Haltordners die Verknüpfung `app.pkg` ab). Die Verknüpfung zeigt weiter auf das echte Paket; Pfade von USB und interner SSD bleiben, wie sie waren.
 
 **Quelltext:** Tag `v0.5.0` (Commit `ffc7dfb`) plus Commit `e6514bf` im Zweig `ps4-m2-content-uri` von <https://github.com/strongt1me/kraken-mount>;
-eingereicht als <https://github.com/quer3q/kraken-mount/pull/163>. Die Patch-Datei hier ist derselbe Commit. Lizenz unverändert GPL-3.0-or-later.
+eingereicht als <https://github.com/quer3q/kraken-mount/pull/163> (am 14.12.2026 übernommen). Die Patch-Datei hier ist derselbe Commit. Lizenz unverändert GPL-3.0-or-later.
 
 **Bau** (WSL Ubuntu 26.04, nicht das Docker-Abbild des Projekts, deshalb nicht bytegleich mit einem Bau aus `ps5/build.sh`): PS5-Payload-SDK v0.50
 (clang/lld 21.1.8), Rust 1.100.1 mit `-Z build-std` (wie `rust-toolchain.toml` und `ps5/build.sh` des Projekts), SQLite-Amalgamation 3.46.1
@@ -367,7 +370,7 @@ eine Portnummer und ab v0.4.3 den Namen eines Geräts (ein Byte), jede Änderung
    las es die Liste der App und durchsuchte `homebrew` nicht. Eine Fassung ohne diesen Text bricht den Bau ab; eine so von GitHub geladene verwirft die App.
 
 Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.5.0.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
-oben), `kraken-mount_v0.5.0-fixes.elf` der eigene Bau mit den drei Fixes (wird eingebettet), `kraken-mount_v0.5.0-m2fix.elf` der Bau davor nur mit dem M.2-Fix; die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
+oben), `kraken-mount_v0.5.0-fixes.elf` der eigene Bau mit den vier Fixes und dem Zusatz 0005 (wird eingebettet), `kraken-mount_v0.5.0-m2fix.elf` der Bau davor nur mit dem M.2-Fix; die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
 `SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.5.0`,
 dazu der Pfad der Einstellungsdatei (`config.toml`, siehe DESIGN.md des Quellprojekts).
 

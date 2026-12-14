@@ -205,6 +205,35 @@ TEST(Ps5ccPlans, Ps4DrivesFollowTheKind)
     }
 }
 
+// A PS4 game copied for ShadowMountPlus (A): never onto the console's own storage, as the
+// conversion; B and C may (review 14.12.2026).
+constexpr const char *kCopyPs4 = R"({"ok":true,"title_id":"CUSA05041","name":"Two Point",
+  "source":"/mnt/usb0/homebrew/CUSA05041","kind":"folder","size_bytes":1000,"files":3,
+  "largest_bytes":500,"skipped":0,"running":false,"busy":false,"other_busy":false,"targets":[
+  {"mount":"/data","label":"Interne SSD","fs":"ufs","free_bytes":90000000000,"source_here":false,
+   "fat32_too_big":false,"enough_space":true,
+   "homebrew":{"path":"/data/homebrew/CUSA05041","exists":false,"enough_space":true},
+   "backup":{"path":"/data/PS5-Sicherung/Spiele/CUSA05041","exists":false,"enough_space":true}},
+  {"mount":"/mnt/ext0","label":"M.2-Laufwerk","fs":"exfatfs","free_bytes":90000000000,"source_here":false,
+   "fat32_too_big":false,"enough_space":true,
+   "homebrew":{"path":"/mnt/ext0/homebrew/CUSA05041","exists":false,"enough_space":true},
+   "backup":{"path":"/mnt/ext0/PS5-Sicherung/Spiele/CUSA05041","exists":false,"enough_space":true}}]})";
+
+TEST(Ps5ccPlans, CopyOfAPs4GameForShadowMountPlusNeedsAPluggedInDrive)
+{
+    const Plan p = hui::ps5cc::parse_plan(Tool::copy, reply(Tool::copy, kCopyPs4));
+    ASSERT_EQ(p.drives.size(), 2u);
+    PlanChoice c;
+    c.mode = hui::ps5cc::kModeHomebrew;
+    EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[0]),
+              "Ein PS4-Spiel für ShadowMountPlus nur auf USB oder M.2");
+    EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[1]), "");
+    c.mode = hui::ps5cc::kModeBackup;
+    EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[0]), "");
+    c.mode = hui::ps5cc::kModeKraken;
+    EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[0]), "");
+}
+
 TEST(Ps5ccPlans, ConvertBodyAsksForTheQuickCheck)
 {
     const Plan p = hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, kConvert));

@@ -226,10 +226,15 @@ class KrakenPage final : public Page
     {
         if (ask_.is_open())
         {
-            // only "Löschen" in the question deletes
+            // only "Löschen" ("Übergeben" for the hand-over) in the question does anything
             if (ask_.handle(input, feedback))
-                source().kraken_post("{\"action\":\"delete\",\"id\":" + json_text(menu_id_) +
-                                     ",\"path\":" + json_text(menu_path_) + "}");
+            {
+                if (ask_handover_)
+                    post_handover();
+                else
+                    source().kraken_post("{\"action\":\"delete\",\"id\":" + json_text(menu_id_) +
+                                         ",\"path\":" + json_text(menu_path_) + "}");
+            }
             return;
         }
         if (menu_.is_open())
@@ -255,13 +260,13 @@ class KrakenPage final : public Page
             remember_focus();
             refresh_info();
         }
-        // "An Kraken Mount übergeben": at once, nothing is deleted (a disabled row refuses in the
-        // list)
+        // "An Kraken Mount übergeben": asks first, as the console unregisters the old tiles and
+        // PS4Mount's hold folders go (14.12.2026; a disabled row refuses in the list)
         const ui::ListItem *row = focused_row();
         if (row != nullptr && row->tag == kTagButton)
         {
             if (event == ui::Event::activated)
-                post_handover();
+                ask_handover(feedback);
             else if (input.is_pressed(Action::west))
                 feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
             else if (input.is_pressed(Action::north))
@@ -537,6 +542,40 @@ class KrakenPage final : public Page
     {
         return handover_.loaded && handover_.kraken_running && !handover_.job_running &&
                posting_ <= 0.0f && ready_count() > 0;
+    }
+
+    // The question before the hand-over: the games that go (the first four by name) and what is
+    // deleted. Short lines: the translation looks each drawn line up.
+    void ask_handover(ui::Feedback &feedback)
+    {
+        if (!can_hand_over())
+        {
+            feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+            return;
+        }
+        std::vector<std::string> names;
+        int more = 0;
+        for (const Ps4HandoverTitle &t : handover_.titles)
+        {
+            if (!t.ready || t.running || !t.why.empty())
+                continue;
+            if (names.size() < 4)
+                names.push_back(DeleteAsk::line(t.name.empty() ? t.title_id : t.name, t.title_id));
+            else
+                ++more;
+        }
+        if (more == 1)
+            names.push_back("und 1 weiteres Spiel");
+        else if (more > 1)
+            names.push_back("und " + std::to_string(more) + " weitere Spiele");
+        std::vector<std::string> notes;
+        notes.push_back("Die Konsole meldet ihre alten Kacheln ab.");
+        notes.push_back("Haltordner und Merkdateien von PS4Mount werden gelöscht.");
+        notes.push_back("Spiel, Updates und DLC werden nur verschoben,");
+        notes.push_back("in den Ordner Kraken-Games auf ihrem Laufwerk.");
+        ask_handover_ = true;
+        ask_.open("An Kraken Mount übergeben?", names, notes, feedback, "Übergeben werden:", "",
+                  "Übergeben");
     }
 
     // One request per press: the row stays locked until the job's state arrives, or a few seconds
@@ -1014,6 +1053,7 @@ class KrakenPage final : public Page
             notes.push_back("Quelle: " +
                             menu_source_); // a pattern "Quelle: {0}" in the dictionaries
             notes.push_back("Die Kachel und der Zwischenspeicher gehen mit. Spielstände bleiben.");
+            ask_handover_ = false;
             ask_.open("Spiel löschen?", names, notes, feedback);
             break;
         }
@@ -1036,7 +1076,7 @@ class KrakenPage final : public Page
             source().open_kraken_page();
             break;
         case kPageHandover:
-            post_handover();
+            ask_handover(feedback);
             break;
         default:
             break;
@@ -1275,6 +1315,7 @@ class KrakenPage final : public Page
     ui::DetailList info_;
     ui::Menu menu_;
     DeleteAsk ask_;
+    bool ask_handover_ = false; // the open question is the hand-over's, not a game's delete
     tween::Spring shown_;
     KrakenState state_;
     std::string key_;

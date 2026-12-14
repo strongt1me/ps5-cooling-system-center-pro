@@ -5602,6 +5602,11 @@ bool HttpSource::poll_ps4handover()
     cJSON_Delete(root);
     const bool busy = h.job_running;
     std::lock_guard<std::mutex> lock(mutex_);
+    // A hand-over that ended: the library shows the games as Kraken Mount's now. It is only in
+    // the busy register, not in the job list, so poll_jobs never asks for the library
+    // (review 14.12.2026).
+    if (data_.ps4handover.job_running && !h.job_running)
+        library_wanted_ = true;
     data_.ps4handover = std::move(h);
     ++data_.serial;
     return busy;

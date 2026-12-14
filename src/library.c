@@ -860,7 +860,9 @@ detect_storage(lib_game_t *g) {
       snprintf(path, sizeof(path), "%s%s/app.pkg", roots[i], g->title_id);
       if(stat(path, &st) != 0) continue;
       /* /user/app/<TID>/app.pkg as a link: Kraken Mount's PS4 fake install (0.5.0), not an installed game (review 14.12.2026) */
-      if(i == 0 && (lstat(path, &st) != 0 || !S_ISREG(st.st_mode))) continue;
+      /* An old PS4Mount game still mounted (app update, console not restarted yet) has a link there too: it stays "pkg" with its
+         PS4Mount label and hand-over hint, as in v2.13.0 (review 14.12.2026) */
+      if(i == 0 && (lstat(path, &st) != 0 || !S_ISREG(st.st_mode)) && !ps4m_title_managed(g->title_id)) continue;
       snprintf(g->real_path, sizeof(g->real_path), "%s%s", roots[i], g->title_id);
       fmt = "pkg";
       break;

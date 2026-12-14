@@ -235,7 +235,8 @@ mounted_from_hold(const char *mountpoint) {
          !strncmp(sf.f_mntfromname, HOLD "/", sizeof(HOLD));
 }
 
-/* installed on the console or on extended storage (as PS4Mount, kraken.c and library.c count it): never ours to take out */
+/* installed on the console or on extended storage (as PS4Mount, kraken.c and library.c count it): never ours to take out.
+   1 installed, 0 not, -1 unknown right now (the extended storage is being ejected; never a reason to take anything out) */
 static int
 installed_for_real(const char *tid) {
   char p[64];
@@ -245,8 +246,13 @@ installed_for_real(const char *tid) {
     struct stat st;
     if(!lstat(p, &st) && S_ISREG(st.st_mode)) return 1;
   }
+  /* /mnt/ext0 is a removable drive: looked at inside the drive gate; refused while it is being ejected (review 14.12.2026) */
   snprintf(p, sizeof p, "/mnt/ext0/user/app/%s/app.pkg", tid);
-  if(exists_l(p)) return 1;
+  const int tok = ps5tm_drive_enter(p);
+  if(tok == 0) return -1;
+  const int on_ext0 = exists_l(p);
+  ps5tm_drive_leave(tok);
+  if(on_ext0) return 1;
   snprintf(p, sizeof p, "/mnt/ext1/user/app/%s/app.pkg", tid);
   return exists_l(p);
 }
@@ -513,7 +519,12 @@ release_title(const char *tid, int *un_rc, char *msg, size_t n) {
     snprintf(msg, n, "%s gehört jetzt Kraken Mount; die App nimmt es nicht heraus.", tid);
     return -1;
   }
-  if(installed_for_real(tid)) {
+  const int inst = installed_for_real(tid);
+  if(inst < 0) {
+    snprintf(msg, n, "%s: Die Erweiterung wird gerade ausgeworfen; die App nimmt jetzt nichts heraus.", tid);
+    return -1;
+  }
+  if(inst) {
     snprintf(msg, n, "%s ist fest auf der Konsole installiert; die App nimmt es nicht heraus.", tid);
     return -1;
   }
@@ -1213,7 +1224,10 @@ static void *
 job_main(void *arg) {
   (void)arg;
   char hold_msg[200] = "";
-  const int held = ps5tm_kraken_scan_hold(30000, hold_msg, sizeof hold_msg) == 0;
+  /* Held means Kraken Mount really does not look: a switch that did not answer while no pass ran is not enough, its next pass could
+     find a package half moved (review 14.12.2026) */
+  int scan_off = 0;
+  const int held = ps5tm_kraken_scan_hold_ex(30000, hold_msg, sizeof hold_msg, &scan_off) == 0 && scan_off;
   pthread_mutex_lock(&g_mu);
   const int total = g_job_total;
   pthread_mutex_unlock(&g_mu);
@@ -1396,7 +1410,7 @@ ps5tm_ps4old_json(void) {
 int
 ps4m_title_managed(const char *tid) {
   char pkg[PS5TM_PKG_PATH];
-  return tid_ok(tid) && game_link(tid, pkg, sizeof pkg) && !marked_removed(tid) && !kraken_owns(tid) && !installed_for_real(tid);
+  return tid_ok(tid) && game_link(tid, pkg, sizeof pkg) && !marked_removed(tid) && !kraken_owns(tid) && installed_for_real(tid) <= 0;   /* unknown while ext0 is ejected: still PS4Mount's, so no plan treats it as installed */
 }
 
 int

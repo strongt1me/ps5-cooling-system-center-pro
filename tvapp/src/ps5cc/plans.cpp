@@ -462,6 +462,11 @@ std::string ps4_blocked(const Plan &p, const PlanChoice &c, const PlanDrive &d, 
     if (convert && (p.ps4 || starts_with(p.id, "CUSA")) && !starts_with(d.mount, "/mnt/usb") &&
         !starts_with(d.mount, "/mnt/ext"))
         return "PS4-Abbild für A/C nur auf USB oder M.2";
+    // Copy to A (ShadowMountPlus): a PS4 game it mounts from the console's own storage crashes the
+    // console, the same rule as the conversion (gamecopy.c, review 14.12.2026).
+    if (!convert && c.mode == kModeHomebrew && (p.ps4 || starts_with(p.id, "CUSA")) &&
+        !starts_with(d.mount, "/mnt/usb") && !starts_with(d.mount, "/mnt/ext"))
+        return "Ein PS4-Spiel für ShadowMountPlus nur auf USB oder M.2";
     return "";
 }
 } // namespace

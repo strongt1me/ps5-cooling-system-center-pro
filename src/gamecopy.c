@@ -1304,6 +1304,13 @@ copy_start_impl(const char *title_id, const char *mount, const char *mode, const
   /* Kraken Mount plays PS4 games too since 0.5.0, from every drive (Slim, 13.12.2026: a PS4 image from the console's own storage, a PS4 image and a
      PS4 folder from the M.2 expansion all started; a PS4 package from the M.2 needs the embedded Kraken Mount build with the M.2 fix, and a package
      has no copy here anyway). So no rule for PS4 titles here. */
+  /* Target A (homebrew, ShadowMountPlus) is another matter: a PS4 title it mounts from the console's own storage crashes the console, the rule the
+     conversion has (gameconvert.c, check "ps4"). The copy had no such rule (review 14.12.2026). */
+  if(!dest_dir && !strcmp(mode, "homebrew") && !strncmp(title_id, "CUSA", 4) &&
+     (strncmp(mount, "/mnt/usb", 8) && strncmp(mount, "/mnt/ext", 8))) {
+    snprintf(err, err_len, "Ein PS4-Spiel für ShadowMountPlus darf nur auf ein USB- oder M.2-Laufwerk: aus dem Speicher der Konsole bringt es sie zum Absturz.");
+    return 400;
+  }
 
   job_args_t *a = calloc(1, sizeof(*a));
   if(!a) { snprintf(err, err_len, "Kein Speicher."); return 500; }

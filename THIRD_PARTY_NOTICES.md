@@ -78,7 +78,7 @@ ihrer Beiträge gibt es in der [README](README.de.md#credits-und-danksagung).
   `src/ps4fake.rs` nennt als content_uri dann den Einhängepunkt `/user/app/<TID>/app.pkg`; installierte PS4-Spiele bekommen Name und Bild aus ihrem
   `app.pkg`; unter Firmware 6.00 kein `sceAppInstUtilAppInstallAll`; vor dem Ruhemodus werden PS4-Spielpakete auf USB-Laufwerken gelöst, ein laufendes PS4-Spiel von dort vorher beendet; `kraken-mount_v0.5.0-fixes.elf`, 6 276 416 Bytes, SHA-256
   `d5a7b3ae63e7863e2dd0c7d9264febf7cedc545f094d39dba86ec9c98d11ab58`). Die Änderungen liegen als Patches in `third_party/kraken_mount/patches/` und in den Zweigen
-  `ps4-m2-content-uri`, `ps4-installed-pkg-meta`, `ps4-fw-below-6-titledir` und `ps4-rest-release-usb` von <https://github.com/strongt1me/kraken-mount> (eingereicht als
+  `ps4-m2-content-uri`, `ps4-installed-pkg-meta`, `ps4-fw-below-6-titledir` und `ps4-rest-release-usb` von <https://github.com/strongt1me/kraken-mount> (beim Projekt am 14.12.2026 übernommen, noch in keiner Veröffentlichung:
   <https://github.com/quer3q/kraken-mount/pull/163>, <https://github.com/quer3q/kraken-mount/pull/165>, <https://github.com/quer3q/kraken-mount/pull/166> und <https://github.com/quer3q/kraken-mount/pull/168>);
   Bau und Prüfung in `third_party/kraken_mount/ORIGIN.md`. Daneben liegt die veröffentlichte `kraken-mount.elf` (6 308 616 Bytes, SHA-256
   `bc01e55c2f4dc7c65a3a2f4a1abadce2fb2695db836348766af551e2d1409482`, gleich der `SHA256SUMS` der Veröffentlichung) unverändert in

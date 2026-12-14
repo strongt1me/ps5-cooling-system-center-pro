@@ -574,7 +574,9 @@ Ps4Handover old_games()
 
 // The old PS4Mount games (13.12.2026): the row under them hands them all over at once, without a
 // question (nothing is deleted); the triangle menu has the same entry.
-TEST(KrakenPage, HandsTheOldPs4MountGamesOverAtOnce)
+// The hand-over asks first (14.12.2026): the console unregisters the old tiles and PS4Mount's hold
+// folders go. "Abbrechen" has the focus and sends nothing; "Übergeben" sends one request.
+TEST(KrakenPage, HandsTheOldPs4MountGamesOverAfterTheQuestion)
 {
     Rig rig(make_kraken_page());
     rig.spy.hold = {"ps4handover_post"};
@@ -584,19 +586,31 @@ TEST(KrakenPage, HandsTheOldPs4MountGamesOverAtOnce)
         rig.offers("Aktionen")); // the focus is on the first old game, not on one of Kraken Mount
     ASSERT_TRUE(rig.down_to("An Kraken Mount übergeben"));
     rig.press(Action::confirm);
+    ASSERT_TRUE(rig.page->modal()); // the question
+    rig.press(Action::confirm);     // "Abbrechen"
+    EXPECT_FALSE(rig.page->modal());
+    EXPECT_EQ(rig.spy.count("ps4handover_post"), 0);
+    rig.press(Action::confirm);
+    ASSERT_TRUE(rig.page->modal());
+    rig.nav(Direction::right); // "Übergeben"
+    rig.press(Action::confirm);
     EXPECT_FALSE(rig.page->modal());
     ASSERT_EQ(rig.spy.count("ps4handover_post"), 1);
     EXPECT_EQ(rig.spy.last("ps4handover_post"), "ps4handover_post|{\"all\":true}");
     // a second press right after it is refused: the job's own state is not there yet, and a second
-    // POST would only be answered "läuft schon"
+    // POST would only be answered "läuft schon"; no question opens either
     rig.press(Action::confirm);
     EXPECT_FALSE(rig.page->modal());
     EXPECT_EQ(rig.spy.count("ps4handover_post"), 1);
-    // the same from the menu, once the lock after the press has run out: its second entry
+    // the same from the menu, once the lock after the press has run out: its second entry asks too
     rig.run(4.5f);
     rig.press(Action::north);
     ASSERT_TRUE(rig.page->modal());
     rig.nav(Direction::down);
+    rig.press(Action::confirm);
+    ASSERT_TRUE(rig.page->modal()); // the question
+    EXPECT_EQ(rig.spy.count("ps4handover_post"), 1);
+    rig.nav(Direction::right);
     rig.press(Action::confirm);
     EXPECT_FALSE(rig.page->modal());
     EXPECT_EQ(rig.spy.count("ps4handover_post"), 2);
