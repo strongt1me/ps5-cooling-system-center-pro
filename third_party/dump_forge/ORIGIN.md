@@ -64,7 +64,7 @@ Ein PS4-Spiel aus einem Dump-Ordner oder Abbild meldet bei jedem Start „Trophy
 PS4-Spiels nur aus den Container-Einträgen `trophy/trophyNN.trp` eines Pakets an. Dump Forge v0.6.4 verlangte für `format` `pkg` eine `param.json` (PS5) und
 rief den mitgebrachten PS4-Schreiber von ps5upload nie auf; dieser hatte in der vendorten Fassung (13.1.18) die Trophäen-Einträge noch nicht.
 
-- Änderungen (Zweig `ps4-pkg-trophies`, für einen PR an quer3q/ps5-dump-forge gedacht): `crates/ps5-dump-forge-core/src/ps4_package.rs` (neu; ein Auftrag `pkg`
+- Änderungen (Zweig `ps4-pkg-trophies` von strongt1me/ps5-dump-forge): `crates/ps5-dump-forge-core/src/ps4_package.rs` (neu; ein Auftrag `pkg`
   mit einem PS4-Spiel als Quelle, erkannt an der Titel-ID der `sce_sys/param.json` und ohne eine solche an `sce_sys/param.sfo` mit einer CUSA-Content-ID (Prüfrunde
   15.12.2026: ein PS5-Spiel mit veralteter `param.sfo` bleibt ein PS5-Paket), geht an `ps4_pkg_write`, Stufen scan, preflight (auch die Ausgabe: schon da, Endung,
   im Quellordner), write, verify, finalize, jede Datei zurückgelesen), die Weiche in `convert.rs`, `dlc::sfo_content_id`, das Feld `"ps4_pkg": true` in `GET /api/session`, Vendor-Patch
