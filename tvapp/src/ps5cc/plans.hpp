@@ -169,6 +169,10 @@ struct Plan
     std::string fpkg_unpack;
     std::uint64_t fpkg_unpack_bytes = 0;
     std::vector<std::string> ops; // the formats the console app knows by name, in its order
+    // A PS4 game whose console app offers "ps4pkg" (14.12.2026): its package is the PS4 package
+    // with the trophies, not the debug FPKG. It is the format kOpFpkg on this screen (ops holds
+    // "fpkg" for it; the targets are the FPKG's), with no levels and no DLC; op_key(p, c) names it.
+    bool ps4pkg = false;
     StreamRisk stream;
     UnsignedExec unsigned_exec;
     Engine dumpforge;         // the format "fpkg"
@@ -309,6 +313,8 @@ PlanChoice first_choice(const Plan &plan, const Game *game);
 // The op the console app is given for this choice ("ffpfsc", "fpkg-min" ...); "" when none is
 // chosen.
 std::string op_key(const PlanChoice &choice);
+// The same for this plan: "ps4pkg" for the format kOpFpkg of a PS4 game (Plan::ps4pkg).
+std::string op_key(const Plan &plan, const PlanChoice &choice);
 // True for the console app's ops of the debug FPKG ("fpkg", "fpkg-bal", "fpkg-min", "fpkg-raw").
 bool is_fpkg_op(const std::string &op);
 // True when the result gets smaller than the game (ffpfsc and a compressed FPKG): the step is
@@ -452,6 +458,11 @@ bool result_in_search_folder(Tool tool, const PlanChoice &choice);
 // The note for "Behalten" when original and result both lie in a searched folder; "" otherwise
 // (and for every other way).
 std::string orig_keep_note(Tool tool, const PlanChoice &choice);
+// The hand-over to Kraken Mount (14.12.2026): a PS4 package built for Kraken Mount. Kraken Mount
+// takes it in only once no other tool has the title registered; "Verschieben" or "Löschen" lets the
+// original go, and the console app asks Kraken Mount to look again right after. The dialog picks
+// "Verschieben" for it as long as the person has not chosen a way themselves.
+bool kraken_handover(const Plan &plan, const PlanChoice &choice);
 // Why the start (and the queue) must not go ahead because of the original; "" when nothing speaks
 // against it. A check that has not arrived yet is the caller's business (it waits).
 std::string orig_blocked(const OrigPlan &plan, const PlanChoice &choice, const OrigCheck &check);

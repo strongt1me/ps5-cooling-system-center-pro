@@ -6314,7 +6314,7 @@
      Löschen fragt beim Start zuerst und nennt den Namen (Regel seit 06.11.2026); Verschieben löscht nichts. Der alte
      Schalter „Abbild danach löschen“ des Entpackens ging in „Löschen“ auf (delete_source nimmt die Konsole weiter an). */
   const og = { id: "", plan: null, loading: false, err: "", gen: 0,
-               after: "keep", mount: "", folder: "", check: null, checkKey: "", cbusy: false, cpend: false, ctimer: 0,
+               after: "keep", touched: false, auto: false, mount: "", folder: "", check: null, checkKey: "", cbusy: false, cpend: false, ctimer: 0,
                pickOpen: false, pick: null, pickSeq: 0,
                w: null, st: 0, stBusy: false, stPend: false };
 
@@ -6370,6 +6370,11 @@
      ShadowMountPlus geht. Konvertieren/Kopieren: Art „Spielbar mit ShadowMountPlus“ (homebrew); „Spielbar mit Kraken Mount“ geht nach Kraken-Games,
      das ShadowMountPlus nicht durchsucht (ein FPKG immer). Entpacken: immer (das Ergebnis liegt in <Laufwerk>/homebrew). */
   const ogKeepWarn = (ctx) => !!ctx && (ctx.kind === "unpack" || (ctx.mode === "homebrew" && !ctx.fpkg));
+  /* Die Übergabe an Kraken Mount (14.12.2026, Wunsch des Users): ein PS4-Paket für Kraken Mount. Kraken Mount nimmt es erst an, wenn kein anderes Werkzeug
+     den Titel mehr angemeldet hat (an der Slim: „in app.db but not Kraken Mount's“, solange ShadowMountPlus das Original hielt). „Verschieben“ oder
+     „Löschen“ meldet das Original ab (ShadowMountPlus' eigenes Deinstallieren bzw. das Löschen über Kraken Mount) und räumt es weg; danach lässt die
+     Konsole Kraken Mount gleich neu suchen (origafter.c). Darum ist dort „Verschieben“ vorgewählt, solange man selbst nichts gewählt hat. */
+  const ogHandover = (ctx) => !!ctx && ctx.kind === "convert" && !!ctx.ps4pkg && ctx.mode === "kraken";
   /* Die Felder der Start-Anfrage: nur wenn nicht „behalten“. */
   const ogFields = (s) => {
     /* orig_path: das Original, das die Seite gezeigt und bestätigt hat; liegt der Titel beim Start woanders, lehnt die Konsole ab (Prüfung 18.11.2026, F-301) */
@@ -6421,7 +6426,7 @@
   /* OG-PURE-END */
 
   const ogCtx = () => {
-    if (cp.view === "cvplan") return { kind: "convert", id: cv.id, mode: cv.mode, fpkg: cvIsFpkg(cv.op) };
+    if (cp.view === "cvplan") return { kind: "convert", id: cv.id, mode: cv.mode, fpkg: cvIsFpkg(cv.op), ps4pkg: cvIsPs4Pkg(cv.op) };
     if (cp.view === "plan") return { kind: "copy", id: cp.id, mode: cp.mode, fpkg: false };
     if (cp.view === "mvplan" && mv.op === "unpack") return { kind: "unpack", id: mv.id, mode: "homebrew", fpkg: false };
     return null;
@@ -6429,12 +6434,22 @@
   /* Gibt es für dieses Spiel die Wahl (oder lädt sie noch)? Wenn nicht, bleiben die alten Warnungen der Fenster stehen. */
   const ogOffered = (id) => og.id === id && !!(og.plan || og.loading);
   const ogBlockNow = () => { const c = ogCtx(); return c && og.plan && og.id === c.id ? ogBlockWhy(og) : ""; };
+  /* Die Vorwahl der Übergabe: „Verschieben“, wenn das Fenster ein PS4-Paket für Kraken Mount baut und man „Original danach“ noch nicht selbst gewählt hat;
+     wechselt das Format oder die Art wieder weg, wird die eigene Vorwahl zurückgenommen. true, wenn sich die Wahl geändert hat. */
+  const ogAutoHandover = () => {
+    const c = ogCtx();
+    if (!c || !og.plan || og.id !== c.id || og.touched) return false;
+    const want = ogHandover(c) && !!og.plan.can_move;
+    if (want && og.after === "keep") { og.after = "move"; og.auto = true; ogCheckSoon(true); return true; }
+    if (!want && og.auto && og.after === "move") { og.after = "keep"; og.auto = false; og.pickOpen = false; og.pick = null; og.pickSeq++; return true; }
+    return false;
+  };
 
   const ogClose = () => {
     og.gen++;
     clearTimeout(og.ctimer);
     clearTimeout(og.st);
-    og.id = ""; og.plan = null; og.loading = false; og.err = ""; og.after = "keep"; og.mount = ""; og.folder = "";
+    og.id = ""; og.plan = null; og.loading = false; og.err = ""; og.after = "keep"; og.touched = false; og.auto = false; og.mount = ""; og.folder = "";
     og.check = null; og.checkKey = ""; og.cbusy = false; og.cpend = false;
     og.pickOpen = false; og.pick = null; og.pickSeq++;
     og.w = null; og.stBusy = false; og.stPend = false;
@@ -6526,7 +6541,13 @@
           : `Gelöscht wird „${esc(name)}“ aus ${esc(src.path || "")}. Spielstände bleiben.`}</div>`
       : og.after === "keep" && ogKeepWarn(ctx)
         ? `<div class="cp-warn"><span aria-hidden="true">⚠</span> Ergebnis und Original liegen beide in einem Ordner, den ShadowMountPlus durchsucht: Er meldet dasselbe Spiel zweimal.</div>` : "";
-    return `${head}<div class="cp-list">${list}</div>${warn}`;
+    const hand = !ogHandover(ctx) ? ""
+      : og.after === "keep"
+        ? `<div class="cp-warn"><span aria-hidden="true">⚠</span> Übergabe an Kraken Mount: Solange das Original angemeldet ist (bei ShadowMountPlus oder Kraken Mount), nimmt Kraken Mount das PS4-Paket nicht an. Mit „Verschieben“ oder „Löschen“ meldet die App das Original nach dem Prüfen ab und räumt es weg, danach sucht Kraken Mount gleich neu und richtet das Paket ein.</div>`
+        : og.after === "move"
+          ? `<p class="muted og-handover">Übergabe an Kraken Mount: Nach dem Prüfen meldet die App das Original ab (bei ShadowMountPlus oder Kraken Mount) und verschiebt es, danach sucht Kraken Mount gleich neu und richtet das PS4-Paket ein. Spielstände bleiben.</p>`
+          : `<p class="muted og-handover">Übergabe an Kraken Mount: Nach dem Prüfen meldet die App das Original ab (bei ShadowMountPlus oder Kraken Mount) und löscht es, danach sucht Kraken Mount gleich neu und richtet das PS4-Paket ein. Spielstände bleiben.</p>`;
+    return `${head}<div class="cp-list">${list}</div>${warn}${hand}`;
   };
 
   const ogPaint = () => {
@@ -6616,7 +6637,7 @@
     og.gen++;
     clearTimeout(og.ctimer);
     const gen = og.gen;
-    Object.assign(og, { id, plan: null, loading: true, err: "", after: "keep", mount: "", folder: "", check: null, checkKey: "",
+    Object.assign(og, { id, plan: null, loading: true, err: "", after: "keep", touched: false, auto: false, mount: "", folder: "", check: null, checkKey: "",
                         cbusy: false, cpend: false, pickOpen: false, pick: null });
     og.pickSeq++;
     api(`/api/v1/library/orig/plan?id=${encodeURIComponent(id)}`, { timeoutMs: 30000 }).then((p) => {
@@ -6626,6 +6647,7 @@
       const d = ogPickDrive(p);
       og.mount = d ? d.mount : "";
       og.folder = ogDefaultDest(p, d);
+      ogAutoHandover();
     }).catch((e) => {
       if (gen !== og.gen) return;
       og.err = e && e.message ? e.message : "";
@@ -6657,6 +6679,7 @@
     if (n === "og-after") {
       if (!["keep", "delete", "move"].includes(t.value)) return;
       og.after = t.value;
+      og.touched = true; og.auto = false;                          /* die eigene Wahl gilt; die Übergabe wählt danach nichts mehr vor */
       if (og.after !== "move") { og.pickOpen = false; og.pick = null; og.pickSeq++; }
       ogPaint();
       ogRefocus('#og-box input[name="og-after"]', (x) => x.value === t.value);
@@ -6990,7 +7013,7 @@
           if (e.target.value === "unpack") { mvOpen(cv.id, "unpack"); return; }
           cv.op = e.target.value === "fpkg" ? (cv.fl || "fpkg") : e.target.value;   /* the format "FPKG" carries the level chosen last */
           /* FPKG: Kraken Mount's folder Kraken-Games is the right place, chosen from the start (ShadowMountPlus does not mount a .pkg) */
-          if (cvIsFpkg(cv.op) && (!cv.mode || cv.mode === "homebrew") && cv.plan && planHasKraken(cv.plan) && !planIsPs4(cv.plan)) cv.mode = "kraken";
+          if (cvIsFpkg(cv.op) && (!cv.mode || cv.mode === "homebrew") && cv.plan && planHasKraken(cv.plan) && (!planIsPs4(cv.plan) || cvIsPs4Pkg(cv.op))) cv.mode = "kraken";
           cvDropMode();
         }
         if (n === "cv-fl") { cv.fl = e.target.value; cv.op = e.target.value; }
@@ -7592,6 +7615,11 @@
     fpkg: {
       t: "FPKG (Debug-.pkg) · für Kraken Mount",
       d: () => "Ein Debug-Paket (.pkg), das Kraken Mount einhängt (Reiter „KrakenMount“). Es schreibt das PS5-Programm Dump Forge von quer3q, das die App dafür startet."
+    },
+    /* 14.12.2026: the PS4 package of a PS4 game; Kraken Mount fake-installs it and the trophies register (from a folder or an image they never do). */
+    ps4pkg: {
+      t: "PS4-PKG (mit Trophäen) · für Kraken Mount",
+      d: () => "Ein PS4-Paket (.pkg) mit den Trophäen des Spiels, unkomprimiert. Kraken Mount richtet es ein, die Konsole meldet die Trophäen an: Aus einem Ordner oder Abbild meldet sie bei jedem Start „Trophy registration failed“. Es schreibt das PS5-Programm Dump Forge."
     }
   };
   /* The compression levels of a debug FPKG: the op the app takes, its name and what it means (Dump Forge: balanced and smallest give a
@@ -7602,13 +7630,18 @@
     ["fpkg-min", "Kleinste", "Das kleinste Paket; es dauert etwa 9-mal so lange, alle Kerne rechnen durchgehend."],
     ["fpkg-raw", "Unkomprimiert", "Nichts wird komprimiert: das Paket ist viel größer. Für den Fall, dass die Konsole ein komprimiertes nicht startet."]
   ];
-  const cvIsFpkg = (op) => typeof op === "string" && op.indexOf("fpkg") === 0;
-  const cvKey = (op) => (cvIsFpkg(op) ? "fpkg" : op);          /* the key of the plan's targets */
+  /* A package (.pkg) that Dump Forge writes: the debug FPKG of a PS5 game at any level, or the PS4 package of a PS4 game ("ps4pkg"). */
+  const cvIsPs4Pkg = (op) => op === "ps4pkg";
+  const cvIsFpkg = (op) => typeof op === "string" && (op.indexOf("fpkg") === 0 || cvIsPs4Pkg(op));
+  const cvKey = (op) => (cvIsFpkg(op) ? "fpkg" : op);          /* the key of the plan's targets: both packages go where the FPKG goes */
+  const cvChoice = (op) => (cvIsPs4Pkg(op) ? op : cvKey(op));   /* the radio button of step 1 */
   const cvLevelName = (op) => { const l = CV_FLEVELS.find((x) => x[0] === op); return l ? l[1].replace(" (empfohlen)", "") : ""; };
-  const cvOpName = (op) => (cvIsFpkg(op) ? "FPKG" : op === "exfat" ? "exFAT" : op === "ffpkg" ? "ffpkg" : "ffpfsc");
-  const cvOpLabel = (op) => (cvIsFpkg(op) ? `FPKG · ${cvLevelName(op)}` : op);
+  const cvOpName = (op) => (cvIsPs4Pkg(op) ? "PS4-PKG" : cvIsFpkg(op) ? "FPKG" : op === "exfat" ? "exFAT" : op === "ffpkg" ? "ffpkg" : "ffpfsc");
+  const cvOpLabel = (op) => (cvIsPs4Pkg(op) ? "PS4-PKG" : cvIsFpkg(op) ? `FPKG · ${cvLevelName(op)}` : op);
+  /* A package that is stored, not compressed: the FPKG level "Unkomprimiert" and the PS4 package. */
+  const cvStored = (op) => op === "fpkg-raw" || cvIsPs4Pkg(op);
   /* Squeezing: the result is smaller than the game (ffpfsc and a compressed FPKG); the step is called "Komprimieren" then. */
-  const cvSqueezes = (op) => op === "ffpfsc" || (cvIsFpkg(op) && op !== "fpkg-raw");
+  const cvSqueezes = (op) => op === "ffpfsc" || (cvIsFpkg(op) && !cvStored(op));
   /* Packing while converting (19.11.2026, gameconvert.c, Dump Forge): an exFAT or ffpkg image of a PS5 game folder that is written with the
      game packed straight into LZ4 or zstd packs. Only for these two formats, only when the plan says pack_ok and Dump Forge is there. */
   const cvPackable = (op) => op === "exfat" || op === "ffpkg";
@@ -7621,13 +7654,14 @@
   };
   const cvPackName = (k) => (k === "zstd" ? "zstd-Packs" : "LZ4-Packs");
   /* die angekreuzten DLC (nur beim Format FPKG) für Prüfung, Start und Warteschlange */
-  const cvDlcFields = () => (cvIsFpkg(cv.op) && cv.dlc.size ? { dlc: [...cv.dlc] } : {});
+  const cvDlcFields = () => (cvIsFpkg(cv.op) && !cvIsPs4Pkg(cv.op) && cv.dlc.size ? { dlc: [...cv.dlc] } : {});
   /* Squeezing of a job as the server reports it: also an image written with packs */
   const cvSqueezesJob = (j) => !!j.pack || cvSqueezes(j.op);
   /* What the result is, by its name: the job view and the end of it say it, not only the choice before. */
   const CV_FMT = { ffpfsc: "ffpfsc (komprimiertes PFS)", ffpkg: "ffpkg (UFS2-Abbild)", exfat: "exFAT-Abbild (.exfat)",
                    fpkg: "FPKG (Debug-.pkg), Stufe Schnell", "fpkg-bal": "FPKG (Debug-.pkg), Stufe Ausgewogen",
-                   "fpkg-min": "FPKG (Debug-.pkg), Stufe Kleinste", "fpkg-raw": "FPKG (Debug-.pkg), unkomprimiert" };
+                   "fpkg-min": "FPKG (Debug-.pkg), Stufe Kleinste", "fpkg-raw": "FPKG (Debug-.pkg), unkomprimiert",
+                   ps4pkg: "PS4-PKG (.pkg mit Trophäen), unkomprimiert" };
 
   /* Games with a lot of data or texture streaming can stutter from a compressed image: the reasons the scan found (gameconvert.c,
      stream_risk), in words; "" when there are none. */
@@ -7659,7 +7693,7 @@
     const need = cv.op === "ffpkg" && p.ffpkg_bytes ? p.ffpkg_bytes : cvIsFpkg(cv.op) && p.fpkg_unpack_bytes ? p.fpkg_unpack_bytes : p.raw_bytes;
     const fat32 = cv.op === "ffpkg" && d.fat32_too_big_ffpkg !== undefined ? d.fat32_too_big_ffpkg : d.fat32_too_big;
     /* A compressed FPKG gets smaller than the game: the check names a FAT32 drive, it is not turned away here. */
-    if (fat32 && !(cvIsFpkg(cv.op) && cv.op !== "fpkg-raw") && !cvPackKind()) return "FAT32 nimmt keine Datei über 4 GB auf";
+    if (fat32 && !(cvIsFpkg(cv.op) && !cvStored(cv.op)) && !cvPackKind()) return "FAT32 nimmt keine Datei über 4 GB auf";
     if (!d.enough_space) return `Zu wenig Platz: Nötig sind bis zu ${bytes(need)}`;
     const t = cv.mode && cv.op && d[cv.mode] ? d[cv.mode][cvKey(cv.op)] : null;
     /* Per target, not per drive: the drive-wide figure is the best case, and
@@ -7668,7 +7702,7 @@
     if (t && t.exists) return "Dort gibt es diese Datei schon";
     /* Ziel B mit einem PS4-Spiel: jedes Laufwerk (Slim, 13.12.2026: PS4-Abbild und -Ordner liefen auch von der M.2). Das Abbild eines PS4-Ordners
        für A oder C nur auf ein USB- oder M.2-Laufwerk (gameconvert.c, ps4); der Speicher der Konsole steht seit 13.12.2026 nur für B in der Liste. */
-    if (cv.mode !== "kraken" && planIsPs4(p) && !/^\/mnt\/(usb|ext)/.test(d.mount)) return "PS4-Abbild für A/C nur auf USB oder M.2";
+    if (cv.mode !== "kraken" && planIsPs4(p) && !cvIsFpkg(cv.op) && !/^\/mnt\/(usb|ext)/.test(d.mount)) return "PS4-Abbild für A/C nur auf USB oder M.2";
     return "";
   };
 
@@ -7877,6 +7911,7 @@
     const body = $("#cp-body");
     if (!p || !body) return;
     cp.view = "cvplan";
+    ogAutoHandover();                                              /* PS4-PKG für Kraken Mount: „Verschieben“ vorwählen, auch wenn der Plan es gleich so vorschlägt */
     txt("#cp-title", `„${p.name}“ konvertieren`);
     const g = gm.list.find((x) => x.title_id === p.title_id);
     const fmt = g && g.format ? (GM_FORMATS[g.format] || g.format) : "";
@@ -7889,7 +7924,7 @@
       const why = cvOpWhy(p, op);
       const off = !!why;
       return `<label class="cp-choice${off ? " off" : ""}">
-        <input type="radio" name="cv-op" value="${esc(op)}" ${cvKey(cv.op) === op ? "checked" : ""} ${off ? "disabled" : ""}>
+        <input type="radio" name="cv-op" value="${esc(op)}" ${cvChoice(cv.op) === op ? "checked" : ""} ${off ? "disabled" : ""}>
         <span class="cp-choice-text"><b>${esc(CV_OPS[op].t)}${op === "ffpfsc" && p.kind === "folder" ? " (empfohlen)" : ""}</b>
           <span class="muted">${esc(CV_OPS[op].d(p))}</span>
           ${off ? `<span class="cp-why">Bei diesem Spiel nicht möglich: ${esc(why)}</span>` : ""}
@@ -7928,7 +7963,8 @@
           in allen drei Formaten. Die App legt eine <code>param.json</code> aus der <code>param.sfo</code> mit ins Abbild,
           damit auch ältere Versionen es finden. Für ShadowMountPlus und als Sicherung nur auf ein USB- oder M.2-Laufwerk: Mit
           ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum Absturz. Für Kraken Mount auf jedes Laufwerk, auch in den
-          Speicher der Konsole. Trophäen gibt es bei PS4-Spielen aus Abbildern nicht (0x80551618), und manche Titel bleiben bei „Bitte warten“ stehen: Beides verlangt eine echte Installation (Reiter „Pakete“).</div>` : ""}
+          Speicher der Konsole. Aus einem Ordner oder Abbild meldet die Konsole bei PS4-Spielen „Trophy registration failed“ (0x80551618), und manche Titel bleiben bei „Bitte warten“ stehen. Für die Trophäen gibt es das Format „PS4-PKG (mit Trophäen)“: Kraken Mount richtet das Paket ein wie eine Installation.</div>`
+        : cvIsPs4Pkg(cv.op) ? `<div class="cp-warn"><b>PS4-Spiel</b>: Aus einem Abbild meldet die Konsole bei PS4-Spielen „Trophy registration failed“ (0x80551618). Das PS4-Paket bringt die Trophäen mit, Kraken Mount richtet es ein wie eine Installation.</div>` : ""}
       ${cvUnsigned(p)}
       <h4 class="cp-step">1. Was soll entstehen?</h4>
       <div class="cp-list">${ops}</div>
@@ -7942,7 +7978,7 @@
       <h4 class="cp-step">2. Als was?</h4>
       <div class="cp-list">${playModes("cv-mode", cv.mode, cvIsFpkg(cv.op), planIsPs4(p), planHasKraken(p))}
       </div>
-      ${cv.mode === "kraken" ? krakenTwinWarn(p.title_id)
+      ${cv.mode === "kraken" ? (cvIsPs4Pkg(cv.op) && ogOffered(cv.id) ? "" : krakenTwinWarn(p.title_id))   /* PS4-PKG: „Original danach“ sagt es (Übergabe) */
         : cv.mode === "homebrew" && !ogOffered(cv.id) ? `<div class="cp-warn"><b>⚠ ShadowMountPlus findet das Spiel
           danach zweimal</b>: das Original und das neue Abbild, beide mit der Titel-ID
           ${esc(p.title_id)}. Das kann beim Einbinden Probleme machen. ShadowMountPlus rät, je
@@ -7974,7 +8010,9 @@
         <label class="cp-choice">
           <input type="radio" name="cv-verify" value="quick" ${cv.verify === "quick" ? "checked" : ""}>
           <span class="cp-choice-text"><b>Schnell</b>
-            <span class="muted">${cvIsFpkg(cv.op) || cvPackKind()
+            <span class="muted">${cvIsPs4Pkg(cv.op)
+              ? "Beim PS4-Paket liest Dump Forge immer jede Datei zurück: Schnell ist hier dasselbe wie Gründlich."
+              : cvIsFpkg(cv.op) || cvPackKind()
               ? "Dump Forge prüft den ganzen Aufbau, kleine Dateien ganz und vom Rest eine zufällige Stichprobe."
               : cv.op === "ffpkg"
               ? "Prüft den Aufbau und alle Dateien in einem Durchgang (statt in zwei) und legt keine Prüfsummen-Datei an."
@@ -8080,8 +8118,11 @@
           ? `✓ Fertig und geprüft: ${bytes(j.output_bytes)} statt ${bytes(j.total_bytes)} (${ratio} %).`
           : `✓ Fertig und geprüft: ${bytes(j.output_bytes)}.`}</p>${where}
         ${cpSums(j, "das Ergebnis")}
-        ${j.mode === "kraken" || (cvIsFpkg(j.op) && j.mode === "homebrew") ? `<p class="muted">Kraken Mount findet das Ergebnis im Ordner „Kraken-Games“ des Laufwerks (Reiter „KrakenMount“, Knopf „Jetzt suchen“) und meldet es an. Läuft das Original noch bei ShadowMountPlus, hänge es vorher aus.</p>`
-        : /^CUSA/.test(j.title_id || "") && j.mode === "homebrew" ? `<p class="muted">ShadowMountPlus findet das Abbild bei seinem nächsten Durchlauf im Ordner „homebrew“ des Laufwerks. Ob das Spiel läuft, zeigt erst ein Test. Trophäen gibt es bei PS4-Spielen aus Abbildern nicht (0x80551618), und manche Titel bleiben bei „Bitte warten“ stehen: Beides verlangt eine echte Installation (Reiter „Pakete“).</p>`
+        ${cvIsPs4Pkg(j.op) && j.mode === "kraken" ? (ogHandled("convert", j.title_id)
+          ? `<p class="muted">Übergabe an Kraken Mount: Sobald die App das Original abgemeldet und weggeräumt hat (Zeile „Original danach“), sucht Kraken Mount neu und richtet das PS4-Paket ein. Die Trophäen meldet die Konsole beim ersten Start an.</p>`
+          : `<p class="muted">Kraken Mount findet das PS4-Paket im Ordner „Kraken-Games“ des Laufwerks und richtet es ein; die Trophäen meldet die Konsole beim ersten Start an. Solange das Original angemeldet ist (bei ShadowMountPlus oder Kraken Mount), nimmt Kraken Mount das Paket nicht an: Lösche das Original in der Spieleliste (die App meldet es dabei ab), dann im Reiter „KrakenMount“ „Jetzt suchen“.</p>`)
+        : j.mode === "kraken" || (cvIsFpkg(j.op) && j.mode === "homebrew") ? `<p class="muted">Kraken Mount findet das Ergebnis im Ordner „Kraken-Games“ des Laufwerks (Reiter „KrakenMount“, Knopf „Jetzt suchen“) und meldet es an. Läuft das Original noch bei ShadowMountPlus, hänge es vorher aus.</p>`
+        : /^CUSA/.test(j.title_id || "") && j.mode === "homebrew" ? `<p class="muted">ShadowMountPlus findet das Abbild bei seinem nächsten Durchlauf im Ordner „homebrew“ des Laufwerks. Ob das Spiel läuft, zeigt erst ein Test. Aus einem Abbild meldet die Konsole bei PS4-Spielen „Trophy registration failed“ (0x80551618), und manche Titel bleiben bei „Bitte warten“ stehen. Für die Trophäen gibt es das Format „PS4-PKG (mit Trophäen)“ für Kraken Mount.</p>`
         : j.mode === "homebrew" ? (ogHandled("convert", j.title_id) ? "" : `<p class="muted">ShadowMountPlus findet das neue Abbild bei seinem
           nächsten Durchlauf. Das Spiel liegt jetzt zweimal vor. Lösche das Original erst, wenn das
           neue Abbild startet.</p>`) : `<p class="muted">Die Sicherung wird nicht eingebunden.</p>`}`;
@@ -8277,7 +8318,7 @@
       if (seq !== dlg.seq || !$("#cp-overlay")) return;
       cv.plan = plan;
       cv.op = plan.ops.find((op) => CV_OPS[op] && !cvOpWhy(plan, op)) || "";
-      if (cvIsFpkg(cv.op) && planHasKraken(plan) && !planIsPs4(plan)) cv.mode = "kraken";   /* FPKG als erstes Format: B von Anfang an */
+      if (cvIsFpkg(cv.op) && planHasKraken(plan) && (!planIsPs4(plan) || cvIsPs4Pkg(cv.op))) cv.mode = "kraken";   /* FPKG oder PS4-PKG als erstes Format: B von Anfang an */
       const first = plan.targets.find((d) => !d.source_here && d.enough_space && !d.fat32_too_big)
                  || plan.targets.find((d) => d.enough_space && !d.fat32_too_big);
       cv.drive = first ? first.mount : "";
@@ -9343,11 +9384,17 @@
   /* Der Server arbeitet bei „fetch“ (GitHub, bis zu drei Dateien zu je 3 Minuten) und „delete“ (großer Spielordner, bis 20 s) in einem
      Zug; mit den 8 Sekunden der übrigen Aufrufe meldete die Seite „keine Antwort“, während die Konsole weiterarbeitete. */
   const FP_TIMEOUT = { fetch: 600000, delete: 40000, rebuild: 40000, rebuild_all: 40000, rescan: 40000, start: 20000, stop: 20000 };
+  /* one request per action and game at a time: a double click on "Jetzt suchen" or "Neu aufbauen" sent it twice (review 14.12.2026) */
+  const fpPending = new Set();
   const fpPost = async (body) => {
+    const key = JSON.stringify(body);
+    if (fpPending.has(key)) return;
+    fpPending.add(key);
     try {
-      const r = await api("/api/v1/kraken", { method: "POST", body: JSON.stringify(body), timeoutMs: FP_TIMEOUT[body.action] || 20000 });
+      const r = await api("/api/v1/kraken", { method: "POST", body: key, timeoutMs: FP_TIMEOUT[body.action] || 20000 });
       if (r.message) toast(r.message);
     } catch (e) { toast(e.message, "error"); }
+    finally { fpPending.delete(key); }
     $("#fp-list").__h = "";                       /* die Liste neu bauen: ein per Klick gesperrter Knopf wird frei */
     await loadFp();
     if (body.action !== "fetch") setTimeout(loadFp, 4000);
@@ -9431,7 +9478,7 @@
       const rebuildBusy = busy || g.rebuild_queued === true || g.status === "pending";
       return `<div class="p4m-row">
         <img class="p4m-icon" src="/api/v1/kraken/icon?id=${esc(g.title_id)}" alt="" loading="lazy">
-        <div class="p4m-main"><div class="p4m-name">${esc(g.title_name || g.title_id)}</div>
+        <div class="p4m-main"><div class="p4m-name" data-no-i18n>${esc(g.title_name || g.title_id)}</div>
           <div class="p4m-meta">${esc(meta.join(" · "))}</div>
           ${g.error ? `<div class="p4m-meta">${esc(g.error)}</div>` : ""}
 </div>
@@ -9465,7 +9512,7 @@
    * Gefragt wird im Takt der Seite KrakenMount (loadFp, alle 5 s, nur solange der Reiter offen ist); gezeichnet nur bei geändertem Inhalt, sonst
    * verlöre ein Knopf mit Fokus ihn alle 5 s. Der Knopf fragt vorher (14.12.2026, Wunsch des Users): Die Konsole meldet die alten Kacheln ab,
    * und PS4Mounts Haltordner und Merkdateien werden gelöscht. Die Pakete selbst werden nur verschoben. */
-  const ho = { data: null, names: new Map(), posting: false };
+  const ho = { data: null, names: new Map(), posting: false, stale: false };
   const hoRender = () => {
     const card = $("#ho-card");
     if (!card) return;
@@ -9488,11 +9535,12 @@
     go.disabled = ho.posting || !!job.running || !d.kraken_running || !can;
     const cur = job.current ? ho.names.get(job.current) || job.current : "";
     const of = [job.done || 0, job.total || 0];
-    const stateTxt = job.running ? (cur ? `Übergebe ${cur} … (${of[0]} von ${of[1]})` : `Übergebe … (${of[0]} von ${of[1]})`)
+    const stateTxt = ho.stale ? "Die Konsole antwortet gerade nicht: Der Stand kann veraltet sein."
+      : job.running ? (cur ? `Übergebe ${cur} … (${of[0]} von ${of[1]})` : `Übergebe … (${of[0]} von ${of[1]})`)
       : !d.kraken_running && titles.length ? "Zuerst Kraken Mount einschalten." : "";
     const st = $("#ho-state");
     st.hidden = !stateTxt;
-    st.className = job.running ? "muted" : "cp-why";
+    st.className = job.running && !ho.stale ? "muted" : "cp-why";
     txt("#ho-state", stateTxt);
     const rows = titles.map((t) => {
       /* "updates" (count of update packages) since the move of updates and add-ons; "patch" alone from before */
@@ -9503,7 +9551,7 @@
       if (t.dlc > 0) tags.push(`<span class="gm-tag fmt">${esc(`${t.dlc} DLC`)}</span>`);
       if (t.running) tags.push(`<span class="gm-tag bp">${esc("läuft gerade")}</span>`);
       if (!t.ready) tags.push(`<span class="gm-tag bp">${esc("PKG nicht erreichbar")}</span>`);
-      const meta = [t.title_id, t.size > 0 ? bytes(t.size) : "", t.drive ? drive(t.drive) : ""].filter(Boolean);
+      const meta = [t.title_id, t.size > 0 ? bytes(t.size) : "", t.drive_label || (t.drive ? drive(t.drive) : "")].filter(Boolean);
       return `<div class="p4m-row ho-row">
         <div class="p4m-main"><div class="p4m-name" data-no-i18n>${esc(t.name || t.title_id)}</div>
           <div class="p4m-meta">${esc(meta.join(" · "))}</div>
@@ -9524,8 +9572,13 @@
   const loadHo = async () => {
     const my = ++hoSeq;
     hoBusy++;
-    try { const d = await api("/api/v1/ps4handover"); if (my === hoSeq) { ho.data = d; hoRender(); } }
-    catch (e) { if (my === hoSeq && e.status === 404) { ho.data = null; hoRender(); } }
+    try { const d = await api("/api/v1/ps4handover"); if (my === hoSeq) { ho.data = d; ho.stale = false; hoRender(); } }
+    catch (e) {
+      if (my !== hoSeq) return;
+      if (e.status === 404) ho.data = null;
+      else ho.stale = true;                       /* the last state stays, but it says that it may be old (review 14.12.2026) */
+      hoRender();
+    }
     finally { hoBusy--; }
   };
 
@@ -9606,7 +9659,7 @@
     const l = d.dumps || [];
     if (!l.length) return `<p class="muted">Noch keine Abbilder.</p>`;
     return l.slice().sort((a, b) => b.mtime - a.mtime).map((x) => `<div class="p4m-row"><div class="p4m-icon"></div>
-        <div class="p4m-main"><div class="p4m-name" title="${esc(x.name)}">${esc(x.name)}</div>
+        <div class="p4m-main"><div class="p4m-name" data-no-i18n title="${esc(x.name)}">${esc(x.name)}</div>
           <div class="p4m-meta">${esc(bytes(x.size))}${x.serial ? ` · ${esc(x.serial)}` : ""}${x.crc32 ? ` · CRC-32 ${esc(x.crc32)}` : ""}</div>
           ${x.md5 ? `<div class="p4m-meta">MD5 ${esc(x.md5)}</div>` : ""}${x.sha1 ? `<div class="p4m-meta">SHA-1 ${esc(x.sha1)}</div>` : ""}</div>
         <span class="p4m-state ${x.verified ? "ok" : ""}">${x.verified ? "Redump geprüft" : "nicht geprüft"}</span>
@@ -9677,7 +9730,7 @@
   });
 
   $("#gm-tab-fpkg").addEventListener("click", () => ptSelectTab("fpkg"));
-  /* Alte PS4Mount-Spiele: alle übergebbaren auf einmal, nach einer Frage, die nennt, was wegkommt (14.12.2026) */
+  /* Alte PS4Mount-Spiele: alle übergebbaren auf einmal, nach einer Frage, die nennt, was wegkommt (14.12.2026); übergeben werden genau die genannten */
   oneClick($("#ho-go"), async () => {
     const b = $("#ho-go");
     const d = ho.data;
@@ -9697,7 +9750,7 @@
     ho.posting = true;
     b.disabled = true;
     try {
-      const r = await api("/api/v1/ps4handover", { method: "POST", body: JSON.stringify({ all: true }), timeoutMs: 20000 });
+      const r = await api("/api/v1/ps4handover", { method: "POST", body: JSON.stringify({ ids: games.map((t) => t.title_id) }), timeoutMs: 20000 });   /* only the games the question named (review 14.12.2026) */
       if (r.message) toast(r.message);
     } catch (e) { toast(e.message, "error"); }
     ho.posting = false;
@@ -11671,10 +11724,11 @@
       /* zwei Textstücke: „… · {1}“ als Ganzes träfe ein anderes Muster („{0} Dateien · {1}“) und ließe „Insgesamt“ stehen */
       /* plan.partial: die Konsole zählt höchstens 8 s (12.12.2026: 205.000 Dateien auf einem USB-Stick) – dann „mehr als“, den Rest zählt das Löschen selbst */
       /* bis zum Ende der 8 s nur Ordner gesehen: kein „Mehr als 0 Dateien“ (Prüfung 13.12.2026) */
+      /* partial is also a folder that could not be read (filemgr.c): not always "sehr viele Ordner"; no "mehr als --" for 0 bytes (review 14.12.2026) */
       $("#fm-del-sum").innerHTML = plan.partial && n === 0
-        ? `<span>${esc("Sehr viele Ordner: Die Konsole zählt beim Löschen weiter.")}</span>`
+        ? `<span>${esc("Nicht alles ließ sich zählen: Die Konsole zählt beim Löschen weiter.")}</span>`
         : plan.partial
-        ? `<span>Mehr als ${num(n)} Dateien</span> · <span>mehr als ${esc(bytes(plan.bytes || 0))}</span>`
+        ? `<span>Mehr als ${num(n)} Dateien</span>${plan.bytes > 0 ? ` · <span>mehr als ${esc(bytes(plan.bytes))}</span>` : ""}`
         : `<span>${n === 0 ? "Insgesamt keine Dateien" : n === 1 ? "Insgesamt 1 Datei" : `Insgesamt ${num(n)} Dateien`}</span> · <span>${esc(bytes(plan.bytes || 0))}</span>`;
     }
     const go = $("#fm-del-go");
@@ -13556,7 +13610,7 @@
       const dpBusy = !!(dm.data && ((dm.data.job && dm.data.job.active) || (dm.data.queue && dm.data.queue.active)));
       const img = `<div class="p4m-btns">${x.state === "running" && dpBusy ? "" : `<button type="button" class="btn ghost" data-dpdel="1" ${fields}>Löschen</button>`}</div>`;
       return `<div class="p4m-row">
-        <div class="p4m-main"><div class="p4m-name" title="${esc(x.title || x.folder)}">${esc(x.title || x.folder)}</div>
+        <div class="p4m-main"><div class="p4m-name" data-no-i18n title="${esc(x.title || x.folder)}">${esc(x.title || x.folder)}</div>
           <div class="p4m-meta">${esc(x.folder)} · ${esc(where)}${size ? " · " + esc(size) : ""}${tags.length ? " · " + esc(tags.join(" · ")) : ""}</div></div>
         <span class="p4m-state ${st[0]}">${esc(st[1])}</span>${img}</div>`;
     });
@@ -13654,7 +13708,7 @@
         + `<button type="button" class="btn ghost" data-dg="queue" data-id="${id}"${queued || q.active ? ` disabled title="${esc(queued ? "Dieses Spiel steht schon in der Warteschlange." : "Die Warteschlange läuft, die Liste lässt sich jetzt nicht ändern.")}"` : ""}>${queued ? "In der Warteschlange" : "In die Warteschlange"}</button>`;
       return `<div class="p4m-row">
         ${x.cover ? `<img class="p4m-icon" src="${esc(x.cover)}" alt="" loading="lazy" decoding="async">` : `<div class="p4m-icon"></div>`}
-        <div class="p4m-main"><div class="p4m-name" title="${esc(x.name)}">${esc(x.name)}</div>
+        <div class="p4m-main"><div class="p4m-name" data-no-i18n title="${esc(x.name)}">${esc(x.name)}</div>
           <div class="p4m-meta">${id} · ${esc(x.platform)}${size}</div><div class="gm-tags">${gmMarks(x).join("")}</div>${note}</div>
         <span class="p4m-state ${run ? "ok" : ""}">${run ? "läuft" : "läuft nicht"}</span>
         <div class="p4m-btns">${act}</div></div>`;
@@ -13761,7 +13815,7 @@
     if (!dm.sel || !t) return `<p class="muted">${esc("Noch kein Spiel gewählt. Oben bei „Disc-Spiele dumpen“ auf „Starten“ drücken, und wenn das Spiel läuft, auf „Dumpen“.")}</p>`;
     const busy = !!j.active;
     const noTarget = !d.settings.target || !(d.targets || []).some((x) => x.mount === d.settings.target);
-    let out = `<div class="p4m-row"><div class="p4m-main"><div class="p4m-name">${esc(dmName(dm.sel))}</div>
+    let out = `<div class="p4m-row"><div class="p4m-main"><div class="p4m-name" data-no-i18n>${esc(dmName(dm.sel))}</div>
       <div class="p4m-meta">${esc(dm.sel)} · ${t.mounted ? esc("läuft, der Dump kann beginnen") : esc("läuft nicht")}${t.dlc.length ? ` · ${esc(`${t.dlc.length} DLC eingehängt`)}` : ""}</div></div></div>`;
     const why = busy ? "Es läuft schon ein Dump." : "Bitte unten ein Ziel wählen.";
     if (!t.mounted) {
@@ -13947,7 +14001,7 @@
       ].join("");
       const wait = act && i === q.current && q.wait > 0 ? ` · noch ${q.wait} s` : "";
       return `<div class="p4m-row" data-dq-row="${esc(it.id)}">
-        <div class="p4m-main"><div class="p4m-name">${i + 1}. ${esc(it.name)}</div>
+        <div class="p4m-main"><div class="p4m-name" data-no-i18n>${i + 1}. ${esc(it.name)}</div>
           <div class="p4m-meta">${esc(it.id)}${esc(wait)}</div><div class="gm-tags">${tags}</div>
           ${it.message ? `<div class="p4m-meta${it.state === "failed" ? " cp-why" : ""}">${esc(it.message)}</div>` : ""}</div>
         <span class="p4m-state ${cls}">${esc(label)}</span>

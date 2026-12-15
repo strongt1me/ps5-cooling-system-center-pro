@@ -377,6 +377,19 @@ kr_file_kind(const cJSON *kd) {
   return cJSON_IsString(kd) && (!strcmp(kd->valuestring, "pkg") || !strcmp(kd->valuestring, "ps4pkg"));
 }
 
+/* A drive's name as the app says it everywhere: usb0 as the console does (31.10.2026), the internal SSD and the expansions as on the system page
+   (sysinfo.c). 0 for a mount it does not name. */
+int
+ps5tm_drive_label(const char *mp, char *out, size_t n) {
+  if(!mp || !out || !n) return 0;
+  if(!strcmp(mp, "/data")) snprintf(out, n, "Interne SSD");
+  else if(!strncmp(mp, "/mnt/usb", 8) && mp[8] >= '0' && mp[8] <= '9') snprintf(out, n, "usb%.2s", mp + 8);
+  else if(!strcmp(mp, "/mnt/ext0")) snprintf(out, n, "M.2-Erweiterung");
+  else if(!strcmp(mp, "/mnt/ext1")) snprintf(out, n, "M.2-Erweiterung 2");
+  else return 0;
+  return 1;
+}
+
 struct cJSON *
 ps5tm_kraken_state(void) {
   cJSON *o = cJSON_CreateObject();
@@ -423,13 +436,8 @@ ps5tm_kraken_state(void) {
     cJSON_ArrayForEach(dl, cJSON_GetObjectItem(k, "drives")) {
       const cJSON *m = cJSON_GetObjectItem(dl, "mount");
       if(!cJSON_IsString(m)) continue;
-      const char *mp = m->valuestring;
       char name[24];
-      if(!strcmp(mp, "/data")) snprintf(name, sizeof name, "Interne SSD");
-      else if(!strncmp(mp, "/mnt/usb", 8) && mp[8] >= '0' && mp[8] <= '9') snprintf(name, sizeof name, "usb%.2s", mp + 8);
-      else if(!strcmp(mp, "/mnt/ext0")) snprintf(name, sizeof name, "M.2-Erweiterung");            /* as the system page (sysinfo.c) */
-      else if(!strcmp(mp, "/mnt/ext1")) snprintf(name, sizeof name, "M.2-Erweiterung 2");
-      else continue;
+      if(!ps5tm_drive_label(m->valuestring, name, sizeof name)) continue;
       cJSON_DeleteItemFromObject(dl, "label");
       cJSON_AddStringToObject(dl, "label", name);
     }
@@ -906,6 +914,10 @@ seed_config(void) {
    Mount's port: a copy that runs (an older one of the app, from before an update, reads config.toml) keeps its file. config.toml becomes
    appcfg.toml when there is none yet, then the app's list in config.toml (Kraken-Games only, which kept such a copy from homebrew) becomes the
    list with homebrew, etaHEN/games and the drives (krakenmig.h ps5tm_krmig_solo). A list changed by hand stays in both. */
+/* The boot thread and a start ("Einschalten" in the first seconds after the app started) both write the settings files over the same temporary
+   names: one at a time (review 14.12.2026: a rename could fail, or seed_config could write the default list over the moved settings). */
+static pthread_mutex_t g_cfg_mu = PTHREAD_MUTEX_INITIALIZER;
+
 static void
 split_config(void) {
   unsigned char *raw = NULL;
@@ -1212,10 +1224,12 @@ start_kraken(char *msg, size_t n, int by_person) {
   pthread_mutex_unlock(&g_lock);
   if(again) { snprintf(msg, n, "Kraken Mount wird gerade gestartet. Das dauert einige Sekunden."); return 409; }
   keep_tile_away();
+  pthread_mutex_lock(&g_cfg_mu);
   split_config();                                        /* its own settings file, config.toml for a copy sent on its own (12.12.2026) */
   smp_folders_reset();                                   /* without ShadowMountPlus's folders at first (28.11.2026) */
   migrate_folders(alive);                                /* FPKG-Games -> Kraken-Games, while it does not run (27.11.2026) */
   seed_config();
+  pthread_mutex_unlock(&g_cfg_mu);
   seed_ampr();                                           /* its AMPR EMU NG: the app's newest (10.12.2026) */
   unsigned char *elf = NULL;
   size_t elf_len = 0;
@@ -2081,7 +2095,11 @@ boot_thread(void *arg) {
     sleep(tries == 0 ? KR_BOOT_DELAY_SEC : 45);
     int alive = kr_http("GET", "/api/state", NULL, 0, 1500, NULL, NULL);
     /* also when the app does not start it: a Kraken Mount sent on its own after this finds config.toml with homebrew (12.12.2026) */
-    if(tries == 0 && alive == -1) split_config();
+    if(tries == 0 && alive == -1) {
+      pthread_mutex_lock(&g_cfg_mu);
+      split_config();
+      pthread_mutex_unlock(&g_cfg_mu);
+    }
     if(!ps5tm_krakenboot_should_start(!kr_is_on(), alive, LHTTP_NO_ANSWER)) {
       boot_pending_done();
       if(tries == 0 && alive == 200) PS5TM_INFO("kraken_boot", "Kraken Mount läuft schon: die App startet es nicht noch einmal.");

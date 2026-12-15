@@ -596,7 +596,9 @@ TEST(KrakenPage, HandsTheOldPs4MountGamesOverAfterTheQuestion)
     rig.press(Action::confirm);
     EXPECT_FALSE(rig.page->modal());
     ASSERT_EQ(rig.spy.count("ps4handover_post"), 1);
-    EXPECT_EQ(rig.spy.last("ps4handover_post"), "ps4handover_post|{\"all\":true}");
+    // the games the question named, not "all" (review 14.12.2026)
+    EXPECT_EQ(rig.spy.last("ps4handover_post"),
+              "ps4handover_post|{\"ids\":[\"CUSA00001\",\"CUSA00002\"]}");
     // a second press right after it is refused: the job's own state is not there yet, and a second
     // POST would only be answered "läuft schon"; no question opens either
     rig.press(Action::confirm);

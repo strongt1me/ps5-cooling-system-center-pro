@@ -616,7 +616,7 @@ kraken_pkg_mark(lib_game_t *g, const ps5tm_kraken_game_t *kr, int n) {
   if(g->format[0] && !ps4fake) return;
   for(int i = 0; i < n; i++) {
     if(strcmp(kr[i].title_id, g->title_id) || kr[i].duplicate) continue;
-    if(ps4fake && strcmp(kr[i].kind, "ps4pkg")) continue;
+    if(ps4fake && strcmp(kr[i].kind, "pkg")) continue;     /* kraken.c keeps "pkg" for both kinds of package (its "ps4pkg" too, kr_file_kind) */
     if(strcmp(kr[i].kind, "folder")) { g->kraken_pkg = 1; return; }
     /* a folder or an image in Kraken-Games (kraken_source leaves those as they are): the pages name Kraken Mount, not ShadowMountPlus */
     const char *data = kr[i].image[0] ? kr[i].image : kr[i].path;

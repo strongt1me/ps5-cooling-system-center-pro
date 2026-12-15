@@ -36,8 +36,18 @@ static int g_nnotes;
 void ps5tm_notify_plain(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  if(g_nnotes < 8) vsnprintf(g_notes[g_nnotes++], sizeof(g_notes[0]), fmt, ap);
+  int n = __atomic_load_n(&g_nnotes, __ATOMIC_ACQUIRE);
+  if(n < 8) {
+    vsnprintf(g_notes[n], sizeof(g_notes[0]), fmt, ap);
+    __atomic_store_n(&g_nnotes, n + 1, __ATOMIC_RELEASE);                       /* counted only once the text is complete */
+  }
   va_end(ap);
+}
+/* the worker ends the item first and sends its notice right after: wait up to ~2 s for the n-th notice (CI 14.12.2026:
+   the check right after wait_end() saw "failed" before the notice of F-308 and failed once) */
+static int wait_notes(int n) {
+  for(int i = 0; i < 100 && __atomic_load_n(&g_nnotes, __ATOMIC_ACQUIRE) < n; i++) usleep(20000);
+  return __atomic_load_n(&g_nnotes, __ATOMIC_ACQUIRE) >= n;
 }
 void ps5tm_powerguard_hold(void) {}
 void ps5tm_powerguard_release(void) {}
@@ -298,7 +308,7 @@ main(void) {
   CHECK(g_del_calls == 1 && !strcmp(g_del_path, "/mnt/usb0/homebrew/PPSA00001") && !strcmp(g_del_id, "PPSA00001"));
   CHECK(!exists("/mnt/usb0/homebrew/PPSA00001"));
   CHECK(exists("/mnt/usb1/PPSA00001.exfat"));
-  CHECK(g_nnotes == 1 && strstr(g_notes[0], "wurde gelöscht") != NULL);
+  CHECK(wait_notes(1) && g_nnotes == 1 && strstr(g_notes[0], "wurde gelöscht") != NULL);
 
   /* ---- the job ends before the choice was made firm (a job that finishes at once) */
   reset_stubs();
@@ -690,7 +700,7 @@ main(void) {
   ps5tm_orig_commit(&r, "convert", 1);
   ps5tm_orig_job_done("convert", "PPSA00001", 1, "/mnt/usb1/PPSA00001.exfat", 0);
   CHECK(wait_end() && !strcmp(g_state, "failed") && strstr(g_msg, "nur teilweise gelöscht") != NULL && strstr(g_msg, "blieb liegen") == NULL);
-  CHECK(g_nnotes > 0 && strstr(g_notes[g_nnotes - 1], "teilweise") != NULL);
+  CHECK(wait_notes(1) && strstr(g_notes[g_nnotes - 1], "teilweise") != NULL);
   mk_orig();
 
   /* F-310: how the copy ended is read from its own record when the running one is gone (another job claimed it) */

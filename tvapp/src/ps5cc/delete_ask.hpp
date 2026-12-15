@@ -86,20 +86,24 @@ class DeleteAsk
     }
 
     // A name from the console as one line of the question: „name“ · what it is. Too long a name
-    // keeps its beginning and its end (the ending tells what it is) with "…" between.
+    // keeps its beginning and its end (the ending tells what it is) with "…" between. Name and
+    // what share one line: a line that wrapped pushed the last notes out of the dialog (the
+    // hand-over lost "… werden gelöscht" with four long names, review 14.12.2026).
     static std::string line(const std::string &name, const std::string &what = {})
     {
-        return "\xE2\x80\x9E" + shorten(name) + "\xE2\x80\x9C" +
+        const std::size_t budget = what.size() < 28 ? 58 - what.size() : 30;
+        return "\xE2\x80\x9E" + shorten(name, budget) + "\xE2\x80\x9C" +
                (what.empty() ? "" : " \xC2\xB7 " + what);
     }
 
-    static std::string shorten(const std::string &name)
+    static std::string shorten(const std::string &name, std::size_t max = 56)
     {
-        constexpr std::size_t kMax = 56;
-        if (name.size() <= kMax)
+        if (max < 12)
+            max = 12;
+        if (name.size() <= max)
             return name;
-        std::size_t head = 34;
-        std::size_t tail = name.size() - 18;
+        std::size_t head = (max - 3) * 2 / 3; // "…" is three bytes
+        std::size_t tail = name.size() - (max - 3 - head);
         // never cut inside a UTF-8 character
         while (head > 0 && (static_cast<unsigned char>(name[head]) & 0xC0) == 0x80)
             --head;

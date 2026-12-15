@@ -654,6 +654,11 @@ make_plan(const char *kind, const char *id, plan_t *p) {
          them (Slim, 22.11.2026). */
       snprintf(p->kind, sizeof(p->kind), "ps4mount");
       snprintf(p->note, sizeof(p->note), "Die PKG-Dateien auf dem USB-Laufwerk bleiben liegen. Wer das Spiel weiter spielen will, übergibt es stattdessen im Reiter KrakenMount an Kraken Mount.");
+    } else if(li.kraken_pkg && !strcmp(li.format, "pkg") && kraken_owns(id, &kr, ksrc, sizeof(ksrc), p)) {
+      /* Kraken Mount's PS4 fake install (library.c kraken_pkg_mark: format "pkg", app.pkg a link into its hold dir). ShadowMountPlus lists it as an
+         installed package with /user/app/<TID> as its data, and its way said "a place where the app deletes nothing" (Slim, 15.12.2026, PS4 package
+         with trophies): Kraken Mount deletes it itself, as in its own tab. */
+      if(p->why[0]) return 0;
     } else if(li.smp || smp_knows_now(id)) {
       snprintf(p->kind, sizeof(p->kind), "smp");
       ps5tm_smp_game_t s;

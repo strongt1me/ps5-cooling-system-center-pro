@@ -8,6 +8,13 @@ Lizenzen sind mit der GPL-3.0 verträglich und gelten für die jeweiligen
 Dateien weiter. Den Dank an die Urheber und eine verständliche Beschreibung
 ihrer Beiträge gibt es in der [README](README.de.md#credits-und-danksagung).
 
+## Öffentlich bekannte Schlüssel
+
+Die App selbst enthält keinen Schlüssel für Pakete mehr (der öffentlich bekannte Schlüssel aus LibOrbisPkg kam mit PS4Mount und ging mit ihm
+am 13.12.2026). Das eingebettete **Dump Forge** bringt, wie sein Projekt, das öffentlich bekannte Schlüsselmaterial mit, mit dem
+alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Moduli und feste Formatkonstanten aus LibProsperoPKG,
+`vendor/ps5upload-fpkg/src/keys.rs`); einen privaten Schlüssel der Konsole enthält es nicht.
+
 ## Übernommener oder portierter Code
 
 | Bestandteil | Wo | Lizenz | Herkunft |
@@ -96,6 +103,9 @@ ihrer Beiträge gibt es in der [README](README.de.md#credits-und-danksagung).
   Aufträge über seine Schnittstelle (Port 8095; `src/dumpforge.c`, `src/gameconvert.c`); eine neuere Datei im Ordner `/data/PS5-Cooling-Center/dumpforge/` (auf
   Knopfdruck von der Veröffentlichung auf GitHub geladen, HTTPS, Prüfsumme aus `SHA256SUMS`) hat Vorrang. Aus seinem Quelltext (Rust) ist nichts übernommen:
   Es bleibt ein eigenes Programm (die geänderte Kopie ist ein Werk unter derselben Lizenz, GPL-3.0-or-later), das mit der App nur zusammen ausgeliefert wird; der Quelltext der Fassung steht unter der genannten Adresse (GPL-3.0-or-later).
+  **Seit dem 14.12.2026 ist eingebettet ein eigener Bau** von v0.6.4 mit der Weiche für PS4-Pakete mit Trophäen (Zweig `ps4-pkg-trophies` von
+  <https://github.com/strongt1me/ps5-dump-forge>, ab Tag `v0.6.4`; 21 155 016 Bytes, nach `tools/patch_dumpforge.py` SHA-256
+  `ce7281ec9e64df303b02dcede24e156c972e9c1410ace68ec15e398b66c672c9`, zstd-Rahmen 9 089 915 Bytes); sein Quelltext steht in diesem Zweig (GPL-3.0-or-later).
   Herkunft: `third_party/dump_forge/ORIGIN.md`.
 - **PatchDL** (Knutwurst, GPL-3.0) – <https://github.com/knutwurst/ps5-patchdl>. Aus 0.3.0 stammen die eigene Namensauflösung
   (`src/upd_dns.c`, aus `patchdl_dns.c`), der HTTPS-Abruf (`src/upd_http.c`) und die Stammzertifikate (`src/upd_ca.h`); der

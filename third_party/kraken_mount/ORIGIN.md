@@ -299,8 +299,8 @@ es nicht mehr auf kstuff (es prüft nur noch, ob es antwortet, und schreibt das 
 
 **Änderung durch diese App (modifizierte Kopie, GPL-3.0):** Die App betreibt Kraken Mount absichtlich neben ShadowMountPlus (getrennte Suchordner, wie
 mit v0.0.1-beta). Deshalb ändert sie in der eingebetteten ELF beim Bau (`tools/patch_kraken.py`, `Makefile`) und in einer von GitHub geladenen
-Fassung beim Speichern (`patch_smp_wait`, `patch_self_update`, `patch_smp_port` und `patch_fan`, `src/kraken.c`) zwei Zeichenketten, jede an einem Byte, ab v0.4.1
-eine Portnummer und ab v0.4.3 den Namen eines Geräts (ein Byte), jede Änderung an zwei Stellen (das Programm trägt sich für seine Selbstkopie zweimal in der Datei):
+Fassung beim Speichern (`patch_smp_wait`, `patch_self_update`, `patch_smp_port`, `patch_fan` und `patch_config`, `src/kraken.c`) zwei Zeichenketten, jede an einem Byte, ab v0.4.1
+eine Portnummer, ab v0.4.3 den Namen eines Geräts (ein Byte) und seit 12.12.2026 den Namen seiner Einstellungsdatei, jede Änderung an zwei Stellen (das Programm trägt sich für seine Selbstkopie zweimal in der Datei):
 
 1. `shadowmountplus.elf` (die Konstante `SMP_PROCESS` in `src/main.rs`) wird zu `shadowmountplus.elX`: Kein Prozess hat diesen Namen, das Warten auf
    ShadowMountPlus endet sofort. Das Warten auf kstuff bleibt (bis v0.4.3; ab v0.4.4 wartet Kraken Mount selbst nicht mehr darauf).

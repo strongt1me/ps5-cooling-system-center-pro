@@ -580,6 +580,24 @@ progress(uint64_t seq, const char *msg, const char *target) {
   finish(seq, OA_RUN, msg, target);
 }
 
+/* The hand-over to Kraken Mount (14.12.2026, wish of the user): a result in a folder Kraken-Games (a PS4 package above all) is taken in by Kraken Mount
+   only once no other tool has the title registered any more - "in app.db but not Kraken Mount's" while ShadowMountPlus still had the original (Slim,
+   14.12.2026). The original has just been let go (ShadowMountPlus's own uninstall, or Kraken Mount's delete) and moved or deleted: Kraken Mount is asked
+   to look again at once, so that it registers the result now and not at some later pass. */
+static void
+kraken_takes_over(const oa_item_t *it) {
+#ifndef PS5TM_HOST_TEST
+  if(!strstr(it->result, "/Kraken-Games/") || !ps5tm_kraken_alive()) return;
+  if(ps5tm_kraken_rescan() == 0)
+    PS5TM_INFO("orig_kraken_rescan", "Original von %s ist abgemeldet: Kraken Mount sucht neu und richtet %.150s ein.", it->r.title, it->result);
+  else
+    PS5TM_WARN("orig_kraken_rescan", "Original von %s ist abgemeldet; Kraken Mount nahm die neue Suche nicht an, %.150s kommt bei seinem nächsten Durchlauf.",
+               it->r.title, it->result);
+#else
+  (void)it;
+#endif
+}
+
 int
 ps5tm_orig_busy(void) {
   pthread_mutex_lock(&g_lock);
@@ -891,6 +909,7 @@ process(uint64_t seq, const oa_item_t *it) {
         finish(seq, OA_DONE, msg, target);
         PS5TM_INFO("orig_done", "Original von %s verschoben nach %s.", it->r.title, target);
         ps5tm_notify_plain("Das Original „%s“ liegt jetzt in %s.", it->r.name, it->r.dest);
+        kraken_takes_over(it);
         return;
       }
       if(rr == -1) {
@@ -951,11 +970,13 @@ process(uint64_t seq, const oa_item_t *it) {
     finish(seq, OA_DONE, msg, target);
     PS5TM_INFO("orig_done", "Original von %s verschoben nach %s.", it->r.title, target);
     ps5tm_notify_plain("Das Original „%s“ liegt jetzt in %s.", it->r.name, it->r.dest);
+    kraken_takes_over(it);
   } else {
     snprintf(msg, sizeof(msg), "Das Original „%.120s“ wurde gelöscht.", it->r.name);
     finish(seq, OA_DONE, msg, NULL);
     PS5TM_INFO("orig_done", "Original von %s gelöscht.", it->r.title);
     ps5tm_notify_plain("Das Original „%s“ wurde gelöscht.", it->r.name);
+    kraken_takes_over(it);
   }
 }
 

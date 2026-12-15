@@ -71,6 +71,10 @@ class GameTools
     void request_orig_check();
     bool orig_ready() const; // what is chosen for the original lets the start go ahead
     void change_orig_way(ui::Feedback &feedback);
+    // The hand-over to Kraken Mount: "Verschieben" picked for a PS4 package for Kraken Mount while
+    // the person has not chosen a way for the original; taken back when the format or kind changes
+    // away again (only a way it picked itself)
+    void auto_handover();
     void open_folder_prompt(ui::Feedback &feedback);
     // The question before a delete of the original: it names the game and where it lies, and
     // nothing starts before "Löschen" is chosen; for_queue: it is the queue that waits.
@@ -131,6 +135,9 @@ class GameTools
     std::uint64_t orig_check_ticket_ = 0;
     std::string orig_check_key_; // the folder last asked about
     bool orig_check_pending_ = false;
+    // the person chose a way for the original: nothing is picked for them any more
+    bool orig_touched_ = false;
+    bool orig_auto_ = false; // "Verschieben" was picked by auto_handover()
     DeleteAsk ask_;
     bool ask_for_queue_ = false;
     ConvertQueue queue_;

@@ -14,7 +14,7 @@
   },
   {
    "id": "usb0",
-   "name": "USB 1",
+   "name": "usb0",
    "free": 118000000000
   },
   {
@@ -49,7 +49,7 @@
    "installed_version": "vk-285-340",
    "sandbox": "leaves",
    "state": "update",
-   "drive": "USB 1",
+   "drive": "usb0",
    "error": "",
    "description": "PCSX2 port for PS5 that runs PS2 games natively with a Vulkan renderer, up to 6x resolution and settings from your phone. Bring your own BIOS and games.",
    "size": 32199065,

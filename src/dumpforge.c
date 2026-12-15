@@ -291,6 +291,35 @@ ps5tm_dumpforge_lacks_image_pack(int probe_running, char *ver, size_t vn) {
   return ps5tm_dumpforge_older_than("0.5.6", probe_running, ver, vn);
 }
 
+/* Whether the Dump Forge a job would use builds the PS4 package of a PS4 game (op "ps4pkg", 14.12.2026). The built-in one does (our build of 0.6.4 with
+   the PS4 writer; its /api/session says "ps4_pkg": true). One that runs says so itself (probe_running): a person's own official 0.6.4 has the same
+   version and lacks it, its session has no such field. A file that is not running: one of the built-in version is the built-in one (file_whole), a
+   newer one is let through (its job says it if it cannot). ver gets the version. */
+int
+ps5tm_dumpforge_builds_ps4pkg(int probe_running, char *ver, size_t vn) {
+  if(probe_running) {
+    unsigned char *body = NULL;
+    size_t n = 0;
+    int st = ps5tm_lhttp(DF_PORT, "GET", "/api/session", NULL, NULL, 0, 1500, &body, &n);
+    int said = -1;
+    if(st == 200 && body) {
+      cJSON *j = cJSON_Parse((char *)body);
+      const cJSON *app = j ? cJSON_GetObjectItem(j, "app") : NULL, *v = j ? cJSON_GetObjectItem(j, "version") : NULL;
+      if(cJSON_IsString(app) && !strcmp(app->valuestring, "ps5-dump-forge")) {
+        said = cJSON_IsTrue(cJSON_GetObjectItem(j, "ps4_pkg"));
+        if(ver && vn) snprintf(ver, vn, "%s", cJSON_IsString(v) ? v->valuestring : "");
+      }
+      cJSON_Delete(j);
+    }
+    free(body);
+    if(said >= 0) return said;
+  }
+  char path[300], v[40] = "";
+  find_elf(path, sizeof path, v, sizeof v);
+  if(ver && vn) snprintf(ver, vn, "%s", v);
+  return 1;
+}
+
 struct cJSON *
 ps5tm_dumpforge_state(void) {
   cJSON *o = cJSON_CreateObject();

@@ -560,10 +560,12 @@ class KrakenPage final : public Page
         }
         std::vector<std::string> names;
         int more = 0;
+        handover_ids_.clear();
         for (const Ps4HandoverTitle &t : handover_.titles)
         {
             if (!t.ready || t.running || !t.why.empty())
                 continue;
+            handover_ids_.push_back(t.title_id);
             if (names.size() < 4)
                 names.push_back(DeleteAsk::line(t.name.empty() ? t.title_id : t.name, t.title_id));
             else
@@ -587,10 +589,16 @@ class KrakenPage final : public Page
     // when the app refuses, so a second ✕ queues no second request (review 13.12.2026).
     bool post_handover()
     {
-        if (!can_hand_over())
+        if (!can_hand_over() || handover_ids_.empty())
             return false;
         posting_ = 4.0f;
-        source().ps4handover_post("{\"all\":true}");
+        // exactly the games the question named, not "all": one that became ready while it was
+        // open would go unasked (review 14.12.2026)
+        std::string body = "{\"ids\":[";
+        for (std::size_t i = 0; i < handover_ids_.size(); ++i)
+            body += (i ? "," : "") + json_text(handover_ids_[i]);
+        body += "]}";
+        source().ps4handover_post(body);
         rebuild();
         return true;
     }
@@ -1322,6 +1330,7 @@ class KrakenPage final : public Page
     ui::Menu menu_;
     DeleteAsk ask_;
     bool ask_handover_ = false; // the open question is the hand-over's, not a game's delete
+    std::vector<std::string> handover_ids_; // the games that question named
     tween::Spring shown_;
     KrakenState state_;
     std::string key_;

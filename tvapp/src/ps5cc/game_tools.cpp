@@ -261,8 +261,12 @@ std::string dlc_count_text(const Plan &plan, const PlanChoice &choice)
     return std::to_string(choice.dlc.size()) + " von " + std::to_string(plan.dlc.size());
 }
 
-std::string verify_text(bool quick, bool fpkg)
+std::string verify_text(bool quick, bool fpkg, bool ps4pkg = false)
 {
+    // the PS4 package: Dump Forge reads every file back either way
+    if (ps4pkg)
+        return quick ? "Beim PS4-Paket liest Dump Forge immer jede Datei zurück, wie bei Gründlich."
+                     : "Dump Forge liest jede Datei des fertigen Pakets noch einmal und prüft sie.";
     if (fpkg)
         return quick ? "Dump Forge prüft den ganzen Aufbau, kleine Dateien ganz und vom Rest eine "
                        "zufällige Stichprobe."
@@ -339,6 +343,8 @@ std::string op_text(const Plan &p, int op, int level)
     switch (op)
     {
     case kOpFpkg:
+        if (p.ps4pkg)
+            return "Mit Trophäen, unkomprimiert. Aus Ordner oder Abbild kommen keine Trophäen.";
         return level_short(level);
     case 0:
         return p.kind == "folder" ? "Der Ordner wird als exFAT-Abbild in einen komprimierten "
@@ -617,6 +623,8 @@ void GameTools::open_dialog(Tool tool, ui::Feedback &feedback)
     prompt_for_ = 0;
     orig_plan_ = OrigPlan{};
     orig_choice_ = OrigChoice{};
+    orig_touched_ = false;
+    orig_auto_ = false;
     orig_check_ = OrigCheck{};
     orig_check_key_.clear();
     orig_check_pending_ = false;
@@ -716,6 +724,7 @@ void GameTools::absorb(const Snapshot &data)
         {
             sync_orig();
             build_form(form_.focus_id());
+            auto_handover();
         }
     }
     if (!open_ || awaiting_ == 0 || data.plan.ticket != awaiting_)
@@ -727,6 +736,7 @@ void GameTools::absorb(const Snapshot &data)
     choice_ = first_choice(plan_, &game_);
     sync_orig();
     build_form();
+    auto_handover(); // the plan may propose the PS4 package for Kraken Mount at once
     // "Löschen" chosen in the menu used to delete at once (wish of the user, 27.10.2026). Since
     // 06.11.2026 the dialog stays: it names what goes, and only its red "Löschen" row starts it
     // (the focus opens on "Abbrechen"; △ is no shortcut here).
@@ -788,15 +798,18 @@ void GameTools::build_form(int keep_focus)
             {
                 if (op != kOpKeys[o])
                     continue;
-                // The debug FPKG is one format with four levels: each is an option of its own.
-                const int levels = o == kOpFpkg ? kLevels : 1;
+                // The debug FPKG is one format with four levels: each is an option of its own. The
+                // PS4 package of a PS4 game (its place) has none: it is stored.
+                const bool ps4pkg = o == kOpFpkg && plan_.ps4pkg;
+                const int levels = o == kOpFpkg && !ps4pkg ? kLevels : 1;
                 fpkg_offered = fpkg_offered || o == kOpFpkg;
                 for (int l = 0; l < levels; ++l)
                 {
                     if (o == choice_.op && l == choice_.level)
                         index = static_cast<int>(op_index_.size());
                     op_index_.emplace_back(o, l);
-                    options.emplace_back(op_title(o, plan_.kind == "folder", l));
+                    options.emplace_back(ps4pkg ? std::string("PS4-PKG (mit Trophäen)")
+                                                : op_title(o, plan_.kind == "folder", l));
                 }
             }
         }
@@ -832,14 +845,14 @@ void GameTools::build_form(int keep_focus)
         // DLC as packages of their own (Dump Forge 0.6.1, 30.11.2026): one switch per DLC the
         // game's dlc_emu.ini lists, all off at first. Kraken Mount needs none of them (the DLC are
         // in the game's package); they are for installing game and DLC on the console.
-        if (choice_.op == kOpFpkg && plan_.dlc.empty() && !plan_.dlc_note.empty())
+        if (choice_.op == kOpFpkg && !plan_.ps4pkg && plan_.dlc.empty() && !plan_.dlc_note.empty())
         {
             ui::FormRow &note = form_.add_action(kRowDlcInfo, "DLC als eigene Pakete");
             note.disabled = true;
             note.text = "nicht möglich";
             note.description = plan_.dlc_note;
         }
-        if (choice_.op == kOpFpkg && !plan_.dlc.empty())
+        if (choice_.op == kOpFpkg && !plan_.ps4pkg && !plan_.dlc.empty())
         {
             // an action row: a value row never takes the focus, its description would never show;
             // X on it does nothing
@@ -880,7 +893,8 @@ void GameTools::build_form(int keep_focus)
         form_
             .add_choice(kRowVerify, "Prüfung", {"Gründlich (empfohlen)", "Schnell"},
                         choice_.quick ? 1 : 0)
-            .description = verify_text(choice_.quick, choice_.op == kOpFpkg);
+            .description = verify_text(choice_.quick, choice_.op == kOpFpkg,
+                                       choice_.op == kOpFpkg && plan_.ps4pkg);
         // 5. The name of the result: the source's own, the template of the console's names, or
         // typed on the keyboard
         form_.add_header("5. Name der Ausgabe");
@@ -1006,7 +1020,7 @@ void GameTools::refresh()
         const bool packs = packing(plan_, choice_);
         // The words of the rows that depend on the format: the check afterwards, the AMPR index.
         if (ui::FormRow *row = form_.row(kRowVerify))
-            row->description = verify_text(choice_.quick, fpkg);
+            row->description = verify_text(choice_.quick, fpkg, fpkg && plan_.ps4pkg);
         if (ui::FormRow *row = form_.row(kRowPack))
             row->description =
                 plan_.pack_ok ? std::string(pack_text(choice_.pack)) : plan_.pack_error;
@@ -1135,9 +1149,30 @@ void GameTools::change_orig_way(ui::Feedback &feedback)
     }
     const bool rows_change = (way == kOrigMove) != (orig_choice_.after == kOrigMove);
     orig_choice_.after = way;
+    orig_touched_ = true;
+    orig_auto_ = false;
     sync_orig();
     if (rows_change)
         build_form(kRowOrig);
+}
+
+void GameTools::auto_handover()
+{
+    if (!orig_tool() || orig_touched_)
+        return;
+    const bool want =
+        kraken_handover(plan_, choice_) && orig_way_blocked(orig_plan_, kOrigMove).empty();
+    int way = orig_choice_.after;
+    if (want && way == kOrigKeep)
+        way = kOrigMove;
+    else if (!want && orig_auto_ && way == kOrigMove)
+        way = kOrigKeep;
+    else
+        return;
+    orig_auto_ = want;
+    orig_choice_.after = way;
+    sync_orig();
+    build_form(form_.focus_id());
 }
 
 void GameTools::open_folder_prompt(ui::Feedback &feedback)
@@ -1441,6 +1476,7 @@ void GameTools::handle(const InputFrame &input, ui::Feedback &feedback)
             orig_choice_.drive = form_.choice_index(kRowOrigDrive);
             sync_orig();
         }
+        auto_handover(); // a PS4 package for Kraken Mount: "Verschieben" for the original
         refresh();
     }
     else if (event == ui::Event::activated)
@@ -2041,8 +2077,9 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
             para("Für ShadowMountPlus und als Sicherung nur auf ein USB- oder M.2-Laufwerk: Mit "
                  "ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum "
                  "Absturz. Für Kraken Mount auf jedes Laufwerk, auch in den Speicher der "
-                 "Konsole. Kein AMPR-Index. Keine Trophäen aus Abbildern, manche Titel "
-                 "hängen bei „Bitte warten“: Beides geht nur installiert (Pakete).",
+                 "Konsole. Kein AMPR-Index. Aus Ordner oder Abbild meldet die Konsole „Trophy "
+                 "registration failed“, manche Titel hängen bei „Bitte warten“. Die Trophäen "
+                 "bringt das Format PS4-PKG mit.",
                  kWarning, 7);
         }
         if (plan_.unsigned_exec.count > 0)
@@ -2076,7 +2113,7 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
         // The DLC that cannot be built: its row says "siehe Hinweis".
         const auto dlc_blocked = std::find_if(plan_.dlc.begin(), plan_.dlc.end(),
                                               [](const PlanDlc &d) { return !d.blocked.empty(); });
-        if (choice_.op == kOpFpkg && dlc_blocked != plan_.dlc.end())
+        if (choice_.op == kOpFpkg && !plan_.ps4pkg && dlc_blocked != plan_.dlc.end())
             para(dlc_blocked->blocked, kWarning, 4);
         if (choice_.op == 0 && !stream_reasons(plan_).empty())
             para("Achtung: Bei diesem Spiel sind Ruckler möglich (viele Daten oder "
@@ -2086,9 +2123,27 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
                  kWarning, 5);
         if (orig_side)
             orig_notes();
+        // the hand-over of a PS4 package to Kraken Mount (14.12.2026): what "Original danach" does
+        // for it, or why the package waits while the original stays
+        if (kraken_handover(plan_, choice_) && (!orig_side || choice_.orig == kOrigKeep))
+            para("Übergabe an Kraken Mount: Solange das Original angemeldet ist (bei "
+                 "ShadowMountPlus oder Kraken Mount), nimmt Kraken Mount das PS4-Paket nicht an. "
+                 "Mit „Verschieben“ oder „Löschen“ bei „Original danach“ meldet die App das "
+                 "Original nach dem Prüfen ab und räumt es weg, danach sucht Kraken Mount gleich "
+                 "neu und richtet das Paket ein.",
+                 kWarning, 7);
+        else if (kraken_handover(plan_, choice_))
+            para(choice_.orig == kOrigMove
+                     ? "Übergabe an Kraken Mount: Nach dem Prüfen meldet die App das Original ab "
+                       "(bei ShadowMountPlus oder Kraken Mount) und verschiebt es, danach sucht "
+                       "Kraken Mount gleich neu und richtet das PS4-Paket ein. Spielstände bleiben."
+                     : "Übergabe an Kraken Mount: Nach dem Prüfen meldet die App das Original ab "
+                       "(bei ShadowMountPlus oder Kraken Mount) und löscht es, danach sucht Kraken "
+                       "Mount gleich neu und richtet das PS4-Paket ein. Spielstände bleiben.",
+                 kMuted, 5);
         // the result goes to Kraken-Games, which ShadowMountPlus does not search: its own warning,
         // while the original stays
-        if (choice_.mode == kModeKraken && (!orig_side || choice_.orig == kOrigKeep))
+        else if (choice_.mode == kModeKraken && (!orig_side || choice_.orig == kOrigKeep))
             para("Das Original und das Ergebnis haben beide die Titel-ID " + plan_.id +
                      ". Ist das Original bei ShadowMountPlus eingehängt, stören sich beide, sobald "
                      "Kraken Mount das Ergebnis anmeldet. Hänge das Original erst aus oder lösche "
@@ -2110,8 +2165,8 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
         }
         // why there are no DLC packages; not while that row has the focus: it shows the reason
         // itself, and the copy here was the one cut at the window's edge
-        if (choice_.op == kOpFpkg && plan_.dlc.empty() && !plan_.dlc_note.empty() &&
-            form_.focus_id() != kRowDlcInfo)
+        if (choice_.op == kOpFpkg && !plan_.ps4pkg && plan_.dlc.empty() &&
+            !plan_.dlc_note.empty() && form_.focus_id() != kRowDlcInfo)
             para(plan_.dlc_note, kMuted, 3);
         // packing on the way: the check line says what it costs (read twice, the original stays);
         // what is left to say is the missing checksum file (the FPKG note below says it for its
@@ -2120,7 +2175,14 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
             para("Eine Prüfsummen-Datei (.sha256) entsteht dabei nicht.", kMuted, 2);
         else if (pack_rows(plan_, choice_.op) && !plan_.pack_ok)
             para(plan_.pack_error, kMuted, 3);
-        if (choice_.op == kOpFpkg)
+        if (choice_.op == kOpFpkg && plan_.ps4pkg)
+        {
+            // the PS4 package (14.12.2026): what it is for (the hand-over is said above)
+            para("Dump Forge schreibt das PS4-Paket (.pkg) mit den Trophäen des Spiels. Kraken "
+                 "Mount richtet es ein wie eine Installation, die Konsole meldet die Trophäen an.",
+                 kMuted, 3);
+        }
+        else if (choice_.op == kOpFpkg)
         {
             // one paragraph for what it is (the two that said the same ran over the window's edge
             // with the Dump Forge hint above)

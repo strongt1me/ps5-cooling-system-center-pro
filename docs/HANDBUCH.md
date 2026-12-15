@@ -4,7 +4,7 @@
 
 > **This document is in German.** The [README](../README.md) is in English, and the manual is also built into the app in seven languages (page "Manual").
 
-Ausführliche Bedienung von PS5 Cooling & System Center - Pro, Stand v2.7.0. Die Kurzfassung
+Ausführliche Bedienung von PS5 Cooling & System Center - Pro, Stand v2.14.0. Die Kurzfassung
 steht in der [README](../README.de.md); die Schnittstelle der App in [API.md](API.md). Dieses Handbuch ist das
 Nachschlagewerk für Fortgeschrittene: Es nennt auch Pfade, Dateiformate, Grenzen und das Verhalten in Sonderfällen.
 
@@ -385,8 +385,18 @@ große Dateien, überfüllte Ordner. Der Code für exFAT und ffpfsc ist aus [MkP
 bindet PS4-Abbilder ab 1.7beta8 ein. Die App legt dabei eine `param.json` aus der `param.sfo` und bei Bedarf eine korrigierte
 `npbind.dat` mit ins Abbild; der Ordner bleibt unverändert. Für ShadowMountPlus und als Sicherung ist das Ziel nur USB oder
 M.2 (mit ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum Absturz); für Kraken Mount jedes Laufwerk,
-auch der Speicher der Konsole. Trophäen gibt es bei PS4-Spielen aus Abbildern nicht (`0x80551618`), und manche bleiben bei
-„Bitte warten“ stehen: Beides verlangt eine echte Installation (Reiter „Pakete“).
+auch der Speicher der Konsole. Aus einem Ordner oder Abbild meldet die Konsole bei PS4-Spielen „Trophy registration failed“
+(`0x80551618`), und manche bleiben bei „Bitte warten“ stehen.
+
+**PS4-PKG (mit Trophäen).** Die Trophäen eines PS4-Spiels meldet die Konsole nur aus einem Paket an. Dieses Format baut aus
+einem PS4-Ordner oder einem PS4-Abbild ein unkomprimiertes PS4-Paket (`.pkg`) mit den Trophäen; Dump Forge schreibt es mit
+seinem PS4-Schreiber, Kraken Mount richtet es aus dem Ordner `Kraken-Games` ein wie eine Installation. **Übergabe:**
+Kraken Mount nimmt das Paket erst an, wenn das Original nirgends mehr angemeldet ist (weder bei ShadowMountPlus noch bei
+Kraken Mount). Darum wählt das Fenster bei „Original danach“ **Verschieben** vor: Nach dem Prüfen meldet die App das
+Original ab, räumt es weg, und Kraken Mount sucht gleich neu und richtet das Paket ein (Spielstände bleiben). Mit „Behalten“
+bleibt das Paket liegen, bis du das Original in der Spieleliste löschst und im Reiter KrakenMount „Jetzt suchen“ wählst.
+Ein Dump-Ordner oder ein Abbild selbst bekommt die Trophäen nie, auch nicht aus einem PKG gebaut. Der Ordner bleibt unverändert; hat seine `npbind.dat` eine falsche Prüfsumme, sagt es die Prüfung vor
+dem Start. Kein DLC, kein Packen; die Prüfung danach liest immer jede Datei zurück.
 
 **Ruckler-Warnung bei ffpfsc.** Ein komprimiertes Abbild muss beim Spielen ständig entpackt werden. Der Plan
 (`GET /api/v1/library/convert/plan`) liefert `stream_risk` bei mehr als 40 GB Daten, großen Streaming-Containern (`.ucas`,
@@ -745,7 +755,7 @@ nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte
 
 **Was die App an Kraken Mount ändert.** Im Original wartet Kraken Mount, bis ShadowMountPlus beendet ist. Damit beide
 nebeneinander laufen, ändert die App in ihrer Fassung (eingebaut oder von GitHub geladen) den Namen des Prozesses, auf den es
-wartet; das Warten auf kstuff bleibt. Außerdem schaltet sie die Selbst-Aktualisierung ab (neue Fassungen kommen über „Neue
+wartet; auf kstuff wartet Kraken Mount seit 0.4.4 selbst nicht mehr. Außerdem schaltet sie die Selbst-Aktualisierung ab (neue Fassungen kommen über „Neue
 Fassung von GitHub laden“) und verlegt seine Ersatz-Schnittstelle für ShadowMountPlus von Port 10101 auf 18097, weil die App
 selbst über 10101 mit ShadowMountPlus spricht. Antwortet trotzdem Kraken Mount auf 10101 (eine selbst gestartete Fassung),
 schickt die App ihm keine Aufträge für ShadowMountPlus (`smp_port_kraken`); eine selbst gesendete ELF darf nicht neben
@@ -832,8 +842,8 @@ Spiel die Art `ps4pkg`; der Reiter KrakenMount zeigt „PS4-PKG“.
 - **Wohin:** in einen Ordner `Kraken-Games`, intern `/data/Kraken-Games` oder auf einem USB- oder M.2-Laufwerk `<Laufwerk>/Kraken-Games`; ein
   PS4-Abbild auch auf die interne SSD, anders als bei ShadowMountPlus.
   Solange ShadowMountPlus läuft, sucht Kraken Mount in der App nur dort (die drei Fälle oben gelten unverändert). **Auch von der
-  M.2-Erweiterung:** Paket, Abbild und Ordner liefen an der Slim von dort (13.12.2026; ein Paket mit dem eingebauten Bau von Kraken Mount, der
-  den M.2-Fix hat).
+  M.2-Erweiterung:** Paket, Abbild und Ordner liefen an der Slim von dort (13.12.2026; ein Paket ab Kraken Mount 0.5.1, das die Korrektur für die
+  M.2 enthält und in der App steckt).
 - **Updates:** Kraken Mount nutzt ein PS4-Update nur, wenn es mit dem Spiel in einem Paket zusammengeführt ist. Ein separates
   Update-PKG für ein nur angemeldetes Spiel geht nicht.
 - **DLC:** über den Installer der Konsole: Weboberfläche von Kraken Mount → „Installieren“.

@@ -1223,6 +1223,7 @@ out:
 static void *
 job_main(void *arg) {
   (void)arg;
+  ps5tm_powerguard_hold();                                 /* no rest mode between uninstall and move (review 14.12.2026), as every long job */
   char hold_msg[200] = "";
   /* Held means Kraken Mount really does not look: a switch that did not answer while no pass ran is not enough, its next pass could
      find a package half moved (review 14.12.2026) */
@@ -1257,6 +1258,7 @@ job_main(void *arg) {
   g_job = 0;
   g_job_current[0] = g_job_drive[0] = 0;
   pthread_mutex_unlock(&g_mu);
+  ps5tm_powerguard_release();
   return NULL;
 }
 
@@ -1309,7 +1311,7 @@ ps5tm_ps4old_start(const cJSON *body, char *msg, size_t n) {
   }
   /* an older Kraken Mount still running after an update of the app: it would not take the games in (review 13.12.2026) */
   if(!ps5tm_ver_known(kv) || ps5tm_ver_newer(KRAKEN_PS4, kv)) {
-    snprintf(msg, n, "Das laufende Kraken Mount (%s) spielt noch keine PS4-Pakete. Bitte Kraken Mount im Reiter KrakenMount aus- und wieder einschalten; die App bringt 0.5.0 mit.",   /* the number as KRAKEN_PS4 (one string for the dictionaries) */
+    snprintf(msg, n, "Das laufende Kraken Mount (%s) spielt noch keine PS4-Pakete. Bitte Kraken Mount im Reiter KrakenMount aus- und wieder einschalten; die App bringt eine neuere Fassung mit.",   /* no number: it went stale with each new embedded version (review 14.12.2026) */
              kv[0] ? kv : "?");
     unreserve();
     return 409;
@@ -1377,6 +1379,8 @@ ps5tm_ps4old_json(void) {
     cJSON_AddStringToObject(e, "name", t->name[0] ? t->name : t->tid);
     cJSON_AddStringToObject(e, "pkg", t->pkg);
     cJSON_AddStringToObject(e, "drive", t->drive);
+    char dname[24];
+    if(ps5tm_drive_label(t->drive, dname, sizeof dname)) cJSON_AddStringToObject(e, "drive_label", dname);   /* also while Kraken Mount is off */
     cJSON_AddNumberToObject(e, "size", (double)t->size);
     cJSON_AddNumberToObject(e, "files", t->nfiles);
     cJSON_AddNumberToObject(e, "updates", t->updates);

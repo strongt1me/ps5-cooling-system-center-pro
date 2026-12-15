@@ -1310,7 +1310,7 @@ class MockSource final : public Source
         switch (tool)
         {
         case Tool::copy:
-            job.detail = "→ USB-Laufwerk 2";
+            job.detail = "→ usb1";
             job.total *= 2.0; // written and read back
             break;
         case Tool::convert:
@@ -1644,9 +1644,9 @@ class MockSource final : public Source
         {
             k.running = true;
             k.starting = false;
-            k.version = "0.5.0";
+            k.version = "0.5.1";
             data_.ps4handover.kraken_running = true;
-            msg = "Kraken Mount 0.5.0 wird gestartet. Das dauert einige Sekunden.";
+            msg = "Kraken Mount 0.5.1 wird gestartet. Das dauert einige Sekunden.";
         }
         else if (has("\"stop\""))
         {
@@ -1684,7 +1684,8 @@ class MockSource final : public Source
     void ps4handover_post(const std::string &json) override
     {
         Ps4Handover &h = data_.ps4handover;
-        if (json.find("\"all\"") == std::string::npos)
+        const bool all = json.find("\"all\"") != std::string::npos;
+        if (!all && json.find("\"ids\"") == std::string::npos)
             return;
         if (h.job_running)
         {
@@ -1696,11 +1697,12 @@ class MockSource final : public Source
             notice(Notice::Kind::error, "Alte PS4Mount-Spiele", "Zuerst Kraken Mount einschalten.");
             return;
         }
-        // as the app (ps4old.c): every game that does not run goes into the job, one whose package
-        // is not there too (it gets a red result); "current" is a title id
+        // as the app (ps4old.c): every game asked for ("all", or named in "ids") that does not run
+        // goes into the job, one whose package is not there too (it gets a red result); "current"
+        // is a title id
         handover_queue_.clear();
         for (const Ps4HandoverTitle &t : h.titles)
-            if (!t.running)
+            if (!t.running && (all || json.find("\"" + t.title_id + "\"") != std::string::npos))
                 handover_queue_.push_back(t.title_id);
         if (handover_queue_.empty())
         {
@@ -3723,8 +3725,8 @@ class MockSource final : public Source
     {
         KrakenState &k = data_.kraken;
         k.loaded = k.running = true;
-        k.version = "0.5.0";
-        k.embedded_version = "0.5.0";
+        k.version = "0.5.1";
+        k.embedded_version = "0.5.1";
         struct Seed
         {
             const char *id, *name, *version, *kind, *packing, *drive, *status;

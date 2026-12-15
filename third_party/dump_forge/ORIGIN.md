@@ -4,6 +4,12 @@
 **Autor:** quer3q
 **Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.6.4`, Commit `fa201d26d61104e0b26b0905adb28e35d91269d1`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext im Quellprojekt)
+
+> **Seit 14.12.2026 ein eigener Bau, nicht die Veröffentlichung** (Abschnitt „Eigener Bau: PS4-Pakete mit Trophäen“ unten): v0.6.4 plus die PS4-Weiche
+> (Zweig `ps4-pkg-trophies` von strongt1me/ps5-dump-forge, ab Tag `v0.6.4`). Eingebettet ist `ps5-dump-forge-0.6.4-ps5.elf` aus diesem Bau, 21 155 016 Bytes,
+> SHA-256 des Baus `992a1f4563dcd4a315ce3daf70d29c52cbce580e6dd67d81885ec23e8a0923f0`, nach `tools/patch_dumpforge.py` `ce7281ec9e64df303b02dcede24e156c972e9c1410ace68ec15e398b66c672c9`
+> (steht in der `.sha256`), zstd-Rahmen 9 089 915 Bytes. Die Angaben zur Veröffentlichung darunter gelten für deren Datei. **`tools/pack-dumpforge.sh` nicht laufen lassen,
+> solange keine Veröffentlichung die Weiche enthält:** es lädt die offizielle Datei und ersetzt den Bau, das Format „PS4-PKG (mit Trophäen)“ ginge dann nicht mehr.
 **Datei:** `ps5-dump-forge-0.6.4-ps5.elf` (PS5-ELF, 20 581 568 Bytes), aus der Veröffentlichung, **in seinen Texten geändert: der Name des Konsolenherstellers
 steht nicht mehr darin** (seit 03.12.2026, siehe „Änderung an der Kopie“ unten; gleiche Länge, jede andere Stelle bleibt, `tools/patch_dumpforge.py`). Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
 `ps5-dump-forge-0.6.4-ps5.elf.zst` (Stufe 19, 8 839 126 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
@@ -51,6 +57,24 @@ schreibt (Kompressionsstufen `fast`, `balanced`, `smallest`, `stored`). Die App 
   lässt eine gleich alte oder neuere NG stehen). Schnittstelle (`/api/start_job`, `/api/jobs`, `/api/cancel_job`, `/api/quit`), Stufen, Kraken-Stufen, Namensgrenze und `progress` unverändert.
 - Seit 19.11.2026 schickt die App auch Aufträge, die ein Abbild mit gepacktem Spiel schreiben: `format` `exfat` oder `ffpkg` mit `lz4: "pack"` (`lz4_level` 0 oder 3 bis 12, `lz4_runtime` `ng`; `ampr_emu` nur bis Dump Forge 0.5.7) oder `zstd_pack: true` (`zstd_level` 1 bis 22), ohne `kraken_level`; Dump Forge misst und schreibt im Strom, ohne Zwischenordner (Stufen scan, preflight, measure, write, verify, finalize). Das verlangt Dump Forge 0.5.6 oder neuer (`src/dumpforge.c`, `ps5tm_dumpforge_lacks_image_pack`; `src/gameconvert.c`).
 - Das Programm ist bis auf die oben genannten Texte unverändert; aus seinem Quelltext ist nichts in diese App übernommen.
+
+## Eigener Bau: PS4-Pakete mit Trophäen (14.12.2026)
+
+Ein PS4-Spiel aus einem Dump-Ordner oder Abbild meldet bei jedem Start „Trophy registration failed“ (0x80551618): Die Konsole meldet die Trophäen eines
+PS4-Spiels nur aus den Container-Einträgen `trophy/trophyNN.trp` eines Pakets an. Dump Forge v0.6.4 verlangte für `format` `pkg` eine `param.json` (PS5) und
+rief den mitgebrachten PS4-Schreiber von ps5upload nie auf; dieser hatte in der vendorten Fassung (13.1.18) die Trophäen-Einträge noch nicht.
+
+- Änderungen (Zweig `ps4-pkg-trophies`, für einen PR an quer3q/ps5-dump-forge gedacht): `crates/ps5-dump-forge-core/src/ps4_package.rs` (neu; ein Auftrag `pkg`
+  mit einem PS4-Spiel als Quelle, erkannt an `sce_sys/param.sfo` mit einer CUSA-Content-ID, geht an `ps4_pkg_write`, Stufen scan, preflight, write, verify,
+  finalize, jede Datei zurückgelesen), die Weiche in `convert.rs`, `dlc::sfo_content_id`, das Feld `"ps4_pkg": true` in `GET /api/session`, Vendor-Patch
+  `vendor/patches/0032-ps4-trophy-entries.patch` (der PS4-Schreiber mit den Trophäen-Einträgen 0x1400 ff. wie in ps5upload 13.1.38, `ps4_trophy.rs` mit
+  dessen Tests), README.
+- Bau: WSL (Ubuntu-26.04) statt Docker, mit der Umgebung des Docker-Abbilds: PS5-Payload-SDK v0.43, Rust 1.100.0 mit `rust-src` und dem Patch aus
+  `ps5/prepare-rust-std.py`, LLVM 19 vorn im Pfad, `ps5/build.sh --inside` mit Pfaden statt `/work` (Linker-Hülle), zweistufig (Selbstkopie), Weboberfläche
+  mit `npm ci` + `npm run build:http`.
+- Geprüft: Host-Tests (core 2 neue, ps5upload-fpkg 191); `ps5-dump-forge convert <PS4-Abbild> --to pkg` am PC ergab ein Paket, das **byte-gleich** mit dem
+  Paket aus ps5upload 13.1.38 (`ps4_pkg_build`) ist, das an der Slim die Trophäen anmeldete (14.12.2026, Kraken Mount 0.5.1).
+- Rückweg: Sobald eine Veröffentlichung die Weiche enthält, wieder die offizielle Datei mit `tools/pack-dumpforge.sh` einbetten und diesen Abschnitt streichen.
 
 ## Änderung an der Kopie (03.12.2026)
 

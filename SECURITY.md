@@ -64,7 +64,7 @@ For example:
   `/data` only with the debug mode switched on and by a detour (DNS rebinding).
   The KrakenMount tab shows differing search folders; checking `Host` and `Origin`
   can only be added by the author of Kraken Mount. The app now carries Kraken
-  Mount 0.5.0, whose interface also deletes a game by its title ID, whose page
+  Mount 0.5.1, whose interface also deletes a game by its title ID, whose page
   can uninstall installed games and whose
   Files tab renames, moves, copies and deletes files on the console's drives;
   `web_ui = "loopback"` in its settings limits its page to the console's own

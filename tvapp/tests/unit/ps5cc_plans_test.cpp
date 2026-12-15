@@ -481,6 +481,90 @@ TEST(Ps5ccPlans, TheDebugFpkgBodyCarriesTheLevelAndNoAmprIndex)
     EXPECT_NE(hui::ps5cc::queue_add_body(p, c).find(R"("op":"fpkg-min")"), std::string::npos);
 }
 
+// The PS4 package of a PS4 game (14.12.2026): the console app offers "ps4pkg"; on this screen it is
+// the format kOpFpkg with no levels and no DLC, its targets are the FPKG's.
+constexpr const char *kConvertPs4Pkg =
+    R"({"ok":true,"title_id":"CUSA12345","name":"PS4 Test",
+  "source":"/mnt/usb0/homebrew/PS4 Test.exfat","kind":"image","ps4":false,"raw_bytes":5017370624,
+  "files":1,"ops":["ps4pkg"],"dumpforge":{"ok":true,"installed":true,"folder":"/data/PS5-Cooling-Center/dumpforge","running":false},
+  "dlc":[{"content_id":"EP0000-CUSA12345_00-DLC0000000000001","name":"DLC","data":true,"bytes":1000}],
+  "running":false,"busy":false,"other_busy":false,"targets":[
+  {"mount":"/mnt/usb1","label":"USB-Stick","fs":"msdosfs","free_bytes":59000000000,"source_here":false,
+   "fat32_too_big":true,"fat32_too_big_ffpkg":true,"enough_space":true,
+   "kraken":{"dir":"/mnt/usb1/Kraken-Games","fpkg":{"path":"/mnt/usb1/Kraken-Games/PS4 Test.pkg","exists":false,"enough_space":true}}},
+  {"mount":"/data","label":"Interne SSD","fs":"ufs","free_bytes":640000000000,"source_here":false,
+   "fat32_too_big":false,"fat32_too_big_ffpkg":false,"enough_space":true,
+   "kraken":{"dir":"/data/Kraken-Games","fpkg":{"path":"/data/Kraken-Games/PS4 Test.pkg","exists":false,"enough_space":true}},
+   "backup":{"dir":"/data/PS5-Sicherung/Spiele","fpkg":{"path":"/data/PS5-Sicherung/Spiele/PS4 Test.pkg","exists":false,"enough_space":true}}}]})";
+
+TEST(Ps5ccPlans, ThePs4PackageOfAPs4GameTakesThePlaceOfTheFpkg)
+{
+    const Plan p = hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, kConvertPs4Pkg));
+    ASSERT_TRUE(p.ok);
+    ASSERT_EQ(p.ops.size(), 1u);
+    EXPECT_EQ(p.ops[0], "fpkg");
+    EXPECT_TRUE(p.ps4pkg);
+    EXPECT_FALSE(hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, kConvertFpkg)).ps4pkg);
+
+    PlanChoice c = hui::ps5cc::first_choice(p, nullptr);
+    EXPECT_EQ(c.op, hui::ps5cc::kOpFpkg);
+    EXPECT_EQ(c.drive, 1) << "the FAT32 stick cannot take a stored package over 4 GB";
+    c.mode = hui::ps5cc::kModeKraken;
+    EXPECT_EQ(hui::ps5cc::op_key(p, c), "ps4pkg");
+    c.level = 3;
+    EXPECT_EQ(hui::ps5cc::op_key(p, c), "ps4pkg") << "no levels";
+    EXPECT_EQ(hui::ps5cc::op_key(c), "fpkg-raw") << "without the plan: the FPKG's";
+
+    // stored: a FAT32 drive is turned away, as for the level "Unkomprimiert"
+    c.level = 0;
+    EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[0]),
+              "FAT32 nimmt keine Datei über 4 GB auf");
+    // no image ShadowMountPlus mounts: the PS4 rule for A and C does not hold (the console's own
+    // storage as a backup)
+    c.mode = hui::ps5cc::kModeBackup;
+    EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[1]), "");
+    c.mode = hui::ps5cc::kModeKraken;
+    EXPECT_TRUE(hui::ps5cc::ready(p, c));
+    EXPECT_EQ(hui::ps5cc::target_of(p, c), "/data/Kraken-Games/PS4 Test.pkg");
+
+    // no DLC in the body, even when one is ticked
+    c.dlc.push_back("EP0000-CUSA12345_00-DLC0000000000001");
+    EXPECT_EQ(
+        hui::ps5cc::start_body(p, c),
+        R"({"id":"CUSA12345","op":"ps4pkg","target":"/data","mode":"kraken","ampr_index":false,"verify":"full","name":""})");
+    EXPECT_EQ(hui::ps5cc::check_body(p, c),
+              R"({"id":"CUSA12345","op":"ps4pkg","target":"/data","mode":"kraken","name":""})");
+    EXPECT_NE(hui::ps5cc::queue_add_body(p, c).find(R"("op":"ps4pkg")"), std::string::npos);
+
+    EXPECT_TRUE(hui::ps5cc::is_fpkg_op("ps4pkg"));
+    EXPECT_FALSE(hui::ps5cc::squeezes("ps4pkg"));
+    EXPECT_EQ(hui::ps5cc::op_label("ps4pkg"), "PS4-PKG");
+}
+
+// The hand-over to Kraken Mount (14.12.2026): only the PS4 package built for Kraken Mount asks for
+// the original to be let go; a backup of it, an FPKG of a PS5 game and a copy do not.
+TEST(Ps5ccPlans, OnlyAPs4PackageForKrakenMountHandsTheOriginalOver)
+{
+    const Plan p = hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, kConvertPs4Pkg));
+    const Plan fpkg = hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, kConvertFpkg));
+    ASSERT_TRUE(p.ok);
+    ASSERT_TRUE(fpkg.ok);
+    PlanChoice c = hui::ps5cc::first_choice(p, nullptr);
+    c.op = hui::ps5cc::kOpFpkg;
+    c.mode = hui::ps5cc::kModeKraken;
+    EXPECT_TRUE(hui::ps5cc::kraken_handover(p, c));
+    c.mode = hui::ps5cc::kModeBackup;
+    EXPECT_FALSE(hui::ps5cc::kraken_handover(p, c)) << "a backup is not played by Kraken Mount";
+    c.mode = hui::ps5cc::kModeKraken;
+    EXPECT_FALSE(hui::ps5cc::kraken_handover(fpkg, c)) << "a PS5 game's FPKG";
+    c.op = 0;
+    EXPECT_FALSE(hui::ps5cc::kraken_handover(p, c)) << "another format";
+    Plan copy = p;
+    copy.tool = Tool::copy;
+    c.op = hui::ps5cc::kOpFpkg;
+    EXPECT_FALSE(hui::ps5cc::kraken_handover(copy, c)) << "a copy";
+}
+
 // A game in AMPR packs: Dump Forge decodes the packs while it writes the package ("fpkg_unpack"),
 // and the room the package needs is the unpacked game's, not the image's (18.11.2026).
 TEST(Ps5ccPlans, AGameInAmprPacksIsUnpackedWhileItBecomesADebugFpkg)

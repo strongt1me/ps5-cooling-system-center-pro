@@ -352,11 +352,46 @@ ps4_folder(const char *source) {
   return stat(p, &st) == 0 && S_ISREG(st.st_mode);
 }
 
+/* A folder with sce_sys/param.sfo (a PS4 game's, whatever else lies beside it). */
+static int
+ps4_sfo(const char *source) {
+  char p[PATH_MAX];
+  struct stat st;
+  return snprintf(p, sizeof(p), "%s/sce_sys/param.sfo", source) < (int)sizeof(p) && stat(p, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+/* The npbind.dat of a PS4 folder ends in the SHA-1 of what is before it; a dump whose sum is wrong is repaired in the images (dump_image.c), but the PS4
+   package takes the folder as it is: 1 when the sum is wrong, so the check can say the trophies may not register. 0 when it is right or not there. */
+static int
+ps4_npbind_bad(const char *source) {
+  char p[PATH_MAX];
+  if(snprintf(p, sizeof(p), "%s/sce_sys/npbind.dat", source) >= (int)sizeof(p)) return 0;
+  const int fd = open(p, O_RDONLY);
+  if(fd < 0) return 0;
+  struct stat st;
+  int bad = 0;
+  if(fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= (1 << 20)) {
+    uint8_t *b = malloc((size_t)st.st_size);
+    if(b && pread(fd, b, (size_t)st.st_size, 0) == st.st_size) bad = dimg_npbind_fix(b, (size_t)st.st_size) == 1;
+    free(b);
+  }
+  close(fd);
+  return bad;
+}
+
 /* The format "FPKG (Debug-.pkg)" (14.11.2026, dumpforge.c): op "fpkg" (Kraken level fast), "fpkg-bal" (balanced), "fpkg-min" (smallest), "fpkg-raw"
-   (stored). Dump Forge's PS5 program writes the package; this file only gives it the job and shows its progress. */
+   (stored). Dump Forge's PS5 program writes the package; this file only gives it the job and shows its progress.
+   op "ps4pkg" (14.12.2026): the PS4 package of a PS4 game (folder or image), written by Dump Forge too (its PS4 writer, stored). The console registers a
+   PS4 game's trophies only from a package: from a folder or an image it says "Trophy registration failed" (0x80551618) at every start; fake-installed by
+   Kraken Mount from such a package, they registered (Slim, 14.12.2026). It is one of the package ops: target, name rules and job are the FPKG's. */
+static int
+is_ps4pkg_op(const char *op) {
+  return !strcmp(op, "ps4pkg");
+}
+
 static int
 is_fpkg_op(const char *op) {
-  return !strcmp(op, "fpkg") || !strcmp(op, "fpkg-bal") || !strcmp(op, "fpkg-min") || !strcmp(op, "fpkg-raw");
+  return !strcmp(op, "fpkg") || !strcmp(op, "fpkg-bal") || !strcmp(op, "fpkg-min") || !strcmp(op, "fpkg-raw") || is_ps4pkg_op(op);
 }
 
 static const char *
@@ -383,14 +418,18 @@ df_format(const cv_args_t *a) {
    for (see gamecopy.c), or a PS4 game's sce_sys/param.sfo (ps4_folder); a folder without either has nothing to
    convert into. */
 static void
-ops_for(const char *source, const char *title_id, int *can_exfat, int *can_ffpfsc, int *can_ffpkg, int *can_fpkg) {
-  *can_exfat = *can_ffpfsc = *can_ffpkg = *can_fpkg = 0;
+ops_for(const char *source, const char *title_id, int *can_exfat, int *can_ffpfsc, int *can_ffpkg, int *can_fpkg, int *can_ps4pkg) {
+  *can_exfat = *can_ffpfsc = *can_ffpkg = *can_fpkg = *can_ps4pkg = 0;
+  const int cusa = title_id && !strncmp(title_id, "CUSA", 4);   /* a PS4 title: its package is a PS4 one (op "ps4pkg"), never the PS5 debug FPKG */
   if(is_dir(source)) {
     char param[PATH_MAX];
     struct stat st;
     int ps5 = snprintf(param, sizeof(param), "%s/sce_sys/param.json", source) < (int)sizeof(param) && stat(param, &st) == 0 && S_ISREG(st.st_mode);
-    if(ps5 || ps4_folder(source)) *can_exfat = *can_ffpfsc = *can_ffpkg = 1;
-    if(ps5) *can_fpkg = 1;                                /* a debug FPKG is a PS5 package */
+    const int ps4 = ps4_folder(source);
+    if(ps5 || ps4) *can_exfat = *can_ffpfsc = *can_ffpkg = 1;
+    if(ps5 && !cusa) *can_fpkg = 1;                       /* a debug FPKG is a PS5 package */
+    /* a PS4 folder, or one of a PS4 title that a param.json was laid into (some dumpers do): Dump Forge knows it by its param.sfo */
+    if(ps4 || (ps5 && cusa && ps4_sfo(source))) *can_ps4pkg = 1;
     return;
   }
   const char *e = ext_of(source);
@@ -398,9 +437,21 @@ ops_for(const char *source, const char *title_id, int *can_exfat, int *can_ffpfs
     *can_ffpfsc = 1;
   /* A debug FPKG is a PS5 package, out of an image as out of a folder: the image of a PS4 title (known by its id; the folder above by its
      param.sfo) has none (review 28.11.2026: the ending alone offered it, and Kraken Mount, which takes the package, plays PS5 games only). */
-  if((!strcasecmp(e, ".exfat") || !strcasecmp(e, ".ffpkg") || !strcasecmp(e, ".ffpfs") || !strcasecmp(e, ".ffpfsc")) &&
-     !(title_id && !strncmp(title_id, "CUSA", 4)))
-    *can_fpkg = 1;
+  if(!strcasecmp(e, ".exfat") || !strcasecmp(e, ".ffpkg") || !strcasecmp(e, ".ffpfs") || !strcasecmp(e, ".ffpfsc")) {
+    if(cusa) *can_ps4pkg = 1;                           /* the image of a PS4 title: its PS4 package (Dump Forge reads the param.sfo in it) */
+    else *can_fpkg = 1;
+  }
+}
+
+/* Whether op is offered for a source that can do these. */
+static int
+op_offered(const char *op, int can_exfat, int can_ffpfsc, int can_ffpkg, int can_fpkg, int can_ps4pkg) {
+  if(!strcmp(op, "exfat"))  return can_exfat;
+  if(!strcmp(op, "ffpfsc")) return can_ffpfsc;
+  if(!strcmp(op, "ffpkg"))  return can_ffpkg;
+  if(is_ps4pkg_op(op))      return can_ps4pkg;
+  if(is_fpkg_op(op))        return can_fpkg;
+  return 0;
 }
 
 /* The name without its folder and, for a file, without its extension. */
@@ -1292,7 +1343,8 @@ cv_ng_upgrade(const cv_args_t *a, int *force) {
 static void *
 cv_run_dumpforge(const cv_args_t *a) {
   const int packing = a->pack.kind != 0;
-  const char *what = packing ? "Abbild mit Packs" : "Debug-FPKG";
+  const int ps4pkg = is_ps4pkg_op(a->op);
+  const char *what = packing ? "Abbild mit Packs" : ps4pkg ? "PS4-Paket" : "Debug-FPKG";
   char msg[400] = "", err[400] = "";
   /* "Started here" only when nothing of it was there: a Dump Forge that merely answers late is the person's own and is never ended by us. */
   int started_here = ps5tm_dumpforge_probe() == 0;
@@ -1330,6 +1382,8 @@ cv_run_dumpforge(const cv_args_t *a) {
   if(packing)
     PS5TM_INFO("game_convert_fpkg", "%s von %s (%s): Dump Forge, Auftrag %d, %s-Packs, Stufe %d%s.", what, a->title_id, a->op, job, pack_name(a->pack.kind), a->pack.level,
                a->pack.kind == 1 && a->pack.runtime == 1 ? ", Laufzeit ampr_emu" : "");
+  else if(ps4pkg)
+    PS5TM_INFO("game_convert_fpkg", "PS4-Paket von %s: Dump Forge, Auftrag %d (ungepackt, mit den Trophäen des Spiels).", a->title_id, job);
   else
     PS5TM_INFO("game_convert_fpkg", "Debug-FPKG von %s: Dump Forge, Auftrag %d, Stufe %s%s.", a->title_id, job, fpkg_level(a->op),
                a->unpack == 2 ? ", zstd-Packs werden ausgepackt" : a->unpack == 1 ? ", LZ4-Packs werden ausgepackt" : "");
@@ -1395,6 +1449,11 @@ cv_run_dumpforge(const cv_args_t *a) {
       if(packing) {
         if(!ps5tm_fpkgprog_stage(jb.stage_done, jb.stage_total, &g_job.done_bytes, &g_job.total_bytes))  /* 0.6.0 tells the write pass itself; older: a share of the rest */
           ps5tm_fpkgprog_packwrite(&prog, !a->quick, jb.done, jb.total, &g_job.done_bytes, &g_job.total_bytes);
+      } else if(ps4pkg) {
+        /* the PS4 writer's one write stage: the game's files, then the image hashed, counted as twice the files (core's ps4_package.rs): halved, the bar
+           names the game's bytes */
+        if(!ps5tm_fpkgprog_stage(jb.stage_done / 2, jb.stage_total / 2, &g_job.done_bytes, &g_job.total_bytes))
+          ps5tm_fpkgprog_write(&prog, 0, jb.done, jb.total, &g_job.done_bytes, &g_job.total_bytes);
       }
       else ps5tm_fpkgprog_write(&prog, !strcmp(jb.stage, "compress"), jb.done, jb.total, &g_job.done_bytes, &g_job.total_bytes);
       if(now > last_ms + 1500 && jb.done >= last_done) {
@@ -1405,7 +1464,10 @@ cv_run_dumpforge(const cv_args_t *a) {
       }
     }
     if(g_job.state == CV_VERIFYING && jb.total) {
-      ps5tm_fpkgprog_check(&prog, jb.done, jb.total, &g_job.check_done, &g_job.check_total);
+      /* the PS4 writer reads the package back in its own stage, counted in the package's bytes; its job-wide count shrinks at finalize (the
+         bar ended at "4.1 of 4.1 GB" for a 5.0 GB package, Slim 14.12.2026): the stage's own numbers while it reads back, kept after it */
+      if(!ps4pkg) ps5tm_fpkgprog_check(&prog, jb.done, jb.total, &g_job.check_done, &g_job.check_total);
+      else if(!strcmp(jb.stage, "verify")) ps5tm_fpkgprog_stage(jb.stage_done, jb.stage_total, &g_job.check_done, &g_job.check_total);
       if(!vlast_ms) {
         vlast_ms = now;
         vlast_done = jb.done;
@@ -1462,6 +1524,9 @@ cv_run_dumpforge(const cv_args_t *a) {
     if(result_bad[0]) cv_fail("Dump Forge meldete „fertig“, aber: %s · Das Original bleibt unberührt.", result_bad);
     else if(list_big) cv_fail("Die Auftragsliste von Dump Forge ist zu groß zum Lesen; der Auftrag wurde abgebrochen.");
     else if(lost_out) cv_fail("Dump Forge antwortet nicht mehr.");
+    else if(ps4pkg && strstr(jb.error, "param.json is missing"))      /* a Dump Forge without the PS4 writer took the job for a PS5 one */
+      cv_fail("Dump Forge baut noch keine PS4-Pakete (es suchte eine param.json). Die in der App eingebaute Fassung kann es: die Datei aus dem Ordner %s entfernen.",
+              PS5TM_DATA_DIR "/dumpforge");
     else if(jb.error[0]) cv_fail("Dump Forge: %s", jb.error);
     else cv_fail("Dump Forge hat den Auftrag ohne Angabe eines Grundes beendet.");          /* an empty text must not leave the job "running" for ever (audit 18.11.2026) */
     PS5TM_WARN("game_convert_failed", "%s von %s gescheitert: %s", what, a->title_id,
@@ -2601,8 +2666,8 @@ plan_body(const char *title_id, char *err, size_t err_len) {
     snprintf(err, err_len, "Dieses Spiel lässt sich nicht konvertieren.");
     return NULL;
   }
-  int can_exfat, can_ffpfsc, can_ffpkg, can_fpkg;
-  ops_for(source, title_id, &can_exfat, &can_ffpfsc, &can_ffpkg, &can_fpkg);
+  int can_exfat, can_ffpfsc, can_ffpkg, can_fpkg, can_ps4pkg;
+  ops_for(source, title_id, &can_exfat, &can_ffpfsc, &can_ffpkg, &can_fpkg, &can_ps4pkg);
   int folder = is_dir(source);
   int ps4 = folder && ps4_folder(source);
   if(ps4) {
@@ -2815,7 +2880,9 @@ plan_body(const char *title_id, char *err, size_t err_len) {
   if(can_ffpkg)  cJSON_AddItemToArray(ops, cJSON_CreateString("ffpkg"));
   if(can_exfat)  cJSON_AddItemToArray(ops, cJSON_CreateString("exfat"));
   if(can_fpkg)   cJSON_AddItemToArray(ops, cJSON_CreateString("fpkg"));
-  cJSON_AddItemToObject  (root, "dumpforge", ps5tm_dumpforge_state());      /* the engine of the format "fpkg": there, running? */
+  if(can_ps4pkg) cJSON_AddItemToArray(ops, cJSON_CreateString("ps4pkg"));   /* a PS4 game: its PS4 package (trophies); its target is the "fpkg" one below */
+  if(can_ps4pkg && folder && ps4_npbind_bad(source)) cJSON_AddBoolToObject(root, "ps4_npbind_bad", 1);
+  cJSON_AddItemToObject  (root, "dumpforge", ps5tm_dumpforge_state());      /* the engine of the formats "fpkg" and "ps4pkg": there, running? */
   cJSON_AddBoolToObject  (root, "running", gs.title_id[0] && !strcmp(gs.title_id, title_id));
   cJSON_AddBoolToObject  (root, "busy", busy);
   /* A copy runs: no conversion starts beside it (the start says so too). */
@@ -2853,7 +2920,7 @@ plan_body(const char *title_id, char *err, size_t err_len) {
     static const char *const modes[] = { "homebrew", "kraken", "backup" };
     static const char *const exts[]  = { ".ffpfsc", ".ffpkg", ".exfat", ".pkg" };
     static const char *const keys[]  = { "ffpfsc", "ffpkg", "exfat", "fpkg" };
-    const int offered[4] = { can_ffpfsc, can_ffpkg, can_exfat, can_fpkg };
+    const int offered[4] = { can_ffpfsc, can_ffpkg, can_exfat, can_fpkg || can_ps4pkg };   /* "fpkg": the .pkg of either kind */
     /* What is promised here is what the job will find: it deletes this app's
        own leftover first, so the room that leftover holds counts as free for
        THAT target (enough_space inside the target). The drive-wide
@@ -2963,10 +3030,9 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
   }
   if(!pc.valid) { snprintf(err, err_len, "Das Spiel ließ sich nicht vermessen."); return NULL; }
 
-  int can_exfat, can_ffpfsc, can_ffpkg, can_fpkg;
-  ops_for(pc.source, title_id, &can_exfat, &can_ffpfsc, &can_ffpkg, &can_fpkg);
-  if(!(!strcmp(op, "exfat") && can_exfat) && !(!strcmp(op, "ffpfsc") && can_ffpfsc) && !(!strcmp(op, "ffpkg") && can_ffpkg) &&
-     !(is_fpkg_op(op) && can_fpkg)) {
+  int can_exfat, can_ffpfsc, can_ffpkg, can_fpkg, can_ps4pkg;
+  ops_for(pc.source, title_id, &can_exfat, &can_ffpfsc, &can_ffpkg, &can_fpkg, &can_ps4pkg);
+  if(!op_offered(op, can_exfat, can_ffpfsc, can_ffpkg, can_fpkg, can_ps4pkg)) {
     snprintf(err, err_len, "Diese Umwandlung gibt es für dieses Spiel nicht.");
     return NULL;
   }
@@ -2999,6 +3065,20 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
     chk_add(arr, "fpkg", "error", pc.fpkg_why, "Ein FPKG ist bei diesem Spiel nicht möglich.");
     errors++;
   }
+  if(is_ps4pkg_op(op)) {                               /* what the PS4 package is for, and what it needs to be for it */
+    chk_add(arr, "ps4pkg", "ok", "Aus einem Ordner oder Abbild meldet die Konsole bei jedem Start „Trophy registration failed“.",
+            "Ein PS4-Paket mit den Trophäen des Spiels: Kraken Mount richtet es ein, die Trophäen werden angemeldet.");
+    if(strcmp(mode, "kraken"))
+      chk_add(arr, "ps4pkg_mode", "warn", "Wähle „Kraken Mount“, damit das Paket gleich eingerichtet wird.",
+              "Als Sicherung abgelegt: Kraken Mount sucht dort nicht, das Spiel kommt so nicht auf den Startbildschirm.");
+    if(pc.folder && ps4_npbind_bad(pc.source))
+      chk_add(arr, "ps4_npbind", "warn", "Die Abbilder dieser App korrigieren die Prüfsumme, das Paket nimmt die Datei, wie sie ist.",
+              "Die npbind.dat des Ordners hat eine falsche Prüfsumme: Die Trophäen werden dann womöglich nicht angemeldet.");
+  }
+  if(is_ps4pkg_op(op) && dlc && dlc->n) {
+    chk_add(arr, "dlc", "error", "Nimm die Haken bei den DLC heraus.", "Eigene DLC-Pakete gibt es nur beim Format FPKG eines PS5-Spiels.");
+    errors++;
+  }
   if(packing && pc.pack_why[0]) {
     chk_add(arr, "pack", "error", pc.pack_why, "Packen ist bei diesem Spiel nicht möglich.");
     errors++;
@@ -3028,7 +3108,9 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
       }
     }
     char dfv[40] = "";
-    if(!is_fpkg_op(op)) {
+    if(is_ps4pkg_op(op)) {
+      /* said above */
+    } else if(!is_fpkg_op(op)) {
       chk_add(arr, "dlc", "error", "Wähle das Format FPKG oder nimm die Haken bei den DLC heraus.", "Eigene DLC-Pakete gibt es nur beim Format FPKG.");
       errors++;
     } else if(pc.unpack) {
@@ -3069,6 +3151,11 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
       errors++;
     } else {
       chk_add(arr, "engine", "ok", NULL, packing ? "Dump Forge %s schreibt das Abbild" : "Dump Forge %s schreibt das Paket", dv[0] ? dv : "?");
+      if(is_ps4pkg_op(op) && !ps5tm_dumpforge_builds_ps4pkg(0, dv, sizeof(dv))) {
+        chk_add(arr, "ps4pkg_engine", "error", "Die in der App eingebaute Fassung kann es: die eigene Datei von Dump Forge aus dem Ordner dumpforge der App entfernen.",
+                "Dump Forge %s baut noch keine PS4-Pakete.", dv);
+        errors++;
+      }
       if(packing && ps5tm_dumpforge_lacks_image_pack(0, dv, sizeof(dv))) {
         char hint2[260];
         snprintf(hint2, sizeof(hint2), "Dump Forge laden (Knopf im Fenster) oder die Datei ps5-dump-forge-VERSION-ps5.elf in den Ordner %s legen.", PS5TM_DATA_DIR "/dumpforge");
@@ -3094,8 +3181,9 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
 
   /* Kraken Mount plays PS4 games too since 0.5.0 (13.12.2026), from every drive (kraken_ps4 was the check for the M.2 expansion until a PS4 image
      and a PS4 folder from there started on the Slim, the same day): no check for it. */
-  /* for ShadowMountPlus and as a backup, the image of a PS4 title (a folder, or an image known by its id) only goes to a plugged-in drive */
-  if((pc.ps4 || !strncmp(title_id, "CUSA", 4)) && strcmp(mode, "kraken") && !image_drive_ok(mount)) {
+  /* for ShadowMountPlus and as a backup, the image of a PS4 title (a folder, or an image known by its id) only goes to a plugged-in drive; its PS4
+     package is no image ShadowMountPlus mounts, and Kraken Mount fake-installs it from every drive */
+  if((pc.ps4 || !strncmp(title_id, "CUSA", 4)) && !is_fpkg_op(op) && strcmp(mode, "kraken") && !image_drive_ok(mount)) {
     chk_add(arr, "ps4", "error", "Ein PS4-Titel aus dem Speicher der Konsole bringt sie zum Absturz.",
             "Das Abbild eines PS4-Spiels darf nur auf ein USB- oder M.2-Laufwerk.");
     errors++;
@@ -3170,7 +3258,7 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
         chk_add(arr, "space", "ok", NULL, "Platz auf %s: %s frei, gebraucht höchstens %s", label, size_text(avail + back, b1, sizeof(b1)),
                 size_text(need, b2, sizeof(b2)));
       }
-      if(!strcmp(fs, "msdosfs") && own > FAT32_MAX_FILE && is_fpkg_op(op) && strcmp(op, "fpkg-raw")) {
+      if(!strcmp(fs, "msdosfs") && own > FAT32_MAX_FILE && is_fpkg_op(op) && strcmp(op, "fpkg-raw") && !is_ps4pkg_op(op)) {   /* a PS4 package is stored */
         chk_add(arr, "fat32", "warn", "Wähle ein Laufwerk mit exFAT, wenn das Paket über 4 GB wird.",
                 "Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf. Das Paket wird kleiner als das Spiel (%s), aber wie viel, weiß erst Dump Forge.",
                 size_text(own, b1, sizeof(b1)));
@@ -3373,17 +3461,28 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     snprintf(err, err_len, "Dieses Spiel lässt sich nicht konvertieren.");
     return 404;
   }
-  int can_exfat, can_ffpfsc, can_ffpkg, can_fpkg;
-  ops_for(source, title_id, &can_exfat, &can_ffpfsc, &can_ffpkg, &can_fpkg);
-  int want_exfat = !strcmp(op, "exfat"), want_ffpfsc = !strcmp(op, "ffpfsc"),
-      want_ffpkg = !strcmp(op, "ffpkg"), want_fpkg = is_fpkg_op(op);
-  if(!(want_exfat && can_exfat) && !(want_ffpfsc && can_ffpfsc) && !(want_ffpkg && can_ffpkg) && !(want_fpkg && can_fpkg)) {
+  int can_exfat, can_ffpfsc, can_ffpkg, can_fpkg, can_ps4pkg;
+  ops_for(source, title_id, &can_exfat, &can_ffpfsc, &can_ffpkg, &can_fpkg, &can_ps4pkg);
+  int want_exfat = !strcmp(op, "exfat"), want_ffpkg = !strcmp(op, "ffpkg"), want_fpkg = is_fpkg_op(op), want_ps4pkg = is_ps4pkg_op(op);
+  if(!op_offered(op, can_exfat, can_ffpfsc, can_ffpkg, can_fpkg, can_ps4pkg)) {
     snprintf(err, err_len, "Diese Umwandlung gibt es für dieses Spiel nicht.");
     return 400;
   }
   if(want_fpkg && !ps5tm_dumpforge_installed(NULL, 0)) {
     snprintf(err, err_len, "Dump Forge, das die Pakete schreibt, ist noch nicht da. Bitte laden oder die Datei in den Ordner %s legen.", PS5TM_DATA_DIR "/dumpforge");
     return 409;
+  }
+  if(want_ps4pkg) {
+    char dv[40] = "";
+    if(!ps5tm_dumpforge_builds_ps4pkg(1, dv, sizeof(dv))) {      /* the one that runs too: a Dump Forge of the person's own may lack it */
+      snprintf(err, err_len, "Dump Forge %s baut noch keine PS4-Pakete. Die in der App eingebaute Fassung kann es: die Datei aus dem Ordner %s entfernen.",
+               dv, PS5TM_DATA_DIR "/dumpforge");
+      return 409;
+    }
+    if(dlc && dlc->n) {
+      snprintf(err, err_len, "Eigene DLC-Pakete gibt es nur beim Format FPKG eines PS5-Spiels.");
+      return 400;
+    }
   }
   /* Packing while an image is written (19.11.2026): exfat and ffpkg of a PS5 game folder that is not in packs yet, written by Dump Forge */
   ps5tm_cvpack_t pk = { 0, 0, 0 };
@@ -3414,7 +3513,7 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     pk = *pack;
   }
   int unpack = 0;                                      /* packs in the game: Dump Forge decodes them first, Kraken Mount would refuse a package with packs */
-  if(want_fpkg) {
+  if(want_fpkg && !want_ps4pkg) {                      /* a PS4 game has no AMPR packs */
     const int packs = source_packs(source, is_dir(source));
     char why[400];
     fpkg_packs_why(packs, why, sizeof(why));           /* packs that cannot be looked at, or both kinds: the page greys the choice out too */
@@ -3474,8 +3573,9 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
   }
 
   int ps4 = ps4_folder(source);
-  /* a PS4 image (known by its id) as well as a PS4 folder: for ShadowMountPlus and as a backup only on a plugged-in drive (review 14.12.2026) */
-  if((ps4 || !strncmp(title_id, "CUSA", 4)) && strcmp(mode, "kraken") && !image_drive_ok(mount)) {
+  /* a PS4 image (known by its id) as well as a PS4 folder: for ShadowMountPlus and as a backup only on a plugged-in drive (review 14.12.2026); not the
+     PS4 package (an image of nothing ShadowMountPlus mounts) */
+  if((ps4 || !strncmp(title_id, "CUSA", 4)) && !want_fpkg && strcmp(mode, "kraken") && !image_drive_ok(mount)) {
     snprintf(err, err_len, "Das Abbild eines PS4-Spiels darf nur auf ein USB- oder M.2-Laufwerk, nie in den "
              "Speicher der Konsole: Ein PS4-Titel von dort bringt die Konsole zum Absturz.");
     return 400;
@@ -3555,7 +3655,8 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     for(char *p = e; *p; p++) if(*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32);
     snprintf(a->inner, sizeof(a->inner), "%s%s", title_id, e);
   }
-  if(!ps4) return cv_launch(a, title_id, name, source, op, mode, label, qid, err, err_len);
+  /* the PS4 package reads the folder as it is (Dump Forge reads its param.sfo; the param.json overlay is for the images) */
+  if(!ps4 || want_ps4pkg) return cv_launch(a, title_id, name, source, op, mode, label, qid, err, err_len);
 
   /* A PS4 folder: the folder with our param.json (and a repaired npbind.dat, if needed) laid over it, as for a dump.
      The overlay is written only once this job may start, and the worker removes it when it is over.

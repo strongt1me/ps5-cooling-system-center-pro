@@ -303,6 +303,14 @@ Plan parse_plan(Tool tool, const PlanReply &reply)
             if (std::string(item->valuestring) == key)
                 p.ops.push_back(key);
         }
+        // the PS4 package of a PS4 game: the place of the format FPKG (its targets are under
+        // "fpkg")
+        if (std::string(item->valuestring) == "ps4pkg" &&
+            std::find(p.ops.begin(), p.ops.end(), "fpkg") == p.ops.end())
+        {
+            p.ops.emplace_back("fpkg");
+            p.ps4pkg = true;
+        }
     }
     const cJSON *engine = cJSON_GetObjectItemCaseSensitive(root, "dumpforge");
     if (cJSON_IsObject(engine))
@@ -459,8 +467,9 @@ std::string ps4_blocked(const Plan &p, const PlanChoice &c, const PlanDrive &d, 
 {
     if (c.mode == kModeKraken)
         return "";
-    if (convert && (p.ps4 || starts_with(p.id, "CUSA")) && !starts_with(d.mount, "/mnt/usb") &&
-        !starts_with(d.mount, "/mnt/ext"))
+    // the PS4 package is no image ShadowMountPlus mounts (gameconvert.c)
+    if (convert && c.op != kOpFpkg && (p.ps4 || starts_with(p.id, "CUSA")) &&
+        !starts_with(d.mount, "/mnt/usb") && !starts_with(d.mount, "/mnt/ext"))
         return "PS4-Abbild für A/C nur auf USB oder M.2";
     // Copy to A (ShadowMountPlus): a PS4 game it mounts from the console's own storage crashes the
     // console, the same rule as the conversion (gamecopy.c, review 14.12.2026).
@@ -505,7 +514,9 @@ std::string drive_blocked(const Plan &p, const PlanChoice &c, const PlanDrive &d
         const bool ffpkg = c.op == 1;
         // A compressed FPKG gets smaller than the game, and so does an image with packs: the check
         // names a FAT32 drive, it is not turned away here.
-        const bool squeezed_fpkg = (c.op == kOpFpkg && c.level != kLevelRaw) || packing(p, c);
+        // (the PS4 package is stored, as the level "Unkomprimiert")
+        const bool squeezed_fpkg =
+            (c.op == kOpFpkg && c.level != kLevelRaw && !p.ps4pkg) || packing(p, c);
         const std::uint64_t need = ffpkg && p.ffpkg_bytes > 0 ? p.ffpkg_bytes
                                    : c.op == kOpFpkg && p.fpkg_unpack_bytes > 0
                                        ? p.fpkg_unpack_bytes
@@ -740,7 +751,7 @@ std::string start_body(const Plan &p, const PlanChoice &c)
         break;
     case Tool::convert:
         cJSON_AddStringToObject(root, "id", p.id.c_str());
-        cJSON_AddStringToObject(root, "op", op_key(c).c_str());
+        cJSON_AddStringToObject(root, "op", op_key(p, c).c_str());
         cJSON_AddStringToObject(root, "target", drive.c_str());
         cJSON_AddStringToObject(root, "mode", mode);
         // The AMPR index is a PS5 thing and only goes into an image built from a folder (Dump Forge
@@ -751,7 +762,8 @@ std::string start_body(const Plan &p, const PlanChoice &c)
         cJSON_AddStringToObject(root, "verify", c.quick ? "quick" : "full");
         cJSON_AddStringToObject(root, "name", c.name.c_str());
         add_pack(root, p, c);
-        add_dlc(root, c);
+        if (!p.ps4pkg)
+            add_dlc(root, c);
         add_orig(root, c);
         break;
     case Tool::move:
@@ -901,18 +913,27 @@ std::string op_key(const PlanChoice &c)
     return kOpKeys[c.op];
 }
 
+std::string op_key(const Plan &p, const PlanChoice &c)
+{
+    if (p.ps4pkg && c.op == kOpFpkg)
+        return "ps4pkg";
+    return op_key(c);
+}
+
 bool is_fpkg_op(const std::string &op)
 {
-    return op.rfind("fpkg", 0) == 0;
+    return op.rfind("fpkg", 0) == 0 || op == "ps4pkg";
 }
 
 bool squeezes(const std::string &op)
 {
-    return op == "ffpfsc" || (is_fpkg_op(op) && op != "fpkg-raw");
+    return op == "ffpfsc" || (is_fpkg_op(op) && op != "fpkg-raw" && op != "ps4pkg");
 }
 
 std::string op_label(const std::string &op, const std::string &pack)
 {
+    if (op == "ps4pkg")
+        return "PS4-PKG";
     for (int l = 0; l < kLevels; ++l)
     {
         if (op == kLevelOps[l])
@@ -932,13 +953,14 @@ std::string check_body(const Plan &p, const PlanChoice &c)
         return {};
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "id", p.id.c_str());
-    cJSON_AddStringToObject(root, "op", op_key(c).c_str());
+    cJSON_AddStringToObject(root, "op", op_key(p, c).c_str());
     cJSON_AddStringToObject(root, "target",
                             p.drives[static_cast<std::size_t>(c.drive)].mount.c_str());
     cJSON_AddStringToObject(root, "mode", kModeKeys[c.mode]);
     cJSON_AddStringToObject(root, "name", c.name.c_str());
     add_pack(root, p, c);
-    add_dlc(root, c);
+    if (!p.ps4pkg)
+        add_dlc(root, c);
     return json_text(root);
 }
 
@@ -1303,6 +1325,12 @@ bool result_in_search_folder(Tool tool, const PlanChoice &choice)
     default:
         return false;
     }
+}
+
+bool kraken_handover(const Plan &plan, const PlanChoice &choice)
+{
+    return plan.tool == Tool::convert && plan.ps4pkg && choice.op == kOpFpkg &&
+           choice.mode == kModeKraken;
 }
 
 std::string orig_keep_note(Tool tool, const PlanChoice &choice)

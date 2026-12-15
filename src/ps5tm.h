@@ -1083,6 +1083,7 @@ typedef struct {
   int  duplicate;               /* its list marks it "duplicate": the copy it does not play (28.11.2026) */
 } ps5tm_kraken_game_t;
 int ps5tm_kraken_games(ps5tm_kraken_game_t *out, int max);
+int ps5tm_drive_label(const char *mount, char *out, size_t n);   /* "Interne SSD", "usb0", "M.2-Erweiterung" (kraken.c); 0: none */
 /* The folder Kraken Mount keeps its game caches in (its /api/state names it; /data/krakenmount/caches until it has): <dir>/<TITLE_ID> holds
    what a .pkg game runs with - eboot.bin, sce_sys, the fakelib it put together. No question to Kraken Mount, never blocks. */
 void ps5tm_kraken_cache_dir(char *out, size_t n);
@@ -1163,6 +1164,7 @@ struct cJSON *ps5tm_dumpforge_state(void);
 int           ps5tm_dumpforge_installed(char *version, size_t n);
 int           ps5tm_dumpforge_lacks_zstd_unpack(int probe_running, char *ver, size_t vn); /* 1: the Dump Forge a job would use is older than 0.5.0 (probe_running: asks the running one too) */
 int           ps5tm_dumpforge_lacks_image_pack(int probe_running, char *ver, size_t vn);  /* 1: older than 0.5.6, which writes an image with the game packed straight in (19.11.2026) */
+int           ps5tm_dumpforge_builds_ps4pkg(int probe_running, char *ver, size_t vn);     /* 1: it builds the PS4 package of a PS4 game (op "ps4pkg", 14.12.2026) */
 int           ps5tm_dumpforge_older_than(const char *min, int probe_running, char *ver, size_t vn);
 void          ps5tm_dumpforge_prepare(void);                              /* makes the app's folder for Dump Forge (at the start of the app) */
 /* Keeps the home-screen tile /user/app/<tile_id> of a helper program (Kraken Mount, Dump Forge) away while the app starts it: an empty file

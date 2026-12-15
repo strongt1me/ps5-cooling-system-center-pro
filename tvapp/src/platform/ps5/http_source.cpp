@@ -5564,7 +5564,9 @@ bool HttpSource::poll_ps4handover()
         x.title_id = str(t, "title_id");
         x.name = str(t, "name");
         x.pkg = str(t, "pkg");
-        x.drive = str(t, "drive");
+        x.drive = str(t, "drive_label"); // the app's name, also while Kraken Mount is off
+        if (x.drive.empty())
+            x.drive = str(t, "drive");
         for (const auto &[mount, label] : kraken_drive_labels_)
         {
             if (mount == x.drive)
