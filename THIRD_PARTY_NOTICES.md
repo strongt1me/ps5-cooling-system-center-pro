@@ -105,7 +105,7 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
   Es bleibt ein eigenes Programm (die geänderte Kopie ist ein Werk unter derselben Lizenz, GPL-3.0-or-later), das mit der App nur zusammen ausgeliefert wird; der Quelltext der Fassung steht unter der genannten Adresse (GPL-3.0-or-later).
   **Seit dem 14.12.2026 ist eingebettet ein eigener Bau** von v0.6.4 mit der Weiche für PS4-Pakete mit Trophäen (Zweig `ps4-pkg-trophies` von
   <https://github.com/strongt1me/ps5-dump-forge>, ab Tag `v0.6.4`; 21 155 016 Bytes, nach `tools/patch_dumpforge.py` SHA-256
-  `1ae9d6526cf88b663c82321f55aabdd80ced973cfd42931ff9d1c229a7f86ee7`, zstd-Rahmen 9 091 273 Bytes); sein Quelltext steht in diesem Zweig (GPL-3.0-or-later).
+  `f6a36a6f891075e75070235274fd49a3ede2f0911c7e97ee2230ae695a6bcb7d`, zstd-Rahmen 9 093 073 Bytes); sein Quelltext steht in diesem Zweig (GPL-3.0-or-later).
   Herkunft: `third_party/dump_forge/ORIGIN.md`.
 - **PatchDL** (Knutwurst, GPL-3.0) – <https://github.com/knutwurst/ps5-patchdl>. Aus 0.3.0 stammen die eigene Namensauflösung
   (`src/upd_dns.c`, aus `patchdl_dns.c`), der HTTPS-Abruf (`src/upd_http.c`) und die Stammzertifikate (`src/upd_ca.h`); der

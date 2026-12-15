@@ -1527,6 +1527,10 @@ cv_run_dumpforge(const cv_args_t *a) {
     else if(ps4pkg && strstr(jb.error, "param.json is missing"))      /* a Dump Forge without the PS4 writer took the job for a PS5 one */
       cv_fail("Dump Forge baut noch keine PS4-Pakete (es suchte eine param.json). Die in der App eingebaute Fassung kann es: die Datei aus dem Ordner %s entfernen.",
               PS5TM_DATA_DIR "/dumpforge");
+    else if(ps4pkg && strstr(jb.error, "CATEGORY gp"))                 /* a PS4 update: only the game itself becomes a PS4 package */
+      cv_fail("Das ist ein PS4-Update. Ein PS4-Paket entsteht nur aus dem Spiel selbst: wähle den Ordner oder das Abbild des Spiels.");
+    else if(ps4pkg && strstr(jb.error, "CATEGORY ac"))                 /* a PS4 add-on: the same */
+      cv_fail("Das ist ein PS4-Zusatzinhalt. Ein PS4-Paket entsteht nur aus dem Spiel selbst: wähle den Ordner oder das Abbild des Spiels.");
     else if(jb.error[0]) cv_fail("Dump Forge: %s", jb.error);
     else cv_fail("Dump Forge hat den Auftrag ohne Angabe eines Grundes beendet.");          /* an empty text must not leave the job "running" for ever (audit 18.11.2026) */
     PS5TM_WARN("game_convert_failed", "%s von %s gescheitert: %s", what, a->title_id,
