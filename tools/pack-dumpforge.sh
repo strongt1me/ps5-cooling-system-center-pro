@@ -3,6 +3,10 @@
 #
 #   tools/pack-dumpforge.sh
 #
+# ⚠ Since 14.12.2026 the app embeds its OWN build of Dump Forge (v0.6.4 plus the PS4 writer with trophies; third_party/dump_forge/ORIGIN.md).
+#   This script would put the release back and lose the format "PS4-PKG": use tools/build-dumpforge-own.sh instead, unless the PS4 writer
+#   has reached a release of quer3q.
+#
 # 1. tools/fetch-dumpforge.sh downloads the pinned release file (ps5-dump-forge-<version>-ps5.elf) and checks its SHA-256 against the pin.
 # 2. tools/patch_dumpforge.py takes the name of the console maker out of its texts (since 03.12.2026; same length, gen/dumpforge/<name>-patched.elf).
 #    It also changes the compressed copy of the program that Dump Forge carries (zstd frame, level 22). It needs the python modules zopfli and

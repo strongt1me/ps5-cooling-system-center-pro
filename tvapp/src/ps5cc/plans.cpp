@@ -1146,6 +1146,7 @@ OrigPlan parse_orig_plan(const OrigReply &reply)
     p.can_move = flag(root, "can_move");
     p.move_why = str(root, "move_why");
     p.default_folder = str(root, "default_folder");
+    p.kraken_running = flag(root, "kraken_running");
     const cJSON *item = nullptr;
     cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "drives"))
     {
@@ -1339,6 +1340,13 @@ std::string orig_keep_note(Tool tool, const PlanChoice &choice)
         return {};
     return "Ergebnis und Original liegen beide in einem Ordner, den ShadowMountPlus durchsucht: "
            "Er meldet dasselbe Spiel zweimal.";
+}
+
+std::string orig_keep_kraken_note(Tool tool, const PlanChoice &choice, const OrigPlan &plan)
+{
+    if (!plan.kraken_running || orig_keep_note(tool, choice).empty())
+        return {};
+    return "Kraken Mount läuft: Es kann das Ergebnis statt des Originals als Quelle des Spiels nehmen, denn beide haben dieselbe Titel-ID.";
 }
 
 std::string orig_blocked(const OrigPlan &plan, const PlanChoice &choice, const OrigCheck &check)

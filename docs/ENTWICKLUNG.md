@@ -591,6 +591,7 @@ tools/gen_lz4_profiles.py      bettet die erprobten LZ4-Profile aus third_party/
 tools/patch_kraken.py          die fünf Änderungen an Kraken Mount: kein Warten auf ShadowMountPlus, keine eigene Update-Abfrage, Port 18097 statt 10101,
                                kein Zugriff auf den Lüfter (/dev/icc_faX), eigene Einstellungsdatei appcfg.toml statt config.toml
 tools/fetch-dumpforge.sh       lädt die festgelegte Fassung von Dump Forge und prüft die SHA-256; tools/patch_dumpforge.py nimmt den Namen des Konsolenherstellers aus ihren Texten (gleiche Länge, auch in der gepackten Selbstkopie des Programms; braucht zopfli und zstandard); tools/pack-dumpforge.sh legt sie so geändert als zstd-Rahmen nach third_party/dump_forge
+tools/build-dumpforge-own.sh   seit 15.12.2026 der Weg für den eigenen Bau (Fork strongt1me/ps5-dump-forge, Zweig ps4-pkg-trophies): baut in WSL (tools/lib/dumpforge-own-wsl.sh), ändert die Texte, packt nach third_party/dump_forge und nennt, was in Makefile, ORIGIN.md und THIRD_PARTY_NOTICES.md noch nicht passt; --no-pack baut nur zum Vergleich. pack-dumpforge.sh würde den eigenen Bau durch die Veröffentlichung ersetzen
 tools/mk_upd_ta.py             schreibt src/upd_ca.h (BearSSL-Vertrauensanker)
 tools/gen_theme_hell.py        Textfarben des hellen Designs in web/style.css
 tools/build_avatars.py         die 30 eingebauten Profilbilder (web/avatars); tools/build_avatar_thumbs.py ihre Vorschauen
@@ -604,6 +605,7 @@ tools/pre-release-check.ps1    prüft einen Release-Ordner und das veröffentlic
 tools/check-release-liesmich-sync.ps1  vergleicht den Abschnitt KURZDIAGNOSE der LIESMICH in den Release-Ordnern mit docs/LIESMICH.txt
 tools/run-host-tests.sh        alle Host-Tests der CI-Liste und die Simulation (siehe Host-Tests)
 tools/deploy.sh                ELF und Kacheln an eine Konsole; tools/lib/send_elf.ps1 schickt die ELF an Port 9021
+tools/konsolentest.py          fester Konsolentest des Konvertierens (Art „Sicherung“): plant, prüft, startet, wartet, prüft den Kopf des Ergebnisses (FPKG, PS4-Paket mit Trophäen-Eintrag, exFAT, ffpkg), löscht nur das eigene Ergebnis, prüft Quelle und Protokoll; weist die Pro ab; --dry-run startet nichts
 tools/diagnose.ps1             von Windows aus: läuft die App, antwortet Port 8086, wirkt der Lüfterpfad
 tools/upstream.json            die Fremdbausteine und ihre eingebauten Fassungen (Feld current); tools/upstream_check.py fragt GitHub nach neueren (Skill upstream-update)
 tools/i18n/                    Wörterbücher prüfen, Texte ziehen, Handbuch und FAQ bauen (siehe Übersetzungen)

@@ -1132,6 +1132,9 @@ ps5tm_orig_plan_json(const char *title_id, int *http) {
   cJSON_AddBoolToObject(o, "can_move", can && nd > 0 && !kraken_blocks);
   cJSON_AddStringToObject(o, "move_why", !can ? why : kraken_blocks ? kwhy : nd > 0 ? "" : "Es gibt kein Laufwerk, auf das sich das Original verschieben ließe.");
   cJSON_AddStringToObject(o, "default_folder", PS5TM_ORIG_FOLDER);
+  /* Kraken Mount on: "Behalten" with the result in a folder it searches can make it take the result as the game's source (same title ID; seen at
+     the Slim, 15.12.2026, with an unpacked copy in /data/homebrew: about 20 s on the copy). The pages add that to the note on "Behalten". */
+  cJSON_AddBoolToObject(o, "kraken_running", ps5tm_kraken_alive());
   cJSON *arr = cJSON_AddArrayToObject(o, "drives");
   for(int i = 0; i < nd; i++) {
     cJSON *d = cJSON_CreateObject();

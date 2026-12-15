@@ -428,6 +428,24 @@ TEST(Ps5ccOrig, KeepingWarnsOnlyWhereTheResultIsSearched)
     EXPECT_EQ(hui::ps5cc::orig_keep_note(Tool::erase, c), "");
 }
 
+TEST(Ps5ccOrig, KeepingNamesKrakenMountOnlyWhileItRuns)
+{
+    OrigPlan plan;
+    PlanChoice c;
+    c.mode = 0; // a copy into homebrew: the note on "Behalten" is there
+    ASSERT_FALSE(hui::ps5cc::orig_keep_note(Tool::copy, c).empty());
+    EXPECT_EQ(hui::ps5cc::orig_keep_kraken_note(Tool::copy, c, plan), "");
+    plan.kraken_running = true;
+    EXPECT_EQ(hui::ps5cc::orig_keep_kraken_note(Tool::copy, c, plan),
+              "Kraken Mount läuft: Es kann das Ergebnis statt des Originals als Quelle des Spiels "
+              "nehmen, denn beide haben dieselbe Titel-ID.");
+    c.mode = 1; // a backup: no note, so no second line either
+    EXPECT_EQ(hui::ps5cc::orig_keep_kraken_note(Tool::copy, c, plan), "");
+    c = PlanChoice{};
+    c.orig = hui::ps5cc::kOrigDelete; // not kept: nothing
+    EXPECT_EQ(hui::ps5cc::orig_keep_kraken_note(Tool::unpack, c, plan), "");
+}
+
 TEST(Ps5ccOrig, TheDeleteQuestionNamesWhatGoes)
 {
     const OrigPlan p = plan();

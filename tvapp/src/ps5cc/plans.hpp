@@ -390,6 +390,7 @@ struct OrigPlan
     bool can_move = false;
     std::string move_why;
     std::string default_folder; // "PS5-Sicherung/Spiele"
+    bool kraken_running = false; // Kraken Mount on: "Behalten" may make it take the result as the source
     std::vector<OrigDrive> drives;
 };
 
@@ -458,6 +459,8 @@ bool result_in_search_folder(Tool tool, const PlanChoice &choice);
 // The note for "Behalten" when original and result both lie in a searched folder; "" otherwise
 // (and for every other way).
 std::string orig_keep_note(Tool tool, const PlanChoice &choice);
+// The second line of that note while Kraken Mount runs ("" otherwise, and where there is no note).
+std::string orig_keep_kraken_note(Tool tool, const PlanChoice &choice, const OrigPlan &plan);
 // The hand-over to Kraken Mount (14.12.2026): a PS4 package built for Kraken Mount. Kraken Mount
 // takes it in only once no other tool has the title registered; "Verschieben" or "Löschen" lets the
 // original go, and the console app asks Kraken Mount to look again right after. The dialog picks

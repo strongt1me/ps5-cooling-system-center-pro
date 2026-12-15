@@ -23,6 +23,14 @@
 - **Tests:** `test/origafter` wartet auf die Meldung, die die App kurz nach dem Ende eines Vorgangs schickt (auf GitHub schlug der Lauf zum Tag v2.14.0 einmal fehl, dieselbe Fassung auf `main` nicht).
 - **Doku:** README (7 Sprachen) und SECURITY nennen Kraken Mount 0.5.1 (die Veröffentlichung) und Dump Forge als eigenen Bau; Demo- und Testdaten nennen Laufwerke usb0/usb1 und Kraken Mount 0.5.1.
 
+### Verbesserungen (15.12.2026)
+
+- **PS4-Update oder Zusatzinhalt als Quelle:** Der Plan liest die Art aus der `param.sfo` (im Ordner oder im Abbild) und graut „PS4-PKG“ bei einem Update (`gp`) oder Zusatzinhalt (`ac`) gleich mit dem Grund aus, im Browser und in der Vollbild-App; vorher sagte es erst Dump Forge nach dem Start.
+- **„Original behalten“, während Kraken Mount läuft:** Der Hinweis unter „Behalten“ sagt zusätzlich, dass Kraken Mount das Ergebnis statt des Originals als Quelle des Spiels nehmen kann (beide haben dieselbe Titel-ID; an der Slim beim Auspacken einer Testkopie gesehen). Der Plan für das Original meldet dafür `kraken_running`.
+- **Eigener Bau von Dump Forge wiederholbar:** `tools/build-dumpforge-own.sh` baut Dump Forge aus dem Fork (Zweig `ps4-pkg-trophies`) in WSL, nimmt den Herstellernamen heraus, packt es nach `third_party/dump_forge` und nennt, welche Angaben in Makefile, `ORIGIN.md` und `THIRD_PARTY_NOTICES.md` noch nicht passen. `tools/pack-dumpforge.sh` würde den eigenen Bau durch die Veröffentlichung ersetzen.
+- **Konsolentest als Skript:** `tools/konsolentest.py <IP> --id <Titel-ID> --op <Format>` konvertiert als Sicherung, prüft den Kopf des Ergebnisses (beim PS4-Paket auch den Trophäen-Eintrag), löscht nur das eigene Ergebnis, prüft, dass die Quelle unverändert ist und das Protokoll keine Warnung hat; die Pro weist es ab, `--dry-run` startet nichts.
+- **Doku:** `docs/ERWEITERUNGEN.md` hat einen Abschnitt „Stand 15.12.2026“ mit dem, was von der alten Liste noch offen ist.
+
 ## v2.14.0 – 14.12.2026
 
 ### Kraken Mount 0.5.1: wieder die offizielle Fassung (14.12.2026)

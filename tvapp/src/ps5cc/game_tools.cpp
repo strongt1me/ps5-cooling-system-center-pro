@@ -1975,6 +1975,9 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
             para("Verschieben geht nicht: " + no_move, kWarning, 3);
         if (!note.empty())
             para(note, kWarning, 4);
+        const std::string kraken_note = orig_keep_kraken_note(tool_, choice_, orig_plan_);
+        if (!kraken_note.empty())
+            para(kraken_note, kWarning, 4);
         if (choice_.orig == kOrigDelete)
             para(orig_delete_warning(orig_plan_), kWarning, 4);
         if (moving_fine)

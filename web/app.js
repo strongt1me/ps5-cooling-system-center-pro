@@ -6540,7 +6540,8 @@
           ? `Gelöscht wird „${esc(name)}“ (${esc(size)}) aus ${esc(src.path || "")}. Spielstände bleiben.`
           : `Gelöscht wird „${esc(name)}“ aus ${esc(src.path || "")}. Spielstände bleiben.`}</div>`
       : og.after === "keep" && ogKeepWarn(ctx)
-        ? `<div class="cp-warn"><span aria-hidden="true">⚠</span> Ergebnis und Original liegen beide in einem Ordner, den ShadowMountPlus durchsucht: Er meldet dasselbe Spiel zweimal.</div>` : "";
+        ? `<div class="cp-warn"><span aria-hidden="true">⚠</span> Ergebnis und Original liegen beide in einem Ordner, den ShadowMountPlus durchsucht: Er meldet dasselbe Spiel zweimal.${p.kraken_running
+            ? ` <span>Kraken Mount läuft: Es kann das Ergebnis statt des Originals als Quelle des Spiels nehmen, denn beide haben dieselbe Titel-ID.</span>` : ""}</div>` : "";
     const hand = !ogHandover(ctx) ? ""
       : og.after === "keep"
         ? `<div class="cp-warn"><span aria-hidden="true">⚠</span> Übergabe an Kraken Mount: Solange das Original angemeldet ist (bei ShadowMountPlus oder Kraken Mount), nimmt Kraken Mount das PS4-Paket nicht an. Mit „Verschieben“ oder „Löschen“ meldet die App das Original nach dem Prüfen ab und räumt es weg, danach sucht Kraken Mount gleich neu und richtet das Paket ein.</div>`
@@ -7903,8 +7904,8 @@
         <span class="muted">${esc(on ? `${on} von ${n} gewählt` : "Keins gewählt: nur das Paket des Spiels")}</span></div>`;
   };
 
-  /* Why a format cannot be chosen for this game ("" when it can): the plan's ffpkg_error / fpkg_error. */
-  const cvOpWhy = (p, op) => (op === "ffpkg" ? p.ffpkg_error : op === "fpkg" ? p.fpkg_error : "") || "";
+  /* Why a format cannot be chosen for this game ("" when it can): the plan's ffpkg_error / fpkg_error (for "ps4pkg": a PS4 update or add-on). */
+  const cvOpWhy = (p, op) => (op === "ffpkg" ? p.ffpkg_error : op === "fpkg" || op === "ps4pkg" ? p.fpkg_error : "") || "";
 
   const cvRenderPlan = () => {
     const p = cv.plan;

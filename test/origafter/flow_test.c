@@ -109,6 +109,9 @@ static void rm_tree(const char *p) {                          /* the stub's "del
 }
 /* Kraken Mount plays none of the test's originals */
 int ps5tm_kraken_find_source(const char *tid, const char *src, char *kpath, size_t n) { (void)tid; (void)src; if(n) kpath[0] = 0; return 0; }
+/* whether Kraken Mount runs: the plan passes it on as "kraken_running" (15.12.2026) */
+static int g_kraken_alive;
+int ps5tm_kraken_alive(void) { return g_kraken_alive; }
 int ps5tm_gamedelete_original_ok(const char *id, const char *path, char *why, size_t n) {
   (void)id;
   struct stat st;
@@ -578,7 +581,13 @@ main(void) {
     CHECK(!strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(dr, 0), "kind")->valuestring, "internal"));
     CHECK(!strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(dr, 3), "kind")->valuestring, "m2"));
     CHECK(!strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(dr, 1), "default_dest")->valuestring, "/mnt/usb0/PS5-Sicherung/Spiele"));
+    CHECK(cJSON_IsFalse(cJSON_GetObjectItem(p, "kraken_running")));
     cJSON_Delete(p);
+    g_kraken_alive = 1;
+    p = ps5tm_orig_plan_json("PPSA00001", &http);
+    CHECK(p && cJSON_IsTrue(cJSON_GetObjectItem(p, "kraken_running")));
+    cJSON_Delete(p);
+    g_kraken_alive = 0;
     CHECK(ps5tm_orig_plan_json("PPSA99999", &http) == NULL && http == 404);
 
     CHECK(system("rm -rf '" ROOT "/mnt/usb1/PS5-Sicherung'") == 0);

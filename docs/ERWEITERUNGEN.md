@@ -2,13 +2,33 @@
 
 > **This document is in German.** The [README](../README.md) is in English.
 
-Sammlung möglicher Funktionen für PS5 Cooling & System Center - Pro. Wird fortgeschrieben.
-Stand: **02.10.2026**, Programmfassung **1.46.0**.
+Sammlung möglicher Funktionen für PS5 Cooling & System Center - Pro.
+Stand: **15.12.2026**, Programmfassung **2.14.0**. Fortgeschrieben bis 1.49.1 (07.10.2026); was danach dazukam, steht im
+[CHANGELOG](../CHANGELOG.md). Der Abschnitt „Stand 15.12.2026“ gleich unten sagt, was von den alten Einträgen noch offen ist.
 
 **Spalte „Aufwand"** ist eine ehrliche Schätzung, keine Werbung.
 **Spalte „Sicher?"** sagt, ob die Machbarkeit belegt ist oder nur vermutet.
 
 Status: `[ ]` offen · `[>]` ausgewählt · `[x]` eingebaut · `[-]` verworfen
+
+---
+
+## Stand 15.12.2026 — was von dieser Liste noch offen ist
+
+Durchgesehen gegen Quelltext, Gedächtnis der Prüfrunden und CHANGELOG. „Ausgeliefert“ heißt: in jeder Veröffentlichung seit
+Oktober enthalten, aber ohne eigenes Prüfprotokoll an der Konsole; „belegt“ nennt den Test.
+
+| | Was | Stand 15.12.2026 |
+|---|---|---|
+| `[x]` | **Sensoraufrufe schwach linken** (A) | erledigt: alle sieben sind schwach gebunden und jeder Aufruf geprüft (`src/platform.c`, Kopfkommentar und Deklarationen) |
+| `[x]` | **Diagnosekanal des Installer-Helfers** (A) | erledigt anders als geplant: `src/helper/pkginst_helper.c` schreibt ein eigenes Protokoll mit Uhrzeit (`plog`), das die App nach einem Fehler in ihr Protokoll übernimmt |
+| `[ ]` | **Region, Sprache, Zeitzone** (A) | halb: die Rohwerte stehen in `/api/v1/status` (`locale`), die Zuordnung der Zahlen zu Namen fehlt weiter |
+| `[ ]` | **Meldung „Laufwerk hat sich abgemeldet“** (`ioerr.h`) | eingebaut, an der Konsole nie erschienen: braucht einen echten Kabelausfall, ein absichtlicher wäre ein Risiko für die Platte |
+| `[x]` | **Spiele und Sicherungen löschen** (`gamedelete.c`) | belegt: an der Slim benutzt, zuletzt 15.12.2026 (Testkopie eines Kraken-Mount-Spiels, Plan → Bestätigen, keine Reste) |
+| `[x]` | **Sechs Sprachen, Zieltemperatur bis 91 °C, Payload-Profile, Spielstände (Bild, Namen, Arten, Löschen), Pakete direkt vom PC, QR-Code, neuer Lüfter, Einstellungs-Stempel, Warteschlange der Installationen** | ausgeliefert seit 1.50–1.55 |
+| `[ ]` | **Fremdes Payload aus Ordner und von USB starten** (Abschnitt 0) | ausgeliefert (Payload-Seite und -Store); dass es nach dem Schließen unserer Verbindung weiterläuft, ist nicht eigens protokolliert |
+| `[ ]` | **B — Takt drosseln, FPS, Overlay, Offline-Konto** | unverändert offen, nicht ausgewählt |
+| — | **C und D** | unverändert; nichts davon wieder aufnehmen |
 
 ---
 
@@ -577,8 +597,8 @@ Das Systemprotokoll hat sich als die ergiebigste Quelle des Projekts erwiesen: E
 
 | | Funktion | Aufwand | Sicher? |
 |---|---|---|---|
-| `[>]` | **Die sieben Sensoraufrufe schwach linken** — `sceKernelGetCpuTemperature`, `…SocSensorTemperature`, `…CurrentFanDuty`, `…CpuUsageAll`, `…CpuFrequency`, `…Cpumode`, `…SocPowerConsumption` sind **fest** gelinkt. Fehlt eine davon auf einer anderen Firmware, stirbt der Payload **vor der ersten Zeile**, ohne Meldung. Schwach gelinkt fehlte höchstens ein Messwert — und das Protokoll sagte welcher | klein | ja, Muster in `profile.c`/`netdisp.c` bewährt |
-| `[>]` | **Installer-ELF ans klog anschließen** — `klog_printf` aus `<ps5/klog.h>`, lesbar per `nc <ip> 3232`. Der zweite Payload hat bis heute **keinen** Diagnosekanal; als er nicht lief, tappten wir im Dunkeln | klein | ja, in 1.10.2 für die App bewiesen |
+| `[x]` | **Die sieben Sensoraufrufe schwach linken** (erledigt, siehe „Stand 15.12.2026“) — `sceKernelGetCpuTemperature`, `…SocSensorTemperature`, `…CurrentFanDuty`, `…CpuUsageAll`, `…CpuFrequency`, `…Cpumode`, `…SocPowerConsumption` sind **fest** gelinkt. Fehlt eine davon auf einer anderen Firmware, stirbt der Payload **vor der ersten Zeile**, ohne Meldung. Schwach gelinkt fehlte höchstens ein Messwert — und das Protokoll sagte welcher | klein | ja, Muster in `profile.c`/`netdisp.c` bewährt |
+| `[x]` | **Installer-ELF ans klog anschließen** (erledigt als eigenes Protokoll des Helfers, siehe „Stand 15.12.2026“) — `klog_printf` aus `<ps5/klog.h>`, lesbar per `nc <ip> 3232`. Der zweite Payload hat bis heute **keinen** Diagnosekanal; als er nicht lief, tappten wir im Dunkeln | klein | ja, in 1.10.2 für die App bewiesen |
 | `[-]` | ~~**Schreibstatistik der SSD**~~ — **verworfen, gemessen 01.08.2026.** Die Firmware führt `SCE_REGMGR_ENT_KEY_SYSTEM_HDD_WRITE_STATS_*` **nicht**: 8 Summenzähler und 3 Geräteplätze, alle mit `rc=0` gelesen, alle leer. Drei Kontrollschlüssel derselben Schnittstelle antworten dagegen echt (`language`=4, `user_name`="JBuser2", `nickname`="PS5-615") — der Mechanismus ist also in Ordnung, die Werte existieren nicht. Gleiches Verhalten wie die in 1.9.5 entfernten Felder | — | widerlegt |
 | `[x]` | **Konsolenname** — `SYSTEM_nickname` über `sceRegMgrGetStr`, in **1.15.3** eingebaut und in der Kopfzeile sichtbar. ⚠ Die **deklarierte** Größe übergeben (65), nicht die eigene Puffergröße — mit 32 wird der Aufruf abgelehnt und liefert stillschweigend nichts | klein | läuft |
 | `[ ]` | **Region, Sprache, Zeitzone** — `language` (Wert 4 gelesen, Bedeutung unbelegt), `region`, `time_zone` aus derselben Tabelle. Mechanismus erprobt; es fehlt nur die Zuordnung der Zahlen zu Namen | klein | Schlüssel belegt, Kodierung nicht |

@@ -3234,6 +3234,7 @@ class MockSource final : public Source
         cJSON_AddBoolToObject(root, "can_move", !running);
         cJSON_AddStringToObject(root, "move_why", running ? why : "");
         cJSON_AddStringToObject(root, "default_folder", "PS5-Sicherung/Spiele");
+        cJSON_AddBoolToObject(root, "kraken_running", true);
         cJSON *drives = cJSON_AddArrayToObject(root, "drives");
         for (const MockDrive &m : kDrives)
         {
