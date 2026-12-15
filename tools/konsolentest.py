@@ -236,7 +236,8 @@ def main():
                 break
             if time.time() - last >= 15:
                 last = time.time()
-                tot, done = s.get("total_bytes") or 0, s.get("done_bytes") or 0
+                pre = "check_" if s.get("state") == "verifying" else ""      # die Prüfung zählt für sich
+                tot, done = s.get(pre + "total_bytes") or 0, s.get(pre + "done_bytes") or 0
                 pct = f"{100 * done / tot:.0f} %" if tot else ""
                 say(f"   {s.get('state')} {pct} ({int(time.time() - t_start)} s)")
             if time.time() - t_start > a.timeout:

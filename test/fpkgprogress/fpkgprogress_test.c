@@ -173,6 +173,25 @@ main(void) {
     CHECK(ps5tm_fpkgprog_stage(4100, 4000, &d, &t) == 1 && d == 4000 && t == 4000, "stage: never past the end");
   }
 
+  /* The PS4 package: one write stage for two passes (2 * files), then the package compared. The writing bar runs to its end with the files, the check bar
+     through the digests and the comparison, and neither goes back. */
+  {
+    const uint64_t F = 5010554880ull, P = 5023268864ull;
+    uint64_t d = 7, t = 7;
+    CHECK(ps5tm_fpkgprog_ps4write(0, 0, &d, &t) == 0 && d == 7 && t == 7, "ps4: nothing told, nothing changed");
+    CHECK(ps5tm_fpkgprog_ps4write(0, 1, &d, &t) == 0 && d == 7 && t == 7, "ps4: the stage's mark is not a bar");
+    CHECK(ps5tm_fpkgprog_ps4write(0, 2 * F, &d, &t) == 1 && d == 0 && t == F, "ps4: start");
+    CHECK(ps5tm_fpkgprog_ps4write(F / 2, 2 * F, &d, &t) == 1 && d == F / 2 && t == F, "ps4: half of the files is half of the bar");
+    CHECK(ps5tm_fpkgprog_ps4write(F - 1, 2 * F, &d, &t) == 1 && d == F - 1 && t == F, "ps4: the last file");
+    CHECK(ps5tm_fpkgprog_ps4write(F, 2 * F, &d, &t) == 2 && d == 0 && t == 2 * F, "ps4: the digests begin the check");
+    CHECK(ps5tm_fpkgprog_ps4write(2 * F, 2 * F, &d, &t) == 2 && d == F && t == 2 * F, "ps4: the digests end at the check's half");
+    CHECK(ps5tm_fpkgprog_ps4write(3 * F, 2 * F, &d, &t) == 2 && d == F && t == 2 * F, "ps4: never past the half");
+    CHECK(ps5tm_fpkgprog_ps4check(0, 0, &d, &t) == 0 && d == F, "ps4 check: nothing told, nothing changed");
+    CHECK(ps5tm_fpkgprog_ps4check(0, P, &d, &t) == 1 && d * 2 == t, "ps4 check: goes on at the half");
+    CHECK(ps5tm_fpkgprog_ps4check(P, P, &d, &t) == 1 && d == t && t == 2 * P, "ps4 check: end");
+    CHECK(ps5tm_fpkgprog_ps4check(P + 9, P, &d, &t) == 1 && d == t, "ps4 check: never past the end");
+  }
+
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }

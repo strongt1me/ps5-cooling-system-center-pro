@@ -110,6 +110,31 @@ ps5tm_fpkgprog_stage(uint64_t sdone, uint64_t stotal, uint64_t *done, uint64_t *
   return 1;
 }
 
+/* The PS4 package (op "ps4pkg"). Its writer has one "write" stage for two passes, counted as twice the game's files (core's ps4_package.rs): first the files go
+ * into the image, then the finished image is read once for the container's digests. Halved, that made one bar whose first half was the copying from a slow
+ * drive and whose second half the fast reading back: it crept to 50 % and was gone 15 s later (Slim, 15.12.2026). So the writing bar is the first pass alone,
+ * in the game's own bytes, and the second one belongs to the check, which then reads the image twice: for the digests, then compared with the source.
+ * 0: the stage tells nothing yet (the bar stays as it is); 1: the files are written, done/total is the writing bar; 2: the image is read for the digests,
+ * done/total is the check bar (its first half). */
+static inline int
+ps5tm_fpkgprog_ps4write(uint64_t sdone, uint64_t stotal, uint64_t *done, uint64_t *total) {
+  const uint64_t files = stotal / 2;
+  if(!files) return 0;
+  if(sdone < files) { *done = sdone; *total = files; return 1; }
+  *done = sdone - files < files ? sdone - files : files;
+  *total = files * 2;
+  return 2;
+}
+
+/* ... and the check bar while the package is compared (stage "verify", counted in the package's bytes): its second half. */
+static inline int
+ps5tm_fpkgprog_ps4check(uint64_t sdone, uint64_t stotal, uint64_t *done, uint64_t *total) {
+  if(!stotal) return 0;
+  *done = stotal + (sdone < stotal ? sdone : stotal);
+  *total = stotal * 2;
+  return 1;
+}
+
 /* The bar of reading back. */
 static inline void
 ps5tm_fpkgprog_check(ps5tm_fpkgprog_t *p, uint64_t jdone, uint64_t jtotal, uint64_t *done, uint64_t *total) {

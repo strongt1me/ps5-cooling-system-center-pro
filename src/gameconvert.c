@@ -1458,6 +1458,9 @@ cv_run_dumpforge(const cv_args_t *a) {
     int writing = !strcmp(jb.stage, "compress") || !strcmp(jb.stage, "write");
     int verifying = !strcmp(jb.stage, "verify") || !strcmp(jb.stage, "finalize");
     int measuring = packing && !strcmp(jb.stage, "measure");
+    uint64_t p4_done = 0, p4_total = 0;                     /* the PS4 writer's write stage: the files (1), then the image read for its digests (2), which is checking */
+    const int p4 = ps4pkg && !strcmp(jb.stage, "write") ? ps5tm_fpkgprog_ps4write(jb.stage_done, jb.stage_total, &p4_done, &p4_total) : 0;
+    if(p4 == 2) verifying = 1;
     if(g_job.state == CV_SCANNING && measuring && jb.total) {
       /* the measure pass of an image with packs: the page shows a bar and a time to go for it (it took nearly three minutes on a 6 GB game with only a text) */
       if(!ps5tm_fpkgprog_stage(jb.stage_done, jb.stage_total, &g_job.meas_done, &g_job.meas_total))   /* 0.6.0 tells the pass itself; older: a guess */
@@ -1489,10 +1492,7 @@ cv_run_dumpforge(const cv_args_t *a) {
         if(!ps5tm_fpkgprog_stage(jb.stage_done, jb.stage_total, &g_job.done_bytes, &g_job.total_bytes))  /* 0.6.0 tells the write pass itself; older: a share of the rest */
           ps5tm_fpkgprog_packwrite(&prog, !a->quick, jb.done, jb.total, &g_job.done_bytes, &g_job.total_bytes);
       } else if(ps4pkg) {
-        /* the PS4 writer's one write stage: the game's files, then the image hashed, counted as twice the files (core's ps4_package.rs): halved, the bar
-           names the game's bytes */
-        if(!ps5tm_fpkgprog_stage(jb.stage_done / 2, jb.stage_total / 2, &g_job.done_bytes, &g_job.total_bytes))
-          ps5tm_fpkgprog_write(&prog, 0, jb.done, jb.total, &g_job.done_bytes, &g_job.total_bytes);
+        if(p4 == 1) { g_job.done_bytes = p4_done; g_job.total_bytes = p4_total; }      /* the game's files alone (fpkgprogress.h) */
       }
       else ps5tm_fpkgprog_write(&prog, !strcmp(jb.stage, "compress"), jb.done, jb.total, &g_job.done_bytes, &g_job.total_bytes);
       if(now > last_ms + 1500 && jb.done >= last_done) {
@@ -1504,9 +1504,11 @@ cv_run_dumpforge(const cv_args_t *a) {
     }
     if(g_job.state == CV_VERIFYING && jb.total) {
       /* the PS4 writer reads the package back in its own stage, counted in the package's bytes; its job-wide count shrinks at finalize (the
-         bar ended at "4.1 of 4.1 GB" for a 5.0 GB package, Slim 14.12.2026): the stage's own numbers while it reads back, kept after it */
+         bar ended at "4.1 of 4.1 GB" for a 5.0 GB package, Slim 14.12.2026): the stage's own numbers while it reads back, kept after it. The package is
+         read twice, for its digests and to compare it (fpkgprogress.h) */
       if(!ps4pkg) ps5tm_fpkgprog_check(&prog, jb.done, jb.total, &g_job.check_done, &g_job.check_total);
-      else if(!strcmp(jb.stage, "verify")) ps5tm_fpkgprog_stage(jb.stage_done, jb.stage_total, &g_job.check_done, &g_job.check_total);
+      else if(p4 == 2) { g_job.check_done = p4_done; g_job.check_total = p4_total; }
+      else if(!strcmp(jb.stage, "verify")) ps5tm_fpkgprog_ps4check(jb.stage_done, jb.stage_total, &g_job.check_done, &g_job.check_total);
       if(!vlast_ms) {
         vlast_ms = now;
         vlast_done = jb.done;
