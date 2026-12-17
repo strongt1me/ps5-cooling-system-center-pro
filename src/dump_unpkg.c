@@ -17,6 +17,7 @@
  * whole; a file is never opened through a link; and the work stops when the dump is cancelled. */
 
 #include "dump_unpkg.h"
+#include "dump_image.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -259,9 +260,23 @@ write_entry(int fd, uint64_t from, uint32_t size, const char *dst, uint8_t *buf,
 
 /* ---------------------------------------------------------------- the whole package */
 
+/* Files of an update's package that say something about that package and not about the game (ps5tm_dump_unpkg_ps4_update). */
+static int
+update_own(const char *name) {
+  return !strcmp(name, "param.sfo") || !strncmp(name, "playgo-", 7) || !strncmp(name, "license.", 8) || !strncmp(name, "app/", 4) ||
+         !strcmp(name, "target-deltainfo.dat") || !strcmp(name, "origin-deltainfo.dat") || !strcmp(name, "psreserved.dat");
+}
+
+static void
+update_version(int fd, uint64_t at, uint32_t size, dj_unpkg_res_t *res) {
+  uint8_t *b = size <= JSON_MAX ? malloc(size) : NULL;
+  if(b && pread_full(fd, b, size, at) == 0) (void)dimg_sfo_text(b, size, "APP_VER", res->app_ver, sizeof(res->app_ver));
+  free(b);
+}
+
 static int
 unpkg_core(const char *pkg, const char *sce_dir, const char *defer_suffix, volatile int *cancel, dj_unpkg_cb_t cb, void *ctx,
-           dj_unpkg_res_t *res, int ps4) {
+           dj_unpkg_res_t *res, int ps4, int update) {
   memset(res, 0, sizeof(*res));
   int ret = -1;
   int fd = open(pkg, O_RDONLY);
@@ -370,6 +385,10 @@ unpkg_core(const char *pkg, const char *sce_dir, const char *defer_suffix, volat
       say(cb, ctx, "%s übersprungen: liegt außerhalb des Pakets oder ist zu groß (%u Bytes)", name, sz);
       continue;
     }
+    if(update && update_own(name)) {
+      if(!strcmp(name, "param.sfo")) update_version(fd, cnt + off, sz, res);
+      continue;
+    }
     char dst[PATH_MAX];
     int held = -1;
     if(defer_suffix) {
@@ -417,11 +436,16 @@ out:
 int
 ps5tm_dump_unpkg(const char *pkg, const char *sce_dir, const char *defer_suffix, volatile int *cancel, dj_unpkg_cb_t cb, void *ctx,
                  dj_unpkg_res_t *res) {
-  return unpkg_core(pkg, sce_dir, defer_suffix, cancel, cb, ctx, res, 0);
+  return unpkg_core(pkg, sce_dir, defer_suffix, cancel, cb, ctx, res, 0, 0);
 }
 
 int
 ps5tm_dump_unpkg_ps4(const char *pkg, const char *sce_dir, const char *defer_suffix, volatile int *cancel, dj_unpkg_cb_t cb,
                      void *ctx, dj_unpkg_res_t *res) {
-  return unpkg_core(pkg, sce_dir, defer_suffix, cancel, cb, ctx, res, 1);
+  return unpkg_core(pkg, sce_dir, defer_suffix, cancel, cb, ctx, res, 1, 0);
+}
+
+int
+ps5tm_dump_unpkg_ps4_update(const char *pkg, const char *sce_dir, volatile int *cancel, dj_unpkg_cb_t cb, void *ctx, dj_unpkg_res_t *res) {
+  return unpkg_core(pkg, sce_dir, NULL, cancel, cb, ctx, res, 1, 1);
 }

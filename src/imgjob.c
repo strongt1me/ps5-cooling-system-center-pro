@@ -46,6 +46,7 @@
 #include "imgread.h"
 #include "ioerr.h"
 #include "lz4pack.h"
+#include "zerofill.h"
 #include "zstdpack.h"
 #include "ps5tm.h"
 #include "third_party/cJSON.h"
@@ -991,7 +992,7 @@ repair_run(void *arg) {
     goto out;
   }
   set_phase("Die Größe wird angepasst");
-  if(ftruncate(fd, (off_t)declared) != 0 || fsync(fd) != 0) {
+  if(ftruncate(fd, (off_t)declared) != 0 || ps5tm_zero_range(fd, actual, declared) != 0 || fsync(fd) != 0) {
     int e = errno ? errno : EIO;
     close(fd);
     char m[300];

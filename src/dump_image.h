@@ -39,6 +39,8 @@ int dimg_npbind_fix(uint8_t *data, size_t len);
 
 /* One text value of an SFO; 0 found (stripped of white space at both ends), -1 not there or not text. */
 int dimg_sfo_text(const uint8_t *sfo, size_t sfo_len, const char *key, char *out, size_t out_len);
+/* Puts val in the place of a text value, when that has the room: 0 done, 1 it says that already, -1 not there or no room. */
+int dimg_sfo_set_text(uint8_t *sfo, size_t sfo_len, const char *key, const char *val);
 /* The title as the converter picks it (TITLE, else the English one, else any, else the ids). */
 void dimg_sfo_title(const uint8_t *sfo, size_t sfo_len, char *out, size_t out_len);
 

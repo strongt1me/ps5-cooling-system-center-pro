@@ -21,6 +21,7 @@
 #include <unistd.h>
 
 #include "sha256.h"
+#include "zerofill.h"
 
 #define SELF_PS5_MAGIC     0xEEF51454u
 #define PT_LOAD_           1u
@@ -161,6 +162,8 @@ ps5tm_dump_elf2fself(const char *elf_path, const char *fself_path, char *why, si
   fs_phdr_t *ph = NULL;
   fs_entry_t *entries = NULL;
   uint64_t *seg_src = NULL;              /* the ELF offset of the data of each block entry */
+  ps5tm_span_t *span = NULL;             /* what gets written: the room between (alignment, the digest entries) is filled with zeros at the end */
+  size_t nspan = 0;
   char *buf = NULL;
 
   elf_fd = open(elf_path, O_RDONLY);
@@ -236,7 +239,8 @@ ps5tm_dump_elf2fself(const char *elf_path, const char *fself_path, char *why, si
 
   entries = calloc(num_entries ? num_entries : 1, sizeof(*entries));
   seg_src = calloc(num_entries ? num_entries : 1, sizeof(*seg_src));
-  if(!entries || !seg_src) {
+  span = calloc((size_t)num_entries + 3, sizeof(*span));
+  if(!entries || !seg_src || !span) {
     fail(why, why_len, "Kein Speicher");
     goto out;
   }
@@ -279,6 +283,8 @@ ps5tm_dump_elf2fself(const char *elf_path, const char *fself_path, char *why, si
     fail(why, why_len, "Schreibfehler im FSELF-Kopf");
     goto out;
   }
+  span[nspan++] = (ps5tm_span_t){ 0, (uint64_t)pos };
+  span[nspan++] = (ps5tm_span_t){ ROUND_UP((uint64_t)pos, 0x10), header_size + meta_size };
 
   fs_exinfo_t exinfo;
   memset(&exinfo, 0, sizeof(exinfo));
@@ -328,9 +334,17 @@ ps5tm_dump_elf2fself(const char *elf_path, const char *fself_path, char *why, si
       fail(why, why_len, "Schreibfehler bei den Abschnitten");
       goto out;
     }
+    span[nspan++] = (ps5tm_span_t){ entries[i].offset, entries[i].offset + entries[i].enc_size };
   }
+  const off_t ver_at = lseek(self_fd, 0, SEEK_CUR);
   if(version_seg.p_filesz > 0 && copy_range(elf_fd, (off_t)version_seg.p_offset, self_fd, version_seg.p_filesz, buf) != 0) {
     fail(why, why_len, "Schreibfehler beim Versionsabschnitt");
+    goto out;
+  }
+  const off_t end_at = lseek(self_fd, 0, SEEK_CUR);
+  if(ver_at >= 0 && end_at >= ver_at) span[nspan++] = (ps5tm_span_t){ (uint64_t)ver_at, (uint64_t)end_at };
+  if(ver_at < 0 || end_at < 0 || ps5tm_zero_gaps(self_fd, span, nspan, (uint64_t)end_at) != 0) {
+    fail(why, why_len, "Schreibfehler zwischen den Abschnitten");
     goto out;
   }
   if(fsync(self_fd) != 0) {
@@ -346,6 +360,7 @@ out:
   free(ph);
   free(entries);
   free(seg_src);
+  free(span);
   free(buf);
   return rc;
 }

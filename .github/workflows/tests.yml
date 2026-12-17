@@ -28,7 +28,7 @@ jobs:
         run: |
           # every test runs even when an earlier one failed; the step fails at the end if any did
           failed=""
-          for t in account bgpause chives configoverheat configserial coolsuggest cvname cvpack cvsample convpfs dfcheck dlclist drivegate driveholders drivetemp dumpdest dumpdir ejectmark emustore emuzip emuupdate filemgr fpkgdup fpkgprogress fsign fskind fwimports httpserve imgjournal imgwalk indexlimit instlock jobreg klog krakenboot krakenampr krakenmig krakensmp loaderretry lz4pack ngkeep paycopy ntfsfm origafter paystore pkgerr pngcheck probefail progressnote ps4old reqstats sandboxrest saveauto savebackup savedb saveimport savesfo savexport savezip selfupdate sha256 smpcfg smphold smpunreg tilekeep tvname ufs2plan unjail unpackfb upddns usbeject vercmp webfull zstdpack; do
+          for t in account bgpause chives configoverheat configserial coolsuggest cvname cvpack cvsample convpfs dfcheck dlclist drivegate driveholders drivetemp dumpdest dumpdir dumpself dumpunpkg ejectmark emustore emuzip emuupdate filemgr fpkgdup fpkgprogress fsign fskind fwimports httpserve imgjournal imgwalk indexlimit instlock jobreg klog krakenboot krakenampr krakenmig krakensmp loaderretry lz4pack ngkeep paycopy ntfsfm origafter paystore pkgerr pngcheck probefail progressnote ps4old reqstats sandboxrest saveauto savebackup savedb saveimport savesfo savexport savezip selfupdate sha256 smpcfg smphold smpunreg tilekeep tvname ufs2plan unjail unpackfb upddns usbeject vercmp webfull zstdpack; do
             echo "::group::test/$t"
             if sh "test/$t/run.sh"; then echo "ok: $t"; else echo "::error::test/$t failed"; failed="$failed $t"; fi
             echo "::endgroup::"

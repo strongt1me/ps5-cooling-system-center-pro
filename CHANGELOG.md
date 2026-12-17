@@ -4,6 +4,12 @@
 
 ## Unveröffentlicht
 
+### Dumpen: Entschlüsseln und Spiele mit Update (17.12.2026)
+
+- **Entschlüsselte Dateien ohne alte Datenreste:** Zwischen den Teilen einer entschlüsselten Datei liegt Platz, den niemand braucht. Auf dem Speicher der Konsole standen dort Reste gelöschter Dateien statt Nullen, und sie wanderten mit dem Dump weiter. Die Spiele liefen trotzdem. Jetzt schreibt die App dort Nullen (`src/zerofill.h`), auch in den FSELF-Dateien, am Ende gepackter Dateien (LZ4) und beim Reparieren der Größe eines Abbilds.
+- **PS4-Spiel mit Update in einem Ordner:** Der Dump nannte sich weiter 01.00 und behielt Bilder, Trophäendatei und „Was ist neu“ des Spiels. Jetzt kommen sie aus dem Update, und die `param.sfo` nennt dessen Version.
+- **Tests:** neu `test/dumpself` und `test/dumpunpkg`; `test/lz4pack` prüft das Ende der gepackten Dateien.
+
 ### Fremdbaustein: AMPR EMU NG v0.5.4 (quer3q, 17.12.2026)
 
 - **Eingebettet sind jetzt 0.5.4 und 0.5.3** (je normal und debug), 0.5.2 ist entfernt (Regel: die zwei neuesten). Pack- und Index-Formate und der Indexspeicher sind unverändert, die Prüfung „Passt der Index?“ rechnet wie bisher.

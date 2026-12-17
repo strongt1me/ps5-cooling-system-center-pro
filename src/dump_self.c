@@ -37,6 +37,7 @@
 #include <unistd.h>
 
 #include "ps5tm.h"
+#include "zerofill.h"
 
 #ifdef PS5TM_HOST_TEST
 /* the rig stands in for the console: firmware, kernel memory and the mapping come from the test */
@@ -443,6 +444,8 @@ plan_read(int fd, ds_plan_t *pl) {
 static int
 elf_extract(int fd, const ds_plan_t *pl, int out_fd, char *buf, volatile int *cancel, int *critical) {
   if(ftruncate(out_fd, (off_t)pl->out_size) != 0) return DS_E_IO;
+  ps5tm_span_t span[DS_PHNUM_MAX + 2];                      /* what gets written: the room between is filled with zeros at the end */
+  size_t nspan = 0;
   const uint16_t fwver = (uint16_t)(ds_fw() >> 16);
   for(unsigned i = 0; i < pl->eh.e_phnum; i++) {
     const ds_phdr_t *p = &pl->ph[i];
@@ -471,6 +474,7 @@ elf_extract(int fd, const ds_plan_t *pl, int out_fd, char *buf, volatile int *ca
     munlock(seg, (size_t)p->p_filesz);
     munmap(seg, (size_t)p->p_filesz);
     if(wr) return DS_E_IO;
+    span[nspan++] = (ps5tm_span_t){ p->p_offset, p->p_offset + p->p_filesz };
   }
   if(pl->ver_idx >= 0) {                                    /* the version segment lies at the end of the SELF, plain */
     const ds_phdr_t *p = &pl->ph[pl->ver_idx];
@@ -485,11 +489,13 @@ elf_extract(int fd, const ds_plan_t *pl, int out_fd, char *buf, volatile int *ca
       if(pwrite_full(out_fd, buf, n, (off_t)(p->p_offset + done)) != 0) return DS_E_IO;
       done += n;
     }
+    span[nspan++] = (ps5tm_span_t){ p->p_offset, p->p_offset + p->p_filesz };
   }
   size_t phsz = (size_t)pl->eh.e_phnum * sizeof(ds_phdr_t);
   if(pwrite_full(out_fd, &pl->eh, sizeof(pl->eh), 0) != 0) return DS_E_IO;
   if(pwrite_full(out_fd, pl->ph, phsz, (off_t)sizeof(pl->eh)) != 0) return DS_E_IO;
-  return 0;
+  span[nspan++] = (ps5tm_span_t){ 0, sizeof(pl->eh) + phsz };
+  return ps5tm_zero_gaps(out_fd, span, nspan, pl->out_size) != 0 ? DS_E_IO : 0;
 }
 
 /* ---------------------------------------------------------------- the walk */

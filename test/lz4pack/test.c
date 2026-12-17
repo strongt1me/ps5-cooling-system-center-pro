@@ -2,6 +2,7 @@
  * Host test of src/lz4pack.c: a made-up game folder is packed in place; the removal of its originals is interrupted and goes on later
  * ("Originale entfernen", review 16.12.2026: until then that was a dead end); then it is unpacked again and every file compared.
  * Usage: test <workdir>   (the work folder is made fresh) */
+#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdint.h>
@@ -106,6 +107,31 @@ flip(const char *root, size_t f, long at) {
   fclose(o);
 }
 
+/* The packs end on a whole page: how many do, and how many end in leftovers (run.sh: as on the console's own drive). */
+static void
+pack_ends(const char *root, int *packs, int *dirty) {
+  *packs = *dirty = 0;
+  DIR *d = opendir(root);
+  struct dirent *e;
+  while(d && (e = readdir(d)) != NULL) {
+    char p[PATH_MAX + 300];
+    char magic[8] = "";
+    snprintf(p, sizeof(p), "%s/%s", root, e->d_name);
+    FILE *f = e->d_name[0] == '.' ? NULL : fopen(p, "rb");
+    if(!f) continue;
+    if(fread(magic, 1, 8, f) == 8 && !memcmp(magic, "AMPRDAT3", 8)) {
+      uint8_t end[64];
+      int all = 1;
+      (*packs)++;
+      if(fseek(f, -(long)sizeof(end), SEEK_END) == 0 && fread(end, 1, sizeof(end), f) == sizeof(end))
+        for(size_t i = 0; i < sizeof(end); i++) if(end[i] != OLDBLOCKS_BYTE) all = 0;
+      *dirty += all;
+    }
+    fclose(f);
+  }
+  if(d) closedir(d);
+}
+
 int
 main(int argc, char **argv) {
   if(argc < 2) return 2;
@@ -128,6 +154,10 @@ main(int argc, char **argv) {
   CHECK(pl.pack_files > 3);
   CHECK(lzp_pack(root, root, &cfg, &st, NULL, err, sizeof(err)) == 0);
   CHECK(lzp_verify(root, root, &vs, NULL, err, sizeof(err)) == 0);
+
+  int packs = 0, dirty = 0;
+  pack_ends(root, &packs, &dirty);
+  CHECK(packs > 0 && dirty == 0);
 
   lzp_list_t pk;
   CHECK(lzp_list(root, &pk, err, sizeof(err)) == 0);

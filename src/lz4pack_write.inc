@@ -1075,7 +1075,8 @@ lzp_pack(const char *root, const char *outdir, lzc_cfg_t *cfg, lzp_stats_t *st, 
     memcpy(h + 24, man.build, 16);
     p64(h, 40, v->payload_off); p64(h, 48, man.p[i].payload_bytes);
     p32(h, 56, crc32_of(h, sizeof(h)));
-    if(ftruncate(vfd, (off_t)final_size) != 0 || pwrite(vfd, h, sizeof(h), 0) != (ssize_t)sizeof(h) || fsync(vfd) != 0) {
+    if(ftruncate(vfd, (off_t)final_size) != 0 || ps5tm_zero_range(vfd, v->pos, final_size) != 0 ||
+       pwrite(vfd, h, sizeof(h), 0) != (ssize_t)sizeof(h) || fsync(vfd) != 0) {
       close(vfd);
       say(err, en, "Eine Paketdatei ließ sich nicht abschließen (%s).", strerror(errno));
       goto out;

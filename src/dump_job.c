@@ -51,6 +51,7 @@
 #endif
 
 #include "checkfile.h"
+#include "dump_image.h"
 #include "dump_ps4.h"
 #include "dump_backport.h"
 #include "dump_self.h"
@@ -1297,9 +1298,10 @@ find_pkg(int dlc, const char *tid, const char *label, int label_len, char *out, 
   return 0;
 }
 
-/* A failure here is a hint only: the dump is whole without the package's files. The state is not touched, only the stage text. */
+/* A failure here is a hint only: the dump is whole without the package's files. The state is not touched, only the stage text.
+   ps4: 0 a PS5 package, 1 a PS4 package; with ver (16 bytes) it is the update of a game that goes into the same folder, and ver gets its version. */
 static int
-run_unpkg(const char *pkg, const char *sce_dir, const char *defer, const char *what, int deferred[2], int ps4) {
+run_unpkg(const char *pkg, const char *sce_dir, const char *defer, const char *what, int deferred[2], int ps4, char *ver) {
   char before[64];
   pthread_mutex_lock(&g_lock);
   snprintf(before, sizeof(before), "%s", g_job.stage);
@@ -1311,7 +1313,8 @@ run_unpkg(const char *pkg, const char *sce_dir, const char *defer, const char *w
   if(!ur) {
     dlog("Hinweis: Kein Speicher zum Entpacken von %s.", what);
   } else {
-    r = ps4 ? ps5tm_dump_unpkg_ps4(pkg, sce_dir, defer, &g_cancel, unpkg_cb, NULL, ur)
+    r = ver ? ps5tm_dump_unpkg_ps4_update(pkg, sce_dir, &g_cancel, unpkg_cb, NULL, ur)
+      : ps4 ? ps5tm_dump_unpkg_ps4(pkg, sce_dir, defer, &g_cancel, unpkg_cb, NULL, ur)
             : ps5tm_dump_unpkg(pkg, sce_dir, defer, &g_cancel, unpkg_cb, NULL, ur);
     if(r == 1) {
       dlog("Beim Entpacken abgebrochen.");
@@ -1322,6 +1325,7 @@ run_unpkg(const char *pkg, const char *sce_dir, const char *defer, const char *w
       dlog("Aus %s: %u Dateien geschrieben (%llu Bytes), %u waren schon da, %u übersprungen.", what, ur->extracted,
            (unsigned long long)ur->bytes, ur->existing, ur->skipped);
     }
+    if(ver && r == 0) snprintf(ver, 16, "%s", ur->app_ver);
     if(deferred) {                               /* the caller learns which held-back files came from the package */
       deferred[0] = ur->deferred[0];
       deferred[1] = ur->deferred[1];
@@ -1593,9 +1597,29 @@ ps4_plan(const dj_args_t *a, const char *suffix, ps4_plan_t *pl, const cp_ctx_t 
   return 0;
 }
 
-/* The metadata files and the trophy file that the dumper adds to every part, and the package's own files. A missing one is a hint. */
+/* The game and its update went into one folder: the game's param.sfo, still under its temporary name, names the version of the update then, as the
+   console itself does (until 17.12.2026 the dump of an updated game called itself 01.00). */
 static void
-ps4_extras(const dj_args_t *a, const ps4_part_t *pt, char *buf, const cp_ctx_t *cx, int *rc, char *where, size_t wn) {
+ps4_update_version(const char *sce, const char *ver) {
+  char path[PATH_MAX];
+  struct stat st;
+  snprintf(path, sizeof(path), "%s/param.sfo" DJ_PART, sce);
+  const int fd = open(path, O_RDWR | O_NOFOLLOW);
+  if(fd < 0) return;
+  uint8_t *b = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= 256 * 1024 ? malloc((size_t)st.st_size) : NULL;
+  if(b && pread(fd, b, (size_t)st.st_size, 0) == (ssize_t)st.st_size) {
+    const int r = dimg_sfo_set_text(b, (size_t)st.st_size, "APP_VER", ver);
+    if(r == 0 && pwrite(fd, b, (size_t)st.st_size, 0) == (ssize_t)st.st_size && fsync(fd) == 0) dlog("param.sfo nennt jetzt die Version des Updates: %s", ver);
+    else if(r != 1) dlog("Hinweis: Die Version des Updates (%s) ließ sich nicht in die param.sfo schreiben.", ver);
+  }
+  free(b);
+  close(fd);
+}
+
+/* The metadata files and the trophy file that the dumper adds to every part, and the package's own files. A missing one is a hint.
+   with_update: this is the game, and its update follows into the same folder. */
+static void
+ps4_extras(const dj_args_t *a, const ps4_part_t *pt, int with_update, char *buf, const cp_ctx_t *cx, int *rc, char *where, size_t wn) {
   char sce[PATH_MAX], src[PATH_MAX], dst[PATH_MAX];
   snprintf(sce, sizeof(sce), "%s/sce_sys", pt->dpath);
   mkdir(sce, 0777);
@@ -1618,8 +1642,12 @@ ps4_extras(const dj_args_t *a, const ps4_part_t *pt, char *buf, const cp_ctx_t *
 
   char pkg[PATH_MAX];
   int patch = !strcmp(pt->kind, "patch");
-  if(find_pkg4(patch, a->title_id, pkg, sizeof(pkg))) run_unpkg(pkg, sce, DJ_PART, patch ? "patch.pkg" : "app.pkg", NULL, 1);
+  char ver[16] = "";
+  if(with_update && !patch && find_pkg4(1, a->title_id, pkg, sizeof(pkg))) run_unpkg(pkg, sce, NULL, "patch.pkg", NULL, 1, ver);
+  if(cancelled()) return;
+  if(find_pkg4(patch, a->title_id, pkg, sizeof(pkg))) run_unpkg(pkg, sce, DJ_PART, patch ? "patch.pkg" : "app.pkg", NULL, 1, NULL);
   else dlog("Zu %s wurde kein %s-Paket gefunden; sce_sys kommt vom Abbild und aus den Metadaten.", a->title_id, pt->kind);
+  if(ver[0]) ps4_update_version(sce, ver);
   if(cancelled()) return;
 
   char npwr[32];
@@ -1998,7 +2026,7 @@ dump_run(void *arg) {
         rc = copy_folder(pt->mnt, pt->dpath, src, dst, buf, &pcx);
         if(rc) snprintf(where, sizeof(where), "%s", strlen(src) > strlen(pt->mnt) ? src + strlen(pt->mnt) + 1 : "");
       }
-      if(!rc && !cancelled()) ps4_extras(&a, pt, buf, &pcx, &rc, where, sizeof(where));
+      if(!rc && !cancelled()) ps4_extras(&a, pt, pl4->single && pl4->n > 1, buf, &pcx, &rc, where, sizeof(where));
       if(!rc && !cancelled() && a.cfg.decrypt && run_decrypt(&a, pt->mnt, pt->dpath, pt->kind) == 0) run_backport(&a, pt->dpath, 1);
     }
     if(!rc && cancelled()) rc = ECANCELED;
@@ -2135,7 +2163,7 @@ dump_run(void *arg) {
       char pkg[PATH_MAX];
       if(find_pkg(0, a.title_id, NULL, 0, pkg, sizeof(pkg))) {
         int from_pkg[2] = { 0, 0 };
-        run_unpkg(pkg, sce, DJ_PART, "app.pkg", from_pkg, 0);
+        run_unpkg(pkg, sce, DJ_PART, "app.pkg", from_pkg, 0, NULL);
         for(int i = 0; i < 2; i++) {
           if(have[i] || !from_pkg[i]) continue;
           snprintf(held[i], PATH_MAX, "%s/%s" DJ_PART, dgame, k_defer_app[i]);
@@ -2236,7 +2264,7 @@ dump_run(void *arg) {
       int ll = (int)strlen(lab) - 3;
       char pkg[PATH_MAX], sce[PATH_MAX];
       if(ll > 0 && find_pkg(1, a.title_id, lab, ll, pkg, sizeof(pkg)) && snprintf(sce, sizeof(sce), "%s/sce_sys", ddlc) < (int)sizeof(sce))
-        run_unpkg(pkg, sce, NULL, "ac.pkg", NULL, 0);
+        run_unpkg(pkg, sce, NULL, "ac.pkg", NULL, 0, NULL);
       else
         dlog("Zur DLC %s wurde kein ac.pkg gefunden.", p->folder);
     }

@@ -15,6 +15,7 @@ typedef struct {
   unsigned skipped;       /* entries left out: no usable name, outside the file, too big */
   uint64_t bytes;
   int      deferred[2];   /* param.json and param.sfo were written under defer_suffix */
+  char     app_ver[16];   /* ps5tm_dump_unpkg_ps4_update: the version the update's param.sfo names, or empty */
   char     why[200];      /* the reason, when the return value is negative */
 } dj_unpkg_res_t;
 
@@ -28,5 +29,10 @@ int ps5tm_dump_unpkg(const char *pkg, const char *sce_dir, const char *defer_suf
    leading "sce_sys/", files over 100 MB are left out), as unpkg_ps4() of the dumper does. */
 int ps5tm_dump_unpkg_ps4(const char *pkg, const char *sce_dir, const char *defer_suffix, volatile int *cancel,
                          dj_unpkg_cb_t cb, void *ctx, dj_unpkg_res_t *res);
+
+/* patch.pkg of a game that goes into one folder with its update, before the app.pkg: the pictures, the trophy file and what else the update brings
+   anew are taken from here, so that the game's older ones no longer find their names free. What describes the package itself (param.sfo, PlayGo,
+   licence) stays the game's: an update's param.sfo says it is an update, and the folder is the whole game. Only its version is read (res->app_ver). */
+int ps5tm_dump_unpkg_ps4_update(const char *pkg, const char *sce_dir, volatile int *cancel, dj_unpkg_cb_t cb, void *ctx, dj_unpkg_res_t *res);
 
 #endif

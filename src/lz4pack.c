@@ -33,6 +33,7 @@
 
 #include "lz4pack.h"
 #include "sha256.h"
+#include "zerofill.h"
 #include "third_party/libdeflate/libdeflate.h"
 #include "third_party/lz4/lz4.h"
 #include "third_party/lz4/lz4hc.h"

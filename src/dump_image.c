@@ -223,6 +223,26 @@ dimg_sfo_text(const uint8_t *sfo, size_t sfo_len, const char *key, char *out, si
   return sfo_get_text(&s, key, out, out_len);
 }
 
+int
+dimg_sfo_set_text(uint8_t *sfo, size_t sfo_len, const char *key, const char *val) {
+  sfo_t s;
+  if(sfo_open(&s, sfo, sfo_len) != 0) return -1;
+  for(uint32_t i = 0; i < s.count; i++) {
+    uint8_t *e = sfo + 20 + (size_t)i * 16;
+    if(strcmp((const char *)sfo + s.keys + rd16(e), key) != 0) continue;
+    const size_t n = strlen(val) + 1;
+    const uint32_t room = rd32(e + 8);
+    const uint64_t at = (uint64_t)s.data + rd32(e + 12);
+    if(rd16(e + 2) != 0x0204 || n > room || at + room > sfo_len) return -1;
+    if(rd32(e + 4) == n && !memcmp(sfo + at, val, n)) return 1;
+    memset(sfo + at, 0, room);
+    memcpy(sfo + at, val, n);
+    for(int k = 0; k < 4; k++) e[4 + k] = (uint8_t)(n >> (8 * k));
+    return 0;
+  }
+  return -1;
+}
+
 static void
 title_of(const sfo_t *s, char *out, size_t out_len) {
   char t[256];

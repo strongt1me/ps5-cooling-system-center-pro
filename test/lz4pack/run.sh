@@ -13,6 +13,6 @@ for f in src/third_party/lz4/lz4.c src/third_party/lz4/lz4hc.c src/third_party/l
   gcc -O2 -w -DPS5TM_HOST_TEST -Isrc -Isrc/third_party -Isrc/third_party/libdeflate -c -o "$o" "$f"
   LIBS="$LIBS $o"
 done
-gcc -std=gnu11 -D_GNU_SOURCE -DPS5TM_HOST_TEST -DPS5TM_NO_THREAD_WRAP -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-format-truncation -Isrc -Isrc/third_party \
+gcc -std=gnu11 -D_GNU_SOURCE -DPS5TM_HOST_TEST -DPS5TM_NO_THREAD_WRAP -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -Wno-format-truncation -include test/include/oldblocks.h -Isrc -Isrc/third_party \
   -o "$OUT/test" test/lz4pack/test.c src/lz4pack.c $LIBS -lpthread
 "$OUT/test" "$OUT/work"

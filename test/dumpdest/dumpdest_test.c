@@ -50,6 +50,10 @@ int ps5tm_dump_unpkg(const char *pkg, const char *sce_dir, const char *defer_suf
 int ps5tm_dump_unpkg_ps4(const char *pkg, const char *sce_dir, const char *defer_suffix, volatile int *cancel, dj_unpkg_cb_t cb, void *ctx, dj_unpkg_res_t *res) {
   (void)pkg; (void)sce_dir; (void)defer_suffix; (void)cancel; (void)cb; (void)ctx; (void)res; return -1;
 }
+int ps5tm_dump_unpkg_ps4_update(const char *pkg, const char *sce_dir, volatile int *cancel, dj_unpkg_cb_t cb, void *ctx, dj_unpkg_res_t *res) {
+  (void)pkg; (void)sce_dir; (void)cancel; (void)cb; (void)ctx; (void)res; return -1;
+}
+int dimg_sfo_set_text(uint8_t *sfo, size_t sfo_len, const char *key, const char *val) { (void)sfo; (void)sfo_len; (void)key; (void)val; return -1; }
 int ps5tm_dumplib_locate(const char *mount, const char *dir, const char *folder, char *dest, size_t dest_len, char *state, size_t state_len, char *err,
                          size_t err_len) {
   (void)mount; (void)dir; (void)folder; (void)dest; (void)dest_len; (void)state; (void)state_len; (void)err; (void)err_len; return 404;
