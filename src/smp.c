@@ -43,6 +43,7 @@
 #include <unistd.h>
 
 #include "ps5tm.h"
+#include "smpmount.h"
 #include "smphold.h"
 #include "third_party/cJSON.h"
 
@@ -332,14 +333,37 @@ ps5tm_smp_find(const char *title_id, ps5tm_smp_game_t *out) {
   return rc;
 }
 
-/* Is something mounted below /mnt/shadowmnt? A ShadowMountPlus that ended leaves its images mounted there. 1 yes or not to be known, 0 no. */
+int
+ps5tm_smp_images(int ask, char (**out)[256]) {
+  *out = NULL;
+  int n = 0;
+  pthread_mutex_lock(&g_lock);
+  if(ask) {
+    if(g_count < 0) g_games_ms = 0;                /* it did not answer: asked again at once, not after SMP_DOWN_TTL */
+    refresh_locked();
+  }
+  if(g_count < 0) n = -1;
+  else *out = malloc(sizeof(**out) * (size_t)(g_count ? g_count : 1));
+  for(int i = 0; *out && i < g_count; i++) {
+    const size_t l = strlen(g_games[i].path);
+    if(!g_games[i].available || l < 7) continue;
+    if(strcasecmp(g_games[i].path + l - 6, ".ffpkg") && strcasecmp(g_games[i].path + l - 6, ".ffpfs")) continue;
+    memcpy((*out)[n++], g_games[i].path, l + 1);
+  }
+  pthread_mutex_unlock(&g_lock);
+  return *out ? n : -1;
+}
+
+/* path NULL: is something mounted below /mnt/shadowmnt? A ShadowMountPlus that ended leaves its images mounted there. Else: is this image mounted there
+   (smpmount.h)? 1 yes, for NULL also not to be known; 0 no. */
 static int
-shadow_mounts_left(void) {
+shadow_mounts_left(const char *path) {
   int count = getfsstat(NULL, 0, MNT_NOWAIT), left = 0;
   struct statfs *list = count > 0 ? malloc(sizeof(*list) * (size_t)(count + 16)) : NULL;
   if(list) count = getfsstat(list, (long)(sizeof(*list) * (size_t)(count + 16)), MNT_NOWAIT);
-  if(!list || count <= 0) left = 1;
-  for(int i = 0; i < count && !left; i++) left = !strncmp(list[i].f_mntonname, "/mnt/shadowmnt/", 15);
+  if(!list || count <= 0) { free(list); return !path; }
+  for(int i = 0; i < count && !left; i++)
+    left = path ? smp_mount_is_of(list[i].f_mntonname, path) : !strncmp(list[i].f_mntonname, "/mnt/shadowmnt/", 15);
   free(list);
   return left;
 }
@@ -350,6 +374,7 @@ shadow_mounts_left(void) {
 int
 ps5tm_smp_image_mounted(const char *path) {
   if(!path || path[0] != '/') return 0;
+  if(shadow_mounts_left(path)) return 1;           /* the kernel says so, also while a new game is being registered and the list does not name it yet */
   if(ps5tm_usbeject_active()) return -1;
   const char *base = strrchr(path, '/');
   struct stat want;
@@ -365,7 +390,7 @@ ps5tm_smp_image_mounted(const char *path) {
       if(b && !strcmp(b, base)) snprintf(other, sizeof(other), "%s", g_games[from].path);
     }
     pthread_mutex_unlock(&g_lock);
-    if(!other[0]) return silent && shadow_mounts_left() ? -1 : 0;
+    if(!other[0]) return silent && shadow_mounts_left(NULL) ? -1 : 0;
     if(!strcmp(other, path)) return 1;
     struct stat st;
     const int gate = ps5tm_drive_enter(other);

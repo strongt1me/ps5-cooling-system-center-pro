@@ -549,7 +549,9 @@ zeigt, ob es einen gibt und wie viele Dateien er kennt.
   es das Abbild dafür kurz frei und hängt es danach wieder ein. Die alten Bytes jeder geänderten Stelle liegen währenddessen
   in `<Abbild>.undo`; bricht der Vorgang ab (Absturz, Strom weg), setzt die App das Abbild damit zurück, bevor sie es das
   nächste Mal startet, kopiert, verschiebt, umbenennt, umwandelt, entpackt oder ändert. Ist es noch eingehängt, lehnt sie das
-  mit einem Hinweis ab. Bis dahin das Spiel nicht vom Startbildschirm aus starten. Ein `.ffpkg` wächst nie
+  mit einem Hinweis ab. Nach jedem Start sucht die App auch von selbst nach solchen Abbildern, sobald ShadowMountPlus läuft,
+  setzt sie zurück und meldet das auf der Konsole. Nach einem Absturz oder Stromausfall mitten in der Änderung das Spiel deshalb
+  erst vom Startbildschirm aus starten, wenn die App etwa eine Minute läuft. Ein `.ffpkg` wächst nie
   (nur freie Blöcke), ein `.ffpfs` um die neue Datei. Ein `.exfat` hängt ShadowMountPlus kurz
   zum Schreiben ein. Geht das nicht (Kraken Mount hält das Abbild, das Abbild ist voll oder anders aufgebaut) oder ist das
   Abbild komprimiert (`.ffpfsc`), kommt der Index in den Backport-Ordner `<Suchpfad>/backports/<Titel-ID>/` daneben;

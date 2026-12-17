@@ -480,6 +480,8 @@ src/kraken.c        KrakenMount: Kraken Mount (quer3q) eingebettet, starten und 
 src/krakenboot.h    wann Kraken Mount mit der App startet (Host-Test test/krakenboot)
 src/krakenmig.h     Umzug FPKG-Games → Kraken-Games und die Ordnerlisten (Host-Test test/krakenmig)
 src/imgundo.c       Abgebrochene Änderung in einem Abbild zurücknehmen, bevor die App es anfasst; Wartezeit von ShadowMountPlus nach einer Änderung (Host-Test test/imgjournal)
+src/imgsearch.c    Nach dem Start: sucht solche Abbilder in der Liste von ShadowMountPlus, jedes einmal (Host-Test test/imgjournal)
+src/smpmount.h     Wie ShadowMountPlus den Einhängepunkt eines Abbilds nennt: die Mount-Tabelle sagt damit, ob genau dieses Abbild eingehängt ist
 src/krakensmp.h     Alte Einträge von Kraken Mount zu Spielen, die ShadowMountPlus gehören (Host-Test test/krakensmp)
 src/dumpforge.c     Dump Forge (quer3q) als Motor von „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren: eingebettet (zstd), beauftragt über 127.0.0.1:8095
 src/lhttp.c         kleiner HTTP-Client für die Programme auf 127.0.0.1 (Kraken Mount 8097, Dump Forge 8095)

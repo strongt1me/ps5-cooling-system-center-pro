@@ -1018,6 +1018,12 @@ int           ps5tm_ampr_image_busy(const char *title_id, const char *image, cha
 int           ps5tm_image_settle(const char *path, char *why, size_t why_len);
 /* The same for a caller that is no job yet: refused as well while a job other than self runs (it could be reading the image); self -1: any job. */
 int           ps5tm_image_settle_idle(const char *path, int self, char *why, size_t why_len);
+/* For the search after a start of the app (imgsearch.c): the same with no job running, and the answer says what there was. */
+enum { PS5TM_IMG_WHOLE = 0, PS5TM_IMG_BACK, PS5TM_IMG_LATER, PS5TM_IMG_MOUNTED, PS5TM_IMG_DEFECT };
+int           ps5tm_image_settle_search(const char *path, char *why, size_t why_len);
+void          ps5tm_imgsearch_start(void);
+void          ps5tm_imgsearch_again(const char *path);   /* look at this image once more (a change in it just failed) */
+void          ps5tm_imgsearch_step(uint64_t now, unsigned drives);
 int           ps5tm_image_undo_there(const char *path);
 void          ps5tm_image_undo_delete(const char *path);
 void          ps5tm_image_undo_follow(const char *from, const char *to);
@@ -1288,6 +1294,9 @@ typedef struct {
 /* 0 and *out filled when ShadowMountPlus manages this title. */
 int           ps5tm_smp_find(const char *title_id, ps5tm_smp_game_t *out);
 int           ps5tm_smp_image_mounted(const char *path);   /* 1 when it has exactly this image file mounted, 0 not, -1 not to be known now; asked afresh (imgundo.c) */
+/* The paths of the .ffpkg and .ffpfs it knows and can reach now (*out is the caller's to free); -1 no answer is known. ask 0: from what is known, without
+   asking (imgsearch.c). */
+int           ps5tm_smp_images(int ask, char (**out)[256]);
 /* 1 when it answers; its version into version. */
 int           ps5tm_smp_available(char *version, size_t version_len);
 int           ps5tm_smp_last_known_up(void);   /* the last answer, no new ask (bgpause.c) */

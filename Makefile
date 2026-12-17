@@ -85,6 +85,7 @@ SRCS += src/assets.c
 SRCS += src/imgread.c
 SRCS += src/imgedit.c
 SRCS += src/imgundo.c
+SRCS += src/imgsearch.c
 SRCS += src/smp.c
 SRCS += src/gameconvert.c
 SRCS += src/conv_exfat.c

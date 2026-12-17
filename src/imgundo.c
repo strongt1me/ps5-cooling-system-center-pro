@@ -7,7 +7,8 @@
  * wrong files in 26 of 100 tries (written in order) and in 100 of 100 (sectors in any order); with its .undo it came back whole
  * every time. With "Original danach: löschen" the way back went too.
  *
- * So every way of the app that reads, renames or starts an image asks ps5tm_image_settle() first. It costs two lstat() when no
+ * So every way of the app that reads, renames or starts an image asks ps5tm_image_settle() first, and after a start the app looks for
+ * such images on its own (imgsearch.c: a game started from the home screen does not go through the app). It costs two lstat() when no
  * .undo is there. Nothing is written into an image that is mounted: then the caller is refused with the reason. */
 
 #include <errno.h>
@@ -76,20 +77,24 @@ mounted(const char *path) {
 
 #define ANY_JOB (-2)
 
-/* self: ANY_JOB, the caller is the job that runs; else no other job than self (-1: none at all) may be under way, it could be reading the image. */
+/* self: ANY_JOB, the caller is the job that runs; else no other job than self (-1: none at all) may be under way, it could be reading the image.
+   *what (PS5TM_IMG_*): what there was, for the search (imgsearch.c). */
 static int
-settle(const char *path, int self, char *why, size_t n) {
+settle(const char *path, int self, char *why, size_t n, int *what) {
   if(why && n) why[0] = 0;
+  *what = PS5TM_IMG_WHOLE;
   if(!is_editable(path)) return 0;
   const int gate = ps5tm_drive_enter(path);
   if(gate == 0) {
     snprintf(why, n, "Das Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal.");
+    *what = PS5TM_IMG_LATER;
     return -1;
   }
   int rc = 0, held;
   char job[160];
   const int left = left_over(path);
   if(left) {
+    *what = PS5TM_IMG_LATER;
     if(self != ANY_JOB && ps5tm_jobs_busy_except(self, 0, job, sizeof(job))) {
       if(left == 2) { snprintf(why, n, "%s. Bitte danach noch einmal.", job); rc = -1; }
     } else if(pthread_mutex_trylock(&g_write) != 0) {
@@ -97,7 +102,7 @@ settle(const char *path, int self, char *why, size_t n) {
       rc = -1;
     } else {
       if(!left_over(path)) {
-        /* the change that was under way a moment ago is finished */
+        *what = PS5TM_IMG_WHOLE;                               /* the change that was under way a moment ago is finished */
       } else if((held = mounted(path)) != 0) {
         if(left == 2) {
           snprintf(why, n, "%s", held > 0
@@ -105,11 +110,13 @@ settle(const char *path, int self, char *why, size_t n) {
                      "Abbild nicht mehr eingehängt ist: bitte das Spiel beenden und aushängen, dann noch einmal."
                    : "Eine Änderung an diesem Abbild wurde mitten im Schreiben unterbrochen. Ob es noch eingehängt ist, lässt sich gerade "
                      "nicht feststellen. Bitte gleich noch einmal; hilft das nicht, die Konsole neu starten.");
+          if(held > 0) *what = PS5TM_IMG_MOUNTED;
           rc = -1;
         }
       } else {
         char jw[400] = "";
         const int r = imged_recover(path, jw, sizeof(jw));
+        *what = r < 0 ? PS5TM_IMG_DEFECT : r == 1 ? PS5TM_IMG_BACK : PS5TM_IMG_WHOLE;
         if(r < 0) {
           snprintf(why, n, "%s", jw[0] ? jw : "Das Undo-Journal neben dem Abbild ist nicht lesbar.");
           rc = -1;
@@ -123,8 +130,9 @@ settle(const char *path, int self, char *why, size_t n) {
   return rc;
 }
 
-int ps5tm_image_settle(const char *path, char *why, size_t n) { return settle(path, ANY_JOB, why, n); }
-int ps5tm_image_settle_idle(const char *path, int self, char *why, size_t n) { return settle(path, self, why, n); }
+int ps5tm_image_settle(const char *path, char *why, size_t n) { int what; return settle(path, ANY_JOB, why, n, &what); }
+int ps5tm_image_settle_idle(const char *path, int self, char *why, size_t n) { int what; return settle(path, self, why, n, &what); }
+int ps5tm_image_settle_search(const char *path, char *why, size_t n) { int what; (void)settle(path, -1, why, n, &what); return what; }
 
 /* ShadowMountPlus mounts no image that changed within the last ten seconds (stability_wait_seconds; its log: "modified 3s ago, waiting..."). A start
    right after the app wrote into the image - a change taken back, an index just built - was refused with an error on the screen (0x80940033, console

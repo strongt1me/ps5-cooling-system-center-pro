@@ -625,6 +625,7 @@ main(int argc, char **argv) {
     ps5tm_library_probe_start();
     ps5tm_smphold_start();             /* a game the app mounted and nobody started is unmounted again (smphold.c) */
     ps5tm_fpkgdup_start();             /* a game that lies at Kraken Mount and ShadowMountPlus: unmounted at the latter after it ended (fpkgdup.c) */
+    ps5tm_imgsearch_start();           /* images a change left half written are put back, so that a start from the home screen finds them whole (imgsearch.c) */
     ps5tm_tile_release_stale();        /* the empty file an earlier run left at the tile of Kraken Mount and Dump Forge: started on their own they make it */
     ps5tm_kraken_boot();               /* Kraken Mount is started with the app unless it was switched off in its page (kraken.c, 17.11.2026) */
     ps5tm_payprof_start();

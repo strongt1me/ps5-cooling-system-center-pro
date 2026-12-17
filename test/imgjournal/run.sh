@@ -1,5 +1,6 @@
 #!/bin/sh
-# Host test of the undo journal of the in-place image editor (src/imgedit.c, 08.12.2026): a run that broke off is played back, one that was
+# Host test of the undo journal of the in-place image editor (src/imgedit.c, 08.12.2026), of what the app asks before it touches an image
+# (src/imgundo.c) and of the search after a start (src/imgsearch.c): a run that broke off is played back, one that was
 # written through keeps its image, a journal that does not fit or is damaged is set aside, one that cannot be read just now stays where it is.
 # Linux/WSL, gcc (the work folder has to allow chmod: not /mnt/c):
 #   sh test/imgjournal/run.sh

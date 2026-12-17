@@ -9,18 +9,38 @@
 #include "../../src/imgedit.c"
 #define IU_REST_S 1
 #include "../../src/imgundo.c"
+#include "../../src/imgsearch.c"
+#include "../../src/smpmount.h"
 #include <stdarg.h>
 #include <sys/wait.h>
 
 /* what src/imgundo.c asks of the app */
 static int g_gate = -1, g_gate_in, g_kraken, g_smp, g_job;
 static const char *g_smp_only;          /* ShadowMountPlus knows the image under this name only */
-int  ps5tm_drive_enter(const char *path) { (void)path; if(g_gate > 0) g_gate_in++; return g_gate; }
+static int g_looks;                     /* how often something went through the drive gate */
+int  ps5tm_drive_enter(const char *path) { (void)path; g_looks++; if(g_gate > 0) g_gate_in++; return g_gate; }
 void ps5tm_drive_leave(int token) { if(token > 0) g_gate_in--; }
 int  ps5tm_kraken_image_held(const char *path) { (void)path; return g_kraken; }
 int  ps5tm_smp_image_mounted(const char *path) { return g_smp_only ? !strcmp(path, g_smp_only) : g_smp; }
 int  ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)flags; if(g_job && g_job != self) { snprintf(why, n, "Es läuft eine Kopie"); return 1; } return 0; }
 void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (void)level; (void)code; (void)fmt; }
+
+/* what src/imgsearch.c asks of the app */
+static const char *g_list[40];
+static int g_listn = -1, g_asked, g_quiet, g_forgot;
+static char g_said[400];
+int
+ps5tm_smp_images(int ask, char (**out)[256]) {
+  g_asked += ask != 0;
+  *out = NULL;
+  if(g_listn < 0) return -1;
+  *out = calloc((size_t)g_listn + 1, sizeof(**out));
+  for(int i = 0; i < g_listn; i++) snprintf((*out)[i], sizeof((*out)[i]), "%s", g_list[i]);
+  return g_listn;
+}
+int  ps5tm_usbeject_quiet(void) { return g_quiet; }
+void ps5tm_library_forget_at(const char *where) { (void)where; g_forgot++; }
+void ps5tm_notify_plain(const char *fmt, ...) { va_list a; va_start(a, fmt); vsnprintf(g_said, sizeof(g_said), fmt, a); va_end(a); }
 
 static int g_fail, g_checks;
 #define CHECK(c, ...) do { g_checks++; if(!(c)) { g_fail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while(0)
@@ -310,6 +330,137 @@ settle_cases(void) {
   unlink(PUNDO ".fremd");
 }
 
+/* src/imgsearch.c (17.12.2026): after a start the app looks for images a change left half written */
+static void
+search_fresh(void) {
+  g_begin = g_ask_until = 0; g_drives = 0; g_listed = 0; g_npend = 0; g_nseen = 0;
+  g_smp = g_kraken = g_job = g_quiet = 0; g_gate = 1; g_listn = -1; g_asked = g_looks = g_forgot = 0; g_said[0] = 0;
+}
+
+static int
+whole(void) { return !ps5tm_image_undo_there(PIMG) && pfs_same(PIMG, g_pimg, sizeof(g_pimg)); }
+
+static void
+search_cases(void) {
+  const uint64_t S = 1000;
+  char why[400];
+
+  /* ShadowMountPlus comes up later than the app; then the half-written image is taken back at the first list that names it, and the person is told */
+  search_fresh(); unlink(PUNDO); pfs_put();
+  CHECK(pfs_crash_at("data") == 9, "search: the crash point was not reached");
+  for(int i = 0; i < 3; i++) ps5tm_imgsearch_step(S + 5000u * (unsigned)i, 1);
+  CHECK(ps5tm_image_undo_there(PIMG) && g_asked == 3 && !g_said[0] && g_looks == 0, "no list yet: asked %d, said %s", g_asked, g_said);
+  g_list[0] = IJ_ROOT "/other.ffpkg"; g_list[1] = PIMG; g_listn = 2;
+  ps5tm_imgsearch_step(S + 15000, 1);
+  CHECK(whole() && strstr(g_said, "game.ffpfs") && strstr(g_said, "wieder in Ordnung") && g_forgot == 1, "taken back: %s", g_said);
+  CHECK(g_npend == 0 && g_nseen == 2 && g_gate_in == 0, "taken back: %d wait, %d seen, gate %d", g_npend, g_nseen, g_gate_in);
+
+  /* looked at once: from then on no drive is read, and ShadowMountPlus is not asked any more after the first two minutes */
+  g_looks = g_asked = 0; g_said[0] = 0;
+  for(unsigned t = 20000; t < 600000; t += 5000) ps5tm_imgsearch_step(S + t, 1);
+  CHECK(g_looks == 0 && !g_said[0], "the images were read again %d times", g_looks);
+  CHECK(g_asked == 20, "asked %d times", g_asked);
+
+  /* a drive is plugged in: asked for a while, every image looked at once more */
+  CHECK(pfs_crash_at("data") == 9, "drive: the crash point was not reached");
+  ps5tm_imgsearch_step(S + 700000, 1);
+  CHECK(ps5tm_image_undo_there(PIMG), "seen already, and nothing new: it was looked at");
+  g_asked = 0;
+  ps5tm_imgsearch_step(S + 705000, 3);
+  CHECK(whole() && g_asked == 1, "drive: not taken back");
+
+  /* gone from the list and back: looked at afresh */
+  CHECK(pfs_crash_at("data") == 9, "back: the crash point was not reached");
+  g_listn = 1; ps5tm_imgsearch_step(S + 710000, 3);
+  g_listn = 2; ps5tm_imgsearch_step(S + 715000, 3);
+  CHECK(whole(), "back on the list: not taken back");
+
+  /* a change in it just failed (amprindex.c) */
+  CHECK(pfs_crash_at("data") == 9, "again: the crash point was not reached");
+  ps5tm_imgsearch_again(PIMG); ps5tm_imgsearch_step(S + 720000, 3);
+  CHECK(whole(), "again: not taken back");
+
+  /* mounted: told once, tried again less and less often, and taken back when it is free */
+  search_fresh(); CHECK(pfs_crash_at("data") == 9, "mounted: the crash point was not reached");
+  g_list[0] = PIMG; g_listn = 1; g_smp = 1;
+  ps5tm_imgsearch_step(S, 1);
+  CHECK(ps5tm_image_undo_there(PIMG) && strstr(g_said, "nicht mehr eingehängt"), "mounted: %s", g_said);
+  g_said[0] = 0; g_looks = 0;
+  for(unsigned t = 5000; t <= 300000; t += 5000) ps5tm_imgsearch_step(S + t, 1);
+  CHECK(!g_said[0] && ps5tm_image_undo_there(PIMG) && g_looks >= 7 && g_looks <= 11, "mounted: said again %s, %d looks in 5 min", g_said, g_looks);
+  g_smp = 0;
+  for(unsigned t = 305000; t <= 345000; t += 5000) ps5tm_imgsearch_step(S + t, 1);
+  CHECK(whole() && strstr(g_said, "wieder in Ordnung"), "free again: %s", g_said);
+
+  /* a job runs, or it is not to be known whether it is mounted: waited for without a word */
+  search_fresh(); CHECK(pfs_crash_at("data") == 9, "job: the crash point was not reached");
+  g_listn = 1; g_job = 3;
+  ps5tm_imgsearch_step(S, 1);
+  g_job = 0; g_smp = -1;
+  ps5tm_imgsearch_step(S + 5000, 1);
+  CHECK(ps5tm_image_undo_there(PIMG) && !g_said[0], "job: %s", g_said);
+  g_smp = 0;
+  ps5tm_imgsearch_step(S + 15000, 1);
+  CHECK(whole(), "job: not taken back after it");
+
+  /* while a drive is being ejected nothing is asked or read; after it everything counts as new */
+  search_fresh(); CHECK(pfs_crash_at("data") == 9, "eject: the crash point was not reached");
+  g_listn = 1; g_quiet = 1;
+  for(int i = 0; i < 5; i++) ps5tm_imgsearch_step(S + 5000u * (unsigned)i, 1);
+  CHECK(g_asked == 0 && g_looks == 0 && ps5tm_image_undo_there(PIMG), "eject: asked %d, read %d", g_asked, g_looks);
+  g_quiet = 0; g_gate = 0;
+  ps5tm_imgsearch_step(S + 25000, 1);                           /* this drive still settles: not taken for looked at */
+  CHECK(ps5tm_image_undo_there(PIMG) && g_nseen == 0 && g_npend == 0, "eject: the gate was passed");
+  g_gate = 1;
+  ps5tm_imgsearch_step(S + 30000, 1);
+  CHECK(whole(), "eject: not taken back after it");
+
+  /* damaged: said, and not tried for ever */
+  search_fresh(); CHECK(pfs_crash_at("mid") == 9 && truncate(PUNDO, 60) == 0, "damaged: the crash point was not reached");
+  g_listn = 1;
+  ps5tm_imgsearch_step(S, 1);
+  CHECK(strstr(g_said, "vielleicht beschädigt") && exists_path(PUNDO ".defekt") && g_npend == 0, "damaged: %s", g_said);
+  g_said[0] = 0; g_looks = 0;
+  ps5tm_imgsearch_step(S + 5000, 1);
+  CHECK(!g_said[0] && g_looks == 0, "damaged: tried again");
+  unlink(PUNDO ".defekt");
+
+  /* a list that never names a game: not asked for ever */
+  search_fresh(); g_listn = 0;
+  for(unsigned t = 0; t < 3600000; t += 5000) ps5tm_imgsearch_step(S + t, 1);
+  CHECK(g_asked == 180, "empty list: asked %d times in an hour", g_asked);
+
+  /* the place ShadowMountPlus mounts an image at, as its log on the console named it (17.12.2026) */
+  static const char at[] = "/mnt/shadowmnt/PPSA99998-Test_ecb9c1a3";
+  CHECK(smp_mount_is_of(at, "/data/homebrew/PPSA99998-Test.ffpfs") == 1, "mount name");
+  CHECK(!smp_mount_is_of(at, "/data/games/PPSA99998-Test.ffpfs") && !smp_mount_is_of(at, "/data/homebrew/PPSA99998-Test.ffpkg")
+        && !smp_mount_is_of("/mnt/shadowmnt/Other_ecb9c1a3", "/data/homebrew/PPSA99998-Test.ffpfs")
+        && !smp_mount_is_of("/mnt/shadowmnt/_ecb9c1a3", "/data/homebrew/PPSA99998-Test.ffpfs") && !smp_mount_is_of("/mnt/shadowmnt", "/data/x.ffpfs")
+        && !smp_mount_is_of("/mnt/usb0", "/data/homebrew/PPSA99998-Test.ffpfs"), "mount name: another image");
+  CHECK(smp_mount_is_of("/mnt/shadowmnt/PPSA9_ecb9c1a3", "/data/homebrew/PPSA99998-Test.ffpfs") == 1, "mount name: cut because it was too long");
+
+  /* more than it can hold at once: the rest follows */
+  search_fresh(); pfs_put();
+  static char names[20][128];
+  for(int i = 0; i < 20; i++) {
+    snprintf(names[i], sizeof(names[i]), "%s/many%02d.ffpfs", IJ_ROOT, i);
+    CHECK(pfs_crash_at("data") == 9 && rename(PIMG, names[i]) == 0, "many %d", i);
+    ps5tm_image_undo_follow(PIMG, names[i]);
+    pfs_put();
+    g_list[i] = names[i];
+  }
+  g_listn = 20;
+  for(unsigned t = 0; t < 30 * 5000u; t += 5000) ps5tm_imgsearch_step(S + t, 1);
+  for(int i = 0; i < 20; i++) {
+    CHECK(!ps5tm_image_undo_there(names[i]) && pfs_same(names[i], g_pimg, sizeof(g_pimg)), "many: %d is not whole", i);
+    unlink(names[i]);
+  }
+  CHECK(g_npend == 0 && g_gate_in == 0, "many: %d wait, gate %d", g_npend, g_gate_in);
+  CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == 0, "end: %s", why);
+  free(g_seen); g_seen = NULL;
+  unlink(PIMG);
+}
+
 int
 main(void) {
   for(size_t i = 0; i < IMG_SZ; i++) g_old[i] = (uint8_t)(i * 7 + 3);
@@ -418,6 +569,7 @@ main(void) {
   clean();
   pfs_cases();
   settle_cases();
+  search_cases();
   if(g_fail) { printf("%d of %d failed\n", g_fail, g_checks); return 1; }
   printf("imgjournal: %d checks passed\n", g_checks);
   return 0;

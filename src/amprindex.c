@@ -843,6 +843,7 @@ direct_job(const ai_args_t *a, ai_ctx_t *c, const ps5tm_libdel_t *li, const ps5t
     rc = index_into_image(li->path, upper, c, &untouched);
   }
   ps5tm_image_write_end();
+  if(ps5tm_image_undo_there(li->path)) ps5tm_imgsearch_again(li->path);   /* it could not be put back: the search tries again (imgsearch.c) */
   /* ShadowMountPlus may have mounted it on its own meanwhile (its scanner): that view is of before. Let go, then as before the job. */
   ps5tm_smp_forget();
   ps5tm_smp_game_t g;
