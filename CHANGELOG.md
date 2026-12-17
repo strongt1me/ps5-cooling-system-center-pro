@@ -4,6 +4,21 @@
 
 ## Unveröffentlicht
 
+### Browser-App im Vollbild (17.12.2026)
+
+- **Quadrat-Taste:** Im Browser der Konsole wechselt sie zwischen dem Fenster und dem ganzen Fernseher; im Fenster steht sie unten in der Leiste des Browsers neben Dreieck und Options. Die Seite bleibt, wie sie ist. Die Titelleiste oben gibt es nur im Fenster; über den ganzen Fernseher gehört der Platz der Seite.
+- **Knopf „Vollbild“ / „Fenster“** oben rechts wechselt auf der Konsole ebenfalls und schlägt danach denselben Reiter wieder auf. Im Vollbild nutzt die Seite die Breite (sechs statt vier Spielekarten nebeneinander).
+- **Im Vollbild öffnen** (System → Weitere Einstellungen, ab Werk aus; in beiden Apps): Die Kachel öffnet die Browser-App gleich über den ganzen Fernseher.
+- Die App ändert dafür einige Werte im laufenden Menü der Konsole, nur im Arbeitsspeicher; nach einem Neustart ist dort alles wie vorher. Kennt sie das Menü einer Firmware nicht, ändert sie nichts, und die Seite öffnet sich wie bisher. Vorbild: BFpilot (ItsBlurf), Idee: owendswang.
+
+### Konsole bleibt nach „Neustart“ aus (17.12.2026)
+
+- Wurde die App seit dem Hochfahren oft gestartet oder durch eine neue Fassung ersetzt, blieb die Konsole beim Neustarten dunkel und ließ sich erst nach mehrmaligem Drücken der Ein/Aus-Taste wieder einschalten. Grund war sehr wahrscheinlich die App: Bei jedem Ende gab sie im Kern der Konsole einen Verweis auf das Wurzelverzeichnis zurück, den nie jemand genommen hatte. Das tut sie nicht mehr (`unjail` in `src/platform.c`); an der Slim nachgemessen: Der Zähler steht nach einem Neustart der App genau da, wo er vorher stand.
+
+### Reste beendeter Spiele (17.12.2026)
+
+- Nach dem Ende eines Spiels, das mit Kraken Mount läuft, blieb auf der Konsole bis zum nächsten Neustart ein Ordner mit einer Einhängung zurück (`/mnt/sandbox/<Titel-ID>_000`, `_001`, …). Andere Programme hielten das Spiel deshalb für noch laufend, und ShadowMountPlus lehnte das Auswerfen eines Laufwerks nach jedem Beenden zehn Sekunden lang ab. Die App räumt solche Reste jetzt einige Sekunden nach dem Ende selbst weg (`src/sandboxrest.c`), aber nur, wenn vom Titel kein Prozess mehr läuft und außer dieser einen nichts mehr eingehängt ist.
+
 ### Prüfrunde über das ganze Projekt (16.12.2026)
 
 **Konsolen-App**

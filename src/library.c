@@ -2231,7 +2231,7 @@ typedef struct {
 
 static int g_handover_busy;             /* one hand-over at a time         */
 #define HANDOVER_WAIT_MS 4000           /* a request for the front waits this long for the one before it */
-static int g_shellui_ready;             /* handover_thread only, see above */
+static int g_shellui_ready;             /* only the one who holds g_handover_busy touches it */
 
 static void *
 handover_thread(void *arg) {
@@ -2305,6 +2305,30 @@ handover_claim(void) {
 
 
 static int handover_spawn(const char *title_id, int close_browser);
+
+/* A link of the console's own menu for the person at the TV, as a tap in the menu sends it (webfull.c). 0 = accepted. */
+int
+ps5tm_library_open_link(const char *uri) {
+#ifdef PS5TM_HOST_TEST
+  (void)uri;
+  return -1;
+#else
+  if(!uri || !sceShellUIUtilInitialize || !sceShellUIUtilLaunchByUri) return -1;
+  int uid = -1;
+  if(ps5tm_user_service_active_user(&uid) != 0 || uid <= 0) return -1;
+  if(handover_claim() != 0) return -1;                /* a game is just being brought to the front, the browser closed for it */
+  if(!g_shellui_ready) {
+    int rc = sceShellUIUtilInitialize();
+    if(rc != 0) PS5TM_WARN("shellui_init", "sceShellUIUtilInitialize ergab 0x%08X.", (unsigned)rc);
+    g_shellui_ready = 1;
+  }
+  shellui_uri_param_t prm = { sizeof(prm), (uint32_t)uid };
+  const int rc = sceShellUIUtilLaunchByUri(uri, &prm);
+  __atomic_store_n(&g_handover_busy, 0, __ATOMIC_RELEASE);
+  if(rc != 0) PS5TM_WARN("shellui_link", "Das Menü der Konsole hat einen Link nicht angenommen (0x%08X).", (unsigned)rc);
+  return rc == 0 ? 0 : -1;
+#endif
+}
 
 /* The console's browser opened on the web UI, for the starter app (starter/, a tile that starts this payload and then asks for the
    page). 0 = asked, -1 = no way to ask. */

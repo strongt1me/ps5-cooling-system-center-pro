@@ -226,8 +226,42 @@ ps5tm_platform_escalate(void) {
 }
 
 
-int
-ps5tm_platform_escalate_as(unsigned long long authid) {
+/* The process out of its jail, without the kernel losing count (17.12.2026).
+ *
+ * A process holds a counted reference to the folder in each of these two fields (fd_rdir, fd_jdir), and the kernel gives both back when the process ends.
+ * Until 2.14.0 the console's root folder was written into both. The loader starts a payload with that root in the first field, counted, so nothing changed
+ * there; but the second one is empty or another folder then, and every end of this app gave back one reference to the root folder that nobody had taken.
+ * Nothing shows while enough others hold it. When the console is switched off or restarted every process ends, the count runs out before the last of them,
+ * and the kernel stops: the console stays dark instead of restarting, and the next start notes CE-108262-9. That last step is concluded, not seen, but the
+ * lists of the Slim (FW 12.00, vshlog and error history, 03.12.-17.12.2026) fit it: all seven shutdowns after eleven and more starts of the app ended so,
+ * none of those after seven and fewer.
+ *
+ * An empty jail field means "no jail" and is never given back: what the loader (ps5-payload-dev/elfldr, elfldr_raise_privileges) writes too. What stood
+ * there before keeps its reference for good, which does no harm. Another root than the console's (a loader that leaves the process in its sandbox) is put
+ * back before the app ends (ps5tm_platform_root_back). */
+static intptr_t g_root_before;                  /* 0 = the process had the console's root already */
+
+static int
+unjail(pid_t pid) {
+  const intptr_t root = kernel_get_root_vnode();
+  if(!root) return 0;
+  int rc = kernel_set_proc_jaildir(pid, 0) != 0 ? -1 : 0;
+  const intptr_t cur = kernel_get_proc_rootdir(pid);
+  if(cur != root) {
+    if(kernel_set_proc_rootdir(pid, root) != 0) rc = -1;
+    else if(!g_root_before) g_root_before = cur;
+  }
+  return rc;
+}
+
+void
+ps5tm_platform_root_back(void) {
+  if(g_root_before) (void)kernel_set_proc_rootdir(getpid(), g_root_before);
+}
+
+
+static int
+escalate_as(unsigned long long authid) {
   pid_t pid = getpid();
   if(pid <= 0) return -1;
 
@@ -245,11 +279,7 @@ ps5tm_platform_escalate_as(unsigned long long authid) {
   if(kernel_set_ucred_rgid (pid, 0) != 0) rc = -1;
   if(kernel_set_ucred_svgid(pid, 0) != 0) rc = -1;
 
-  intptr_t rootvnode = kernel_get_root_vnode();
-  if(rootvnode) {
-    if(kernel_set_proc_rootdir(pid, rootvnode) != 0) rc = -1;
-    if(kernel_set_proc_jaildir(pid, rootvnode) != 0) rc = -1;
-  }
+  if(unjail(pid) != 0) rc = -1;
 
   /* Without a matching authid the icc_fan open() is rejected even as uid 0,
      and the installer service rejects a package for the same reason — hence
@@ -266,6 +296,14 @@ ps5tm_platform_escalate_as(unsigned long long authid) {
   attrs[0] = 0x80;
   if(kernel_set_ucred_attrs(pid, attrs) != 0) rc = -1;
 
+  return rc;
+}
+
+int
+ps5tm_platform_escalate_as(unsigned long long authid) {
+  ps5tm_kernel_lock();
+  const int rc = escalate_as(authid);
+  ps5tm_kernel_unlock();
   return rc;
 }
 

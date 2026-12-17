@@ -173,7 +173,8 @@ send_toast(const char *text) {
  * calls it: on current firmware Sony's launcher only accepts calls from
  * ShellUI itself (ps5upload's notes, FW 9.60-12.x), and the only way around
  * that is to run the call inside ShellUI with ptrace — turned down by the
- * user on 28.09.2026, like the overlay before it. A button in a toast goes
+ * user on 28.09.2026, like the overlay before it (allowed since 17.12.2026 for
+ * the size of the browser card alone: webfull.c). A button in a toast goes
  * through LinkingPS.openURLArg, the path a tile press takes (TOASTS.md,
  * "Actions": DeepLink with parameters.actionUrl).
  *

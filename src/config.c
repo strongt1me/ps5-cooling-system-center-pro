@@ -187,6 +187,7 @@ ps5tm_config_defaults(ps5tm_config_t *cfg) {
   cfg->lightbar_hot_c = 76;
   cfg->ps_button_status = 1;
   cfg->bg_pause = 1;
+  cfg->web_fullscreen = 0;
   cfg->serial_full = 0;
   cfg->update_check = 1;
   cfg->library_cache = 1;
@@ -362,6 +363,7 @@ ps5tm_config_clamp(ps5tm_config_t *cfg) {
   cfg->lightbar_enabled = cfg->lightbar_enabled ? 1u : 0u;
   cfg->ps_button_status = cfg->ps_button_status ? 1u : 0u;
   cfg->bg_pause = cfg->bg_pause ? 1u : 0u;
+  cfg->web_fullscreen = cfg->web_fullscreen ? 1u : 0u;
   cfg->serial_full = cfg->serial_full ? 1u : 0u;
   cfg->update_check = cfg->update_check ? 1u : 0u;
   cfg->library_cache = 1u;                 /* always on (11.11.2026): see ps5tm_libcache_enabled() */
@@ -557,6 +559,8 @@ ps5tm_config_load(void) {
     g_config.ps_button_status = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "bg_pause")))
     g_config.bg_pause = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "web_fullscreen")))
+    g_config.web_fullscreen = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "serial_full")))
     g_config.serial_full = ps5tm_num_u32(it->valuedouble) ? 1u : 0u;
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "update_check")))
@@ -791,6 +795,7 @@ ps5tm_config_save(void) {
           "  \"lightbar_hot_c\": %u,\n"
           "  \"ps_button_status\": %u,\n"
           "  \"bg_pause\": %u,\n"
+          "  \"web_fullscreen\": %u,\n"
           "  \"serial_full\": %u,\n"
           "  \"update_check\": %u,\n"
           "  \"library_cache\": %u,\n"
@@ -821,6 +826,7 @@ ps5tm_config_save(void) {
           c.lightbar_hot_c,
           c.ps_button_status,
           c.bg_pause,
+          c.web_fullscreen,
           c.serial_full,
           c.update_check,
           c.library_cache,

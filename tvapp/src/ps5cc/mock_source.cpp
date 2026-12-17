@@ -607,6 +607,7 @@ class MockSource final : public Source
             flag("update_check", &data_.config.update_check);
             flag("ps_button_status", &data_.config.mic_status);
             flag("bg_pause", &data_.config.bg_pause);
+            flag("web_fullscreen", &data_.config.web_fullscreen);
             const cJSON *serial = cJSON_GetObjectItemCaseSensitive(root, "serial_full");
             if (cJSON_IsNumber(serial))
             {
@@ -1985,7 +1986,8 @@ class MockSource final : public Source
                (smp_update_off_ ? "false" : "true") + R"(,"update_check":)" +
                (data_.config.update_check ? "1" : "0") + R"(,"ps_button_status":)" +
                (data_.config.mic_status ? "1" : "0") + R"(,"bg_pause":)" +
-               (data_.config.bg_pause ? "1" : "0") + "}";
+               (data_.config.bg_pause ? "1" : "0") + R"(,"web_fullscreen":)" +
+               (data_.config.web_fullscreen ? "1" : "0") + "}";
     }
 
     // the System page's serial number: shortened ("serial_full":false) or, with the whole number,

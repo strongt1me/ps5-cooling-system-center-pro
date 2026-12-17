@@ -12,6 +12,7 @@
 uint32_t kernel_get_fw_version(void)                       { return 0x12000043; }
 intptr_t kernel_get_proc(pid_t pid)                        { (void)pid; return 0x1000; }
 intptr_t kernel_get_root_vnode(void)                       { return 0x2000; }
+intptr_t kernel_get_proc_rootdir(pid_t p)                  { (void)p; return 0x2000; }
 int32_t  kernel_set_proc_rootdir(pid_t p, intptr_t v)      { (void)p; (void)v; return 0; }
 int32_t  kernel_set_proc_jaildir(pid_t p, intptr_t v)      { (void)p; (void)v; return 0; }
 int32_t  kernel_set_ucred_uid(pid_t p, uid_t u)            { (void)p; (void)u; return 0; }

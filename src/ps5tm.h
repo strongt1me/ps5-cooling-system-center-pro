@@ -368,6 +368,10 @@ typedef struct {
      error message that ShadowMountPlus's clean-up in between used to cause. 1 = on (default). */
   unsigned        bg_pause;
 
+  /* 1 = the browser app fills the whole TV as soon as its tile opens it (webfull.c, 17.12.2026); 0 (default) = it opens in the
+     browser's usual window, and the square button or "Vollbild" switches. */
+  unsigned        web_fullscreen;
+
   /* The serial number of the console on the System page and in the full-screen app (21.11.2026): 0 = only the last four
      characters (the default), 1 = the whole number. The whole number leaves the app only while this is 1 (GET /api/v1/system,
      "serial"); the app has no login, so every device on the home network could read it then. */
@@ -467,6 +471,16 @@ void ps5tm_sony_api_lock(void);
    Sony service. */
 int  ps5tm_sony_api_trylock(void);
 void ps5tm_sony_api_unlock(void);
+
+/* Around every call of the SDK's kernel_... functions: they all read and write through one pair of sockets and one pipe, so that two threads
+   at once could write to each other's address (review 17.12.2026). Recursive, held for a moment only, nothing else is waited for under it. */
+#ifdef PS5TM_HOST_TEST
+#define ps5tm_kernel_lock()   ((void)0)
+#define ps5tm_kernel_unlock() ((void)0)
+#else
+void ps5tm_kernel_lock(void);
+void ps5tm_kernel_unlock(void);
+#endif
 
 #define PS5TM_INFO(code, ...)  ps5tm_log("INFO",  code, __VA_ARGS__)
 #define PS5TM_WARN(code, ...)  ps5tm_log("WARN",  code, __VA_ARGS__)
@@ -816,6 +830,8 @@ int           ps5tm_library_hand_over(const char *title_id, int close_browser);
 int           ps5tm_library_close_browser(void);
 /* Opens the console's browser on url (the starter app asks for it over POST /api/v1/open-ui); 0 = asked. */
 int           ps5tm_open_ui(const char *url);
+/* A link of the console's menu for the person at the TV; 0 = accepted (webfull.c). */
+int           ps5tm_library_open_link(const char *uri);
 /* The name and where a title's data really lies — a folder, or the image
    file ShadowMountPlus mounts — for a title on the list with either.
    Returns 0 on success. */
@@ -1797,6 +1813,8 @@ int      ps5tm_procmgr_close_game(const char *title_id, unsigned timeout_ms);
 int      ps5tm_procmgr_closing(void);   /* 1 while a close_game runs, whoever asked for it (dump_job.c) */
 /* Whether that game title's eboot.bin is running: 1 yes, 0 no, -1 unknown. */
 int      ps5tm_procmgr_title_running(const char *title_id);
+/* Whether any process of that title is alive, whatever it is called and whatever kind of title id it is: 1 yes, 0 no, -1 unknown. */
+int      ps5tm_procmgr_title_alive(const char *title_id);
 /* The title ids of every game that runs now (the app's tiles left out), at most max: the count, -1 unknown. */
 int      ps5tm_procmgr_games_running(char (*ids)[16], int max);
 /* 1 and the id in out when one of the app's own tiles (titleid.h) is running now. */
@@ -1866,6 +1884,9 @@ int ps5tm_platform_escalate(void);
 
 /* Same, but takes the identity explicitly. Callable repeatedly. */
 int ps5tm_platform_escalate_as(unsigned long long authid);
+
+/* Right before the process ends: gives a root folder back that the loader had set (platform.c, unjail). Nothing that needs the whole file system may follow. */
+void ps5tm_platform_root_back(void);
 
 /* Read from the system registry — see regstats.c. Read only.
    The drive-traffic counters this once also held are gone: the firmware does

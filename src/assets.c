@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "ps5tm.h"
+#include "webfull.h"
 #include "third_party/libdeflate/libdeflate.h"
 
 /* What the page may do, said to the browser along with the page itself. The
@@ -54,7 +55,10 @@ etag_of(unsigned i, const ps5tm_asset_t *a) {
 int
 ps5tm_asset_serve(int fd, const ps5tm_request_t *req) {
   const char *path = req->path;
-  if(!strcmp(path, "/")) path = "/index.html";
+  if(!strcmp(path, "/")) {
+    path = "/index.html";
+    if(!strcmp(req->peer, "127.0.0.1")) ps5tm_webfull_page_seen(req->query);      /* the page the console's browser was opened with is there */
+  }
   /* The pages name no icon, so a browser asks for /favicon.ico by itself: an empty answer instead of a 404 that shows as an
      error in its console on every visit (audit 23.11.2026) */
   if(!strcmp(path, "/favicon.ico")) {

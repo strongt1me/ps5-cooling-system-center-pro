@@ -662,6 +662,38 @@ ps5tm_procmgr_title_running(const char *title_id) {
 }
 
 
+/* Whether any process of that title is alive (an eboot2.bin, a child of a homebrew, ...): the same lookup without the name, for every kind of title id
+   (sandboxrest.c). 1 yes, 0 no, -1 when the kernel cannot be asked. */
+int
+ps5tm_procmgr_title_alive(const char *title_id) {
+#ifdef PS5TM_HOST_TEST
+  (void)title_id;
+  return -1;
+#else
+  resolve();
+  if(!p_sceKernelGetAppInfo) return -1;
+  size_t need = 0;
+  void  *buf  = read_proc_table(&need);
+  if(!buf) return -1;
+  int found = 0;
+  for(char *p = buf; !found && p < (char *)buf + need; ) {
+    struct kinfo_proc *ki = (struct kinfo_proc *)p;
+    if(ki->ki_structsize == 0) break;
+    p += ki->ki_structsize;
+    app_info_t info;
+    memset(&info, 0, sizeof(info));
+    if(p_sceKernelGetAppInfo(ki->ki_pid, &info) != 0) continue;
+    char t[sizeof(info.title_id) + 1];
+    memcpy(t, info.title_id, sizeof(info.title_id));
+    t[sizeof(info.title_id)] = '\0';
+    found = !strcmp(t, title_id);
+  }
+  free(buf);
+  return found;
+#endif
+}
+
+
 /* Every game whose eboot.bin runs now, in focus or in the background (the app's tiles are no games): their title ids, at most max. The count, or -1
    when the kernel cannot be asked. The eject without ShadowMountPlus asks it (usbeject.c, 03.12.2026), as ShadowMountPlus asks for its background title. */
 int

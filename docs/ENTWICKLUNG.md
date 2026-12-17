@@ -432,7 +432,7 @@ bleiben es; die Übersetzung geschieht zur Laufzeit im Browser.
 ```text
 src/main.c          Start, Ablösung einer älteren Instanz, Serverschleife; Versionsmarke PS5CC-VERSION für die Kacheln
 src/instlock.c      genau eine laufende App: Schreibsperre auf eine Datei im Datenordner, eine ältere Kopie wird beendet (ohne HTTP)
-src/platform.c      Rechteausweitung, Temperatursensoren, ICC-Lüftersteuerung, Firmware
+src/platform.c      Rechteausweitung, Temperatursensoren, ICC-Lüftersteuerung, Firmware (Host-Test test/unjail: kein Verweis auf das Wurzelverzeichnis wird zu viel zurückgegeben)
 src/fan.c           Komfortregelung (Mittelwert, Totzone, Trend) und Servo auf die Lüfterschwelle
 src/fanguard.c      Lüfterwächter: eigener Thread, liest die Sensoren selbst; hängt die Regelung oder wird es zu heiß, Lüfter zurück an die Konsole bzw. volle Kühlung
 src/fantrace.c      Regelaufzeichnung der letzten 30 Minuten im Speicher (GET /api/v1/fan/trace, POST /api/v1/fan/trace/save)
@@ -481,6 +481,7 @@ src/krakenboot.h    wann Kraken Mount mit der App startet (Host-Test test/kraken
 src/krakenmig.h     Umzug FPKG-Games → Kraken-Games und die Ordnerlisten (Host-Test test/krakenmig)
 src/imgundo.c       Abgebrochene Änderung in einem Abbild zurücknehmen, bevor die App es anfasst; Wartezeit von ShadowMountPlus nach einer Änderung (Host-Test test/imgjournal)
 src/imgsearch.c    Nach dem Start: sucht solche Abbilder in der Liste von ShadowMountPlus, jedes einmal (Host-Test test/imgjournal)
+src/sandboxrest.c  Räumt weg, was ein beendeter Titel in /mnt/sandbox zurücklässt (Einhängung von /system/common/lib, wenn Kraken Mount sein fakelib darübergelegt hatte; Host-Test test/sandboxrest)
 src/smpmount.h     Wie ShadowMountPlus den Einhängepunkt eines Abbilds nennt: die Mount-Tabelle sagt damit, ob genau dieses Abbild eingehängt ist
 src/krakensmp.h     Alte Einträge von Kraken Mount zu Spielen, die ShadowMountPlus gehören (Host-Test test/krakensmp)
 src/dumpforge.c     Dump Forge (quer3q) als Motor von „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren: eingebettet (zstd), beauftragt über 127.0.0.1:8095

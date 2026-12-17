@@ -60,6 +60,7 @@ constexpr int kUpdateNow = 74;
 // "Weitere Einstellungen" (moved here from the cooling settings, user 12.12.2026)
 constexpr int kMicSwitch = 75; // ps_button_status: CPU temperature and fan speed by the mic button
 constexpr int kBgPauseSwitch = 76; // bg_pause: pause a game in the background
+constexpr int kWebFullSwitch = 77; // web_fullscreen: the browser app opens over the whole TV
 constexpr int kPart = 100;         // + part index * 100 + row, Experte
 
 struct Probe
@@ -317,7 +318,8 @@ class SystemPage final : public Page
                 std::to_string(u.checked_at > 0.0 ? 1 : 0) + "|" +
                 std::to_string(u.total > 0.0 ? (int)(u.done * 100.0 / u.total) : -1) +
                 (update_check_ ? "|u1" : "|u0") + (update_known_ ? "|v" : "") +
-                (mic_status_ ? "|m1" : "|m0") + (bg_pause_ ? "|b1" : "|b0");
+                (mic_status_ ? "|m1" : "|m0") + (bg_pause_ ? "|b1" : "|b0") +
+                (web_full_ ? "|w1" : "|w0");
             if (key != update_key_)
             {
                 update_key_ = key;
@@ -362,6 +364,8 @@ class SystemPage final : public Page
                     mic_status_ = on("ps_button_status");
                 if (bg_hold_ <= 0.0f)
                     bg_pause_ = on("bg_pause");
+                if (web_hold_ <= 0.0f) // off by default: an older app has no such field
+                    web_full_ = num(c.root, "web_fullscreen") != 0.0;
                 update_known_ = true;
                 config_loaded_ = true;
             }
@@ -441,6 +445,8 @@ class SystemPage final : public Page
             mic_hold_ = std::max(mic_hold_ - dt, 0.0f);
         if (bg_hold_ > 0.0f)
             bg_hold_ = std::max(bg_hold_ - dt, 0.0f);
+        if (web_hold_ > 0.0f)
+            web_hold_ = std::max(web_hold_ - dt, 0.0f);
         // a switch the console never confirmed (save timed out or was refused) gives way to what it
         // reports
         if (wanted_mask_ >= 0 && (wanted_age_ += dt) > 12.0f)
@@ -484,24 +490,31 @@ class SystemPage final : public Page
         case kConsole:
         {
             const int tag = focused_tag();
-            if (tag == kMicSwitch || tag == kBgPauseSwitch)
+            if (tag == kMicSwitch || tag == kBgPauseSwitch || tag == kWebFullSwitch)
             {
                 heading(canvas, "Weitere Einstellungen", card);
                 const bool mic = tag == kMicSwitch;
+                const bool web = tag == kWebFullSwitch;
                 const float y = paragraph(
                     canvas,
                     mic ? "Die Mikrofon-Taste des Controllers zweimal kurz hintereinander drücken: "
                           "Oben links erscheinen kurz Prozessortemperatur und Lüfterdrehzahl, auch "
                           "ohne diese App."
+                    : web
+                        ? "Öffnest du die App im Browser, über ihre Kachel oder von hier aus, "
+                          "füllt "
+                          "sie gleich den ganzen Fernseher."
                         : "Geht ein Spiel in den Hintergrund und der Startbildschirm ist vorn, "
                           "pausiert die App es selbst, noch bevor du eine Kachel der App startest.",
                     x, card.y + 130.0f, w, kInk, 6);
                 paragraph(
                     canvas,
-                    mic ? "Das Mikrofon wird dabei zweimal umgeschaltet und ist danach wieder "
-                          "wie vorher. Höchstens alle 5 Sekunden."
-                        : "So startet die Kachel ohne Fehlstart und ohne Fehlermeldung. Das "
-                          "Spiel macht danach dort weiter, wo es war.",
+                    mic   ? "Das Mikrofon wird dabei zweimal umgeschaltet und ist danach wieder "
+                            "wie vorher. Höchstens alle 5 Sekunden."
+                    : web ? "Mit der Quadrat-Taste oder „Fenster“ oben rechts kommst du jederzeit "
+                            "zurück. Handy und PC betrifft das nicht."
+                          : "So startet die Kachel ohne Fehlstart und ohne Fehlermeldung. Das "
+                            "Spiel macht danach dort weiter, wo es war.",
                     x, y + 20.0f, w, kMuted, 6);
             }
             else if (tag == kUpdateSwitch || tag == kUpdateNow)
@@ -625,7 +638,8 @@ class SystemPage final : public Page
             return 1 + std::min(n, 2);
         }
         const int tag = focused_tag();
-        if (tag == kSerialRow || tag == kUpdateSwitch || tag == kMicSwitch || tag == kBgPauseSwitch)
+        if (tag == kSerialRow || tag == kUpdateSwitch || tag == kMicSwitch ||
+            tag == kBgPauseSwitch || tag == kWebFullSwitch)
         {
             out[1] = {ui::Button::cross, "Umschalten"}; // whole number / four digits, search on/off
             return 2;
@@ -737,7 +751,7 @@ class SystemPage final : public Page
             rebuild();
             return;
         }
-        if (tag == kMicSwitch || tag == kBgPauseSwitch)
+        if (tag == kMicSwitch || tag == kBgPauseSwitch || tag == kWebFullSwitch)
         {
             if (!update_known_)
             {
@@ -753,11 +767,18 @@ class SystemPage final : public Page
                 source().save_config(mic_status_ ? "{\"ps_button_status\":1}"
                                                  : "{\"ps_button_status\":0}");
             }
-            else
+            else if (tag == kBgPauseSwitch)
             {
                 bg_hold_ = 8.0f;
                 bg_pause_ = !bg_pause_;
                 source().save_config(bg_pause_ ? "{\"bg_pause\":1}" : "{\"bg_pause\":0}");
+            }
+            else
+            {
+                web_hold_ = 8.0f;
+                web_full_ = !web_full_;
+                source().save_config(web_full_ ? "{\"web_fullscreen\":1}"
+                                               : "{\"web_fullscreen\":0}");
             }
             rebuild();
             return;
@@ -897,6 +918,13 @@ class SystemPage final : public Page
                                  kBgPauseSwitch);
         pause.subtitle = "So starten die Kacheln der App ohne Fehlstart.";
         out.push_back(pause);
+        ui::ListItem web = row("Browser-App im Vollbild öffnen",
+                               !update_known_ ? "…"
+                               : web_full_    ? "An"
+                                              : "Aus",
+                               kWebFullSwitch);
+        web.subtitle = "Sie füllt dann gleich den ganzen Fernseher.";
+        out.push_back(web);
 
         out.push_back(header("NETZWERK"));
         const cJSON *n = get(r, "network");
@@ -1446,8 +1474,10 @@ class SystemPage final : public Page
     // "Weitere Einstellungen": the mic button display and pausing a game in the background
     bool mic_status_ = true;
     bool bg_pause_ = true;
+    bool web_full_ = false; // the browser app opens over the whole TV
     float mic_hold_ = 0.0f;
     float bg_hold_ = 0.0f;
+    float web_hold_ = 0.0f;
 };
 
 } // namespace

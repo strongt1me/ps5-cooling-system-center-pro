@@ -1214,6 +1214,7 @@ fan_worker(void *arg) {
       PS5TM_INFO("fan_stop", "Beenden angefordert – die Lüftereinstellung geht an die Konsole zurück.");
       ps5tm_log_file_end("vom System beendet (SIGTERM/SIGINT)");
       if(hand_back) ps5tm_platform_set_fan_threshold(PS5TM_NEUTRAL_THRESHOLD_C, &eno);
+      ps5tm_platform_root_back();
       _exit(0);
     }
 

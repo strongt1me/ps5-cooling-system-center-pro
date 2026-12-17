@@ -61,6 +61,8 @@ ps5tm_dynsym_in(unsigned module_handle, const char *module,
 #include <ps5/kernel.h>
 #include <ps5/nid.h>
 
+#include "ps5tm.h"                    /* ps5tm_kernel_lock */
+
 /* dlopen handles are kept rather than closed: the addresses handed out here
    stay in use for the life of the payload, and dlclose on a system module
    that other code also holds is not worth the risk. Module names are string
@@ -130,17 +132,19 @@ ps5tm_dynsym_in(unsigned module_handle, const char *module,
   pid_t    pid    = getpid();
   uint32_t handle = module_handle;
 
+  ps5tm_kernel_lock();
   if(!handle && module) kernel_dynlib_handle(pid, module, &handle);
-  if(!handle) { ps5tm_dynsym_route = 0; return NULL; }
+  if(!handle) { ps5tm_kernel_unlock(); ps5tm_dynsym_route = 0; return NULL; }
 
   intptr_t found = kernel_dynlib_dlsym(pid, handle, symbol);
-  if(found > 0) { ps5tm_dynsym_route = 3; return (void *)found; }
+  if(found > 0) { ps5tm_kernel_unlock(); ps5tm_dynsym_route = 3; return (void *)found; }
 
   /* The one that matters for Sony's own libraries. */
   char nid[12];
   nid_encode(symbol, nid);
 
   found = kernel_dynlib_resolve(pid, handle, nid);
+  ps5tm_kernel_unlock();
   if(found > 0) { ps5tm_dynsym_route = 4; return (void *)found; }
 
   ps5tm_dynsym_route = 0;

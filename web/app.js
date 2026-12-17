@@ -2239,6 +2239,7 @@
     /* Fehlt das Feld (ältere App), gilt die Vorgabe „an". */
     if ($("#mic-button-status")) $("#mic-button-status").checked = c.ps_button_status !== 0;
     if ($("#bg-pause")) $("#bg-pause").checked = c.bg_pause !== 0;
+    if ($("#web-fullscreen")) $("#web-fullscreen").checked = c.web_fullscreen === 1;
     if ($("#update-check")) $("#update-check").checked = c.update_check !== 0;
     if ($("#s-smp-version")) { $("#s-smp-version").value = c.smp_version || "auto"; loadSmpNote(); }
     /* Fehlt ein Feld (ältere App): keine Grenze, die Warnschwelle folgt dem Ziel. */
@@ -15556,6 +15557,14 @@
       .catch((err) => { e.target.checked = !e.target.checked; toast(err.message, "error"); });
   });
 
+  /* 17.12.2026 (webfull.c): die Kachel öffnet die Browser-App gleich über den ganzen Fernseher */
+  if ($("#web-fullscreen")) $("#web-fullscreen").addEventListener("change", (e) => {
+    saveConfig({ web_fullscreen: e.target.checked ? 1 : 0 },
+               e.target.checked ? "Die App öffnet sich auf dem Fernseher künftig im Vollbild."
+                                : "Die App öffnet sich auf dem Fernseher künftig im Fenster.")
+      .catch((err) => { e.target.checked = !e.target.checked; toast(err.message, "error"); });
+  });
+
   /* [field, config key, label]. The allowed range is the field's own min/max.
      An empty or non-numeric field is refused, never sent as 0: Number("") is 0,
      the console would clamp a 0 port to 1, and the page would be unreachable
@@ -16136,10 +16145,12 @@
 
   /* ── Vollbild (Wunsch 19.09.2026) ──────────────────────────────────
      Die Kachel öffnet den Browser der PS5; dessen Leiste und Rahmen kann
-     eine Seite nicht selbst entfernen. Einziger Weg von innen ist die
-     Vollbild-Schnittstelle. Ob die Konsole sie zulässt, ist noch nicht
-     getestet: Der Knopf erscheint nur, wenn der Browser sie anbietet, und
-     verschwindet wieder, sobald er sie ablehnt.
+     eine Seite nicht selbst entfernen. Auf der Konsole macht das seit
+     17.12.2026 die App (webfull.c): die Quadrat-Taste wechselt an Ort und
+     Stelle, der Knopf öffnet die Seite in der anderen Größe neu. Überall
+     sonst bleibt die Vollbild-Schnittstelle des Browsers: Der Knopf
+     erscheint nur, wenn der Browser sie anbietet, und verschwindet wieder,
+     sobald er sie ablehnt.
      „Direkt im Vollbild starten": Browser erlauben Vollbild nur als Folge
      eines Klicks, nie beim Laden. Deshalb schaltet der ERSTE Druck
      irgendwo auf der Seite um; die gedrückte Schaltfläche tut trotzdem ihre
@@ -16169,7 +16180,32 @@
     try { localStorage.setItem(FS_REFUSED_KEY, String(Date.now() + 7 * 86400000)); } catch {}
   };
   const fsBtn = $("#fs-btn");
-  if (fsBtn) {
+  /* Der Browser der Konsole, über die Kachel geöffnet: 1540 Punkte breit im Fenster, 1920 im Vollbild (gemessen 17.12.2026). */
+  const tvBrowser = fsIsConsole && /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+  if (fsBtn && tvBrowser) {
+    const isFull = () => window.innerWidth >= 1800;
+    const sync = () => {
+      const on = isFull();
+      document.documentElement.classList.toggle("tvfull", on);
+      txt("#fs-text", on ? "Fenster" : "Vollbild");
+      fsBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    };
+    let opening = false;
+    fsBtn.hidden = false;
+    sync();
+    window.addEventListener("resize", sync);
+    fsBtn.addEventListener("click", async () => {
+      if (opening) return;
+      opening = true;
+      try {
+        await api("/api/v1/web-fullscreen", { method: "POST",
+          body: JSON.stringify({ full: !isFull(), page: state.page, vollbild: !!bdOn }) });
+      } catch (e) {
+        toast(e.message, "error");
+      }
+      setTimeout(() => { opening = false; }, 3000);      /* bis dahin hat die neue Seite diese abgelöst */
+    });
+  } else if (fsBtn) {
     const root = document.documentElement;
     const fsRequest = root.requestFullscreen || root.webkitRequestFullscreen || root.webkitRequestFullScreen;
     const fsExit = document.exitFullscreen || document.webkitExitFullscreen || document.webkitCancelFullScreen;
@@ -17077,12 +17113,22 @@
   /* Nach dem Umschalten der Sprache lädt die Seite neu (i18n.js); sie öffnet dann wieder die Seite, auf der man war.
      Ganz am Ende, weil der Klick den Tab-Handler ausführt und der alles braucht, was oben als const definiert ist
      (klRecSync, klFilesLoad ...): davor brach er mit einem ReferenceError ab, bevor die Seite ihre Daten lud. */
-  try {
-    const back = sessionStorage.getItem("ps5restore");
-    if (back) {
-      sessionStorage.removeItem("ps5restore");
-      const tab = $(`.tab[data-page="${back}"]`);
-      if (tab) tab.click();
+  /* Vollbild und Fenster auf der Konsole: die neu geöffnete Seite nennt den Reiter in der Adresse (?seite=…, webfull.c). Er gilt einmal:
+     Ein späteres Neuladen soll nicht dorthin zurückspringen. */
+  let asked = "";
+  {
+    const m = /[?&]seite=([a-z-]{1,24})(?=&|$)/.exec(location.search);
+    if (m) {
+      asked = m[1];
+      try { history.replaceState(null, "", location.pathname + location.search.replace(m[0], "").replace(/^&/, "?") + location.hash); } catch { /* bleibt stehen */ }
     }
-  } catch { /* ohne Speicher: es bleibt bei der Kühlung */ }
+  }
+  try {
+    asked = sessionStorage.getItem("ps5restore") || asked;
+    sessionStorage.removeItem("ps5restore");
+  } catch { /* ohne Speicher: nur die Adresse zählt */ }
+  if (asked) {
+    const tab = $(`.tab[data-page="${asked}"]`);
+    if (tab) tab.click();
+  }
 })();

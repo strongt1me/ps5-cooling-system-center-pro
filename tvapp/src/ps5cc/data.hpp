@@ -257,6 +257,8 @@ struct Config
     bool lightbar_enabled = false;
     // a game waiting in the background is paused at the home screen (bgpause.c)
     bool bg_pause = true;
+    // the browser app opens over the whole TV (webfull.c)
+    bool web_fullscreen = false;
     // the microphone key pressed twice shows CPU temperature and fan speed (micbutton.c); the key
     // keeps its old name ps_button_status
     bool mic_status = true;

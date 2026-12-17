@@ -88,6 +88,8 @@ body {
   border-right: 1px solid var(--hairline); }
 .shell { flex: 1 1 auto; min-width: 0; padding: 26px 32px 40px; position: relative; }
 .shell > .topbar, .shell > main, .shell > .foot { max-width: 1320px; margin-left: auto; margin-right: auto; }
+/* im Browser der Konsole über den ganzen Fernseher (app.js, webfull.c): die Breite wird genutzt, etwa sechs statt vier Spielekarten */
+.tvfull .shell > .topbar, .tvfull .shell > main, .tvfull .shell > .foot { max-width: 1620px; }
 
 .brand { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 0 6px 22px; }
 /* Logo: Bild des Users (Lüfter + Thermometer). Die Bilddatei ist quadratisch (kein Alphakanal); die runden Ecken

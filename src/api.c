@@ -19,6 +19,7 @@
 #include "emustore.h"
 #include "selfupdate.h"
 #include "titleid.h"
+#include "webfull.h"
 #include "third_party/cJSON.h"
 
 #define JB(v) ((v) ? "true" : "false")
@@ -3373,6 +3374,7 @@ handle_config_get(int fd) {
       "\"lightbar_hot_c\":%u,"
       "\"ps_button_status\":%u,"
       "\"bg_pause\":%u,"
+      "\"web_fullscreen\":%u,"
       "\"serial_full\":%u,"
       "\"update_check\":%u,"
       "\"library_cache\":%u,"
@@ -3410,6 +3412,7 @@ handle_config_get(int fd) {
       g_config.lightbar_hot_c,
       g_config.ps_button_status,
       g_config.bg_pause,
+      g_config.web_fullscreen,
       g_config.serial_full,
       g_config.update_check,
       g_config.library_cache,
@@ -3571,6 +3574,8 @@ handle_config_put(int fd, const ps5tm_request_t *req) {
     next.ps_button_status = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "bg_pause")))
     next.bg_pause = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "web_fullscreen")))
+    next.web_fullscreen = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "serial_full")))
     next.serial_full = ps5tm_num_u32(it->valuedouble) ? 1u : 0u;
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(root, "update_check")))
@@ -3718,6 +3723,7 @@ handle_config_export(int fd) {
   cJSON_AddNumberToObject(cfg, "lightbar_hot_c", g_config.lightbar_hot_c);
   cJSON_AddNumberToObject(cfg, "ps_button_status", g_config.ps_button_status);
   cJSON_AddNumberToObject(cfg, "bg_pause", g_config.bg_pause);
+  cJSON_AddNumberToObject(cfg, "web_fullscreen", g_config.web_fullscreen);
   cJSON_AddNumberToObject(cfg, "serial_full", g_config.serial_full);
   cJSON_AddNumberToObject(cfg, "update_check", g_config.update_check);
   cJSON_AddNumberToObject(cfg, "library_cache", g_config.library_cache);
@@ -3844,6 +3850,8 @@ handle_config_import(int fd, const ps5tm_request_t *req) {
     next.ps_button_status = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "bg_pause")))
     next.bg_pause = ps5tm_num_u32(it->valuedouble);
+  if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "web_fullscreen")))
+    next.web_fullscreen = ps5tm_num_u32(it->valuedouble);
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "serial_full")))
     next.serial_full = ps5tm_num_u32(it->valuedouble) ? 1u : 0u;
   if(cJSON_IsNumber(it = cJSON_GetObjectItem(cfg, "update_check")))
@@ -5798,14 +5806,53 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
       if(b) cJSON_Delete(b);
     }
     char url[64];
+    const unsigned long long token = (unsigned long long)ps5tm_mono_ms();
     /* a changing ?t=: the PS5's browser showed an old stored copy of the page ("v0.1.0") although 0.4.3 ran (30.11.2026) */
-    if(kraken_page) snprintf(url, sizeof(url), "http://127.0.0.1:8097/?t=%llu", (unsigned long long)ps5tm_mono_ms());
+    if(kraken_page) snprintf(url, sizeof(url), "http://127.0.0.1:8097/?t=%llu", token);
     /* The same for this app's own page: a tap on the tile showed the page from before a new ELF (08.12.2026: the new O button did
        nothing at all on the Slim, the stored page had none) */
-    else snprintf(url, sizeof(url), "http://127.0.0.1:%d/?%st=%llu", PS5TM_TILE_DEEPLINK_PORT, from_fullscreen ? "vollbild=1&" : "",
-                  (unsigned long long)ps5tm_mono_ms());
-    int rc = ps5tm_open_ui(url);
+    else snprintf(url, sizeof(url), "http://127.0.0.1:%d/?%st=%llu", PS5TM_TILE_DEEPLINK_PORT, from_fullscreen ? "vollbild=1&" : "", token);
+    /* The app's own page: with the square button for the whole TV, or at once over the whole TV when the setting says so (webfull.c,
+       17.12.2026). When the menu of the console does not allow it, the page opens as it always did. */
+    int rc = -1;
+    if(!kraken_page) {
+      ps5tm_config_lock();
+      const int full = g_config.web_fullscreen != 0;
+      ps5tm_config_unlock();
+      rc = ps5tm_webfull_open(url, token, full);
+      if(rc == -EBUSY) rc = 0;                       /* a second tap while the page comes up */
+    }
+    if(rc != 0) rc = ps5tm_open_ui(url);
     ps5tm_http_send_json(fd, rc == 0 ? 200 : 503, rc == 0 ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  }
+  /* The button "Vollbild"/"Fenster" of the page in the console's browser: the page opens anew over the whole TV or in the window, on the
+     tab it was on (webfull.c). {"full":true|false,"page":"games","vollbild":true} - vollbild is the mark of open-ui above. */
+  if(!strcmp(req->path, "/api/v1/web-fullscreen")) {
+    if(!is_post) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur POST erlaubt."); return; }
+    if(strcmp(req->peer, "127.0.0.1")) { ps5tm_http_send_error(fd, 403, "forbidden", "Nur im Browser der Konsole."); return; }
+    cJSON *b = req->body ? cJSON_Parse(req->body) : NULL;
+    const cJSON *jf = b ? cJSON_GetObjectItem(b, "full") : NULL, *jp = b ? cJSON_GetObjectItem(b, "page") : NULL;
+    if(!cJSON_IsBool(jf)) {
+      if(b) cJSON_Delete(b);
+      ps5tm_http_send_error(fd, 400, "bad_request", "Vollbild oder Fenster?");
+      return;
+    }
+    const int full = cJSON_IsTrue(jf), from_fullscreen = cJSON_IsTrue(cJSON_GetObjectItem(b, "vollbild"));
+    char page[40] = "";
+    const char *name = cJSON_IsString(jp) ? jp->valuestring : "";
+    const size_t len = strspn(name, "abcdefghijklmnopqrstuvwxyz-");
+    if(len > 0 && len <= 24 && !name[len]) snprintf(page, sizeof(page), "&seite=%s", name);
+    cJSON_Delete(b);
+    char url[128];
+    const unsigned long long token = (unsigned long long)ps5tm_mono_ms();
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/?%st=%llu%s", PS5TM_TILE_DEEPLINK_PORT, from_fullscreen ? "vollbild=1&" : "", token, page);
+    int rc = ps5tm_webfull_open(url, token, full);
+    if(rc != 0 && rc != -EBUSY && !full) rc = ps5tm_open_ui(url);          /* back to the window also without the square button */
+    if(rc == 0) ps5tm_http_send_json(fd, 200, "{\"ok\":true}");
+    else if(rc == -EBUSY) ps5tm_http_send_error(fd, 409, "busy", "Die Seite wird gerade geöffnet.");
+    else if(rc == -ENOTSUP) ps5tm_http_send_error(fd, 501, "not_supported", "Auf dieser Firmware ist das Vollbild im Browser noch nicht möglich.");
+    else ps5tm_http_send_error(fd, 503, "menu_refused", "Das Menü der Konsole hat das Vollbild nicht angenommen. Versuche es noch einmal.");
     return;
   }
   /* A script error of the page (window.onerror): into the log, so that a dead button in the PS5's browser leaves a trace

@@ -9,6 +9,7 @@
 uint32_t kernel_get_fw_version(void);
 intptr_t kernel_get_proc(pid_t pid);
 intptr_t kernel_get_root_vnode(void);
+intptr_t kernel_get_proc_rootdir(pid_t pid);
 int32_t  kernel_set_proc_rootdir(pid_t pid, intptr_t vnode);
 int32_t  kernel_set_proc_jaildir(pid_t pid, intptr_t vnode);
 int32_t  kernel_set_ucred_uid(pid_t pid, uid_t uid);

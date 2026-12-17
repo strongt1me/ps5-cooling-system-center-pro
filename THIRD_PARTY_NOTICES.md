@@ -184,6 +184,36 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
   ihren jeweiligen Autoren und stehen unter deren Lizenzen.
 - **Wurzelzertifikate für GitHub** (ISRG Root X1/X2, USERTrust ECC/RSA; öffentlich, aus
   dem CA-Paket von Debian): `src/upd_ca.h`, Satz `UPD_WEB_*`, erzeugt von `tools/mk_upd_ta.py`.
+- **BFpilot** 0.5.2 (ItsBlurf und Mitwirkende, MIT): Vorbild für das Vollbild im Browser der Konsole (`src/webfull.c`) – wie die Skripte
+  des Menüs im Speicher gefunden werden und die Muster für Breite, Höhe und Höchstmaße einer Karte; der Code ist neu geschrieben, die Muster
+  stammen von dort. Die Quadrat-Taste, die in derselben Seite umschaltet, und das Zurückstellen nach dem Öffnen sind eigene Arbeit.
+  <https://github.com/ItsBlurf/BFpilot>. Die Idee eines Browsers im Vollbild stammt von owendswang
+  (<https://github.com/owendswang/ps5-web-browser-fullscreen>). Lizenztext von BFpilot:
+
+  ```text
+  MIT License
+
+  Copyright (c) 2024 ItsBlurf / BFpilot contributors
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  ```
+
 - **ps-game-state-lib** (StonedModder, MIT): die Muster im Kernelprotokoll, an
   denen sich das laufende Spiel erkennen lässt (`src/gamestate.c`). Der Code ist
   eigen; es wurden nur diese Muster übernommen.

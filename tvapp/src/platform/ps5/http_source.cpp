@@ -3308,6 +3308,7 @@ void HttpSource::poll_config()
     c.overheat_slow_min = static_cast<int>(num(root, "overheat_slow_min", 5));
     c.lightbar_enabled = num(root, "lightbar_enabled", 0) != 0.0;
     c.bg_pause = num(root, "bg_pause", 1) != 0.0;
+    c.web_fullscreen = num(root, "web_fullscreen", 0) != 0.0;
     c.mic_status = num(root, "ps_button_status", 1) != 0.0;
     c.update_check = num(root, "update_check", 1) != 0.0;
     c.lightbar_warn_c = static_cast<int>(num(root, "lightbar_warn_c", 70));

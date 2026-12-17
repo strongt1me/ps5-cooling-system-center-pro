@@ -116,13 +116,17 @@ inline constexpr Credit kCredits[] = {
      "Elf Arsenal, das All-in-one-Werkzeug für die PS5 und Nachfolger von Sonic Loader: Vorbild "
      "für viele Funktionen dieser App – Spiel beenden, Kernel-Log live, Spielzeit, Spielstände, "
      "Dateimanager, Spiele löschen – und die Form der Aufrufe für die Kachel-Installation. Danke!"},
+    {"Zusammenspiel, Wissen und Vorbilder", "", "ItsBlurf", "@ItsBlurf",
+     "BFpilot: das Vorbild für das Vollbild im Browser der Konsole – wie sich die Größe einer "
+     "Karte im Menü finden und ändern lässt. Danke!"},
     {"Zusammenspiel, Wissen und Vorbilder", "", "Linux-Kernel", "",
      "Die Dokumentation des DualSense-Statusbytes für den Akkustand."},
     {"Zusammenspiel, Wissen und Vorbilder", "", "Xbox 360 DashLaunch", "",
      "Der Gedanke der ruhigen, trägen Temperaturregelung."},
     {"Danke an die Community", "owendswang.jpg", "owendswang", "@owendswang",
      "Ein Datei-Manager mit Weboberfläche, eine eigene Lüftersteuerung und viele kleine Werkzeuge "
-     "für die PS5."},
+     "für die PS5. Von owendswang stammt auch die Idee, den Browser der PS5 im Vollbild zu "
+     "zeigen."},
     {"Danke an die Community", "LightningMods.jpg", "LightningMods", "@LightningMods",
      "Hauptentwickler von etaHEN, dazu Itemzflow und der PS4-Store."},
     {"Danke an die Community", "TheOfficialFloW.jpg", "Andy Nguyen (TheFloW)", "@TheOfficialFloW",

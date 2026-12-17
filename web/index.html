@@ -115,7 +115,7 @@
               <option value="optimal">Design: Optimal</option>
             </select>
           </label>
-          <!-- Vollbild: nur sichtbar, wenn der Browser es anbietet (app.js) -->
+          <!-- Vollbild: im Browser der Konsole immer (webfull.c), sonst nur, wenn der Browser es anbietet (app.js) -->
           <button class="fs-btn" id="fs-btn" type="button" hidden aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg>
             <span id="fs-text">Vollbild</span>
@@ -1528,6 +1528,14 @@
                 dort weiter, wo es war.</small></span>
                 <span class="switch"><input type="checkbox" id="bg-pause"><i></i></span>
               </label>
+              <!-- 17.12.2026 (webfull.c): nur für den Browser der Konsole -->
+              <label class="switch-row mt-12">
+                <span><b>Im Vollbild öffnen</b><small>Öffnest du die App über ihre Kachel,
+                füllt sie gleich den ganzen Fernseher. Mit der Quadrat-Taste oder „Fenster“
+                oben rechts kommst du jederzeit zurück. Gilt nur für den Browser der Konsole,
+                nicht für Handy und PC.</small></span>
+                <span class="switch"><input type="checkbox" id="web-fullscreen"><i></i></span>
+              </label>
             </article>
           </div>
 
@@ -2432,6 +2440,16 @@
               </div>
             </article>
             <article class="cr-card">
+              <span class="cr-pic cr-initials" aria-hidden="true">BF</span>
+              <div class="cr-text">
+                <b>ItsBlurf</b> <a class="cr-login" href="https://github.com/ItsBlurf" target="_blank" rel="noopener noreferrer">@ItsBlurf</a>
+                <p>BFpilot: das Vorbild für das Vollbild im Browser der Konsole – wie sich die Größe einer Karte im Menü finden und ändern lässt. Danke!</p>
+                <div class="cr-links">
+                  <a href="https://github.com/ItsBlurf/BFpilot" target="_blank" rel="noopener noreferrer">BFpilot</a>
+                </div>
+              </div>
+            </article>
+            <article class="cr-card">
               <img class="cr-pic" src="/credits/kerrdec97.jpg" alt="" width="56" height="56">
               <div class="cr-text">
                 <b>kerrdec97</b> <a class="cr-login" href="https://github.com/kerrdec97" target="_blank" rel="noopener noreferrer">@kerrdec97</a>
@@ -2545,11 +2563,12 @@
               <img class="cr-pic" src="/credits/owendswang.jpg" alt="" width="56" height="56">
               <div class="cr-text">
                 <b>owendswang</b> <a class="cr-login" href="https://github.com/owendswang" target="_blank" rel="noopener noreferrer">@owendswang</a>
-                <p>Ein Datei-Manager mit Weboberfläche, eine eigene Lüftersteuerung und viele kleine Werkzeuge für die PS5.</p>
+                <p>Ein Datei-Manager mit Weboberfläche, eine eigene Lüftersteuerung und viele kleine Werkzeuge für die PS5. Von owendswang stammt auch die Idee, den Browser der PS5 im Vollbild zu zeigen.</p>
                 <div class="cr-links">
                   <a href="https://github.com/owendswang/ps5-web-file-manager" target="_blank" rel="noopener noreferrer">ps5-web-file-manager</a>
                   <a href="https://github.com/owendswang/ps5-fan-control" target="_blank" rel="noopener noreferrer">ps5-fan-control</a>
                   <a href="https://github.com/owendswang/ps5-syslang" target="_blank" rel="noopener noreferrer">ps5-syslang</a>
+                  <a href="https://github.com/owendswang/ps5-web-browser-fullscreen" target="_blank" rel="noopener noreferrer">ps5-web-browser-fullscreen</a>
                   <a href="https://github.com/owendswang?tab=repositories" target="_blank" rel="noopener noreferrer">Alle Projekte</a>
                 </div>
               </div>

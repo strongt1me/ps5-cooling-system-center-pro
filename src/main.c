@@ -17,6 +17,8 @@
 #include "ntfsvol.h"
 #include "emustore.h"
 #include "ps5tm.h"
+#include "sandboxrest.h"
+#include "webfull.h"
 #include "selfupdate.h"
 #include "sha256.h"
 #include "smphold.h"
@@ -273,6 +275,7 @@ static void *
 stopper_thread(void *arg) {
   (void)arg;
   while(!g_stop_pending) usleep(100 * 1000);
+  ps5tm_webfull_shutdown();                          /* the console's menu must not be held by a program that ends (webfull.c) */
   ps5tm_ntfs_shutdown_begin();                       /* an upload onto an NTFS stick stops (audit 23.11.2026) */
   char why[200] = "", err[200];
   if(jobs_running(why, sizeof(why))) {
@@ -626,6 +629,7 @@ main(int argc, char **argv) {
     ps5tm_smphold_start();             /* a game the app mounted and nobody started is unmounted again (smphold.c) */
     ps5tm_fpkgdup_start();             /* a game that lies at Kraken Mount and ShadowMountPlus: unmounted at the latter after it ended (fpkgdup.c) */
     ps5tm_imgsearch_start();           /* images a change left half written are put back, so that a start from the home screen finds them whole (imgsearch.c) */
+    ps5tm_sandboxrest_start();         /* what a finished title leaves behind in /mnt/sandbox is cleared away (sandboxrest.c) */
     ps5tm_tile_release_stale();        /* the empty file an earlier run left at the tile of Kraken Mount and Dump Forge: started on their own they make it */
     ps5tm_kraken_boot();               /* Kraken Mount is started with the app unless it was switched off in its page (kraken.c, 17.11.2026) */
     ps5tm_payprof_start();

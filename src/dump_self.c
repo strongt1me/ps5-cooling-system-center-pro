@@ -55,8 +55,20 @@ extern intptr_t ds_test_base;
 #else
 #include <ps5/kernel.h>
 #define ds_fw() kernel_get_fw_version()
-#define ds_kget(a) kernel_getlong(a)
-#define ds_kset(a, v) kernel_setlong((a), (v))
+static uint64_t
+ds_kget(intptr_t a) {
+  ps5tm_kernel_lock();
+  const uint64_t v = (uint64_t)kernel_getlong(a);
+  ps5tm_kernel_unlock();
+  return v;
+}
+static int
+ds_kset(intptr_t a, uint64_t v) {
+  ps5tm_kernel_lock();
+  const int rc = kernel_setlong(a, v);
+  ps5tm_kernel_unlock();
+  return rc;
+}
 #define DS_DATA_BASE KERNEL_ADDRESS_DATA_BASE
 #endif
 

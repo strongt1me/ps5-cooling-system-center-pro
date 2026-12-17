@@ -32,6 +32,30 @@ Oktober enthalten, aber ohne eigenes Prüfprotokoll an der Konsole; „belegt“
 
 ---
 
+## Browser-App im Vollbild (17.12.2026)
+
+Wunsch des Users nach dem Vorbild von BFpilot 0.5.2: Quadrat-Taste in der Leiste des PS5-Browsers, Knopf oben rechts, Schalter „Im Vollbild
+öffnen“. Gebaut in `src/webfull.c` (Aufbau und Muster stehen im Kopf der Datei), Test `test/webfull` mit nachgebautem Menü; als Argument nimmt
+er einen Ordner mit echten Menü-Skripten (gehören nicht ins Repo).
+
+- Der PS5-Browser ist eine Karte des Systemmenüs (SceShellUI). Größe und Quadrat-Taste stehen in dessen Skripten (Hermes-Bytecode 89). Die App
+  ändert dort einige Zahlen, nur im Arbeitsspeicher, per ptrace mit der Kennung des Debuggers (`0x4800000000010003`); Lesen geht ohne Anhalten.
+- **Ausnahme von der Absage vom 28.09.2026** (kein ptrace in SceShellUI): Der User hat es am 17.12.2026 nur für diesen Zweck erlaubt. Für das
+  Dauer-Overlay und den Start von Spielen gilt die Absage weiter.
+- Titelleiste des Browsers (Wunsch des Users, 17.12.2026): im Fenster da, über den ganzen Fernseher weg. Dafür ist die ganze Funktion der Quadrat-Taste
+  ersetzt (104 Bytes); sie schaltet den Zustand `hideHeader` der Karte mit um. Der Test spielt die geänderten Befehle durch.
+- Am Fernseher bestätigt (Slim, FW 12.00, 17.12.2026): Quadrat-Taste, Knopf, Schalter, Öffnen aus der Vollbild-App. Auf anderen Firmwares entscheidet die Suche nach den Mustern; passt eine Stelle nicht, bleibt alles unverändert.
+
+## Neustart und Spielreste (17.12.2026)
+
+- **Konsole bleibt nach „Neustart“ aus:** Seit 1.49.1 schrieb die App das Wurzelverzeichnis ohne eigenen Verweis in ihren Prozess (`fd_jdir`); der Kern
+  gibt ihn bei jedem Ende zurück. Behoben in `src/platform.c` (`unjail`, `ps5tm_platform_root_back`), Test `test/unjail`.
+  - Gemessen (Slim, 17.12.2026): Der Zähler des Wurzelverzeichnisses ist vor und nach einem Neustart der neuen App gleich (80, gehalten 81).
+  - Offen: dass die Unterzählung der alten Fassung der Grund für das Ausbleiben war. Belegen kann das nur ein Neustart nach vielen App-Starts:
+    `/system_data/priv/vshlog/vshlog.0.txt` muss „Boot up (…, MAIN_SOC)“ zeigen, und in `/system_data/priv/error/history` darf kein neuer CE-108262-9 stehen.
+- **Reste beendeter Spiele:** `src/sandboxrest.c` räumt die Einhängung weg, die nach Spielen mit Kraken Mount unter `/mnt/sandbox` stehen bleibt. Test
+  `test/sandboxrest`, an der Slim mit einer Testkopie bestanden (Rest etwa 7 s nach dem Ende weg, sofortiger Neustart des Spiels geht).
+
 ## 0 — Prüfschulden: gebaut, aber nicht belegt
 
 Das Wichtigste zuerst. Diese Punkte kosten keine Entwicklungszeit, nur einen
