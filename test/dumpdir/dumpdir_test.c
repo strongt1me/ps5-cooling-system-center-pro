@@ -91,6 +91,20 @@ main(void) {
   ps5tm_dumpdir_tidy(c, "/mnt/usb0");
   if(strcmp(b, c) || strcmp(b, "Spiele/PS5")) { printf("FAIL stable: \"%s\" / \"%s\"\n", b, c); g_fail++; }
 
+  /* which folders a dump of a PS4 title stands for (ps5tm_dumpdir_same) */
+  static const struct { const char *name, *tid; int split, want; } sm[] = {
+    { "CUSA00001-app0_Spiel", "CUSA00001", 2, 0 }, { "CUSA00001-patch0_Spiel", "CUSA00001", 2, 1 }, { "CUSA00001_Spiel", "CUSA00001", 2, 0 },
+    { "CUSA00001-app0", "CUSA00001", 1, 1 },       { "CUSA00001-patch0", "CUSA00001", 1, 0 },       { "CUSA00001", "CUSA00001", 1, 0 },
+    { "CUSA00001-app0", "CUSA00001", 3, 1 },       { "CUSA00001-patch0", "CUSA00001", 3, 1 },       { "CUSA00001", "CUSA00001", 3, 1 },
+    { "CUSA00001-app0", "CUSA00001", 0, 1 },       { "CUSA00001-patch0", "CUSA00001", 0, 1 },       { "CUSA00001", "CUSA00001", 0, 1 },
+    { "PPSA00001-app0_Spiel", "PPSA00001", 2, 1 }, { "PPSA00001-app0", "PPSA00001", 1, 1 },
+  };
+  for(size_t i = 0; i < sizeof(sm) / sizeof(sm[0]); i++)
+    if(ps5tm_dumpdir_same(sm[i].name, sm[i].tid, sm[i].split) != sm[i].want) {
+      printf("FAIL same: %s %s split %d\n", sm[i].name, sm[i].tid, sm[i].split);
+      g_fail++;
+    }
+
   if(g_fail) { printf("%d failed\n", g_fail); return 1; }
   printf("dumpdir: all checks passed\n");
   return 0;

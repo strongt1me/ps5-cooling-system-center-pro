@@ -234,7 +234,8 @@ write_atomic(const char *path, const char *data, size_t n) {
     if(w <= 0) { if(w < 0 && errno == EINTR) continue; close(fd); unlink(tmp); return -1; }
     off += (size_t)w;
   }
-  if(fsync(fd) != 0 || close(fd) != 0) { unlink(tmp); return -1; }
+  const int synced = fsync(fd) == 0;                       /* closed in every case (review 16.12.2026) */
+  if(close(fd) != 0 || !synced) { unlink(tmp); return -1; }
   if(rename(tmp, path) != 0) { unlink(tmp); return -1; }
   return 0;
 }
@@ -603,17 +604,18 @@ info_state(const char *dest, const char *folder, char *out, size_t n) {
   cJSON_Delete(j);
 }
 
-/* The folders of this title's game dump below dest. worst: 0 none, 1 finished (or without an info file), 2 unfinished.
+/* The folders of this title's game dump below dest that a dump with this ps4_split stands for (ps5tm_dumpdir_same: "nur Update" is no
+   second dump of the game part, and never takes its place). worst: 0 none, 1 finished (or without an info file), 2 unfinished.
    unfinished (may be NULL): the same per folder. */
 static int
-find_existing_each(const char *dest, const char *tid, char names[4][DJ_NAME_MAX], int *worst, int unfinished[4]) {
+find_existing_each(const char *dest, const char *tid, int split, char names[4][DJ_NAME_MAX], int *worst, int unfinished[4]) {
   int n = 0;
   *worst = 0;
   DIR *d = opendir(dest);
   if(!d) return 0;
   struct dirent *e;
   while((e = readdir(d)) != NULL && n < 4) {
-    if(!folder_is_game_of(e->d_name, tid) || strlen(e->d_name) >= DJ_NAME_MAX) continue;
+    if(!folder_is_game_of(e->d_name, tid) || strlen(e->d_name) >= DJ_NAME_MAX || !ps5tm_dumpdir_same(e->d_name, tid, split)) continue;
     char full[PATH_MAX];
     snprintf(full, sizeof(full), "%s/%s", dest, e->d_name);
     if(!is_dir(full) || !info_present(dest, e->d_name)) continue;     /* no info file: no dump, left alone */
@@ -630,8 +632,8 @@ find_existing_each(const char *dest, const char *tid, char names[4][DJ_NAME_MAX]
 }
 
 static int
-find_existing(const char *dest, const char *tid, char names[4][DJ_NAME_MAX], int *worst) {
-  return find_existing_each(dest, tid, names, worst, NULL);
+find_existing(const char *dest, const char *tid, int split, char names[4][DJ_NAME_MAX], int *worst) {
+  return find_existing_each(dest, tid, split, names, worst, NULL);
 }
 
 /* Depth first, never following a link (everything is looked at with lstat; a link is unlinked, not entered). 0 when the folder is gone (or was
@@ -1711,7 +1713,7 @@ dump_run(void *arg) {
   aside_recover(a.dest);                   /* what a replace that did not reach its end left aside */
   if(!a.dlc_only) {
     int worst = 0;
-    n_old = find_existing_each(a.dest, a.title_id, old_dump, &worst, old_unfinished);
+    n_old = find_existing_each(a.dest, a.title_id, a.cfg.ps4_split, old_dump, &worst, old_unfinished);
     /* A finished dump goes only when overwriting was asked for, also when an unfinished one lies beside it: that
        one alone used to decide, and took the finished dump with it. */
     if(!a.overwrite)
@@ -2446,7 +2448,7 @@ dump_start(const char *tid, const char *target_in, int overwrite, int dlc_only, 
   if(!dlc_only && !overwrite) {
     char old[4][DJ_NAME_MAX];
     int worst = 0;
-    if(find_existing(a->dest, tid, old, &worst) && worst == 1) {
+    if(find_existing(a->dest, tid, cfg.ps4_split, old, &worst) && worst == 1) {
       free(a);
       snprintf(err, en, "Am Ziel liegt schon ein fertiger Dump dieses Spiels. Er wird nur nach einer Bestätigung ersetzt.");
       return 409;
@@ -2570,16 +2572,18 @@ ps5tm_dump_last(char *state, size_t sn, char *msg, size_t mn) {
   return j.state >= DJ_DONE;
 }
 
-/* A dump of this title at the chosen drive: 0 none, 1 a finished one, 2 only one that was cut short. */
+/* A dump of this title at the chosen drive: 0 none, 1 a finished one, 2 only one that was cut short. opt: a queued title with settings of its own (which
+   parts of a PS4 title are asked for), else NULL. */
 int
-ps5tm_dump_present(const char *tid) {
+ps5tm_dump_present(const char *tid, const ps5tm_dumpopt_t *opt) {
   dj_cfg_t cfg = cfg_get();
+  if(opt && opt->set) cfg.ps4_split = opt->ps4_split;
   char base[64], label[40], dest[320];
   if(!is_tid(tid) || !cfg.target[0] || !subdir_ok(cfg.subdir) || drive_base(cfg.target, base, sizeof(base), label, sizeof(label)) != 0) return 0;
   if(snprintf(dest, sizeof(dest), "%s/%s", base, cfg.subdir) >= (int)sizeof(dest)) return 0;
   char old[4][DJ_NAME_MAX];
   int worst = 0;
-  if(!find_existing(dest, tid, old, &worst)) return 0;
+  if(!find_existing(dest, tid, cfg.ps4_split, old, &worst)) return 0;
   return worst == 2 ? 2 : 1;
 }
 
@@ -2817,7 +2821,7 @@ ps5tm_dump_json(const char *title_id) {
       snprintf(dest, sizeof(dest), "%s/%s", base, cfg.subdir);
       char old[4][DJ_NAME_MAX];
       int worst = 0;
-      if(find_existing(dest, title_id, old, &worst)) exists = worst == 2 ? "unfinished" : "done";
+      if(find_existing(dest, title_id, cfg.ps4_split, old, &worst)) exists = worst == 2 ? "unfinished" : "done";
     }
     cJSON_AddStringToObject(t, "exists", exists);
   }

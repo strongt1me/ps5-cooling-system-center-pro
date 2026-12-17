@@ -57,7 +57,7 @@ Une seule application, deux façons de l'utiliser. L'application plein écran fa
     </td>
     <td width="33%" valign="top">
       <h3>🎮 Jeux</h3>
-      Lancer, fermer, copier, déplacer, supprimer, convertir en exFAT/ffpkg/ffpfsc/FPKG, paquets LZ4 et zstd, APR-EMU, PlayGo. Vue compacte (par défaut) ou grande.
+      Lancer, fermer, copier, déplacer, supprimer, convertir en exFAT/ffpkg/ffpfsc/FPKG, paquets LZ4 et zstd, APR-EMU, PlayGo. Vue grande (par défaut) ou compacte.
     </td>
   </tr>
   <tr>
@@ -194,7 +194,7 @@ Une seule application, deux façons de l'utiliser. L'application plein écran fa
 
 **Technique**
 - Serveur HTTP maison sans bibliothèque tierce, [interface JSON](docs/API.md) documentée, réglages dans `/data/PS5-Cooling-Center/config.json`.
-- Aucun accès à Internet, sauf sur appui d'un bouton : « Télécharger des payloads » et les boutons pour une version plus récente d'AMPR EMU NG, de Kraken Mount ou de Dump Forge téléchargent depuis GitHub. Pour le reste, l'appli ne parle qu'aux programmes de la console et aux navigateurs de votre réseau local.
+- Peu d'accès à Internet. D'elle-même, l'appli demande seulement à GitHub s'il existe une nouvelle version : peu après son démarrage, une fois par jour et à son ouverture (au plus toutes les dix minutes). Cela se désactive sous Système → Mise à jour de l'app. Tout le reste n'est chargé que si vous l'ouvrez ou appuyez dessus : le catalogue de la page « Émulateurs » (prosperostore.net ou sa copie sur GitHub), les listes de payloads et les payloads, les mises à jour de l'appli et des versions plus récentes d'AMPR EMU NG, de Kraken Mount ou de Dump Forge. Pour le reste, l'appli ne parle qu'aux programmes de la console et aux navigateurs de votre réseau local.
 
 </details>
 
@@ -285,7 +285,7 @@ Le résultat est `PS5_Cooling_Center.elf` ; `tools/make_starter.sh` crée les de
 ## Mentions légales et clause de non-responsabilité
 
 > [!CAUTION]
-> **Pas un produit officiel, pas de piratage, aucune responsabilité.** Ce projet n'a aucun lien avec les détenteurs des droits de la console. Il ne contient ni jeux, ni firmware, ni clés de tiers (seulement une clé publiquement connue pour des paquets de test créés soi-même, voir THIRD_PARTY_NOTICES.md) ; le dump (onglet Disc) permet seulement à votre propre console de déchiffrer les jeux qui y sont installés, pour une sauvegarde. Il ne télécharge rien depuis Internet sauf, sur appui d'un bouton, les listes de payloads avec leurs fichiers et des versions plus récentes d'AMPR EMU NG, de Kraken Mount et de Dump Forge depuis GitHub. Modifier une console peut coûter la garantie et le compte ; le risque est pour qui le fait. Le programme est fourni **sans aucune garantie**.
+> **Pas un produit officiel, pas de piratage, aucune responsabilité.** Ce projet n'a aucun lien avec les détenteurs des droits de la console. Il ne contient ni jeux, ni firmware, ni clés de tiers (seulement une clé publiquement connue pour des paquets de test créés soi-même, voir THIRD_PARTY_NOTICES.md) ; le dump (onglet Disc) permet seulement à votre propre console de déchiffrer les jeux qui y sont installés, pour une sauvegarde. De lui-même, il demande seulement à GitHub s'il existe une nouvelle version de l'appli (désactivable) ; tout le reste ne vient d'Internet qu'à votre demande : les listes de payloads avec leurs fichiers, les mises à jour de l'appli, le catalogue des émulateurs avec ses téléchargements et des versions plus récentes d'AMPR EMU NG, de Kraken Mount et de Dump Forge. Modifier une console peut coûter la garantie et le compte ; le risque est pour qui le fait. Le programme est fourni **sans aucune garantie**.
 
 <details>
 <summary>Texte complet</summary>
@@ -297,7 +297,7 @@ Le résultat est `PS5_Cooling_Center.elf` ; `tools/make_starter.sh` crée les de
 - **Pas de piratage.** Ce projet n'est **pas** fait pour obtenir, diffuser ou utiliser des copies pirates, et ne le soutient pas. Copier, déplacer et convertir n'agissent que sur des jeux déjà présents sur ta console et servent aux sauvegardes de jeux acquis légalement. Trouver, découper, installer et monter des paquets depuis USB n'agissent que sur des paquets que tu as toi-même mis sur la console ou un disque ; l'appli n'en procure aucun. Diffuser des contenus protégés par le droit d'auteur est une infraction dans la plupart des pays. Aucune aide à ce sujet ici, ni dans les issues.
 - **Aucun fichier système de tiers dans le dépôt.** Bibliothèques système, firmware et fichiers propriétaires du SDK ne sont ni fournis ni acceptés (voir [CONTRIBUTING](CONTRIBUTING.md)). Les 30 images de profil ont été créées par l'auteur.
 - **Aucune garantie, aucune responsabilité.** Le programme intervient sur le contrôle du ventilateur et sur des fonctions système de la console. Il est fourni tel quel, **sans aucune garantie** (GNU GPL, sections 15 et 16). L'auteur n'est pas responsable des dommages aux consoles, données ou comptes. Une console poussiéreuse refroidit moins bien, quelle que soit la régulation du ventilateur.
-- **Confidentialité.** Historique, journal et réglages restent sur la console dans `/data/PS5-Cooling-Center/`. L'appli n'envoie aucune donnée sur Internet. La seule exception est dans le navigateur : la page « Credits » charge une fois la petite icône de github.com pour voir si le navigateur a Internet ; seulement alors les liens sont cliquables.
+- **Confidentialité.** Historique, journal et réglages restent sur la console dans `/data/PS5-Cooling-Center/`. L'appli n'en envoie rien sur Internet ; la recherche d'une nouvelle version demande seulement à GitHub la dernière publication. Dans le navigateur, la page « Credits » charge une fois la petite icône de github.com pour voir si le navigateur a Internet ; seulement alors les liens sont cliquables.
 - **Les projets tiers** sont sous leurs propres licences, voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 </details>
 

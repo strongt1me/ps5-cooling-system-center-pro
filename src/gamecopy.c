@@ -817,7 +817,7 @@ hist_note(void) {
   ps5tm_hist_add("copy", name, detail, hist_result(JOB_DONE, JOB_FAILED, st), error, bytes, dur);
   /* "Original danach" (origafter.c): what the person chose for the original of this copy */
   /* links and special files are left out of a copy: a game with some is not "whole" for the purpose of deleting its original */
-  ps5tm_orig_job_done("copy", title, st == JOB_DONE && whole, target, began);
+  ps5tm_orig_job_done("copy", title, st != JOB_DONE ? 0 : whole ? 1 : 3, target, began);
 }
 
 static void *
@@ -837,6 +837,14 @@ copy_run(void *arg) {
   char *buf = malloc(COPY_BUF_BYTES);
   if(!buf) {
     job_fail("Kein Speicher für den Kopierpuffer.");
+    return NULL;
+  }
+
+  /* A change inside the image that broke off is taken back first: the copy would be half written, without its .undo (imgundo.c, 17.12.2026). */
+  char settle[500];
+  if(ps5tm_image_settle(a.source, settle, sizeof(settle)) != 0) {
+    job_fail("%s", settle);
+    free(buf);
     return NULL;
   }
 

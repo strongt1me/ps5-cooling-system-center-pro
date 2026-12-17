@@ -194,6 +194,18 @@ ps5tm_fanguard_publish_overheat(unsigned on, unsigned fast_c, unsigned fast_s, u
   atomic_store(&g_oh_on, on ? 1 : 0);                   /* last: the limits are in place when it takes effect */
 }
 
+/* The settings as they are now. Called by the fan loop in every pass (also while the guard holds the fan) and by the settings themselves when they are saved:
+   a loop that hangs must not keep "aus" from the guard. Never by the guard's own thread, which takes no config lock. */
+void
+ps5tm_fanguard_overheat_from_config(void) {
+  ps5tm_config_lock();
+  const unsigned on = g_config.overheat_shutdown, fc = g_config.overheat_fast_c, fs = g_config.overheat_fast_s,
+                 sc = g_config.overheat_slow_c, sm = g_config.overheat_slow_min;
+  /* handed over under the lock: of two callers the one with the newer settings is the last */
+  ps5tm_fanguard_publish_overheat(on, fc, fs, sc, sm);
+  ps5tm_config_unlock();
+}
+
 void
 ps5tm_fanguard_overheat_get(ps5tm_overheat_t *out) {
   memset(out, 0, sizeof(*out));
@@ -603,15 +615,9 @@ ps5tm_fanguard_start(void) {
 
   /* The over-temperature shutdown: the settings as they are now (the fan loop keeps them current from its first pass on, but it may not
      start at all), the power calls resolved ahead, and what happened last time. All of it before the thread, which then only reads. */
-  {
-    ps5tm_config_lock();
-    const unsigned on = g_config.overheat_shutdown, fc = g_config.overheat_fast_c, fs = g_config.overheat_fast_s,
-                   sc = g_config.overheat_slow_c, sm = g_config.overheat_slow_min;
-    ps5tm_config_unlock();
-    ps5tm_fanguard_publish_overheat(on, fc, fs, sc, sm);
-    ps5tm_power_prepare();
-    marker_load();
-  }
+  ps5tm_fanguard_overheat_from_config();
+  ps5tm_power_prepare();
+  marker_load();
 
   pthread_t t;
   pthread_attr_t attr;

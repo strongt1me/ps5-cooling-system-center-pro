@@ -195,6 +195,7 @@ zsp_stays_loose(const char *rel, uint64_t size) {
        (fl >= 7 && !strncasecmp(rel, "fakelib", 7))) return 1;
   } else {                                               /* a file at the root: the packs, the indexes, the runtime's own files */
     if(!strcasecmp(rel, ZSP_INDEX_NAME) || volume_name(rel) || !strcasecmp(rel, "ampr_emu.index") ||
+       !strncasecmp(rel, "ampr_emu.index.", 15) ||       /* .bak, .tmp: the app's own copy of the index, left by building it anew; it went into the packs (seen on the console 16.12.2026) */
        !strncasecmp(rel, "ampr_assets.index", 17) || (!strncasecmp(rel, "ampr_assets-", 12) && ends_ci(rel, ".pak")) ||
        !strcasecmp(rel, "ampr_pack.toml") || !strcasecmp(rel, "ampr_commands.bin") || !strcasecmp(rel, "ampr_emu.log") ||
        !strcasecmp(rel, "apr_emu.log")) return 1;
@@ -1112,6 +1113,7 @@ zsp_info(const char *dir, lzp_info_t *info, int *level) {
 
 typedef struct {
   const char *srcroot;
+  int         left;                        /* an original that is gone is no error: its blocks are read, not compared */
   int         sfd;
   uint64_t    ssize;
   char        rel[PATH_MAX];
@@ -1126,6 +1128,7 @@ v_begin(void *c, size_t fi, const char *rel, uint64_t size, char *err, size_t en
   char p[2 * PATH_MAX + 8];
   if(snprintf(p, sizeof(p), "%s/%s", v->srcroot, rel) >= (int)sizeof(p)) { say(err, en, "Ein Pfad ist zu lang: %s", rel); return -1; }
   v->sfd = open(p, O_RDONLY);
+  if(v->sfd < 0 && v->left && errno == ENOENT) return 0;
   struct stat st;
   if(v->sfd < 0 || fstat(v->sfd, &st) != 0) { say(err, en, "Die Datei fehlt oder ließ sich nicht lesen: %s", rel); return -1; }
   (void)posix_fadvise(v->sfd, 0, 0, POSIX_FADV_DONTNEED);        /* after an unpack this is the file just written: read from the drive */
@@ -1137,7 +1140,7 @@ v_begin(void *c, size_t fi, const char *rel, uint64_t size, char *err, size_t en
 static int
 v_data(void *c, uint64_t off, const uint8_t *d, uint32_t n, char *err, size_t en) {
   vctx_t *v = c;
-  if(!v->srcroot) return 0;
+  if(!v->srcroot || v->sfd < 0) return 0;
   if(read_all(v->sfd, v->cmp, n, off) != 0) { say(err, en, "Die Datei ließ sich nicht lesen: %s", v->rel); return -1; }
   if(memcmp(v->cmp, d, n) != 0) { say(err, en, "Die Datei weicht vom Paket ab: %s", v->rel); return -1; }
   return 0;
@@ -1151,8 +1154,8 @@ v_end(void *c, char *err, size_t en) {
   return 0;
 }
 
-int
-zsp_verify(const char *dir, const char *srcroot, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
+static int
+verify_set(const char *dir, const char *srcroot, int left, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
   lzp_stats_t zero_stats;
   if(!st) st = &zero_stats;
   memset(st, 0, sizeof(*st));
@@ -1160,7 +1163,7 @@ zsp_verify(const char *dir, const char *srcroot, lzp_stats_t *st, const lzp_ui_t
   ui_phase(ui, "Der Index wird gelesen");
   if(zidx_load(dir, &x, err, en) != 0) return -1;
   if(records_check(&x, err, en) != 0) { zidx_free(&x); return -1; }
-  vctx_t v = { srcroot, -1, 0, "", NULL };
+  vctx_t v = { srcroot, left, -1, 0, "", NULL };
   v.cmp = srcroot ? malloc(CHUNK_SIZE) : NULL;
   if(srcroot && !v.cmp) { zidx_free(&x); say(err, en, "Kein Speicher."); return -1; }
   zwalk_cb_t cb = { v_begin, v_data, v_end, &v };
@@ -1170,6 +1173,16 @@ zsp_verify(const char *dir, const char *srcroot, lzp_stats_t *st, const lzp_ui_t
   free(v.cmp);
   zidx_free(&x);
   return rc;
+}
+
+int
+zsp_verify(const char *dir, const char *srcroot, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
+  return verify_set(dir, srcroot, 0, st, ui, err, en);
+}
+
+int
+zsp_verify_left(const char *dir, const char *root, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
+  return verify_set(dir, root, 1, st, ui, err, en);
 }
 
 /* ---------------------------------------------------------------- unpack */
@@ -1336,6 +1349,29 @@ zsp_remove_sources(const char *dir, const char *root, int empty_dirs, lzp_stats_
 out:
   zidx_free(&x);
   return rc;
+}
+
+int
+zsp_sources_left(const char *dir, const char *root) {
+  zidx_t x;
+  char e2[200];
+  if(zidx_load(dir, &x, e2, sizeof(e2)) != 0) return 0;
+  int left = 0;
+  if(records_check(&x, e2, sizeof(e2)) == 0)
+    for(uint64_t i = x.nf; i-- > 0;) {
+      const uint8_t *r = x.files + FILE_REC * i;
+      const uint64_t size = g64(r, 8), poff = g32(r, 20), plen = g16(r, 24);
+      char rel[PATH_MAX], p[2 * PATH_MAX + 8];
+      if(poff + plen > x.strings_len || plen >= sizeof(rel)) break;
+      memcpy(rel, x.strings + poff, plen);
+      rel[plen] = 0;
+      if(zsp_stays_loose(rel, size) || lzc_root_launcher(root, rel)) continue;
+      struct stat s;
+      left = snprintf(p, sizeof(p), "%s/%s", root, rel) < (int)sizeof(p) && lstat(p, &s) == 0 && S_ISREG(s.st_mode) && (uint64_t)s.st_size == size;
+      break;
+    }
+  zidx_free(&x);
+  return left;
 }
 
 int

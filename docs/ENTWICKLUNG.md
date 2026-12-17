@@ -121,8 +121,8 @@ tools/make_starter.sh [PS5_Cooling_Center.elf]
 baut beide Kacheln nach `starter/out/`: **`FAKE86921`** (Vollbild-App aus `tvapp/`, über `tools/tvapp-build.sh`
 im WSL-Baum `~/ps5cc-tvapp`) und **`FAKE86922`** (Browser-Kachel aus `starter/browser/`). Beide tragen die App-ELF
 in ihrer `eboot.bin`; die Hintergründe (`pic0.dds`/`pic1.dds`, BC7, 3840 × 2160) macht `tools/png_to_bc7_dds.py`
-aus `starter/sce_sys/pic0.png`. Braucht WSL (Ubuntu-26.04) mit clang, clang-18, ninja, Python und ps5-native-tool;
-der erste Lauf lädt das festgelegte ps5-opengl-SDK (Prüfsumme geprüft).
+aus `starter/sce_sys/pic0.png`. Braucht WSL (Ubuntu-26.04) mit clang, clang-18, ninja und Python; das Werkzeug
+`ps5-native-tool` baut der Bau der Vollbild-App selbst aus `tvapp/tooling/native`, und die Browser-Kachel nimmt dasselbe. Der erste Lauf lädt das festgelegte ps5-opengl-SDK (Prüfsumme geprüft).
 
 ### Veröffentlichen (`tools/release.sh`)
 
@@ -479,6 +479,8 @@ src/fpkgdup.c       ein Spiel, das Kraken Mount und ShadowMountPlus beide führe
 src/kraken.c        KrakenMount: Kraken Mount (quer3q) eingebettet, starten und beenden, Seite, Suchordner (Kraken-Games; ohne ShadowMountPlus auch dessen Ordner), Löschen über Kraken Mount
 src/krakenboot.h    wann Kraken Mount mit der App startet (Host-Test test/krakenboot)
 src/krakenmig.h     Umzug FPKG-Games → Kraken-Games und die Ordnerlisten (Host-Test test/krakenmig)
+src/imgundo.c       Abgebrochene Änderung in einem Abbild zurücknehmen, bevor die App es anfasst; Wartezeit von ShadowMountPlus nach einer Änderung (Host-Test test/imgjournal)
+src/krakensmp.h     Alte Einträge von Kraken Mount zu Spielen, die ShadowMountPlus gehören (Host-Test test/krakensmp)
 src/dumpforge.c     Dump Forge (quer3q) als Motor von „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren: eingebettet (zstd), beauftragt über 127.0.0.1:8095
 src/lhttp.c         kleiner HTTP-Client für die Programme auf 127.0.0.1 (Kraken Mount 8097, Dump Forge 8095)
 src/tilekeep.c      hält die eigene Kachel von Kraken Mount und Dump Forge nur beim Start durch die App fern (leere Datei an /user/app/<Titel-ID>, danach wieder weg)

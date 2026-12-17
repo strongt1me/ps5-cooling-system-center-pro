@@ -5,10 +5,11 @@
 #   2. link with the SDK's prospero-lld to an intermediate PIE, imports against the stubs in target/lib
 #   3. ps5-native-tool: turn it into a PS5 title (process parameters, SDK ids) and sign it
 # Usage (from anywhere): PS5_PAYLOAD_SDK=<sdk> starter/build_title.sh
-# ps5-native-tool comes from ps5-native-app-boilerplate (build/host); change the path with PS5_NATIVE_TOOL.
+# ps5-native-tool is the one the full-screen app's build has just made in its tree (tools/tvapp-build.sh, run first by tools/make_starter.sh; the sources are
+# in tvapp/tooling/native); PS5_NATIVE_TOOL names another. Until 16.12.2026 it came from a folder of another project, and no tile could be built without it.
 set -euo pipefail
 : "${PS5_PAYLOAD_SDK:?set PS5_PAYLOAD_SDK}"
-TOOL=${PS5_NATIVE_TOOL:-$HOME/lmms-ps5/boilerplate/build/host/ps5-native-tool}
+TOOL=${PS5_NATIVE_TOOL:-${PS5TM_TVAPP_TREE:-$HOME/ps5cc-tvapp}/build/host/ps5-native-tool}
 CLANG=${PS5_CLANG:-$(command -v clang-18)}
 [[ -x $TOOL ]] || { echo "ps5-native-tool missing: $TOOL" >&2; exit 2; }
 [[ -x $CLANG ]] || { echo "clang-18 missing" >&2; exit 2; }
@@ -17,6 +18,7 @@ CLANG=${PS5_CLANG:-$(command -v clang-18)}
 MODULE_SDK=0x02000009
 COMPANION_SDK=0x08050001
 FSELF_MAGIC=0x1D3D154F
+HEAP=0xffffffffffffffff   # unbounded, as always in this tile; the tool's default is the 256 MiB the full-screen app's OpenGL needs
 
 cd "$(dirname "$0")"
 B=build
@@ -42,6 +44,6 @@ done
 echo "imports: $(echo $imports)"
 
 "$TOOL" link --in "$B/pie.elf" --out "$B/eboot.elf" --stub-dir "$PS5_PAYLOAD_SDK/target/lib" \
-    --module-sdk "$MODULE_SDK" --companion-sdk "$COMPANION_SDK" --file-name eboot.elf
+    --module-sdk "$MODULE_SDK" --companion-sdk "$COMPANION_SDK" --heap "$HEAP" --file-name eboot.elf
 "$TOOL" self --sign --in "$B/eboot.elf" --out eboot.bin --magic "$FSELF_MAGIC"
 "$TOOL" self --inspect --file eboot.bin

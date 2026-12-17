@@ -193,11 +193,13 @@ Konto oder Konsole führen. Das Risiko trägt, wer das tut.
 Keine Piraterie. Das Programm enthält keine Spiele, keine Firmware und keine
 fremden Schlüssel (nur einen öffentlich bekannten für selbst gebaute
 Test-Pakete). Das Dumpen (Reiter Disc) lässt nur die eigene Konsole die auf
-ihr installierten Spiele für eine Sicherung entschlüsseln. Es lädt nichts aus
-dem Internet (nur die Seite "Credits" prüft im Browser, ob github.com
-erreichbar ist) außer, auf Knopfdruck, von GitHub: die Payload-Listen samt
-Payloads ("Payloads herunterladen") und neuere Fassungen von AMPR EMU NG,
-Kraken Mount und Dump Forge. Kopieren, Verschieben und Konvertieren wirken
+ihr installierten Spiele für eine Sicherung entschlüsseln. Von selbst fragt es
+im Internet nur bei GitHub nach einer neuen Version der App (abschaltbar:
+System, "App-Aktualisierung"); die Seite "Credits" prüft im Browser, ob
+github.com erreichbar ist. Alles andere lädt es nur auf deinen Wunsch: die
+Payload-Listen samt Payloads ("Payloads herunterladen"), App-Updates, den
+Katalog der Seite "Emulatoren" samt Downloads und neuere Fassungen von AMPR
+EMU NG, Kraken Mount und Dump Forge. Kopieren, Verschieben und Konvertieren wirken
 nur auf Spiele, die schon auf der eigenen Konsole liegen; Pakete finden,
 aufteilen und installieren nur auf Pakete, die du selbst auf die Konsole
 oder ein Laufwerk gelegt hast. Raubkopien zu beschaffen oder zu verbreiten

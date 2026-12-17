@@ -34,6 +34,12 @@ class Page
     virtual void enter()
     {
     }
+    // The file manager: a folder to show when the page is switched to ("Pfad öffnen" of a game).
+    virtual void show_folder(const std::string &path, ui::Feedback &feedback)
+    {
+        (void)path;
+        (void)feedback;
+    }
     // True while the page shows an overlay of its own: it then gets the input first and the frame
     // its glass.
     virtual bool modal() const

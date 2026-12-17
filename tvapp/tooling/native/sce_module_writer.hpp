@@ -25,6 +25,9 @@ struct Options
     std::string file_name = "eboot.elf";
     std::uint32_t module_sdk = 0x02000009;
     std::uint32_t companion_sdk = 0x08050001;
+    // OpenGL apps: the OpenGL runtime needs a bounded 256 MiB process heap
+    // (ps5-opengl native-app recipe); the boilerplate's own value is unbounded (all bits set).
+    std::uint64_t heap_size = 0x10000000;
     std::vector<std::string> version_components;
 };
 

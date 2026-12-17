@@ -34,6 +34,20 @@ int ps5tm_title_installed(const char *title_id, char *name, size_t name_len) {
 }
 int ps5tm_drive_enter(const char *path) { (void)path; return -1; }
 void ps5tm_drive_leave(int token) { (void)token; }
+/* imgundo.c (tested itself in test/imgjournal): the .undo beside a .ffpfs is the whole image, taking the change back puts it in place */
+int ps5tm_image_undo_there(const char *path) {
+  char u[1200];
+  struct stat st;
+  const size_t n = strlen(path);
+  snprintf(u, sizeof(u), "%s.undo", path);
+  return n > 6 && !strcmp(path + n - 6, ".ffpfs") && lstat(u, &st) == 0;
+}
+int ps5tm_image_settle(const char *path, char *why, size_t n) {
+  char u[1200];
+  if(n) why[0] = 0;
+  snprintf(u, sizeof(u), "%s.undo", path);
+  return ps5tm_image_undo_there(path) ? rename(u, path) : 0;
+}
 int ps5tm_path_drive_present(const char *path);   /* sysinfo.c in the app: the test's drives are always there */
 int ps5tm_path_drive_present(const char *path) { (void)path; return 1; }
 int ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)self; (void)flags; (void)why; (void)n; return 0; }
@@ -326,10 +340,41 @@ main(int argc, char **argv) {
   /* taken names when copying onto NTFS */
   CHECK(transfer("/api/v1/files/copy", "/data/src", "/ntfs0/Spiele", NULL) == 409 && has("\"code\":\"exists\""), "copy of a taken name asks");
   CHECK(transfer("/api/v1/files/copy", "/data/src", "/ntfs0/Spiele", "replace") == 409 && has("ersetzt die App nichts"), "no replace on NTFS");
+  /* entries of one name in the selection (review 16.12.2026): onto the drive each gets a name of its own, and a move from it to the console with
+     "Ersetzen" never replaces one with the other */
+  put_file("/data/tw/a/s.dat", "AAA", 3);
+  put_file("/data/tw/b/S.dat", "BBB", 3);
+  put_file("/data/tw/z/s.dat", "ZZZ", 3);
+  call("POST", "/api/v1/files/mkdir", "{\"path\":\"/ntfs0/Spiele\",\"name\":\"tw\"}");
+  CHECK(transfer("/api/v1/files/copy", "/data/tw/a/s.dat\",\"/data/tw/b/S.dat", "/ntfs0/Spiele/tw", NULL) == 200 && has("\"state\":\"done\""), "two of one name onto NTFS: %s", g_body);
+  CHECK(transfer("/api/v1/files/move", "/ntfs0/Spiele/tw/s.dat\",\"/data/tw/a/s.dat", "/data/tw/z", "replace") == 200 && has("\"state\":\"done\"") &&
+          has("1 Eintrag heißt wie ein anderer der Auswahl; er liegt"), "moved together with \"Ersetzen\": %s", g_body);
+  {
+    char p1[600], c1[8] = "", c2[8] = "";
+    snprintf(p1, sizeof(p1), "%s/data/tw/z/s.dat", ROOT);
+    FILE *f1 = fopen(p1, "rb");
+    if(f1) { (void)!fread(c1, 1, 3, f1); fclose(f1); }
+    snprintf(p1, sizeof(p1), "%s/data/tw/z/s (2).dat", ROOT);
+    f1 = fopen(p1, "rb");
+    if(f1) { (void)!fread(c2, 1, 3, f1); fclose(f1); }
+    CHECK(!strcmp(c1, "AAA") && !strcmp(c2, "AAA"), "both are there: '%s' '%s'", c1, c2);
+  }
+  CHECK(delete_path("/ntfs0/Spiele/tw"), "tidied up");
   CHECK(transfer("/api/v1/files/copy", "/data/src", "/ntfs0/Spiele", "keep") == 200 && has("\"state\":\"done\""), "keep both");
   callq("/api/v1/files/list", "path=%2Fntfs0%2FSpiele");
   CHECK(has("\"name\":\"src (2)\""), "src (2) made");
   CHECK(transfer("/api/v1/files/copy", "/data/src", "/ntfs0/Spiele", "skip") == 200 && has("blieben unverändert"), "skip");
+
+  /* an image with a change that broke off goes back first, also on the way to an NTFS drive (17.12.2026: the half-written one went there, the original
+     was deleted and its .undo stayed behind alone) */
+  put_file("/data/im/g.ffpfs", "HALF", 4);
+  put_file("/data/im/g.ffpfs.undo", "WHOLE", 5);
+  CHECK(transfer("/api/v1/files/move", "/data/im/g.ffpfs", "/ntfs0", NULL) == 200 && has("\"state\":\"done\""), "image to NTFS: %s", g_body);
+  CHECK(!exists("/data/im/g.ffpfs") && !exists("/data/im/g.ffpfs.undo"), "nothing of the image stays behind");
+  CHECK(transfer("/api/v1/files/move", "/ntfs0/g.ffpfs", "/data/im", NULL) == 200 && has("\"state\":\"done\""), "image back: %s", g_body);
+  b = read_file("/data/im/g.ffpfs", &l);
+  CHECK(b && l == 5 && !memcmp(b, "WHOLE", 5), "the image went whole onto the NTFS drive");
+  free(b);
 
   /* move console -> NTFS -> console */
   put_file("/data/mv/m.txt", "move me", 7);

@@ -697,7 +697,7 @@ class KrakenPage final : public Page
             y = paragraph(canvas, "Nach: " + t.target, x, y, w, kInk, 2) + 8.0f;
         if (!t.why.empty())
             y = paragraph(canvas, t.why, x, y, w, kWarning, 2) + 8.0f;
-        paragraph(canvas, kHandoverIntro, x, y, w, kMuted, 4);
+        paragraph(canvas, kHandoverIntro, x, y, w, kMuted, 6); // six in Russian
     }
 
     void draw_result(ui::Canvas &canvas, const Rect &card, const Ps4HandoverResult &r) const
@@ -723,7 +723,7 @@ class KrakenPage final : public Page
         }
         const float x = card.x + 30.0f, w = card.w - 60.0f;
         float y = card.y + (status.empty() ? 140.0f : 196.0f);
-        y = paragraph(canvas, kHandoverIntro, x, y, w, kInk, 4) + 14.0f;
+        y = paragraph(canvas, kHandoverIntro, x, y, w, kInk, 6) + 14.0f; // six in Russian
         // Each line is a dictionary entry of its own, as the web page has it; on the card (too
         // narrow for the longer ones at a readable size) a note's lines are translated one by one,
         // then flow as one paragraph, so that no word is left alone on a line.

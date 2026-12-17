@@ -57,7 +57,7 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
     </td>
     <td width="33%" valign="top">
       <h3>🎮 Spel</h3>
-      Starta, stäng, kopiera, flytta, radera, konvertera till exFAT/ffpkg/ffpfsc/FPKG, LZ4- och zstd-paket, APR-EMU, PlayGo. Kompakt vy (standard) eller stor.
+      Starta, stäng, kopiera, flytta, radera, konvertera till exFAT/ffpkg/ffpfsc/FPKG, LZ4- och zstd-paket, APR-EMU, PlayGo. Stor vy (standard) eller kompakt.
     </td>
   </tr>
   <tr>
@@ -194,7 +194,7 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
 
 **Teknik**
 - Egen HTTP-server utan tredjepartsbibliotek, ett dokumenterat [JSON-gränssnitt](docs/API.md), inställningar i `/data/PS5-Cooling-Center/config.json`.
-- Ingen internetåtkomst, utom på knapptryck: ”Hämta payloads” och knapparna för en nyare utgåva av AMPR EMU NG, Kraken Mount eller Dump Forge hämtar från GitHub. I övrigt pratar appen bara med program på konsolen och med webbläsarna i hemnätverket.
+- Lite internetåtkomst. Av sig själv frågar appen bara GitHub om det finns en ny version av den: kort efter starten, en gång om dagen och när du öppnar den (högst var tionde minut). Det går att stänga av under System → Appuppdatering. Allt annat hämtas bara när du öppnar det eller trycker på det: katalogen på sidan ”Emulatorer” (prosperostore.net eller dess kopia på GitHub), payload-listor och payloads, appuppdateringar och nyare utgåvor av AMPR EMU NG, Kraken Mount eller Dump Forge. I övrigt pratar appen bara med program på konsolen och med webbläsarna i hemnätverket.
 
 </details>
 
@@ -285,7 +285,7 @@ Resultatet är `PS5_Cooling_Center.elf`; `tools/make_starter.sh` bygger de två 
 ## Juridisk information och ansvarsfriskrivning
 
 > [!CAUTION]
-> **Ingen officiell produkt, ingen piratkopiering, inget ansvar.** Projektet har ingen koppling till konsolens rättighetsinnehavare. Det innehåller inga spel, ingen firmware och inga tredjepartsnycklar (bara en offentligt känd nyckel för egenbyggda testpaket, se THIRD_PARTY_NOTICES.md); dumpningen (fliken Disc) låter bara din egen konsol dekryptera spelen som är installerade på den, för en säkerhetskopia. Det laddar inget från internet utom, på knapptryck, payload-listorna med deras filer och nyare utgåvor av AMPR EMU NG, Kraken Mount och Dump Forge från GitHub. Att modifiera en konsol kan kosta garanti och konto; risken bär den som gör det. Programmet tillhandahålls **utan någon garanti**.
+> **Ingen officiell produkt, ingen piratkopiering, inget ansvar.** Projektet har ingen koppling till konsolens rättighetsinnehavare. Det innehåller inga spel, ingen firmware och inga tredjepartsnycklar (bara en offentligt känd nyckel för egenbyggda testpaket, se THIRD_PARTY_NOTICES.md); dumpningen (fliken Disc) låter bara din egen konsol dekryptera spelen som är installerade på den, för en säkerhetskopia. Av sig självt frågar det bara GitHub om en ny version av appen (går att stänga av); allt annat från internet kommer bara när du ber om det: payload-listorna med deras filer, appuppdateringar, emulatorkatalogen med dess nedladdningar och nyare utgåvor av AMPR EMU NG, Kraken Mount och Dump Forge. Att modifiera en konsol kan kosta garanti och konto; risken bär den som gör det. Programmet tillhandahålls **utan någon garanti**.
 
 <details>
 <summary>Fullständig text</summary>
@@ -297,7 +297,7 @@ Resultatet är `PS5_Cooling_Center.elf`; `tools/make_starter.sh` bygger de två 
 - **Ingen piratkopiering.** Projektet är **inte** avsett att skaffa, sprida eller använda piratkopior och stöder det inte. Kopiering, flyttning och konvertering fungerar bara på spel som redan ligger på din egen konsol och är avsedda för säkerhetskopior av lagligt förvärvade spel. Att hitta, dela, installera och montera paket från USB fungerar bara på paket som du själv har lagt på konsolen eller en enhet; appen skaffar inga. Att sprida upphovsrättsskyddat innehåll är straffbart i de flesta länder. Hjälp med det finns inte här, inte heller i ärenden (issues).
 - **Inga tredjeparts systemfiler i förrådet.** Systembibliotek, firmware och proprietära SDK-filer varken levereras eller tas emot (se [CONTRIBUTING](CONTRIBUTING.md)). De 30 profilbilderna har skapats av författaren.
 - **Ingen garanti, inget ansvar.** Programmet ingriper i konsolens fläktstyrning och systemfunktioner. Det tillhandahålls i befintligt skick, **utan någon garanti** (GNU GPL, avsnitt 15 och 16). Författaren ansvarar inte för skador på konsol, data eller konton. En dammig konsol kyler sämre, hur fläkten än styrs.
-- **Integritet.** Historik, logg och inställningar stannar på konsolen i `/data/PS5-Cooling-Center/`. Appen skickar inga data till internet. Enda undantaget finns i webbläsaren: sidan ”Medverkande” laddar den lilla ikonen från github.com en gång för att se om webbläsaren har internet; först då går länkarna att klicka på.
+- **Integritet.** Historik, logg och inställningar stannar på konsolen i `/data/PS5-Cooling-Center/`. Appen skickar inget av detta till internet; sökningen efter en ny version frågar bara GitHub efter den senaste utgåvan. I webbläsaren laddar sidan ”Medverkande” den lilla ikonen från github.com en gång för att se om webbläsaren har internet; först då går länkarna att klicka på.
 - **Tredjepartsprojekt** står under sina egna licenser, se [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 </details>
 

@@ -309,6 +309,71 @@ TEST(PackagesPage, FocusStaysOnThePackageOverANewSearch)
     EXPECT_EQ(rig.spy.last("package_action"), "package_action|install|7");
 }
 
+// "Alle … Pakete dieses Titels in die Warteschlange", as on the web page: the game, its updates
+// with the older first, then the add-ons; packages of other titles and incomplete ones stay out.
+TEST(PackagesPage, AllPackagesOfATitleGoIntoTheQueue)
+{
+    Rig rig(make_packages_page());
+    rig.spy.hold = {"package_action"};
+    const auto package =
+        [](const char *id, const char *title, const char *kind, const char *version)
+    {
+        Package p;
+        p.id = id;
+        p.name = std::string(title) + kind + version;
+        p.file = p.name + ".pkg";
+        p.drive = "/mnt/usb0";
+        p.drive_label = "usb0";
+        p.title_id = title;
+        p.version = version;
+        p.kind = kind;
+        p.plat = 5;
+        p.size = 1u << 30;
+        return p;
+    };
+    rig.data.package_scan.loaded = true;
+    rig.data.package_scan.ever = true;
+    rig.data.package_scan.scanning = false;
+    rig.data.package_install = PackageInstall();
+    rig.data.package_queue = PackageQueue();
+    Package part = package("9", "PPSA00040", "dlc", "01.00");
+    part.parts_total = 3;
+    part.parts_found = 2;
+    rig.data.packages = {
+        package("1", "PPSA00040", "dlc", "01.00"),   package("2", "PPSA00040", "update", "01.10"),
+        package("3", "PPSA00040", "update", "01.9"), package("4", "PPSA00040", "base", "01.00"),
+        package("5", "PPSA00041", "base", "01.00"),  part};
+    rig.open();
+    // the last entry is "Aufteilen …", the one above it the title's (the menu wraps)
+    rig.press(Action::north);
+    ASSERT_TRUE(rig.page->modal());
+    rig.nav(Direction::up);
+    rig.nav(Direction::up);
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.last("package_action"), "package_action|queue_add|4,3,2,1");
+    // a title with one package has no such entry
+    rig.spy.calls.clear();
+    for (int i = 0; i < 4; ++i)
+        rig.nav(Direction::down);
+    rig.press(Action::north);
+    ASSERT_TRUE(rig.page->modal());
+    rig.nav(Direction::up);
+    rig.nav(Direction::up);
+    rig.press(Action::confirm);
+    EXPECT_NE(rig.spy.last("package_action").substr(0, 24), "package_action|queue_add");
+}
+
+// "Pfad öffnen" of a game: the file manager starts with that folder, not with its places.
+TEST(FilesPage, OpensTheFolderOfAGame)
+{
+    Rig rig(make_files_page());
+    rig.spy.hold = {"files_open"};
+    rig.page->show_folder("/mnt/usb0/homebrew", rig.feedback);
+    rig.open();
+    EXPECT_EQ(rig.spy.count("files_open"), 1);
+    EXPECT_EQ(rig.spy.last("files_open"), "files_open|/mnt/usb0/homebrew");
+}
+
 // "Dumpen starten" only when the console runs no other game, whichever it is: with a game from
 // the library running the button promised a dump the app then refused (audit 04.12.2026).
 TEST(DiscPage, DumpAndStartOnlyWithNoOtherGameRunning)
@@ -663,6 +728,86 @@ TEST(KrakenPage, TheSectionComesOnlyWithSomethingToSay)
     rig.tell();
     EXPECT_TRUE(rig.data.ps4handover.shown());
     EXPECT_FALSE(rig.down_to("An Kraken Mount übergeben", 12));
+}
+
+// While a profile runs, a line "Läuft: …" stands above the list: the focus stays on the profile X
+// was pressed on, so X stops it, and after its end X does not start the neighbour (review of
+// 16.12.2026).
+TEST(PayloadsPage, TheFocusStaysOnTheProfileThatRuns)
+{
+    for (int which = 0; which < 2; ++which)
+    {
+        Rig rig(make_payloads_page());
+        rig.spy.hold = {"run_payload_profile", "stop_payload_profile"};
+        rig.data.profile_run = {};
+        ASSERT_GE(rig.data.payload_profiles.size(), 2u);
+        rig.open();
+        for (int i = 0; i < 3; ++i)
+            rig.press(Action::jump_next);
+        for (int i = 0; i < which; ++i)
+            rig.nav(Direction::down);
+        rig.press(Action::confirm);
+        const std::string id = rig.data.payload_profiles[static_cast<std::size_t>(which)].id;
+        ASSERT_EQ(rig.spy.last("run_payload_profile"), "run_payload_profile|" + id);
+        rig.data.profile_run.running = true;
+        rig.data.profile_run.id = id;
+        rig.data.profile_run.name = "x";
+        rig.data.profile_run.step = 1;
+        rig.data.profile_run.total = 3;
+        rig.tell();
+        EXPECT_TRUE(rig.offers("Anhalten")) << which;
+        rig.press(Action::confirm);
+        EXPECT_EQ(rig.spy.count("stop_payload_profile"), 1) << which;
+        rig.data.profile_run.running = false;
+        rig.tell();
+        rig.spy.calls.clear();
+        rig.press(Action::confirm);
+        EXPECT_EQ(rig.spy.last("run_payload_profile"), "run_payload_profile|" + id);
+    }
+}
+
+// The menu of a running disc game offers its add-ons alone, as the browser's "Nur DLC"; without a
+// running game under the focus the entry is not there (review of 16.12.2026).
+TEST(DiscPage, OnlyTheAddOnsOfTheRunningGame)
+{
+    for (const bool runs : {true, false})
+    {
+        Rig rig(make_disc_page());
+        rig.spy.hold = {"launch", "disc_post"};
+        ASSERT_FALSE(rig.data.games.empty());
+        Game g = rig.data.games[0];
+        g.id = "PPSA00030";
+        g.name = "Disc Game";
+        g.platform = "PS5";
+        g.disc = "in";
+        g.can_launch = true;
+        g.dump.clear();
+        g.dump_mounted = runs;
+        rig.data.games = {g};
+        rig.data.games_loaded = true;
+        rig.data.dump.loaded = true;
+        rig.data.dump.settings.valid = true;
+        rig.data.dump.settings.target = "/mnt/usb0";
+        rig.data.dump.queue = DumpQueue();
+        rig.data.dump.job = DumpJob();
+        rig.data.status.game_id = runs ? "PPSA00030" : "";
+        rig.open();
+        ASSERT_TRUE(rig.down_to(runs ? "Dumpen" : "Dumpen starten", 12));
+        bool found = false;
+        for (int row = 0; row < 5 && !found; ++row)
+        {
+            rig.press(Action::north);
+            ASSERT_TRUE(rig.page->modal());
+            for (int i = 0; i < row; ++i)
+                rig.nav(Direction::down, 0.1f);
+            rig.press(Action::confirm);
+            if (rig.page->modal())
+                rig.press(Action::back); // a window of another entry, or a disabled one
+            found = rig.spy.last("disc_post") ==
+                    "disc_post|dump|{\"action\":\"dlc_only\",\"id\":\"PPSA00030\"}";
+        }
+        EXPECT_EQ(found, runs);
+    }
 }
 
 } // namespace

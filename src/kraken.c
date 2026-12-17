@@ -36,6 +36,7 @@
 #include "krakenampr.h"
 #include "krakenboot.h"
 #include "krakenmig.h"
+#include "krakensmp.h"
 #include "lhttp.h"
 #include "titleid.h"
 #include "ps5tm.h"
@@ -1005,6 +1006,7 @@ seed_ampr(void) {
 #define KR_SMP_PROCESS   "shadowmountplus.elf"
 #define KR_SMP_GONE_MS   60000u
 #define KR_SMP_LOOK_SEC  5
+#define KR_SMP_TILES_MS  60000u                  /* ShadowMountPlus's tiles: looked after once a minute, first a minute after Kraken Mount's start */
 #define KR_SMP_CHECK_MS  30000u                  /* while Kraken Mount's list is as wanted: one look at it every 30 s (it may have been restarted) */
 
 enum { KR_LIST_UNKNOWN = 0, KR_LIST_APP, KR_LIST_APP_SMP, KR_LIST_OLD, KR_LIST_HAND, KR_LIST_DEFAULT, KR_LIST_SOLO };
@@ -1117,11 +1119,48 @@ smp_folders_apply(int want) {
   return list;
 }
 
+typedef struct { struct statfs *list; int count; } kr_mounts_t;
+
+/* Is the source of a stamp gone? (ps5tm_krsmp_gone_fn) What Kraken Mount has mounted is there, and nothing looks into it; a path on a drive goes
+   through the gate. */
+static int
+kr_source_gone(const char *source, void *ctx) {
+  const kr_mounts_t *m = ctx;
+  if(!strncmp(source, "/mnt/krakenmount/", 17))
+    for(int i = 0; i < m->count; i++) {
+      const size_t n = strlen(m->list[i].f_mntonname);
+      if(n > 17 && !strncmp(source, m->list[i].f_mntonname, n) && (source[n] == 0 || source[n] == '/')) return 0;
+    }
+  const int tok = ps5tm_drive_enter(source);
+  if(tok == 0) return -1;
+  struct stat st;
+  const int gone = lstat(source, &st) == 0 ? 0 : (errno == ENOENT || errno == ENOTDIR) ? 1 : -1;
+  ps5tm_drive_leave(tok);
+  return gone;
+}
+
+/* ShadowMountPlus runs beside the app's Kraken Mount: the stamps of games Kraken Mount had while ShadowMountPlus did not run go, before it takes
+   those games for deleted and removes ShadowMountPlus's tiles (krakensmp.h, 17.12.2026). */
+static void
+smp_tiles_keep(void) {
+  if(kr_app_copy() != 1) return;                         /* one sent on its own waits while ShadowMountPlus runs */
+  kr_mounts_t m = { NULL, getfsstat(NULL, 0, MNT_NOWAIT) };
+  if(m.count <= 0 || !(m.list = malloc(sizeof(*m.list) * (size_t)(m.count + 16)))) return;
+  m.count = getfsstat(m.list, (long)(sizeof(*m.list) * (size_t)(m.count + 16)), MNT_NOWAIT);
+  if(m.count > 0) {
+    char dir[sizeof(g_cache_dir)], names[400];
+    ps5tm_kraken_cache_dir(dir, sizeof dir);
+    const int n = ps5tm_krsmp_release(dir, "/user/app", kr_source_gone, &m, names, sizeof names);
+    if(n) PS5TM_INFO("kraken_smp_tiles", "ShadowMountPlus läuft: alte Einträge von Kraken Mount entfernt, damit es die Kacheln dieser Spiele nicht vom Startbildschirm nimmt: %d (%s).", n, names);
+  }
+  free(m.list);
+}
+
 static void *
 smp_watch_thread(void *arg) {
   (void)arg;
   int last_want = -2, last_list = KR_LIST_UNKNOWN;
-  uint64_t checked_ms = 0;
+  uint64_t checked_ms = 0, up_ms = 0, tiles_ms = 0;
   for(;;) {
     smp_look();
     const int want = smp_folders_wanted(NULL);
@@ -1142,6 +1181,14 @@ smp_watch_thread(void *arg) {
       pthread_mutex_unlock(&g_lock);
     }
     last_want = want;
+    /* Only once Kraken Mount has answered for a minute: it mounts its images at its start, and before that every one of them looks gone. Its own
+       timer runs 300 s from its first full pass, so this comes in time (17.12.2026). */
+    if(recheck || last_list == KR_LIST_UNKNOWN) up_ms = 0;
+    if(last_list != KR_LIST_UNKNOWN && !up_ms) up_ms = now;
+    if(want == 0 && up_ms && now - up_ms >= KR_SMP_TILES_MS && (!tiles_ms || now - tiles_ms >= KR_SMP_TILES_MS)) {
+      tiles_ms = now;
+      smp_tiles_keep();
+    }
     sleep(KR_SMP_LOOK_SEC);
   }
   return NULL;

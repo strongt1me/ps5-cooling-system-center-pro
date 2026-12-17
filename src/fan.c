@@ -1279,7 +1279,14 @@ fan_worker(void *arg) {
         g_snapshot.observed_threshold_c = -1;
         g_snapshot.target_duty_pct      = ps5tm_fan_threshold_to_duty(guard_c);
       }
+      const int shown_target_c = g_snapshot.effective_target_c;
       pthread_mutex_unlock(&g_snapshot_lock);
+      /* The long-term record goes on as well: the hottest minutes were the gap in the chart, and the peaks stayed too low (review 16.12.2026). */
+      if(hs_ok)
+        ps5tm_history_tick(hs.cpu_c, hs.cpu_valid, hs.soc_c, hs.soc_valid, hs.fan_duty_pct, hs.fan_duty_valid, shown_target_c);
+      /* And the guard gets the settings of the over-temperature shutdown: handed over only at the end of a normal pass, "aus" chosen during the countdown had no
+         effect and the console went off all the same (review 16.12.2026). */
+      ps5tm_fanguard_overheat_from_config();
       sleep(1);
       continue;
     }
@@ -2043,7 +2050,7 @@ fan_worker(void *arg) {
     g_snapshot.lead_max_c100       = lead_peak_c100;
     pthread_mutex_unlock(&g_snapshot_lock);
     ps5tm_fanguard_publish((int)cfg.safety_temp_c);
-    ps5tm_fanguard_publish_overheat(cfg.overheat_shutdown, cfg.overheat_fast_c, cfg.overheat_fast_s, cfg.overheat_slow_c, cfg.overheat_slow_min);
+    ps5tm_fanguard_overheat_from_config();
 
     sleep(1);
   }

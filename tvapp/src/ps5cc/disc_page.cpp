@@ -59,6 +59,7 @@ enum MenuTag
     kRescan,
     kMeasure,
     kEvents,
+    kDlcOnly, // "Nur DLC dumpen": the add-ons of the running game alone (16.12.2026)
 };
 
 enum Dialog
@@ -921,6 +922,13 @@ class DiscPage final : public Page
             add("Warteschlange leeren", kQueueClear, dump_.queue.items.empty(), true);
         if (dump_.job.active)
             add("Dump stoppen", kDumpStop, false, true);
+        // as the browser's "Nur DLC" beside "Dump starten": of the game under the focus, while it
+        // runs (its add-ons are mounted only then; the app says so when there are none)
+        const Game *running = focused_game();
+        menu_dlc_id_ = running != nullptr && running->dump_mounted ? running->id : std::string();
+        if (!menu_dlc_id_.empty())
+            add("Nur DLC dumpen", kDlcOnly,
+                dump_busy() || !dump_.settings.valid || dump_.settings.target.empty());
         items.push_back(line);
         add("Dump-Einstellungen", kSettings, !dump_.settings.valid);
         add("Dumps neu suchen", kRescan, dumps_.scanning);
@@ -956,6 +964,10 @@ class DiscPage final : public Page
             break;
         case kDumpStop:
             source().disc_post("dump", "{\"action\":\"cancel\"}");
+            break;
+        case kDlcOnly:
+            source().disc_post("dump",
+                               "{\"action\":\"dlc_only\",\"id\":" + json_text(menu_dlc_id_) + "}");
             break;
         case kSettings:
             dialog_ = kSettingsDialog;
@@ -1579,6 +1591,7 @@ class DiscPage final : public Page
     // what the menu's entries read when it opened: the press does that, whatever the state is by
     // then
     bool menu_drive_on_ = false, menu_auto_dump_ = false, menu_queue_active_ = false;
+    std::string menu_dlc_id_; // the game "Nur DLC dumpen" is for
     float clock_ = 0.0f;
     tween::Spring shown_;
     std::string key_;

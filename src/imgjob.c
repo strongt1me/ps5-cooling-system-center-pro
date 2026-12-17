@@ -81,7 +81,7 @@ typedef struct {
 
 typedef struct {
   int      state;
-  char     kind[10];             /* "check", "unpack", "repair", "lz4pack", "lz4copy", "lz4verify", "lz4unpack" */
+  char     kind[10];             /* "check", "unpack", "repair", "lz4pack", "lz4copy", "lz4finish", "lz4verify", "lz4unpack" */
   char     id[16], name[128], image[256], format[8];
   char     phase[160], current[256], error[640], dest[320], note[640], container[320];
   uint64_t work_total, work_done, work_window_bytes, window_ms;
@@ -203,6 +203,7 @@ finish(int state, const char *error) {
       else snprintf(detail, sizeof(detail), "%u Dateien in Ordnung", g_job.lz4_packed);
     }
     else if(state == IJ_DONE && !strcmp(g_job.kind, "lz4unpack")) snprintf(detail, sizeof(detail), "%u Dateien entpackt", g_job.lz4_packed);
+    else if(state == IJ_DONE && !strcmp(g_job.kind, "lz4finish")) snprintf(detail, sizeof(detail), "%u Originale entfernt", g_job.lz4_packed);
     else if(state == IJ_DONE) {
       char d1[32], d2[32];
       snprintf(detail, sizeof(detail), "%u Dateien, %s → %s GB", g_job.lz4_packed, ps5tm_decimal(d1, sizeof(d1), (double)g_job.lz4_logical / 1e9, 1),
@@ -1042,6 +1043,7 @@ ps5tm_imgjob_info(const char *id, int *http) {
   cJSON_AddStringToObject(o, "id", id);
   cJSON_AddStringToObject(o, "name", li.name);
   const char *why = NULL;
+  char half[500];
   imginfo_t *x = calloc(1, sizeof(*x));
   int is_image = strcmp(li.format, "folder") && strcmp(li.format, "pkg") && li.path[0] == '/';
   if(!is_image) {
@@ -1049,6 +1051,9 @@ ps5tm_imgjob_info(const char *id, int *http) {
         : !strcmp(li.format, "folder") ? "Dieses Spiel liegt als Ordner vor, nicht als Abbild."
         : li.kraken_pkg ? PS5TM_KRAKEN_WHY(li.kraken_pkg)
         : "Wo die Spieldaten liegen, ist nicht bekannt.";
+    cJSON_AddStringToObject(o, "format", li.format);
+  } else if(ps5tm_image_settle_idle(li.path, PS5TM_JOB_IMGJOB, half, sizeof(half)) != 0) {   /* a change that broke off goes back first (imgundo.c) */
+    why = half;
     cJSON_AddStringToObject(o, "format", li.format);
   } else if(!x || read_info(&li, x) != 0) {
     why = "Das Abbild lässt sich gerade nicht lesen.";
@@ -1120,6 +1125,8 @@ ps5tm_imgjob_plan(const char *id, char *err, size_t err_len) {
     snprintf(err, err_len, "Dieses Spiel liegt nicht als Abbild vor.");
     return NULL;
   }
+  if(ps5tm_image_settle_idle(li.path, PS5TM_JOB_IMGJOB, err, err_len) != 0) return NULL;
+  if(stat(li.path, &st) != 0) { snprintf(err, err_len, "Das Abbild lässt sich nicht lesen."); return NULL; }
   plan_cache_t *p = calloc(1, sizeof(*p));
   if(!p) { snprintf(err, err_len, "Kein Speicher."); return NULL; }
   uint64_t now = ps5tm_mono_ms();
@@ -1224,6 +1231,7 @@ imgjob_start_impl(const char *kind, const char *id, const char *mount, const cha
       return 409;
     }
   }
+  if(ps5tm_image_settle_idle(li.path, PS5TM_JOB_IMGJOB, err, n) != 0) return 409;        /* a change that broke off is taken back before anything is read (imgundo.c) */
   imginfo_t *x = calloc(1, sizeof(*x));
   if(!x) { snprintf(err, n, "Kein Speicher."); return 500; }
   if(read_info(&li, x) != 0) { free(x); snprintf(err, n, "Das Abbild lässt sich gerade nicht lesen."); return 500; }

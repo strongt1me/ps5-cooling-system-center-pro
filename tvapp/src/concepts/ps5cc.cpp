@@ -15,6 +15,7 @@
 #include "ps5cc/covers.hpp"
 #include "ps5cc/data.hpp"
 #include "ps5cc/delete_ask.hpp"
+#include "ps5cc/files_search.hpp"
 #include "ps5cc/game_extras.hpp"
 #include "ps5cc/game_tools.hpp"
 #include "ps5cc/i18n.hpp"
@@ -600,6 +601,14 @@ class Ps5cc final : public app::Concept
         tools_.on_extras = [this](const ps5cc::Game &g, ui::Feedback &feedback)
         { extras_.open_game(g, feedback); };
         tools_.on_library = [this](ui::Feedback &feedback) { extras_.open_library(feedback); };
+        tools_.on_path = [this](const std::string &path, ui::Feedback &feedback)
+        {
+            nav_.set_current(kAreaFiles);
+            nav_.set_focus(kAreaFiles, true);
+            // an image is a file: its folder is shown, as in the web app
+            pages_[kPageFiles]->show_folder(ps5cc::fs_folder_of_game(path), feedback);
+            switched();
+        };
         extras_.toast = [this](ui::StatusKind kind, const std::string &title,
                                const std::string &body) { toasts_.push(kind, title, body); };
         tools_.toast = [this](ui::StatusKind kind, const std::string &title,
@@ -3279,9 +3288,12 @@ class Ps5cc final : public app::Concept
                 feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
                 return;
             }
+            // the snapshot holds the newest twenty only, the app keeps up to 500 and all of them go
             const std::size_t n = data_.history.size();
             history_ask_.open("Verlauf leeren?",
-                              {n == 1 ? std::string("1 Eintrag") : std::to_string(n) + " Einträge"},
+                              {n == 1                      ? std::string("1 Eintrag")
+                               : n >= ps5cc::kHistoryShown ? std::string("Alle Einträge")
+                                                           : std::to_string(n) + " Einträge"},
                               {"Aufträge, die gerade laufen, bleiben."}, feedback,
                               "Aus dem Verlauf der Aufträge wird gelöscht:");
             return;

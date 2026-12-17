@@ -1671,7 +1671,7 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
   border-radius: var(--r-md); margin: 4px 0 10px; }
 .fm-pick-row { display: grid; grid-template-columns: 28px 1fr; align-items: center; gap: 12px; padding: 9px 12px;
   cursor: pointer; border-bottom: 1px solid var(--hairline); }
-.fm-pick-row .fm-name { font-weight: 600; }
+.fm-pick-row .fm-name, .fm-pick-row .fm-up { font-weight: 600; }
 .fm-pick-row:last-child { border-bottom: 0; }
 .fm-pick-row:hover { background: var(--inset); }
 .fm-pick-places { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
@@ -1711,6 +1711,7 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 .fm-perm-name { margin: 0 0 6px; overflow-wrap: anywhere; }
 .fm-perm-grid { border-collapse: collapse; margin: 4px 0 12px; font-size: 13px; }
 .fm-perm-grid th, .fm-perm-grid td { padding: 6px 12px; text-align: center; }
+@media (max-width: 420px) { .fm-perm-grid th, .fm-perm-grid td { padding: 6px 5px; } }      /* ein schmales Handy: „Ausführen“ ragte hinaus */
 .fm-perm-grid tbody th { text-align: left; font-weight: 600; color: var(--ink-2); }
 .fm-perm-grid input { width: 18px; height: 18px; }
 .fm-perm-row { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; }

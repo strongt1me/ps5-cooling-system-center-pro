@@ -1358,19 +1358,20 @@ run_generate(const char *id) {
 static void *
 tr_thread(void *arg) {
   tr_job_t *j = arg;
-  if(j->generate) run_generate(j->id); else run_collect(j->id, j->game);
+  if(j->generate) run_generate(j->id);                         /* works on what was collected: on the console only */
+  else {
+    const int gate = ps5tm_drive_enter(j->game);               /* the journal is read from the game's drive: not while it is being ejected (review 16.12.2026) */
+    if(gate == 0) set_result(j->id, 1, "Das Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal.");
+    else run_collect(j->id, j->game);
+    ps5tm_drive_leave(gate);
+  }
   free(j);
   return NULL;
 }
 
-/* "start", "stop" at once; "collect", "generate" in a thread (the journal can be big). The HTTP status; msg says what happened. */
-int
-ps5tm_trace_action(const char *id, const char *action, char *msg, size_t n) {
-  msg[0] = 0;
-  ps5tm_libdel_t li;
-  if(!id || !id[0] || ps5tm_library_delete_info(id, &li) != 0) { snprintf(msg, n, "Das Spiel ist nicht in der Liste."); return 404; }
-  if(strcmp(li.format, "folder") || li.path[0] != '/') { snprintf(msg, n, "Nur für Spiele, die als Ordner vorliegen."); return 409; }
-  if(!action) action = "";
+static int
+trace_action(const char *id, const char *action, const ps5tm_libdel_t *lp, char *msg, size_t n) {
+  const ps5tm_libdel_t li = *lp;
   pthread_mutex_lock(&g_lock);
   int busy = g_tr.busy;
   pthread_mutex_unlock(&g_lock);
@@ -1469,4 +1470,18 @@ ps5tm_trace_action(const char *id, const char *action, char *msg, size_t n) {
   }
   snprintf(msg, n, "Unbekannte Aktion.");
   return 400;
+}
+
+/* "start", "stop" at once; "collect", "generate" in a thread (the journal can be big). The HTTP status; msg says what happened. */
+int
+ps5tm_trace_action(const char *id, const char *action, char *msg, size_t n) {
+  msg[0] = 0;
+  ps5tm_libdel_t li;
+  if(!id || !id[0] || ps5tm_library_delete_info(id, &li) != 0) { snprintf(msg, n, "Das Spiel ist nicht in der Liste."); return 404; }
+  if(strcmp(li.format, "folder") || li.path[0] != '/') { snprintf(msg, n, "Nur für Spiele, die als Ordner vorliegen."); return 409; }
+  const int gate = ps5tm_drive_enter(li.path);
+  if(gate == 0) { snprintf(msg, n, "Das Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal."); return 409; }
+  const int http = trace_action(id, action ? action : "", &li, msg, n);
+  ps5tm_drive_leave(gate);
+  return http;
 }

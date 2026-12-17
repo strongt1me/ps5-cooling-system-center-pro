@@ -390,7 +390,8 @@ struct OrigPlan
     bool can_move = false;
     std::string move_why;
     std::string default_folder; // "PS5-Sicherung/Spiele"
-    bool kraken_running = false; // Kraken Mount on: "Behalten" may make it take the result as the source
+    bool kraken_running =
+        false; // Kraken Mount on: "Behalten" may make it take the result as the source
     std::vector<OrigDrive> drives;
 };
 
@@ -463,9 +464,12 @@ std::string orig_keep_note(Tool tool, const PlanChoice &choice);
 std::string orig_keep_kraken_note(Tool tool, const PlanChoice &choice, const OrigPlan &plan);
 // The hand-over to Kraken Mount (14.12.2026): a PS4 package built for Kraken Mount. Kraken Mount
 // takes it in only once no other tool has the title registered; "Verschieben" or "Löschen" lets the
-// original go, and the console app asks Kraken Mount to look again right after. The dialog picks
-// "Verschieben" for it as long as the person has not chosen a way themselves.
+// original go, and the console app asks Kraken Mount to look again right after.
 bool kraken_handover(const Plan &plan, const PlanChoice &choice);
+// Whether the dialog picks "Verschieben" for it by itself, as long as the person has not chosen a
+// way: only while Kraken Mount runs. With it off the game would be gone from the home screen
+// without anyone having chosen that (review of 16.12.2026).
+bool handover_moves(const Plan &plan, const PlanChoice &choice, const OrigPlan &orig);
 // Why the start (and the queue) must not go ahead because of the original; "" when nothing speaks
 // against it. A check that has not arrived yet is the caller's business (it waits).
 std::string orig_blocked(const OrigPlan &plan, const PlanChoice &choice, const OrigCheck &check);

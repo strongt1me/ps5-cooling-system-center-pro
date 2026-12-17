@@ -648,8 +648,14 @@ ps5tm_emustore_json(int refresh) {
   int stale = !g_fetched_ms || now < g_fetched_ms || now - g_fetched_ms > EM_AGE_MS;
   int fetching = g_fetching;
   pthread_mutex_unlock(&g_lock);
-  if(refresh >= 2 || (refresh == 1 && !loaded)) fetch_catalog();
-  else if(refresh == 1 && stale && !fetching && spawn(fetch_thread, NULL) != 0) PS5TM_WARN("emu_thread", "Emulatoren: Faden für den Katalog fehlt.");
+  /* The first catalog is read on a thread too (review 16.12.2026): without internet the answer took up to a minute, and the full-screen app, which asks on the
+     thread that also reads the temperatures, stood still that long. The answer says "fetching", and both pages ask again. */
+  int started = 0;
+  if(refresh >= 2) fetch_catalog();
+  else if(refresh == 1 && (stale || !loaded) && !fetching) {
+    started = spawn(fetch_thread, NULL) == 0;
+    if(!started) PS5TM_WARN("emu_thread", "Emulatoren: Faden für den Katalog fehlt.");
+  }
 
   em_place_t p[16];
   int np = list_places(p, 16);
@@ -676,7 +682,7 @@ ps5tm_emustore_json(int refresh) {
   int n = g_n;
   if(n > 0) memcpy(list, g_entries, (size_t)n * sizeof *list);
   cJSON_AddBoolToObject(o, "loaded", g_loaded);
-  cJSON_AddBoolToObject(o, "fetching", g_fetching);
+  cJSON_AddBoolToObject(o, "fetching", g_fetching || started);      /* the thread may not have said so itself yet */
   cJSON_AddBoolToObject(o, "offline", g_offline);
   cJSON_AddStringToObject(o, "catalog_date", g_date);
   cJSON_AddStringToObject(o, "error", g_err);

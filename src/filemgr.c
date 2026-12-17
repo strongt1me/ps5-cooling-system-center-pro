@@ -26,6 +26,7 @@
  *
  * Paths in the API are the console's; FM_ROOT puts them below a folder of a host test's own. */
 
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -823,6 +824,13 @@ handle_rename(int fd, const ps5tm_request_t *req) {
     return;
   }
   if(!strcmp(rs, rt)) { ps5tm_http_send_json(fd, 200, "{\"ok\":true}"); return; }
+  {
+    char uerr[500];                                 /* a change inside the image that broke off goes back first: its .undo would stay under the old name */
+    if(ps5tm_image_settle(rs, uerr, sizeof(uerr)) != 0) {
+      ps5tm_http_send_error(fd, 409, "image_unfinished", uerr);
+      return;
+    }
+  }
   struct stat ts;
   /* a name that only differs in case on a drive that ignores case (exFAT) is the same file: that one may go ahead */
   if(lstat(rt, &ts) == 0 && !(ts.st_ino == st.st_ino && ts.st_dev == st.st_dev)) {
@@ -1152,8 +1160,8 @@ handle_chmod(int fd, const ps5tm_request_t *req) {
     u->root_new = (unsigned)(dir ? chmod_dir_mode((mode_t)mode) : (mode_t)mode) & 07777;
   }
   if(chmod(w->path, dir ? chmod_dir_mode((mode_t)mode) : (mode_t)mode) != 0) {
+    int e = errno;                                /* before the frees, which may change it */
     if(u) { undo_free(u); free(u); }
-    int e = errno;
     free(w);
     char msg[500];
     snprintf(msg, sizeof(msg), "Die Rechte ließen sich nicht ändern: %s", io_words(e));
@@ -1181,6 +1189,8 @@ handle_chmod(int fd, const ps5tm_request_t *req) {
   pthread_mutex_lock(&g_undo_lock);
   g_undo_loaded = 1;                              /* a file of a run before is replaced, not read later over this one */
   if(u) { undo_free(&g_undo); g_undo = *u; free(u); undo_save_locked(); }
+  else if(undo_full) { undo_free(&g_undo); undo_save_locked(); }   /* too many to keep: the step before is no longer the last change (review 16.12.2026: it was
+                                                                      still offered, and gave the folder its old rights back while everything in it kept the new ones) */
   pthread_mutex_unlock(&g_undo_lock);
   char msg[400];
   int at = snprintf(msg, sizeof(msg), "Rechte %03o gesetzt", (unsigned)mode);
@@ -2088,6 +2098,10 @@ handle_write(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 500, "write_failed", msg);
     return;
   }
+  /* the owner and the rights of the file that was there: open's mode is cut by the umask (0777 became 0755), and an app could then no longer write its
+     own settings file after an edit here (review 16.12.2026; as profile.c does it). Refused on exFAT, where neither exists. */
+  (void)fchown(out, st.st_uid, st.st_gid);
+  (void)fchmod(out, st.st_mode & 07777);
   size_t off = 0;
   int werr = 0;
   while(off < len) {
@@ -2496,6 +2510,17 @@ job_finish(int state, const char *error, const char *note) {
   pthread_mutex_unlock(&g_lock);
 }
 
+/* What a copy or move says about entries of one name in the selection (run_copy, fmn_run_copy). */
+static void
+twins_note(char *note, size_t n, unsigned twins) {
+  if(!twins) return;
+  size_t nl = strlen(note);
+  if(twins == 1) snprintf(note + nl, n - nl, "%s%u Eintrag heißt wie ein anderer der Auswahl; er liegt mit einer Nummer im Namen daneben.", nl ? " " : "", twins);
+  else snprintf(note + nl, n - nl, "%s%u Einträge heißen wie ein anderer der Auswahl; sie liegen mit einer Nummer im Namen daneben.", nl ? " " : "", twins);
+}
+
+static int names_alike(const char *x, const char *y);
+
 #include "fm_ntfs.inc"                           /* NTFS drives: listing, looking, uploading, and the jobs with them */
 #include "fm_search.inc"                         /* the search: names in a folder and below it (25.11.2026) */
 
@@ -2620,10 +2645,75 @@ keep_both_name(const char *dest, const char *base, int is_dir, char *t, size_t t
   return -1;
 }
 
+/* May two names be one on a drive that takes upper and lower case for the same? Letters outside ASCII count as possibly equal; what is really there
+   decides then (the identity of the entry). */
+static int
+names_alike(const char *x, const char *y) {
+  for(; *x && *y; x++, y++) {
+    const unsigned char p = (unsigned char)*x, q = (unsigned char)*y;
+    if(p == q || (p >= 0x80 && q >= 0x80)) continue;
+    if(tolower(p) != tolower(q)) return 0;
+  }
+  return *x == *y;
+}
+
+/* 1 when what has the name of entry i in the target (ts) belongs to this very selection: an entry before it was put there, or one that is yet to come lies
+   there itself. "Ersetzen" is about what was in the target; one selected entry must never replace another. (Review 16.12.2026: "save.dat" found by the
+   search in three folders and moved together with "Ersetzen": only the last one was left, the job said "fertig".) */
+static int
+own_selection(const fm_args_t *a, unsigned i, const struct stat *ts) {
+  const char *base = base_name(a->src[i]);
+  char t[FM_PATH], r[FM_PATH + 64];
+  for(unsigned k = 0; k < a->n; k++) {
+    struct stat st;
+    if(k == i) continue;
+    if(k < i) {
+      const char *bk = base_name(a->src[k]);
+      if(!strcmp(bk, base)) return 1;
+      if(!names_alike(bk, base) || join(a->dest, bk, t, sizeof(t)) != 0 || real_path(t, r, sizeof(r)) != 0) continue;
+    } else if(!names_alike(base_name(a->src[k]), base) || ps5tm_ntfs_path(a->src[k]) || real_path(a->src[k], r, sizeof(r)) != 0) continue;
+    if(lstat(r, &st) == 0 && st.st_dev == ts->st_dev && st.st_ino == ts->st_ino) return 1;
+  }
+  return 0;
+}
+
+/* Copy and move, before anything is counted: a change inside a selected image that broke off is taken back (imgundo.c, 17.12.2026), so that no
+   half-written image goes anywhere without its .undo, onto an NTFS drive neither. Its .undo is gone then; selected too, it leaves the selection (as two
+   entries of their own they could part: "Beide behalten" renames only one of them). 0 to go on; else the job has ended, nothing was copied. */
+static int
+settle_selected(fm_args_t *a) {
+  char rs[FM_PATH + 64], uerr[500], err[800];
+  struct stat st;
+  for(unsigned i = 0; i < a->n; i++) {
+    if(ps5tm_ntfs_path(a->src[i]) || real_path(a->src[i], rs, sizeof(rs)) != 0 || lstat(rs, &st) != 0 || !S_ISREG(st.st_mode) ||
+       !ps5tm_image_undo_there(rs)) continue;
+    if(ps5tm_image_settle(rs, uerr, sizeof(uerr)) != 0) {
+      snprintf(err, sizeof(err), "Bei %.200s: %s", a->src[i], uerr);
+      PS5TM_WARN("files_copy_failed", "Dateien: %.170s", err);
+      job_finish(FM_FAILED, err, NULL);
+      return -1;
+    }
+    const size_t n = strlen(a->src[i]);
+    for(unsigned k = a->n; k-- > 0;) {
+      if(k == i || strncmp(a->src[k], a->src[i], n) || (strcmp(a->src[k] + n, ".undo") && strcmp(a->src[k] + n, ".undo.neu")) ||
+         real_path(a->src[k], rs, sizeof(rs)) != 0 || lstat(rs, &st) == 0) continue;
+      memmove(a->src[k], a->src[k + 1], sizeof(a->src[0]) * (a->n - k - 1));
+      memmove(&a->how[k], &a->how[k + 1], a->n - k - 1);
+      a->n--;
+      if(k < i) i--;
+      pthread_mutex_lock(&g_lock);
+      g_job.items = a->n;
+      pthread_mutex_unlock(&g_lock);
+    }
+  }
+  return 0;
+}
+
 static void
 run_copy(fm_args_t *a, int move) {
   job_state(FM_COPYING);
   unsigned conflict_skipped = 0;                  /* names that were taken, and the person chose to leave them */
+  unsigned twins = 0;                             /* entries that got a number into their name, because another selected one has the same */
   unsigned move_kept = 0;                         /* entries the source got or changed meanwhile: left where they are */
   char rd[FM_PATH + 64], rs[FM_PATH + 64], rt[FM_PATH + 64], t[FM_PATH], err[800] = "";
   struct stat ds;
@@ -2656,12 +2746,14 @@ run_copy(fm_args_t *a, int move) {
         pthread_mutex_unlock(&g_lock);
         continue;
       }
-      if(a->conflict == FM_C_KEEP) {
+      const int twin = a->conflict != FM_C_KEEP && own_selection(a, i, &ts);
+      if(a->conflict == FM_C_KEEP || twin) {
         if(keep_both_name(a->dest, base_name(a->src[i]), S_ISDIR(ss.st_mode), t, sizeof(t), rt, sizeof(rt)) != 0) {
           snprintf(err, sizeof(err), "Für „%.200s“ ließ sich im Ziel kein freier Name finden.", base_name(a->src[i]));
           job_finish(FM_FAILED, err, NULL);
           return;
         }
+        twins += (unsigned)twin;
       } else if(a->conflict == FM_C_REPLACE && S_ISDIR(ss.st_mode) == S_ISDIR(ts.st_mode) && !S_ISLNK(ts.st_mode)) {
         replacing = 1;
       } else {
@@ -2748,7 +2840,7 @@ run_copy(fm_args_t *a, int move) {
     g_job.items_done++;
     pthread_mutex_unlock(&g_lock);
   }
-  char note[400] = "";
+  char note[800] = "";
   pthread_mutex_lock(&g_lock);
   unsigned skipped = g_job.skipped;
   uint64_t done = g_job.bytes_done;
@@ -2760,6 +2852,7 @@ run_copy(fm_args_t *a, int move) {
     size_t nl = strlen(note);
     snprintf(note + nl, sizeof(note) - nl, "%s%u Einträge gab es im Ziel schon; sie blieben unverändert.", nl ? " " : "", conflict_skipped);
   }
+  twins_note(note, sizeof(note), twins);
   if(move_kept) {
     size_t nl = strlen(note);
     snprintf(note + nl, sizeof(note) - nl, "%s%u Einträge sind während des Verschiebens im Original neu entstanden oder haben sich "
@@ -2866,6 +2959,7 @@ job_thread(void *arg) {
     else if(ntfs) fmn_run_delete(a);
     else run_delete(a);
   }
+  else if(settle_selected(a) != 0) { /* ended: an image that cannot be taken back now */ }
   else if(a->count_first && job_count(a, ntfs, !strcmp(a->kind, "move")) != 0) { /* ended while counting (job_count) */ }
   else if(ntfs) fmn_run_copy(a, !strcmp(a->kind, "move"));
   else run_copy(a, !strcmp(a->kind, "move"));

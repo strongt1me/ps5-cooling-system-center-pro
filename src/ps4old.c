@@ -126,7 +126,6 @@ ps4old_free_name(const char *dir, const char *file, int (*exists)(const char *),
 #define HOLD        "/system_data/ps4mount"
 #define STATE       "/data/ps4mount"
 #define KRAKEN_HOLD "/system_data/krakenmount/app"
-#define KRAKEN_PS4  "0.5.0"            /* the first Kraken Mount that plays PS4 packages */
 #define P4O_TITLES  64                 /* games looked at and handed over in one go */
 #define P4O_FILES   64                 /* packages of one game counted for the list (what PS4Mount linked) */
 #define P4O_JOB_FILES 1024             /* packages of one game moved in a hand-over */

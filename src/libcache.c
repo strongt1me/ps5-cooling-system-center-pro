@@ -50,7 +50,7 @@
 #define LC_MAX_COVER   (6u << 20)            /* a cover larger than this is not copied     */
 #define LC_MAX_TOTAL   (160ull << 20)        /* the covers together stay below this        */
 #define LC_META_MAX    (64u * 1024)          /* a meta file larger than this is not read   */
-#define LC_META_FORMAT 1
+#define LC_META_FORMAT 2                   /* 2 (16.12.2026): "mods" is what the game itself holds; a 1 carried the backport folder's files there, so its "mods" is not read */
 
 typedef struct {
   ps5tm_libmeta_t m;
@@ -196,6 +196,7 @@ meta_object(const ps5tm_libmeta_t *m) {
     cJSON_AddBoolToObject(md, "zstd", m->zstd);
     cJSON_AddNumberToObject(md, "extra_libs", m->extra_libs);
     cJSON_AddNumberToObject(md, "eboot_sdk", (double)m->eboot_sdk);
+    cJSON_AddBoolToObject(md, "fakelib2", m->fakelib2);
     cJSON *libs = cJSON_AddArrayToObject(md, "fakelib");
     for(int i = 0; i < m->nlibs && i < 6; i++) cJSON_AddItemToArray(libs, cJSON_CreateString(m->libs[i]));
     cJSON_AddNumberToObject(md, "fakelib_more", m->more_libs);
@@ -237,7 +238,8 @@ parse_meta(const char *txt, const char *tid, ps5tm_libmeta_t *m) {
   cJSON *o = cJSON_Parse(txt);
   if(!o) return -1;
   int rc = -1;
-  if(jnum(o, "format", 0) == LC_META_FORMAT && !strcmp(jstr(o, "title_id"), tid)) {
+  const int64_t fmt = jnum(o, "format", 0);
+  if((fmt == LC_META_FORMAT || fmt == 1) && !strcmp(jstr(o, "title_id"), tid)) {
     memset(m, 0, sizeof(*m));
     SET(m->title_id, tid);
     SET(m->content_id, jstr(o, "content_id"));
@@ -249,13 +251,14 @@ parse_meta(const char *txt, const char *tid, ps5tm_libmeta_t *m) {
     const cJSON *s = cJSON_GetObjectItem(o, "storage");
     if(cJSON_IsObject(s)) { SET(m->format, jstr(s, "format")); SET(m->real_path, jstr(s, "path")); }
     const cJSON *md = cJSON_GetObjectItem(o, "mods");
-    if(cJSON_IsObject(md)) {
+    if(cJSON_IsObject(md) && fmt == LC_META_FORMAT) {
       m->mods_checked = 1;
       m->backport   = cJSON_IsTrue(cJSON_GetObjectItem(md, "backport"));
       m->ampr       = cJSON_IsTrue(cJSON_GetObjectItem(md, "ampr_emu"));
       m->playgo     = cJSON_IsTrue(cJSON_GetObjectItem(md, "playgo"));
       m->lz4        = cJSON_IsTrue(cJSON_GetObjectItem(md, "lz4"));
       m->zstd       = cJSON_IsTrue(cJSON_GetObjectItem(md, "zstd"));
+      m->fakelib2   = cJSON_IsTrue(cJSON_GetObjectItem(md, "fakelib2"));
       m->extra_libs = (int)jnum(md, "extra_libs", 0);
       m->eboot_sdk  = (uint32_t)jnum(md, "eboot_sdk", 0);
       m->more_libs  = (int)jnum(md, "fakelib_more", 0);

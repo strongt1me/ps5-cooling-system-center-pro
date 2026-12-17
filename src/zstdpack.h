@@ -52,6 +52,10 @@ int zsp_info(const char *dir, lzp_info_t *info, int *level);
    that name under srcroot. */
 int zsp_verify(const char *dir, const char *srcroot, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t n);
 
+/* As lzp_verify_left and lzp_sources_left (lz4pack.h). */
+int zsp_verify_left(const char *dir, const char *root, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t n);
+int zsp_sources_left(const char *dir, const char *root);
+
 /* Writes every packed file of the set in dir to destroot (each as <name>.ps5cc-teil first, then renamed). */
 int zsp_unpack(const char *dir, const char *destroot, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t n);
 

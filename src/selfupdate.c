@@ -49,6 +49,7 @@
 #define SU_API       "https://api.github.com/repos/strongt1me/ps5-cooling-system-center-pro/releases/latest"
 #define SU_ELF_MAX   (96ll << 20)
 #define SU_ZIP_MAX   (512ll << 20)
+#define SU_RESTART_WAIT_S 180               /* the new copy ends this one within seconds; after this long it did not come up */
 #define SU_DAY_MS    (24ull * 3600 * 1000)
 #define SU_OPEN_S    600                    /* opening the app searches at most every ten minutes (GitHub allows 60 questions an hour) */
 
@@ -593,11 +594,21 @@ entry_ok(const char *name, const char *tile, const char **rel) {
   return 1;
 }
 
+/* The staged tiles are handled by one thread at a time: the install and the ten-second look of bg_thread replaced the same tile side by side, each found files
+   the other had just moved away, and the update ended with "ließ sich nicht ganz ersetzen" though everything was in place (review 16.12.2026). Never taken
+   with g_mu held, and no other lock is taken inside. */
+static pthread_mutex_t g_tile_mu = PTHREAD_MUTEX_INITIALIZER;
+
 /* Unpacks a stored (uncompressed) zip of one tile into <stage>/<tile>/. 0, or -1 with why. Exposed for the host test. */
 int
 ps5tm_selfupdate_unzip(const char *zip, const char *tile, const char *stage, char *why, size_t wn) {
-  char root[512];
+  char root[512], note[512];
   snprintf(root, sizeof root, "%s/%s", stage, tile);
+  /* the note of an earlier try goes first: with it bg_thread would take the half unpacked files for a finished tile */
+  snprintf(note, sizeof note, "%s/%s.ready", stage, tile);
+  pthread_mutex_lock(&g_tile_mu);
+  (void)unlink(note);
+  pthread_mutex_unlock(&g_tile_mu);
   rm_tree(root);
   if(mkdir_p(root) != 0) { snprintf(why, wn, "Der Ordner für die neue Kachel ließ sich nicht anlegen."); return -1; }
   int fd = open(zip, O_RDONLY);
@@ -685,9 +696,8 @@ move_tree(const char *src, const char *dst) {
   return rc;
 }
 
-/* Replaces a staged tile when it does not run. 1 replaced, 0 waits (it runs), -1 failed. Exposed for the host test (ps5tm_selfupdate_apply). */
 static int
-apply_tile(const char *tile, int force_not_running) {
+apply_tile_locked(const char *tile, int force_not_running) {
   char ready[256], stage[256], dst[256];
   snprintf(ready, sizeof ready, SU_STAGE "/%s.ready", tile);
   snprintf(stage, sizeof stage, SU_STAGE "/%s", tile);
@@ -706,6 +716,16 @@ apply_tile(const char *tile, int force_not_running) {
   unlink(ready);
   PS5TM_INFO("update_tile_replaced", "Kachel %s auf v%s ersetzt.", tile, ver);
   return 1;
+}
+
+/* Replaces a staged tile when it does not run. 1 replaced (or nothing staged any more), 0 waits (it runs), -1 failed. Exposed for the host test
+   (ps5tm_selfupdate_apply). */
+static int
+apply_tile(const char *tile, int force_not_running) {
+  pthread_mutex_lock(&g_tile_mu);
+  const int r = apply_tile_locked(tile, force_not_running);
+  pthread_mutex_unlock(&g_tile_mu);
+  return r;
 }
 
 int
@@ -827,8 +847,11 @@ install_thread(void *arg) {
     goto out;
   }
   unlink(elf);
-  /* this copy is ended by the new one in a few seconds; until then it says so */
-  return NULL;
+  /* This copy is ended by the new one in a few seconds; until then it says so. Still here after three minutes: the new one did not come up. Said then, instead
+     of "Die App startet neu." for ever with every further try refused (review 16.12.2026). */
+  for(int i = 0; i < SU_RESTART_WAIT_S; i++) sleep(1);
+  set_job(SU_FAILED, "Die neue Version hat sich nicht gemeldet, diese läuft weiter. Bitte noch einmal „Jetzt aktualisieren“ oder eine Kachel öffnen.");
+  goto out;
 out:
   pthread_mutex_lock(&g_mu);
   g_abort = 0;

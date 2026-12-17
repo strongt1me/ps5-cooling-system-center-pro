@@ -33,6 +33,8 @@ class GameTools
     // The menu's last two entries (Phase 6, 29.10.2026): the game's extras and the library's tools.
     std::function<void(const Game &game, ui::Feedback &feedback)> on_extras;
     std::function<void(ui::Feedback &feedback)> on_library;
+    // "Pfad öffnen": the game's folder or image, to show in the file manager.
+    std::function<void(const std::string &path, ui::Feedback &feedback)> on_path;
 
     void init(const ui::Theme &theme);
     // □ in the library: the menu of what this game allows. `running` refuses the delete at once.

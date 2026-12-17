@@ -900,7 +900,8 @@ int           ps5tm_orig_arm(const ps5tm_orig_req_t *r, const char *kind);
 void          ps5tm_orig_commit(const ps5tm_orig_req_t *r, const char *kind, int started);
 /* A job ended (call it while the job still counts as busy, so that the next one of a queue cannot start in between). target: where its result
    lies (needed: without it nothing is deleted). ok: 0 the job did not end well, 1 it did, 2 it did but its result was only spot-checked ("Schnell"):
-   enough for a move (the copy of the original is checked on its own), not for a delete. started_ms: when the job began (ps5tm_mono_ms; 0 when not known):
+   enough for a move (the copy of the original is checked on its own), not for a delete; 3 it did, but the original stays on purpose (the result lacks links or
+   DLC packages, or the cancel came too late): nothing is done, and the note does not call the job unsuccessful. started_ms: when the job began (ps5tm_mono_ms; 0 when not known):
    the end of a job that began before the choice was noted belongs to another job and is not taken for this one's. Records only: nothing slow happens in the
    caller's thread. */
 void          ps5tm_orig_job_done(const char *kind, const char *title_id, int ok, const char *target, uint64_t started_ms);
@@ -1009,6 +1010,21 @@ int           ps5tm_amprlib_run_image(const char *lib, const char *op, const cha
 /* Right before a direct write into an image (amprindex.c): 0 it is free; EBUSY ShadowMountPlus or Kraken Mount has it mounted again (the way
    through ShadowMountPlus is right then); EPERM the game was started meanwhile. why says which. */
 int           ps5tm_ampr_image_busy(const char *title_id, const char *image, char *why, size_t why_len);
+/* imgundo.c (17.12.2026): a change inside a .ffpkg or .ffpfs that broke off leaves the image half written with <image>.undo beside it. settle: asked
+   before the app copies, moves, converts, unpacks, renames or starts an image; takes such a change back. 0 the image is whole (also for a folder or
+   any other file); -1 with the reason in why (mounted, being written, not readable): the caller does nothing then. undo_there: 1 while one lies beside
+   it. undo_delete: after the app deleted the image. undo_follow: after it was renamed on its drive. write_begin/_end: around a change, so that the
+   .undo of one that is under way is never taken back. */
+int           ps5tm_image_settle(const char *path, char *why, size_t why_len);
+/* The same for a caller that is no job yet: refused as well while a job other than self runs (it could be reading the image); self -1: any job. */
+int           ps5tm_image_settle_idle(const char *path, int self, char *why, size_t why_len);
+int           ps5tm_image_undo_there(const char *path);
+void          ps5tm_image_undo_delete(const char *path);
+void          ps5tm_image_undo_follow(const char *from, const char *to);
+/* Waits until ShadowMountPlus mounts an image that was changed just now (at most 11 s; none otherwise); the seconds waited. */
+int           ps5tm_image_rest(const char *path);
+void          ps5tm_image_write_begin(void);
+void          ps5tm_image_write_end(void);
 /* For the check of LZ4 packs: does the APR-EMU the game gets read packs? 0 yes; 1 no (with repair the built-in test-pack is
    in now); 2 a fakelib2 without the reader wins (left alone, why says so); -1 with why. warn: ShadowMountPlus would replace
    it at the start from its emulator folder by one that reads no packs. root: the game folder. */
@@ -1130,6 +1146,7 @@ void ps5tm_kraken_scan_release_stale(void);              /* at the start of the 
 /* The hand-over of old PS4Mount games (ps4old.c, 13.12.2026): alive 1 when Kraken Mount answers on its port; rescan asks it to look through its
    folders now (0 when it took the ask). */
 int  ps5tm_kraken_alive(void);
+#define KRAKEN_PS4  "0.5.0"                           /* the first Kraken Mount that plays PS4 packages */
 int  ps5tm_kraken_running_version(char *out, size_t n);   /* 1 when it answers (its version in out), -2 busy, 0 off */
 int  ps5tm_kraken_rescan(void);
 
@@ -1270,6 +1287,7 @@ typedef struct {
 
 /* 0 and *out filled when ShadowMountPlus manages this title. */
 int           ps5tm_smp_find(const char *title_id, ps5tm_smp_game_t *out);
+int           ps5tm_smp_image_mounted(const char *path);   /* 1 when it has exactly this image file mounted, 0 not, -1 not to be known now; asked afresh (imgundo.c) */
 /* 1 when it answers; its version into version. */
 int           ps5tm_smp_available(char *version, size_t version_len);
 int           ps5tm_smp_last_known_up(void);   /* the last answer, no new ask (bgpause.c) */
@@ -2102,6 +2120,7 @@ typedef struct {
   char     real_path[256];
   /* what a look into the game folder found (the keys say when it must be redone) */
   int      mods_checked;              /* 1: the fields below were measured          */
+  int      fakelib2;                  /* the libraries lie in fakelib2              */
   int      backport, ampr, playgo, extra_libs, nlibs, more_libs;
   int      lz4, zstd;                 /* AMPR packs in the game (ampr_assets.index / ampr_zstd.index), whatever its format */
   uint32_t eboot_sdk;
@@ -2222,7 +2241,7 @@ int  ps5tm_dump_start_item(const char *tid, int overwrite, const ps5tm_dumpopt_t
 void ps5tm_dump_abort(void);
 void ps5tm_dumpq_shutdown(void);                                  /* the app ends: stops the dump queue without its usual end, cancels a running dump */
 int  ps5tm_dump_last(char *state, size_t state_len, char *msg, size_t msg_len);
-int  ps5tm_dump_present(const char *tid);
+int  ps5tm_dump_present(const char *tid, const ps5tm_dumpopt_t *opt);
 void ps5tm_dump_settings(ps5tm_dumpopt_t *o, char *target, size_t target_len);
 /* The queue of the Disc tab (dump_queue.c): its state as JSON for GET /api/v1/dump, the POST actions queue_add | queue_remove |
    queue_clear | queue_set | queue_start | queue_stop | queue_skip | queue_settings (an HTTP status, a sentence in msg), and 1 while it runs. */
@@ -2564,8 +2583,9 @@ int  ps5tm_fanguard_holding(void);           /* 1: the guard owns the fan, the l
 int  ps5tm_fanguard_held_c(void);            /* the threshold the guard holds (45: full cooling, 91: the console's own), 0 when it holds nothing */
 void ps5tm_fanguard_quiet(void);             /* the app ends: the guard writes nothing any more */
 
-/* The over-temperature shutdown (fanguard.c): the guard's own judgement, independent of the fan loop. The loop only hands over the
+/* The over-temperature shutdown (fanguard.c): the guard's own judgement, independent of the fan loop. The loop and the settings page only hand over the
    settings (the guard never takes the config lock); `shutdown` 0 resets everything. */
+void ps5tm_fanguard_overheat_from_config(void);   /* takes the config lock: not while holding it */
 void ps5tm_fanguard_publish_overheat(unsigned shutdown, unsigned fast_c, unsigned fast_s, unsigned slow_c, unsigned slow_min);
 #define PS5TM_OVERHEAT_IDLE      0   /* nothing counts */
 #define PS5TM_OVERHEAT_COUNTING  1   /* a rule's condition holds, the time is running */

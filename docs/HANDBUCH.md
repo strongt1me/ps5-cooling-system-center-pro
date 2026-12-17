@@ -268,7 +268,7 @@ Knöpfe, Sperren und Hinweise; was für ein Spiel nicht geht, bleibt ausgegraut 
   Index-Dateien ohne Einhängen mit). Vollbild-App: farbige Plakette (grün zstd, blau LZ4).
 
 **Infos & Metadaten** nennen den Ort, den ShadowMountPlus meldet (Dump-Ordner oder Abbild-Datei, nicht den Einhängepunkt
-unter `/mnt/shadowmnt`), und „Gepackt“. **Pfad öffnen** springt im Dateimanager in den Ordner des Spiels bzw. der Abbild-Datei.
+unter `/mnt/shadowmnt`), und „Gepackt“. **Pfad öffnen** (Vollbild-App: Quadrat-Taste) springt im Dateimanager in den Ordner des Spiels bzw. der Abbild-Datei.
 
 **Woher die Bibliotheken kommen.** Die Marken folgen der Suchreihenfolge von ShadowMountPlus: Ein Backport-Ordner
 `<Suchpfad>/backports/<TITEL-ID>/` (auch `<TITEL-ID> Spielname`; der genau so benannte gewinnt, sonst der erste in
@@ -392,7 +392,8 @@ auch der Speicher der Konsole. Aus einem Ordner oder Abbild meldet die Konsole b
 einem PS4-Ordner oder einem PS4-Abbild ein unkomprimiertes PS4-Paket (`.pkg`) mit den Trophäen; Dump Forge schreibt es mit
 seinem PS4-Schreiber, Kraken Mount richtet es aus dem Ordner `Kraken-Games` ein wie eine Installation. **Übergabe:**
 Kraken Mount nimmt das Paket erst an, wenn das Original nirgends mehr angemeldet ist (weder bei ShadowMountPlus noch bei
-Kraken Mount). Darum wählt das Fenster bei „Original danach“ **Verschieben** vor: Nach dem Prüfen meldet die App das
+Kraken Mount). Darum wählt das Fenster bei „Original danach“ **Verschieben** vor, solange Kraken Mount läuft (ist es aus,
+bleibt „Behalten“ vorgewählt, und die Prüfung vor dem Start sagt es): Nach dem Prüfen meldet die App das
 Original ab, räumt es weg, und Kraken Mount sucht gleich neu und richtet das Paket ein (Spielstände bleiben). Mit „Behalten“
 bleibt das Paket liegen, bis du das Original in der Spieleliste löschst und im Reiter KrakenMount „Jetzt suchen“ wählst.
 Ein Dump-Ordner oder ein Abbild selbst bekommt die Trophäen nie, auch nicht aus einem PKG gebaut. Der Ordner bleibt unverändert; hat seine `npbind.dat` eine falsche Prüfsumme, sagt es die Prüfung vor
@@ -546,8 +547,9 @@ zeigt, ob es einen gibt und wie viele Dateien er kennt.
 - **Bauen / Neu bauen**: bei einem Dump-Ordner direkt. In ein `.ffpkg` oder `.ffpfs` **schreibt die App selbst** (nach dem
   Vorbild von „Abbild bearbeiten“ im PC-Programm PS5 Dump & Image Converter): Hat ShadowMountPlus das Abbild eingehängt, gibt
   es das Abbild dafür kurz frei und hängt es danach wieder ein. Die alten Bytes jeder geänderten Stelle liegen währenddessen
-  in `<Abbild>.undo`; bricht der Vorgang ab (Absturz, Strom weg), setzt die App das Abbild beim nächsten Auftrag an diesem
-  Abbild (Index bauen, APR-EMU oder PlayGo ändern) damit zurück; bis dahin das Spiel nicht starten. Ein `.ffpkg` wächst nie
+  in `<Abbild>.undo`; bricht der Vorgang ab (Absturz, Strom weg), setzt die App das Abbild damit zurück, bevor sie es das
+  nächste Mal startet, kopiert, verschiebt, umbenennt, umwandelt, entpackt oder ändert. Ist es noch eingehängt, lehnt sie das
+  mit einem Hinweis ab. Bis dahin das Spiel nicht vom Startbildschirm aus starten. Ein `.ffpkg` wächst nie
   (nur freie Blöcke), ein `.ffpfs` um die neue Datei. Ein `.exfat` hängt ShadowMountPlus kurz
   zum Schreiben ein. Geht das nicht (Kraken Mount hält das Abbild, das Abbild ist voll oder anders aufgebaut) oder ist das
   Abbild komprimiert (`.ffpfsc`), kommt der Index in den Backport-Ordner `<Suchpfad>/backports/<Titel-ID>/` daneben;
@@ -666,7 +668,9 @@ schneller, aber **nicht jedes Spiel verträgt das**. Ein Spiel liegt in LZ4- ode
 2. **Ungepackt testen:** Menü, ein Level, einen Spielstand laden. Läuft es so nicht, läuft es gepackt nie.
 3. **Mit LZ4 packen …:** Stufe 9 (3 = LZ4 Fast, 12 = am kleinsten) und **Automatisch** oder ein Profil. **Im Spielordner
    packen** spart am meisten: Index neu bauen, packen, jede Datei Byte für Byte mit dem Original vergleichen, erst dann die
-   Originale entfernen; bei einem Fehler bleibt alles wie vorher. **Als neuen Ordner `<Name>-lz4` daneben** lässt das Original
+   Originale entfernen; bei einem Fehler bleibt alles wie vorher. Wurde das Packen vor dem Ende unterbrochen (Spiel gestartet,
+   Abbruch, Stromausfall) und liegen noch Originale neben den Paketen, holt **Originale entfernen …** den Rest nach: Es
+   vergleicht jede Datei zuerst mit den Paketen; weicht eine ab, bleibt alles liegen. Das gilt auch für zstd. **Als neuen Ordner `<Name>-lz4` daneben** lässt das Original
    unberührt, legt aber zwei Ordner mit derselben Titel-ID nebeneinander – das Original vorher aus dem Suchpfad nehmen.
 4. **Pakete prüfen:** liest jeden Block, entpackt ihn und prüft gegen die CRC-Datei. Dabei richtet es: fehlende oder ersetzte
    Pack-APR-EMU, Dateien, die die PS5 auf der Platte sucht, aber nur im Paket liegen, und die Rechte im Spielordner (0777);
@@ -783,8 +787,8 @@ des Geräts ist geändert, Kraken Mount erreicht den Lüfter nicht); den Lüfter
   auf der Konsole installierten und nie die Kacheln der App.
 - **Seine Seite ab 0.4.4:** Reiter „Files“ (Dateien der Laufwerke umbenennen, verschieben, kopieren und löschen, Abbilder
   auspacken) und Suchregeln je Ordner (`scan_depth`, Ordner und Dateien einzeln an/aus). Die Seite fragt nach keinem Kennwort:
-  Jedes Gerät im Heimnetz erreicht sie. Mit `web_ui = "loopback"` (auf seiner Seite oder in `/data/krakenmount/config.toml`)
-  antwortet sie nur noch dem Browser der Konsole; der Knopf „Weboberfläche von Kraken Mount“ öffnet sie dann nur noch dort.
+  Jedes Gerät im Heimnetz erreicht sie. Mit `web_ui = "loopback"` (auf seiner Seite oder in `/data/krakenmount/appcfg.toml`;
+  ein einzeln gesendetes Kraken Mount liest `config.toml`) antwortet sie nur noch dem Browser der Konsole; der Knopf „Weboberfläche von Kraken Mount“ öffnet sie dann nur noch dort.
   Die App spricht Kraken Mount über 127.0.0.1 an und ist davon nicht betroffen.
 - **Ausschalten und Ruhemodus (ab 0.4.4):** Kraken Mount gibt seine Einhängungen (Spielordner und Abbilder) beim Ausschalten
   der Konsole selbst frei; vorher konnte die Konsole dabei hängen. Vor dem Ruhemodus beendet es Spiele von USB-Laufwerken und
@@ -823,6 +827,11 @@ eines Laufwerks spielt es ohne Installation.
 - Solange Kraken Mount die Ordner hat, nimmt die Spieleliste Quelle und Format eines solchen Spiels von Kraken Mount (es lässt
   sich kopieren und konvertieren); „Original danach löschen“ und das Löschen laufen über Kraken Mount, Verschieben des Originals
   und „Deaktivieren“ eines von Kraken Mount eingehängten Abbilds werden abgelehnt.
+- **Die Kacheln bleiben bei ShadowMountPlus:** Kraken Mount merkt sich zu jedem Spiel die Quelle. Bei Abbildern ist das seine
+  eigene Einhängung; sie fehlt, sobald ShadowMountPlus die Ordner wieder hat, und nach 5 Minuten nahm Kraken Mount diese Spiele
+  vom Startbildschirm. Die App entfernt solche Einträge jetzt rechtzeitig, aber nur, wenn ShadowMountPlus läuft, die Quelle
+  fehlt und die Kachel von ShadowMountPlus stammt. Eigene Spiele von Kraken Mount verschwinden weiterhin mit ihrer Datei.
+  Protokoll `kraken_smp_tiles`.
 - **Lämpchen** im Reiter (Browser und Vollbild, `smp_folders` in `GET /api/v1/kraken`): **grün pulsierend** = Kraken Mount
   hat die Ordner, **gelb blinkend** = Übernahme gleich oder Rückgabe läuft, **blau** = ShadowMountPlus hat sie, **grau** = von
   Hand geänderte Liste; bei der Grundeinstellung von Kraken Mount (leere Liste) sagt es die Zeile „Suchordner“. Protokoll
@@ -1203,7 +1212,7 @@ nicht in der Liste), **„Paket geliefert, Ergebnis nicht bestätigt“** (gelb,
 ### Pakete in der Warteschlange installieren
 
 - **„In die Warteschlange“** an jeder Paketkarte; **„Alle … Pakete dieses Titels in die Warteschlange“** legt Spiel, Updates
-  (ältere zuerst) und Zusatzinhalte in der richtigen Reihenfolge hinein. Die Karte **Warteschlange** zeigt je Paket den Zustand.
+  (ältere zuerst) und Zusatzinhalte in der richtigen Reihenfolge hinein (Vollbild-App: Dreieck-Taste). Die Karte **Warteschlange** zeigt je Paket den Zustand.
 - Nichts läuft von allein: **„Starten“** setzt sie in Gang. Geprüft wird, wenn ein Paket dran ist (dieselben Regeln); was die
   Konsole ablehnt, wird **übersprungen**, mit Grund.
 - **Ein Fehler hält an:** „Weiter“ macht beim nächsten Paket weiter, „Wiederholen“ versucht das fehlgeschlagene noch einmal.
@@ -1372,7 +1381,8 @@ Namen löst die App selbst auf (`src/upd_dns.c`): erst über öffentliche DNS-Se
 über die an der Konsole eingestellten DNS-Server (z. B. Router oder Pi-hole; wie Payload Manager 0.6.6), dann über TCP und
 DNS über HTTPS; Antworten wie 0.0.0.0 oder private Adressen (Sperrlisten) zählen nicht.
 
-- **Liste laden** geht als Einziges ins Internet (beim Öffnen höchstens alle drei Stunden erneuert). Suche und Kategorien
+- **Liste laden** holt die Listen aus dem Internet (beim Öffnen höchstens alle drei Stunden erneuert); davor lädt die Seite
+  nichts. Suche und Kategorien
   filtern, „Geladen“ und „Mit Update“ zeigen, was schon da ist.
 - **Herunterladen** schreibt die Datei zuerst unter einem versteckten Namen und benennt sie erst um, wenn ihre SHA-256 zur
   Liste passt; sonst wird sie verworfen. Ein Download zugleich, mit Fortschritt und „Abbrechen“.
@@ -1608,7 +1618,8 @@ die Weboberfläche kann; beide sprechen mit derselben laufenden App über `127.0
   Danke) und Protokoll (App-Protokoll, Kernel-Log live, Gespeicherte).
 - **Sprache:** wie die Systemsprache der Konsole (sonst Englisch); Options → „Sprache / Language“ wählt eine der sieben
   Sprachen. Die Texte kommen aus denselben Wörterbüchern wie im Browser.
-- **Nur im Browser:** Hochladen vom PC, Herunterladen, Profile als Datei sichern/laden, Links öffnen. Unter System zeigt die
+- **Nur im Browser:** Hochladen vom PC, Herunterladen, Profile als Datei sichern/laden, Links öffnen, die Spieleliste
+  durchsuchen, filtern und sortieren. Unter System zeigt die
   Vollbild-App einen QR-Code mit der Adresse der Weboberfläche.
 - **Eingaben** über die Bildschirmtastatur (mit ä ö ü ß). **Hintergrundbilder** je Bereich unter System → Speicher →
   Hintergrundbilder; eigene Bilder lädt man in der Weboberfläche hoch, die man aus der Vollbild-App öffnet.

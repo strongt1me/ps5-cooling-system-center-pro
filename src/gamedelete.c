@@ -454,6 +454,7 @@ delete_path(const char *path, int lo, int hi, uint64_t *files, uint64_t *bytes, 
   if(snprintf(sums, sizeof(sums), "%s" PS5TM_SUMS_EXT, path) < (int)sizeof(sums) && lstat(sums, &ss) == 0 && S_ISREG(ss.st_mode)) {
     if(unlink(sums) == 0) (*files)++;
   }
+  ps5tm_image_undo_delete(path);
   return 0;
 }
 
@@ -1126,6 +1127,7 @@ run_kraken(const dl_args_t *a) {
   char sums[400];
   struct stat sb;
   if(snprintf(sums, sizeof(sums), "%s" PS5TM_SUMS_EXT, a->path) < (int)sizeof(sums) && lstat(sums, &sb) == 0 && S_ISREG(sb.st_mode)) unlink(sums);
+  ps5tm_image_undo_delete(a->path);
   pthread_mutex_lock(&g_lock);
   g_job.bytes = smp.initial;
   pthread_mutex_unlock(&g_lock);
@@ -1193,6 +1195,7 @@ orig_rename(const dl_args_t *a) {
        lstat(s1, &sb) == 0 && S_ISREG(sb.st_mode) && lstat(s2, &sb) != 0)
       (void)rename(s1, s2);
   }
+  ps5tm_image_undo_follow(a->path, a->rename_to);
   ps5tm_smp_forget();
   ps5tm_library_forget();
   PS5TM_INFO("game_delete_done", "%s: Original verschoben: %s -> %s.", a->id, a->path, a->rename_to);
@@ -1231,6 +1234,7 @@ run_orig(const dl_args_t *a) {
       char sums[400];                                         /* the checksum file next to it, as the app's own delete takes it */
       struct stat sb;
       if(snprintf(sums, sizeof(sums), "%s" PS5TM_SUMS_EXT, a->path) < (int)sizeof(sums) && lstat(sums, &sb) == 0 && S_ISREG(sb.st_mode)) unlink(sums);
+      ps5tm_image_undo_delete(a->path);
       ps5tm_library_forget();
       PS5TM_INFO("game_delete_done", "%s: Original über Kraken Mount gelöscht: %s.", a->id, a->path);
       job_end(DL_DONE, NULL, NULL);

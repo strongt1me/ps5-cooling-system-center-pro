@@ -44,6 +44,11 @@ TEST(FilesSearch, ParentOfAPath)
 {
     EXPECT_EQ(fs_parent_of("/data/a/b.txt"), "/data/a");
     EXPECT_EQ(fs_parent_of("/data"), "/");
+    // "Pfad öffnen" of a game: its folder, or the one its image lies in
+    EXPECT_EQ(fs_folder_of_game("/data/homebrew/PPSA00010"), "/data/homebrew/PPSA00010");
+    EXPECT_EQ(fs_folder_of_game("/mnt/usb0/homebrew/Alpha v1.0"), "/mnt/usb0/homebrew/Alpha v1.0");
+    EXPECT_EQ(fs_folder_of_game("/mnt/usb0/homebrew/Alpha v1.0.FFPKG"), "/mnt/usb0/homebrew");
+    EXPECT_EQ(fs_folder_of_game("/data/Alpha.exfat"), "/data");
     EXPECT_EQ(fs_parent_of("/ntfs0/x"), "/ntfs0");
 }
 

@@ -1334,6 +1334,12 @@ bool kraken_handover(const Plan &plan, const PlanChoice &choice)
            choice.mode == kModeKraken;
 }
 
+bool handover_moves(const Plan &plan, const PlanChoice &choice, const OrigPlan &orig)
+{
+    return kraken_handover(plan, choice) && orig.kraken_running &&
+           orig_way_blocked(orig, kOrigMove).empty();
+}
+
 std::string orig_keep_note(Tool tool, const PlanChoice &choice)
 {
     if (choice.orig != kOrigKeep || !result_in_search_folder(tool, choice))
@@ -1346,7 +1352,8 @@ std::string orig_keep_kraken_note(Tool tool, const PlanChoice &choice, const Ori
 {
     if (!plan.kraken_running || orig_keep_note(tool, choice).empty())
         return {};
-    return "Kraken Mount läuft: Es kann das Ergebnis statt des Originals als Quelle des Spiels nehmen, denn beide haben dieselbe Titel-ID.";
+    return "Kraken Mount läuft: Es kann das Ergebnis statt des Originals als Quelle des Spiels "
+           "nehmen, denn beide haben dieselbe Titel-ID.";
 }
 
 std::string orig_blocked(const OrigPlan &plan, const PlanChoice &choice, const OrigCheck &check)

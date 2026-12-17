@@ -100,4 +100,16 @@ ps5tm_dumpdir_ok(const char *s) {
   return segs <= 3;
 }
 
+/* Does the dump folder `name` of the title tid stand for what a dump with this ps4_split writes (0 one folder, 1 only the game, 2 only the update, 3 both
+   apart)? Such a folder counts as "schon gedumpt" and is replaced by the new dump; any other is left alone. A PS4 title has "<TITLE>-app0…", "<TITLE>-patch0…"
+   and, undivided, "<TITLE>…": a dump of one part alone is only about the folder of that part (review 16.12.2026: "nur Update" removed the finished dump of
+   the game, and the queue passed the update over because the game was dumped). A PS5 title has no parts. */
+static inline int
+ps5tm_dumpdir_same(const char *name, const char *tid, int split) {
+  const size_t tl = strlen(tid);
+  if(strncmp(tid, "CUSA", 4) || (split != 1 && split != 2)) return 1;
+  if(strncmp(name, tid, tl)) return 0;
+  return split == 1 ? !strncmp(name + tl, "-app0", 5) : !strncmp(name + tl, "-patch0", 7);
+}
+
 #endif

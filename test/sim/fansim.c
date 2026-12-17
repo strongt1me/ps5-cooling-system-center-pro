@@ -55,6 +55,7 @@ typedef struct {
   int    off_lo, off_hi;     /* with expect_off 1: the second in which it is asked for lies in this range (0 = open) */
   int    expect_rule;        /* with expect_off 1: PS5TM_OVERHEAT_RULE_* the shutdown is for (0 = no check) */
   int    expect_warn;        /* 1: a warning must have gone out, -1: none, 0: no check */
+  int    off_on_warn;        /* 1: the person switches the shutdown off three seconds after the warning, while the guard holds the fan */
   int    expect_clear;       /* 1: a "cleared" must have gone out, -1: none, 0: no check */
 } scen_t;
 
@@ -138,6 +139,8 @@ static const scen_t SCEN[] = {
   /* the limits set by hand: 90 C for 20 s */
   /* the shortest time allowed (10 s): the warning still stands its ten seconds, the shutdown waits for them (audit 03.12.2026, N-8) */
   { BASE("OH_shortest", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .oh_fast_s = 10, .spike_at = 100, .spike_len = 60, .spike_c = 46, .expect_off = 1, .expect_rule = PS5TM_OVERHEAT_RULE_FAST, .expect_warn = 1 },
+  /* switched off during the countdown, while the guard holds the fan: the console stays on (review 16.12.2026) */
+  { BASE("OH_switched_off", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .spike_at = 100, .spike_len = 120, .spike_c = 46, .oh_fast_s = 30, .off_on_warn = 1, .expect_off = -1, .expect_warn = 1 },
   { BASE("OH_hand_limits", 66, 0), .dur = 400, .guard = 1, .overheat = 1, .noise = 0.01, .oh_fast_c = 90, .oh_fast_s = 20, .spike_at = 100, .spike_len = 60, .spike_c = 41, .expect_off = 1, .expect_rule = PS5TM_OVERHEAT_RULE_FAST, .off_lo = 118, .off_hi = 122 },
 };
 
@@ -315,6 +318,7 @@ static int  m_n = 0;
 static int  fan_writes_in_hold = 0, fan_writes = 0, guard_writes = 0;
 static int  ev_deadman = -1, ev_deadman_left = -1, ev_hot = -1, ev_hot_left = -1, ev_safety = -1;
 static int  hot_events = 0;
+static int  off_in_hold = 0;
 static int  ev_off = -1, ev_off_rule = -1, ev_oh_warn = -1, ev_oh_clear = -1;
 static int  guard_thr_seen[256];
 
@@ -324,6 +328,10 @@ advance(void) {
   if(S.pause_at && t == S.pause_at) g_vms += (uint64_t)S.pause_len * 1000;   /* rest mode: nothing ran */
   g_vms += 1000;
   plant_step(t);
+  if(S.off_on_warn && ev_oh_warn >= 0 && t >= ev_oh_warn + 3 && g_config.overheat_shutdown) {
+    g_config.overheat_shutdown = 0;                    /* only the setting: the loop has to hand it over, in its hold branch too (16.12.2026) */
+    off_in_hold = ps5tm_fanguard_state() != PS5TM_GUARD_IDLE;
+  }
   if(m_n < MAXT) {
     m_wish[m_n]   = g_sim_wish;
     m_avg10[m_n]  = g_snapshot.avg_temp_c10;
@@ -429,6 +437,7 @@ report(void) {
     else if(S.expect_warn == -1 && ev_oh_warn >= 0) bad = "a warning went out";
     else if(S.expect_off == 1 && S.expect_warn == 1 && ev_oh_warn > ev_off) bad = "the warning came after the shutdown";
     else if(S.expect_off == 1 && S.expect_warn == 1 && ev_off - ev_oh_warn < PS5TM_OVERHEAT_WARN_S) bad = "the warning came less than PS5TM_OVERHEAT_WARN_S before the shutdown";
+    else if(S.off_on_warn && !off_in_hold) bad = "the guard did not hold the fan when the shutdown was switched off";
     else if(S.expect_clear == 1 && ev_oh_clear < 0) bad = "no 'cleared' went out";
     else if(S.expect_clear == -1 && ev_oh_clear >= 0) bad = "a 'cleared' went out";
     if(bad) {

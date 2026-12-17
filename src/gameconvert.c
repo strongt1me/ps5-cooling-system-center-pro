@@ -1230,7 +1230,7 @@ cv_thread(void *arg) {
   else if(dlc_short) PS5TM_INFO("game_convert_dlc_keep_orig", "Konvertieren von %s: Nicht alle DLC-Pakete wurden gebaut; „Original danach“ läuft nicht.", title);
   else if(skip_keep) PS5TM_INFO("game_convert_skip_keep_orig", "Konvertieren von %s: Verknüpfungen fehlen im Abbild; „Original danach“ läuft nicht.", title);
   if(st == CV_DONE || st == CV_FAILED || st == CV_CANCELLED)
-    ps5tm_orig_job_done("convert", title, st == CV_DONE && !late_cancel && !dlc_short && !skip_keep && !ng_keep ? (quick ? 2 : 1) : 0, target, began);   /* 2: ended well, but the result was only spot-checked ("Schnell") */
+    ps5tm_orig_job_done("convert", title, st != CV_DONE ? 0 : late_cancel || dlc_short || skip_keep || ng_keep ? 3 : quick ? 2 : 1, target, began);   /* 2: ended well, but the result was only spot-checked ("Schnell"); 3: ended well, the original stays (the note says why) */
   pthread_mutex_lock(&g_lock);
   g_thread_live = 0;                                 /* only now may the next job (the queue's, a page's) take the place */
   pthread_mutex_unlock(&g_lock);
@@ -1609,6 +1609,9 @@ static void *
 cv_run(void *arg) {
   cv_args_t a = *(cv_args_t *)arg;
   free(arg);
+  /* A change inside the source image that broke off is taken back first (imgundo.c, 17.12.2026). */
+  char settle[500];
+  if(ps5tm_image_settle(a.source, settle, sizeof(settle)) != 0) { cv_fail("%s", settle); return NULL; }
   if(a.plan_skip_special == UINT_MAX && !(is_fpkg_op(a.op) || a.pack.kind)) a.plan_skip_special = 0;   /* the own writer counts while it writes */
   if(a.plan_skip_special == UINT_MAX) {
     /* the plan was no longer at hand (only four are kept: a queue of five or more, or other games' windows opened meanwhile): counted here,
@@ -2699,7 +2702,8 @@ ps5tm_gameconvert_plan(const char *title_id, char *err, size_t err_len) {
     snprintf(err, err_len, "Das Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal.");
     return NULL;
   }
-  cJSON *o = plan_body(title_id, err, err_len);
+  /* a change inside the image that broke off goes back before it is looked at (imgundo.c, 17.12.2026) */
+  cJSON *o = ps5tm_image_settle_idle(source, PS5TM_JOB_GAMECONVERT, err, err_len) != 0 ? NULL : plan_body(title_id, err, err_len);
   ps5tm_drive_leave(gate);
   return o;
 }
@@ -3258,7 +3262,19 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
     /* Kraken Mount registers what lies in the folders it searches. The app gives it Kraken-Games when it writes its config, but a config
        that was there before (or changed on its own page) may not name this one: the result would be written and never registered. One that
        still names the folder's old name FPKG-Games (Kraken Mount ran when the app was updated) is moved at the next start by the app. */
-    if((!strcmp(mode, "kraken") || (is_fpkg_op(op) && !strcmp(mode, "homebrew"))) && ps5tm_kraken_searches(dir) == 0) {
+    const int for_kraken = !strcmp(mode, "kraken") || (is_fpkg_op(op) && !strcmp(mode, "homebrew"));
+    const int searched = for_kraken ? ps5tm_kraken_searches(dir) : 1;
+    /* Off (or just starting): the result stays unregistered until it runs. With "Original danach" on "Verschieben" the game would be gone from the
+       home screen until then, and nothing said so before the start (review 16.12.2026). -1 is also a busy one: that runs, and is not named here. */
+    char kv[40] = "";
+    const int kr = !for_kraken ? 1 : searched < 0 || is_ps4pkg_op(op) ? ps5tm_kraken_running_version(kv, sizeof(kv)) : 1;
+    if(kr == 0)
+      chk_add(arr, "kraken_off", "warn", "Kraken Mount im Reiter KrakenMount einschalten.",
+              "Kraken Mount läuft gerade nicht: Das Ergebnis richtet es erst ein, wenn es läuft.");
+    else if(is_ps4pkg_op(op) && kr == 1 && ps5tm_ver_known(kv) && ps5tm_ver_newer(KRAKEN_PS4, kv))
+      chk_add(arr, "kraken_old", "warn", NULL,          /* an older one still running after an update of the app, as ps4old.c says it */
+              "Das laufende Kraken Mount (%s) spielt noch keine PS4-Pakete. Bitte Kraken Mount im Reiter KrakenMount aus- und wieder einschalten; die App bringt eine neuere Fassung mit.", kv);
+    if(searched == 0) {
       /* only the app's own list is moved by toggling; a list changed by hand that names FPKG-Games stays (review 28.11.2026) */
       const int old_name = ps5tm_kraken_config_old();
       chk_add(arr, "kraken_dir", "warn", old_name
@@ -3507,6 +3523,7 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     snprintf(err, err_len, "Dieses Spiel lässt sich nicht konvertieren.");
     return 404;
   }
+  if(ps5tm_image_settle_idle(source, PS5TM_JOB_GAMECONVERT, err, err_len) != 0) return 409;
   int can_exfat, can_ffpfsc, can_ffpkg, can_fpkg, can_ps4pkg;
   ops_for(source, title_id, &can_exfat, &can_ffpfsc, &can_ffpkg, &can_fpkg, &can_ps4pkg);
   int want_exfat = !strcmp(op, "exfat"), want_ffpkg = !strcmp(op, "ffpkg"), want_fpkg = is_fpkg_op(op), want_ps4pkg = is_ps4pkg_op(op);

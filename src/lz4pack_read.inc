@@ -81,8 +81,9 @@ file_rel(const set_t *s, size_t id) {
 
 /* ---------------------------------------------------------------- verify */
 
-int
-lzp_verify(const char *dir, const char *srcroot, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
+/* left: an original that is not there is no error (the packs are read all the same); one that is there is compared */
+static int
+verify_set(const char *dir, const char *srcroot, int left, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
   lzp_stats_t zs;
   if(!st) st = &zs;
   memset(st, 0, sizeof(*st));
@@ -109,11 +110,14 @@ lzp_verify(const char *dir, const char *srcroot, lzp_stats_t *st, const lzp_ui_t
       char sp[PATH_MAX];
       snprintf(sp, sizeof(sp), "%s/%s", srcroot, rel);
       struct stat sst;
-      if(lstat(sp, &sst) != 0) { say(err, en, "Das Original fehlt beim Vergleich: %s", rel); goto out; }
-      if(!S_ISREG(sst.st_mode) || (uint64_t)sst.st_size != f->logical) { say(err, en, "Das Original hat nicht die Größe der gepackten Datei: %s", rel); goto out; }
-      sfd = open(sp, O_RDONLY);
-      if(sfd < 0) { say(err, en, "Das Original ließ sich nicht öffnen: %s", rel); goto out; }
-      drop_cache(sfd);                                           /* after an unpack this is the file just written */
+      const int gone = lstat(sp, &sst) != 0;
+      if(gone && !(left && errno == ENOENT)) { say(err, en, "Das Original fehlt beim Vergleich: %s", rel); goto out; }
+      if(!gone) {
+        if(!S_ISREG(sst.st_mode) || (uint64_t)sst.st_size != f->logical) { say(err, en, "Das Original hat nicht die Größe der gepackten Datei: %s", rel); goto out; }
+        sfd = open(sp, O_RDONLY);
+        if(sfd < 0) { say(err, en, "Das Original ließ sich nicht öffnen: %s", rel); goto out; }
+        drop_cache(sfd);                                         /* after an unpack this is the file just written */
+      }
     }
     uint64_t pos = 0;
     for(uint32_t k = 0; k < f->count; k++) {
@@ -148,6 +152,16 @@ lzp_verify(const char *dir, const char *srcroot, lzp_stats_t *st, const lzp_ui_t
 out:
   set_close(&s);
   return rc;
+}
+
+int
+lzp_verify(const char *dir, const char *srcroot, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
+  return verify_set(dir, srcroot, 0, st, ui, err, en);
+}
+
+int
+lzp_verify_left(const char *dir, const char *root, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
+  return verify_set(dir, root, 1, st, ui, err, en);
 }
 
 /* ---------------------------------------------------------------- unpack */
@@ -189,8 +203,12 @@ write_packed(set_t *s, const frec_t *f, const char *rel, const char *dst, lzp_st
     *rep += rs;
     if(*rep >= (4u << 20)) { ui_work(ui, *rep); *rep = 0; if(cancelled(ui)) { say(err, en, "Abgebrochen."); rc = ECANCELED; goto out; } }
   }
-  if(fsync(ofd) != 0 || close(ofd) != 0) { ofd = -1; say(err, en, "Schreiben schlug fehl (%s): %s", strerror(errno), rel); goto out; }
-  ofd = -1;
+  {
+    int werr = fsync(ofd) != 0 ? errno : 0;                /* closed in every case: an open part file would hold the drive (review 16.12.2026) */
+    if(close(ofd) != 0 && !werr) werr = errno;
+    ofd = -1;
+    if(werr) { say(err, en, "Schreiben schlug fehl (%s): %s", strerror(werr), rel); goto out; }
+  }
   if(rename(tmp, dst) != 0) { say(err, en, "Eine Datei ließ sich nicht umbenennen (%s): %s", strerror(errno), rel); goto out; }
   tmp[0] = 0;
   set_mtime(dst, f->mtime);
@@ -347,7 +365,11 @@ lzp_remove_sources(const char *dir, const char *root, int empty_dirs, lzp_stats_
     char sp[PATH_MAX];
     snprintf(sp, sizeof(sp), "%s/%s", root, rel);
     struct stat sst;
-    if(lstat(sp, &sst) != 0) { say(err, en, "Eine gepackte Datei fehlt schon im Spielordner: %s", rel); goto out; }
+    if(lstat(sp, &sst) != 0) {
+      if(errno == ENOENT) continue;                            /* gone already: a removal that was interrupted goes on (review 16.12.2026) */
+      say(err, en, "Eine Datei ließ sich nicht ansehen (%s): %s", strerror(errno), rel);
+      goto out;
+    }
     if(!S_ISREG(sst.st_mode) || (uint64_t)sst.st_size != f->logical) { say(err, en, "Eine Datei im Spielordner ist keine reguläre Datei der erwarteten Größe: %s", rel); goto out; }
     nfiles++;
   }
@@ -361,7 +383,11 @@ lzp_remove_sources(const char *dir, const char *root, int empty_dirs, lzp_stats_
     if(lzc_keep_on_disk(rel, f->logical) || lzc_root_launcher(root, rel)) continue;
     char sp[PATH_MAX];
     snprintf(sp, sizeof(sp), "%s/%s", root, rel);
-    if(unlink(sp) != 0) { say(err, en, "Eine Datei ließ sich nicht entfernen (%s): %s", strerror(errno), rel); goto out; }
+    if(unlink(sp) != 0) {
+      if(errno == ENOENT) continue;
+      say(err, en, "Eine Datei ließ sich nicht entfernen (%s): %s", strerror(errno), rel);
+      goto out;
+    }
     st->files_packed++;
     st->logical_bytes += f->logical;
     if(empty_dirs) {
@@ -383,6 +409,27 @@ lzp_remove_sources(const char *dir, const char *root, int empty_dirs, lzp_stats_
 out:
   man_free(&m);
   return rc;
+}
+
+int
+lzp_sources_left(const char *dir, const char *root) {
+  man_t m;
+  char idx[PATH_MAX], e2[200];
+  join_path(idx, sizeof(idx), dir, LZP_INDEX_NAME);
+  if(man_load(idx, &m, 0, e2, sizeof(e2)) != 0) return 0;
+  int left = 0;
+  for(size_t id = m.nf; id-- > 0;) {
+    const frec_t *f = &m.f[id];
+    if(!(f->flags & FF_PACKED)) continue;
+    const char *rel = m.str + f->path_off + 6;
+    if(lzc_protected(rel) || lzc_keep_on_disk(rel, f->logical) || lzc_root_launcher(root, rel)) continue;
+    char sp[PATH_MAX];
+    struct stat sst;
+    left = snprintf(sp, sizeof(sp), "%s/%s", root, rel) < (int)sizeof(sp) && lstat(sp, &sst) == 0 && S_ISREG(sst.st_mode) && (uint64_t)sst.st_size == f->logical;
+    break;
+  }
+  man_free(&m);
+  return left;
 }
 
 /* ---------------------------------------------------------------- the list of packed files */

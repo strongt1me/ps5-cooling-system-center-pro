@@ -227,8 +227,8 @@ class HttpSource final : public Source
     void poll_log();
     void poll_klog();
     void fetch_cover();
-    bool poll_backdrops(); // false: the app did not answer
-    void poll_packages(bool scan);
+    bool poll_backdrops();                               // false: the app did not answer
+    void poll_packages(bool scan, bool by_hand = false); // by_hand: a refusal is said
     void poll_package_install();
     void poll_package_split();
     void poll_package_queue();
@@ -248,7 +248,7 @@ class HttpSource final : public Source
     int qr_rounds_ = 0; // System rounds since the QR code was last asked for (worker thread only)
     void poll_playtime();
     void poll_curve();
-    void poll_long_history();
+    bool poll_long_history();
     void poll_saves();
     void poll_save_job();
     void poll_game_backups();

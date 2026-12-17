@@ -142,6 +142,7 @@ static char g_serial[32], g_rname[256];
 static int  g_rnames;                     /* how many Redump names the serial has */
 static uint64_t g_image_bytes;
 static char g_auto_serial[32];               /* the disc the automatic dump was already started for */
+static int  g_auto_wait;                     /* the automatic dump of the disc in the drive could not start yet (another job runs): the next looks try again */
 static struct { uint64_t t; char text[160]; } g_ev[EVENTS];
 static int  g_nev;
 
@@ -1035,9 +1036,25 @@ disc_forget_locked(void) {
   g_rnames = 0;
   g_tstate = TS_NONE;
   g_image_bytes = 0;
+  g_auto_wait = 0;
 }
 
 static int dump_start_locked(char *err, size_t en, int automatic);
+
+/* The automatic dump of the disc in the drive, once per disc. One that cannot start because another job runs is tried again at the next looks: it used to count as
+   done then, and the disc was not saved until it was put in again (review 16.12.2026). g_lock held. */
+static void
+auto_dump_locked(void) {
+  if(!g_auto || !type_is_dumpable(g_type) || !g_serial[0] || !strcmp(g_auto_serial, g_serial)) { g_auto_wait = 0; return; }
+  char err[200];
+  if(dump_start_locked(err, sizeof err, 1) == 200) {
+    snprintf(g_auto_serial, sizeof g_auto_serial, "%s", g_serial);
+    g_auto_wait = 0;
+    return;
+  }
+  if(!g_auto_wait) event_locked("Automatisches Sichern: %s", err);   /* said once, not at every look */
+  g_auto_wait = 1;
+}
 
 /* 0; -1 the size could not be asked (an eject began): nothing is set, a later look tries again */
 static int
@@ -1063,11 +1080,7 @@ title_found(int type, const char *serial, int generic) {
   g_image_bytes = bytes;
   if(g_rname[0]) event_locked("%s: %s (%s)", type_name(type), serial, g_rname);
   else event_locked("%s: %s", type_name(type), serial);
-  if(g_auto && type_is_dumpable(type) && strcmp(g_auto_serial, serial) != 0) {
-    char err[200];
-    snprintf(g_auto_serial, sizeof g_auto_serial, "%s", serial);
-    if(dump_start_locked(err, sizeof err, 1) != 200) event_locked("Automatisches Sichern: %s", err);
-  }
+  auto_dump_locked();
   pthread_mutex_unlock(&g_lock);
   return 0;
 }
@@ -1138,6 +1151,7 @@ poll_thread(void *arg) {
     }
     pthread_mutex_lock(&g_lock);
     if(g_tstate == TS_NONE && waiting && type_has_title(type)) g_tstate = TS_WAIT;
+    if(g_auto_wait && !waiting && type == g_type) auto_dump_locked();
     pthread_mutex_unlock(&g_lock);
     usleep(POLL_US);
   }

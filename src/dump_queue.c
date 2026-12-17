@@ -262,7 +262,7 @@ process_item(int i) {
 
   /* a title with a finished dump is passed over: starting a game only to learn that costs minutes; one cut short is cleared
      away by the dump itself */
-  if(!replace && ps5tm_dump_present(it.id) == 1) {
+  if(!replace && ps5tm_dump_present(it.id, &it.opt) == 1) {
     set_item(i, Q_SKIPPED, "Schon gedumpt, übersprungen.");
     return 0;
   }
@@ -294,7 +294,7 @@ process_item(int i) {
 
   char msg[320] = "";
   int http = ps5tm_dump_start_item(it.id, replace, it.opt.set ? &it.opt : NULL, msg, sizeof(msg));
-  if(http == 409 && !replace && ps5tm_dump_present(it.id) == 1) {
+  if(http == 409 && !replace && ps5tm_dump_present(it.id, &it.opt) == 1) {
     set_item(i, Q_SKIPPED, "Schon gedumpt, übersprungen.");
     return 0;
   }

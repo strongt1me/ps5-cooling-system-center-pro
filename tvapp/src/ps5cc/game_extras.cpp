@@ -38,6 +38,7 @@ enum Row
     kTraceGenerate,
     kTraceStop,
     kCancelJob,
+    kLz4Finish, // "Originale entfernen": the rest of a packing that was cut off
     kInstall = 40,
     kRestore,
     kRemove,
@@ -168,6 +169,7 @@ void GameExtras::init(const ui::Theme &theme)
     ask_version_.style.body_lines = 10;
     // three answers with long words: one under the other
     ask_version_.style.buttons = ui::DialogButtons::stacked;
+    finish_ask_.init(theme);
 }
 
 void GameExtras::open_game(const Game &game, ui::Feedback &feedback)
@@ -510,9 +512,18 @@ void GameExtras::build_main()
             }
             form_.add_action(kLz4Verify, "Pakete prüfen").description =
                 "Liest jedes Paket und vergleicht es mit den Originaldateien.";
+            // the originals of a packing that was cut off lie there still (16.12.2026, as the
+            // browser's row "Die Originale sind noch da")
+            if (yes(p, "originals_left"))
+                form_.add_action(kLz4Finish, "Originale entfernen …").description =
+                    "Das Packen wurde vor dem Ende unterbrochen: Neben den Paketen liegen noch "
+                    "Originaldateien und belegen Platz. „Originale entfernen“ vergleicht jede "
+                    "zuerst Byte für Byte mit den Paketen; weicht eine ab, bleibt alles liegen.";
             ui::FormRow &u = form_.add_action(kLz4Unpack, zst ? "zstd entpacken" : "LZ4 entpacken");
             u.description = "Legt die Dateien wieder ungepackt ab.";
-            u.disabled = num(j.root, "free_bytes") < logical + 256.0 * 1024 * 1024;
+            // the app says what an unpack needs (files that lie there loose already are less)
+            u.disabled =
+                num(j.root, "free_bytes") < num(p, "unpack_need", logical + 256.0 * 1024 * 1024);
             if (u.disabled)
                 u.description = "Zu wenig Platz zum Entpacken.";
         }
@@ -698,9 +709,15 @@ void GameExtras::build_versions()
         }
     }
     if (i == 0)
-        form_.add_value(
-            kVersion, versions_.json.empty() ? "Wird geladen …" : "Noch keine Versionen im Ordner",
-            "");
+    {
+        // why the list did not come stands in its place ("error", made by the source)
+        const std::string error = str(j.root, "error");
+        form_.add_value(kVersion,
+                        versions_.json.empty() ? "Wird geladen …"
+                        : !error.empty()       ? error
+                                               : "Noch keine Versionen im Ordner",
+                        "");
+    }
     form_.add_header("ORDNER UND ORIGINAL");
     form_.add_action(kInstall, "Mitgelieferte Versionen in den Ordner legen");
     const cJSON *ng = get(j.root, "ng_release");
@@ -1000,6 +1017,13 @@ void GameExtras::activate(int id, ui::Feedback &feedback)
     case kLz4Unpack:
         source().extras_post("library/lz4", "{\"id\":" + gid + ",\"kind\":\"unpack\"}");
         break;
+    case kLz4Finish:
+        finish_ask_.open("Originale entfernen?", {game_.name + " (" + game_.id + ")"},
+                         {"Vorher wird jede mit den Paketen verglichen."}, feedback,
+                         "Die Originaldateien neben den Paketen werden gelöscht:",
+                         "Das Spiel liegt danach nur noch in den Paketen.\n"
+                         "„LZ4 entpacken“ oder „zstd entpacken“ bringt die Dateien zurück.");
+        break;
     case kTraceStart:
     case kTraceCollect:
     case kTraceGenerate:
@@ -1116,6 +1140,18 @@ void GameExtras::handle(const InputFrame &input, ui::Feedback &feedback)
             pending_version_.clear();
         return;
     }
+    if (finish_ask_.is_open())
+    {
+        if (finish_ask_.handle(input, feedback))
+        {
+            Json j(extras_.lz4);
+            const bool zst = str(get(j.root, "pack"), "kind") == "zstd";
+            source().extras_post("library/lz4", "{\"id\":" + json_text(game_.id) +
+                                                    ",\"kind\":\"finish\",\"sign\":" +
+                                                    (zst ? "true" : "false") + "}");
+        }
+        return;
+    }
     if (ask_.is_open())
     {
         // "Ja" switches the automatic fakelib update off in ShadowMountPlus, then the version goes
@@ -1171,6 +1207,7 @@ void GameExtras::update(float dt)
     form_.update(dt);
     ask_.update(dt);
     ask_version_.update(dt);
+    finish_ask_.update(dt);
     shown_.target = view_ != kClosed ? 1.0f : 0.0f;
     shown_.update(dt, 14.0f);
 }
@@ -1219,7 +1256,7 @@ std::string GameExtras::job_line(float *fraction) const
         // that is no error, as the browser's line shows it too
         const bool cancelled =
             !(mine_a && !str(a.root, "error").empty()) && str(i.root, "state") == "cancelled";
-        return cancelled ? err : "Fehler: " + err;
+        return cancelled ? err : "Fehlgeschlagen: " + err;
     }
     // what the finished AMPR job adds ("note": e.g. where the file went, what the app kept); the
     // browser shows it under the result, here it follows the line after a " · " (translated part
@@ -1241,6 +1278,11 @@ std::string GameExtras::job_line(float *fraction) const
                          " Dateien)");
     if (done_a && str(a.root, "index_after") == "skipped")
         return with_note("Eingebaut · AMPR-Index nicht neu gebaut: " + str(a.root, "index_why"));
+    // what a finished packing, removal or copy adds (signing, modes), as the browser shows it under
+    // its result (review of 16.12.2026)
+    if (note.empty() && mine_i && str(i.root, "state") == "done" &&
+        str(i.root, "kind").compare(0, 3, "lz4") == 0)
+        return str(i.root, "note");
     return with_note({});
 }
 
@@ -1371,6 +1413,7 @@ void GameExtras::draw_overlay(ui::Canvas &canvas) const
     list.pop_opacity();
     ask_version_.draw(canvas); // the version of ShadowMountPlus, once
     ask_.draw(canvas);         // "ShadowMountPlus umstellen?" on top of everything
+    finish_ask_.draw(canvas);  // "Originale entfernen?"
 }
 
 } // namespace hui::ps5cc

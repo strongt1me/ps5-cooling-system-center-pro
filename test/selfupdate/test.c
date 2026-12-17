@@ -48,6 +48,9 @@ static void slurp(const char *p, char *out, size_t n) {
   fclose(f);
 }
 
+static pthread_barrier_t g_bar;
+static void *race(void *x) { pthread_barrier_wait(&g_bar); *(int *)x = ps5tm_selfupdate_apply("FAKE86921"); return NULL; }
+
 int
 main(int argc, char **argv) {
   if(argc < 2) return 2;
@@ -139,6 +142,37 @@ main(int argc, char **argv) {
   snprintf(p, sizeof p, "%s/FAKE86921", SU_STAGE_TEST);
   CHECK(!exists(p), "die Bühne blieb");
   CHECK(ps5tm_selfupdate_apply("FAKE86921") == 1, "apply ohne .ready");
+
+  /* two threads at the same tile (the install and the ten-second look): each says "replaced", none "failed" (review 16.12.2026) */
+  {
+    int failed = 0;
+    for(int k = 0; k < 60; k++) {
+      char cmd[900];
+      snprintf(cmd, sizeof cmd, "mkdir -p %s/FAKE86921/a && for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo n > %s/FAKE86921/a/$i; echo n > %s/FAKE86921/$i; done; "
+               "printf 9.9.9 > %s/FAKE86921.ready", SU_STAGE_TEST, SU_STAGE_TEST, SU_STAGE_TEST, SU_STAGE_TEST);
+      CHECK(system(cmd) == 0, "Bühne");
+      pthread_t a, b;
+      int ra = 0, rb = 0;
+      pthread_barrier_init(&g_bar, NULL, 2);
+      pthread_create(&a, NULL, race, &ra);
+      pthread_create(&b, NULL, race, &rb);
+      pthread_join(a, NULL);
+      pthread_join(b, NULL);
+      pthread_barrier_destroy(&g_bar);
+      failed += ra != 1 || rb != 1;
+    }
+    CHECK(failed == 0, "zwei Fäden an einer Kachel: %d von 60 Läufen meldeten einen Fehler", failed);
+  }
+
+  /* unpacking again takes the note of the earlier try away before the first file is touched */
+  snprintf(p, sizeof p, "%s/FAKE86921.ready", SU_STAGE_TEST);
+  f = fopen(p, "w"); fputs("9.9.8", f); fclose(f);
+  {
+    char zp[600];
+    snprintf(zp, sizeof zp, "%s/good.zip", z);
+    CHECK(ps5tm_selfupdate_unzip(zp, "FAKE86921", SU_STAGE_TEST, why, sizeof why) == 0, "good.zip noch einmal: %s", why);
+    CHECK(!exists(p), "die alte .ready blieb beim Entpacken liegen");
+  }
 
   printf("%s (%d Fehler)\n", fails ? "FEHLER" : "ok", fails);
   return fails ? 1 : 0;

@@ -54,7 +54,8 @@
 #define SHUTDOWN_TYPE_SYSTEM_SERVICE_POWER_OFF 26
 #define SHUTDOWN_TYPE_SYSTEM_SERVICE_REBOOT    27
 
-static void watch_not_done(int reboot);
+enum { NOT_DONE_OFF = 0, NOT_DONE_REBOOT, NOT_DONE_SAFEMODE };
+static void watch_not_done(int what);
 
 typedef int (*fn_void_t)(void);
 typedef int (*fn_int_t)(int);
@@ -127,7 +128,7 @@ ps5tm_power_off(void) {
     PS5TM_ERROR("power_off_failed",
                 "Ausschalten abgelehnt (0x%08X).", (unsigned)rc);
   } else if(shell) {
-    watch_not_done(0);
+    watch_not_done(NOT_DONE_OFF);
   }
   return rc;
 }
@@ -199,7 +200,16 @@ static void *
 not_done_thread(void *arg) {
   sleep(120);
   ps5tm_log_file_resume();
-  if(arg)
+  if((intptr_t)arg == NOT_DONE_SAFEMODE) {
+    /* the flag is still set: the next ordinary restart would land in safe mode without anyone asking (review 16.12.2026) */
+    ps5tm_sony_api_lock();
+    const int rc = p_safemode ? p_safemode(0) : -1;
+    ps5tm_sony_api_unlock();
+    if(rc == 0)
+      PS5TM_WARN("safemode_not_done", "Abgesicherter Modus: Der Neustart wurde angenommen, die Konsole lief aber zwei Minuten später noch. Das Kennzeichen ist zurückgenommen, der nächste Neustart ist ein normaler.");
+    else
+      PS5TM_WARN("safemode_not_done", "Abgesicherter Modus: Der Neustart wurde angenommen, die Konsole lief aber zwei Minuten später noch. Das Kennzeichen ließ sich nicht zurücknehmen: Der nächste Neustart führt in den abgesicherten Modus.");
+  } else if(arg)
     PS5TM_WARN("power_not_done", "Neustart: Die Systemoberfläche hat den Befehl angenommen, die Konsole lief aber zwei Minuten später noch.");
   else
     PS5TM_WARN("power_not_done", "Ausschalten: Die Systemoberfläche hat den Befehl angenommen, die Konsole lief aber zwei Minuten später noch.");
@@ -207,12 +217,12 @@ not_done_thread(void *arg) {
 }
 
 static void
-watch_not_done(int reboot) {
+watch_not_done(int what) {
   pthread_t t;
   pthread_attr_t at;
   pthread_attr_init(&at);
   pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-  if(pthread_create(&t, &at, not_done_thread, (void *)(intptr_t)(reboot != 0)) != 0)
+  if(pthread_create(&t, &at, not_done_thread, (void *)(intptr_t)what) != 0)
     PS5TM_WARN("power_watch_failed", "Kein Faden für die Nachkontrolle von Ausschalten oder Neustart frei.");
   pthread_attr_destroy(&at);
 }
@@ -239,7 +249,7 @@ ps5tm_power_reboot(void) {
     PS5TM_ERROR("reboot_failed",
                 "Neustart abgelehnt (0x%08X).", (unsigned)rc);
   } else {
-    watch_not_done(1);
+    watch_not_done(NOT_DONE_REBOOT);
   }
   return rc;
 }
@@ -329,6 +339,8 @@ ps5tm_power_safemode(void) {
                 "Neustart abgelehnt (0x%08X) — Kennzeichen wird "
                 "zurückgenommen.", (unsigned)rc);
     p_safemode(0);
+  } else {
+    watch_not_done(NOT_DONE_SAFEMODE);      /* this call always answers 0 (see ps5tm_power_reboot): whether it restarts is seen only afterwards */
   }
   return rc;
 }

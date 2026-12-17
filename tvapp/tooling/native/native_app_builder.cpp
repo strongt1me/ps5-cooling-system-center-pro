@@ -264,6 +264,8 @@ int link_command(std::span<char *> args)
         link_options.module_sdk = static_cast<std::uint32_t>(parse_integer(*value));
     if (const auto value = option(args, "--companion-sdk"))
         link_options.companion_sdk = static_cast<std::uint32_t>(parse_integer(*value));
+    if (const auto value = option(args, "--heap"))
+        link_options.heap_size = parse_integer(*value);
     for (std::string_view value : options(args, "--component"))
         link_options.version_components.emplace_back(value);
 
@@ -282,7 +284,7 @@ void usage()
               << "  ps5-native-tool self --extract --file <fself> --out <elf>\n"
               << "  ps5-native-tool self --inspect --file <module>\n"
               << "  ps5-native-tool link --in <llvm-pie> --out <ps5-elf>"
-                 " (--stub <sdk-so>... | --stub-dir <sdk-lib>)\n";
+                 " (--stub <sdk-so>... | --stub-dir <sdk-lib>) [--heap <bytes>]\n";
 }
 
 } // namespace

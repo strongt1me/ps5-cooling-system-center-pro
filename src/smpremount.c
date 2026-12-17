@@ -68,6 +68,12 @@ ps5tm_smpremount(const char *title_id, const char *action, char *msg, size_t n) 
   }
   if(mount || remount) {
     if(remount && g.mounted) sleep(1); /* the mount point is released a moment after the answer */
+    if((remount || !g.mounted) && ps5tm_image_settle(g.path, msg, n) != 0) {   /* never a half-written image (imgundo.c, 17.12.2026) */
+      ps5tm_smp_forget();
+      ps5tm_library_forget();
+      return 409;
+    }
+    if(remount || !g.mounted) (void)ps5tm_image_rest(g.path);
     if(smp_post("/games/mount", title_id, err, sizeof(err)) != 0) {
       ps5tm_smp_forget();
       ps5tm_library_forget();

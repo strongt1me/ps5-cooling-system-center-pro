@@ -565,6 +565,30 @@ TEST(Ps5ccPlans, OnlyAPs4PackageForKrakenMountHandsTheOriginalOver)
     EXPECT_FALSE(hui::ps5cc::kraken_handover(copy, c)) << "a copy";
 }
 
+// "Verschieben" is picked by itself for that hand-over only while Kraken Mount runs, and only when
+// the original can be moved (review of 16.12.2026).
+TEST(Ps5ccPlans, TheHandOverMovesTheOriginalOnlyWhileKrakenMountRuns)
+{
+    const Plan p = hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, kConvertPs4Pkg));
+    PlanChoice c = hui::ps5cc::first_choice(p, nullptr);
+    c.op = hui::ps5cc::kOpFpkg;
+    c.mode = hui::ps5cc::kModeKraken;
+    hui::ps5cc::OrigPlan o;
+    o.ok = true;
+    o.can_move = true;
+    o.drives.emplace_back();
+    o.kraken_running = true;
+    EXPECT_TRUE(hui::ps5cc::handover_moves(p, c, o));
+    o.kraken_running = false;
+    EXPECT_FALSE(hui::ps5cc::handover_moves(p, c, o)) << "Kraken Mount is off";
+    o.kraken_running = true;
+    o.can_move = false;
+    EXPECT_FALSE(hui::ps5cc::handover_moves(p, c, o)) << "the original cannot be moved";
+    o.can_move = true;
+    c.mode = hui::ps5cc::kModeBackup;
+    EXPECT_FALSE(hui::ps5cc::handover_moves(p, c, o)) << "a backup";
+}
+
 // A game in AMPR packs: Dump Forge decodes the packs while it writes the package ("fpkg_unpack"),
 // and the room the package needs is the unpacked game's, not the image's (18.11.2026).
 TEST(Ps5ccPlans, AGameInAmprPacksIsUnpackedWhileItBecomesADebugFpkg)

@@ -1067,10 +1067,36 @@ fmn_job_has_ntfs(const fm_args_t *a) {
   return 0;
 }
 
+/* own_selection (filemgr.c) for a job with a drive in it: 1 when what has the name of entry i in the target folder t (ts) is an entry of this very selection. */
+static int
+fmn_own_selection(const fm_args_t *a, unsigned i, const char *name, fmn_node_t *t, const fmn_st_t *ts) {
+  size_t was = t->len;
+  for(unsigned k = 0; k < a->n; k++) {
+    char nk[FM_NAME];
+    fmn_st_t st;
+    int same = 0;
+    if(k == i) continue;
+    if(t->ntfs ? fmn_safe_name(nk, sizeof(nk), base_name(a->src[k])) != 0 : snprintf(nk, sizeof(nk), "%s", base_name(a->src[k])) >= (int)sizeof(nk)) continue;
+    if(k < i && !strcmp(nk, name)) return 1;
+    if(!names_alike(nk, name)) continue;
+    if(k < i) {                                   /* put there before: what has its name now */
+      if(fmn_push(t, nk) == 0) { same = fmn_stat(t, &st) == 0; fmn_pop(t, was); }
+    } else {                                      /* yet to come: does it lie there itself? */
+      fmn_node_t s;
+      if(fmn_make(a->src[k], &s) == 0) {
+        same = s.ntfs == t->ntfs && (!s.ntfs || s.vol == t->vol) && fmn_stat(&s, &st) == 0;
+        fmn_unmake(&s);
+      }
+    }
+    if(same && st.dev == ts->dev && st.id == ts->id) return 1;
+  }
+  return 0;
+}
+
 static void
 fmn_run_copy(fm_args_t *a, int move) {
   job_state(FM_COPYING);
-  unsigned conflict_skipped = 0, move_kept = 0, read_kept = 0;
+  unsigned conflict_skipped = 0, move_kept = 0, read_kept = 0, twins = 0;
   char err[800] = "", *vs = malloc(PATH_MAX);
   fmn_node_t t;
   int rc = vs ? fmn_make(a->dest, &t) : ENOMEM;
@@ -1105,14 +1131,21 @@ fmn_run_copy(fm_args_t *a, int move) {
     int replacing = 0, skip = 0;
     if(rc || (rc = fmn_push(&t, name)) != 0) { fmn_unmake(&s); snprintf(err, sizeof(err), "Bei %.300s: %s", a->src[i], ntfs_words(rc)); break; }
     if(fmn_stat(&t, &ts) == 0) {
+      int twin = 0;
+      if(a->conflict != FM_C_SKIP && a->conflict != FM_C_KEEP) {
+        fmn_pop(&t, tw);
+        twin = fmn_own_selection(a, i, name, &t, &ts);
+        (void)fmn_push(&t, name);                 /* it fitted a moment ago */
+      }
       if(a->conflict == FM_C_SKIP || (a->conflict == FM_C_REPLACE && !s.ntfs && !t.ntfs && ts.dev == ss.dev && ts.id == ss.id)) skip = 1;
-      else if(a->conflict == FM_C_KEEP) {
+      else if(a->conflict == FM_C_KEEP || twin) {
         fmn_pop(&t, tw);
         if(fmn_free_name(&t, name, ss.type == 'd', name, sizeof(name)) != 0 || fmn_push(&t, name) != 0) {
           snprintf(err, sizeof(err), "Für „%.200s“ ließ sich im Ziel kein freier Name finden.", base_name(a->src[i]));
           fmn_unmake(&s);
           break;
         }
+        twins += (unsigned)twin;
       } else if(a->conflict == FM_C_REPLACE && !t.ntfs && (ss.type == 'd') == (ts.type == 'd') && ts.type != 'o') replacing = 1;
       else {
         snprintf(err, sizeof(err), t.ntfs && a->conflict == FM_C_REPLACE
@@ -1224,6 +1257,7 @@ fmn_run_copy(fm_args_t *a, int move) {
     size_t nl = strlen(note);
     snprintf(note + nl, sizeof(note) - nl, "%s%u Einträge gab es im Ziel schon; sie blieben unverändert.", nl ? " " : "", conflict_skipped);
   }
+  twins_note(note, sizeof(note), twins);
   if(move_kept) {
     size_t nl = strlen(note);
     snprintf(note + nl, sizeof(note) - nl, "%s%u Einträge sind während des Verschiebens im Original neu entstanden oder haben sich "

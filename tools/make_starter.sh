@@ -7,7 +7,7 @@
 #                           embedded as well) and opens the web UI in the console's browser. Identity in starter/browser/sce_sys.
 # Both take the home-screen backgrounds from starter/sce_sys.
 # Usage: tools/make_starter.sh [payload.elf]   (default: PS5_Cooling_Center.elf). Needs WSL (Ubuntu-26.04) with clang, clang-18,
-# ninja, Python and ps5-native-tool; the first run fetches the pinned ps5-opengl SDK (tvapp/tools/fetch-opengl-sdk.sh checks its sha256).
+# ninja and Python; ps5-native-tool is built with the full-screen app and used for both tiles; the first run fetches the pinned ps5-opengl SDK (tvapp/tools/fetch-opengl-sdk.sh checks its sha256).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PAYLOAD="${1:-$ROOT/PS5_Cooling_Center.elf}"

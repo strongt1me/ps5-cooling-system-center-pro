@@ -444,7 +444,7 @@ list_versions_all(const al_kind_t *k, al_ver_t **out) {
 }
 
 /* NOTE: when a build stops carrying a version, add the SHA-256 of its two files here.
-   SHA-256 of the ampr-emu-ng files that earlier versions of the app carried (0.3.2 to 0.4.0): such a file in the folder came from the app, even though it is no
+   SHA-256 of the ampr-emu-ng files that earlier versions of the app carried (0.3.2 to 0.5.1): such a file in the folder came from the app, even though it is no
    longer built in and no ledger names it (the app of that time copied it into the folder when the person chose "put the carried versions into the folder"). */
 static const char *const NG_EARLIER_SHA[] = {
   "9a8f553a68d4e6e6be11bd9f8d5519b5faa68560761881966abff1dd65bf19f7", "5e4f1fcbfb83c9beb06d892dcd807a7f077bd54aa57cefa1d712b6f067ddae5d",
@@ -452,6 +452,9 @@ static const char *const NG_EARLIER_SHA[] = {
   "7d1bb260f954b755ed687733e52ccfa38c31440a9b88a6fbba5b3b75e08bfa26", "717299ddd8122716ba11c89e03cc56d05207d0cae2ef898da8a9a65536640997",
   "998f2029b250d954725f864b57f2eee72aefbfb88054a3f1c3df550d4d6c8261", "a76c0336d667b486ba1a30b43a23281563dc323a20589cb28bc2454a70af581b",
   "8320eb65c16565f42031b9d88b15a447039f0fd7e5694faf5f1cb84cafdba218", "d27f7c58a92da9807366db5d15423ef19257ad06df3b78ea0d0fbaea3ce664f6",
+  "9c7c41b3216bc4f877d67e3c2e5c9c8f9ffabdd5065f4f3fe0dd98fa7228386f", "f82e26aa9306f142a4120eb1ab70c52403a840b8441f136ec88ce19f2c7f97a2",   /* 0.4.1 */
+  "7379e49953d8f14f26b45ff06a863ecea56aa90a60ba3d5a375f61c52618a174", "3b8c5c6fc6c168d75298231fb8a0a5ff7c26d582ba9f80e1e45bdab0d9f3306c",   /* 0.5.0 */
+  "7ca61afc444f0b44d2f005506dde16cb43e74dae4b1e045323b291b8db1c3d5d", "b7b269f5f6ac0f60e414a7057087f077a73e6e7bbede89f6923d54301d277d30",   /* 0.5.1 */
 };
 
 static int
@@ -1031,6 +1034,12 @@ add_note(char *buf, size_t n, const char *text) {
   snprintf(buf + l, n - l, "%s", text);
 }
 
+/* "The game's own file is kept": with the name it has in this library (a PlayGo change used to name the APR-EMU file, review 16.12.2026) */
+static const char *
+orig_kept_text(const al_kind_t *k) {
+  return k == &K_AMPR ? "Die Datei des Spiels ist als libSceAmpr.sprx.orig gesichert." : "Die Datei des Spiels ist als libScePlayGo.sprx.orig gesichert.";
+}
+
 /* Puts the store file in <fakelib>/libSceAmpr.sprx. The game's own file is kept once as .orig: taken from the target if
    it is there and no replacement, else from game_own (what the image's fakelib holds, for a new backport). */
 static int
@@ -1052,7 +1061,7 @@ put_lib(const al_kind_t *k, const char *fakelib, const al_ver_t *ver, const uint
       if(!is_replacement(cur, cl)) {
         rc = put_file(orig, cur, cl);
         if(rc) { free(cur); say(why, why_len, "Das Original ließ sich nicht sichern: %s", strerror(rc)); return rc; }
-        add_note(note, note_len, "Die Datei des Spiels ist als libSceAmpr.sprx.orig gesichert.");
+        add_note(note, note_len, orig_kept_text(k));
       }
       free(cur);
     } else if(sr != ENOENT && is_file(target)) {
@@ -1062,7 +1071,7 @@ put_lib(const al_kind_t *k, const char *fakelib, const al_ver_t *ver, const uint
     } else if(game_own && game_own_len && !is_replacement(game_own, game_own_len)) {
       rc = put_file(orig, game_own, game_own_len);
       if(rc) { say(why, why_len, "Das Original ließ sich nicht sichern: %s", strerror(rc)); return rc; }
-      add_note(note, note_len, "Die Datei des Spiels ist als libSceAmpr.sprx.orig gesichert.");
+      add_note(note, note_len, orig_kept_text(k));
     }
   }
   make_writable(target);
@@ -1114,6 +1123,7 @@ typedef struct {
   const char *image;
   const char *dest;
   int         mirror;
+  al_names_t  made;              /* mirror: the names copied in this run, so that a run that fails can take them away again */
   unsigned    copied;
   int         rc;
   char        why[240];
@@ -1169,6 +1179,7 @@ img_thread(void *arg) {
         free(d);
         if(rc) { m->rc = rc; say(m->why, sizeof(m->why), "%s ließ sich nicht kopieren: %s", c->names[i], strerror(rc)); break; }
         m->copied++;
+        if(m->made.n < 64) snprintf(m->made.names[m->made.n++], sizeof(m->made.names[0]), "%s", c->names[i]);
       }
     }
     free(c);
@@ -1205,6 +1216,18 @@ drop_empty_backport(const char *fakelib, const char *bp_dir) {
       if(base && !strcmp(base + 1, "backports") && dir_empty(parent)) rmdir(parent);
     }
   }
+}
+
+/* A backport fakelib that this run made and could not finish goes again, with everything it put there: left half filled it hid the game's own fakelib,
+   and the next try took it for a finished one and copied nothing more (review 16.12.2026). */
+static void
+undo_new_backport(const al_kind_t *k, const char *fakelib, const al_names_t *made, const char *bp_dir) {
+  char p[PATH_MAX];
+  for(unsigned i = 0; i < made->n; i++)
+    if(snprintf(p, sizeof(p), "%s/%s", fakelib, made->names[i]) < (int)sizeof(p)) (void)unlink(p);
+  if(snprintf(p, sizeof(p), "%s/%s", fakelib, k->lib) < (int)sizeof(p)) (void)unlink(p);
+  if(snprintf(p, sizeof(p), "%s/%s" AL_ORIG, fakelib, k->lib) < (int)sizeof(p)) (void)unlink(p);
+  drop_empty_backport(fakelib, bp_dir);
 }
 
 /* The emulator files of ShadowMountPlus replace this file at the start of a game. */
@@ -1336,6 +1359,7 @@ ps5tm_amprlib_run(const char *lib, const char *op, const char *id, const char *r
   size_t own_len = 0;
   al_probe_t *p = NULL;
   char bp_dir[300] = "";
+  al_names_t *made = NULL;                                /* not NULL: the backport fakelib is new, with these files of the game in it */
 
   if(root) {                                              /* the game itself */
     snprintf(fakelib, sizeof(fakelib), "%s/fakelib", root);
@@ -1371,10 +1395,13 @@ ps5tm_amprlib_run(const char *lib, const char *op, const char *id, const char *r
       if(m->rc) {
         rc = m->rc;
         say(why, why_len, "%s", m->why);
+        undo_new_backport(k, fakelib, &m->made, bp_dir);
         free(m);
-        drop_empty_backport(fakelib, bp_dir);
         goto out;
       }
+      made = malloc(sizeof(*made));
+      if(!made) { rc = ENOMEM; say(why, why_len, "Kein Speicher."); undo_new_backport(k, fakelib, &m->made, bp_dir); free(m); goto out; }
+      *made = m->made;
       if(m->copied) {
         char t[200];
         say(t, sizeof(t), "Der neue Backport-Ordner verdeckt die fakelib des Spiels; %u ihrer Dateien sind hineinkopiert.", m->copied);
@@ -1401,6 +1428,7 @@ ps5tm_amprlib_run(const char *lib, const char *op, const char *id, const char *r
   if(apply) {
     rc = put_lib(k, fakelib, &ver, data, dn, own, own_len, note, note_len, why, why_len);
     if(!rc) note_emus(k, note, note_len);
+    else if(made) undo_new_backport(k, fakelib, made, bp_dir);
     else if(bp_dir[0]) drop_empty_backport(fakelib, bp_dir);   /* a backport folder made for this file and left empty would hide the game's own fakelib for nothing (core audit 01.12.2026) */
   } else {
     char orig[PATH_MAX], target[PATH_MAX];
@@ -1424,6 +1452,7 @@ ps5tm_amprlib_run(const char *lib, const char *op, const char *id, const char *r
 out:
   free(data);
   free(own);
+  free(made);
   free(p);
   return rc;
 }
@@ -1544,7 +1573,7 @@ ps5tm_amprlib_run_image(const char *lib, const char *op, const char *id, const c
     if(!d->fakelib_dir) rc = imged_mkdir(e, "fakelib");
     if(!rc && !d->orig_there && d->cur_there && !is_replacement(d->cur, d->cur_len)) {
       rc = imged_put(e, orig, d->cur, d->cur_len);
-      if(!rc) add_note(note, note_len, "Die Datei des Spiels ist als libSceAmpr.sprx.orig gesichert.");
+      if(!rc) add_note(note, note_len, orig_kept_text(k));
     }
     put = data;
     put_len = dn;

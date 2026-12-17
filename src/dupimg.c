@@ -352,7 +352,15 @@ ps5tm_dupimg_set_aside(const char *path, int undo, char *err, size_t n) {
     }
   }
   if(ps5tm_usbeject_settling(path)) { snprintf(err, n, "Das Laufwerk wird gerade ausgeworfen. Danach geht es wieder."); return 409; }
-  if(rename(path, to) != 0) { snprintf(err, n, "Das Umbenennen ging nicht: %s", ps5tm_io_strerror(errno)); return 500; }
+  /* a change that broke off is taken back first; one that is under way now is not pulled away from its image (imgundo.c, 17.12.2026) */
+  if(!undo && ps5tm_ampr_busy()) { snprintf(err, n, "Die App schreibt gerade in ein Abbild. Bitte danach noch einmal."); return 409; }
+  const int gate = ps5tm_drive_enter(path);
+  if(gate == 0) { snprintf(err, n, "Das Laufwerk wird gerade ausgeworfen. Danach geht es wieder."); return 409; }
+  int rc = !undo && ps5tm_image_settle(path, err, n) != 0 ? 409 : 0;
+  if(!rc && rename(path, to) != 0) { snprintf(err, n, "Das Umbenennen ging nicht: %s", ps5tm_io_strerror(errno)); rc = 500; }
+  if(!rc) ps5tm_image_undo_follow(path, to);
+  ps5tm_drive_leave(gate);
+  if(rc) return rc;
   PS5TM_INFO(undo ? "dupimg_back" : "dupimg_aside", "%s: %s → %s", undo ? "Abbild zurückgeholt" : "Abbild beiseitegelegt", path, to);
   ps5tm_smp_forget();
   ps5tm_library_forget();

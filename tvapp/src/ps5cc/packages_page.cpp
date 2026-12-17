@@ -41,11 +41,26 @@ enum MenuTag
     kQueueRetry,
     kQueueClear,
     kQueueClearAll,
+    kQueueTitle,
     kSplit,
     kSplitCancel,
     kDriveBase = 100, // + index into the drives
     kSizeBase = 200,  // + index into kSizes
 };
+
+// The numbers of a version ("01.002.000" -> 1, 2, 0), to sort a title's updates.
+std::vector<int> version_numbers(const std::string &version)
+{
+    std::vector<int> out = {0};
+    for (const char c : version)
+    {
+        if (c == '.')
+            out.push_back(0);
+        else if (c >= '0' && c <= '9' && out.back() < 100000000)
+            out.back() = out.back() * 10 + (c - '0');
+    }
+    return out;
+}
 
 // The part sizes the web app offers, in MB.
 struct PartSize
@@ -476,6 +491,47 @@ class PackagesPage final : public Page
         return split_.active || (split_.state != "idle" && job_.state == "idle");
     }
 
+    // The packages of a package's title in the order of their installation, as the web app's button
+    // "Alle … Pakete dieses Titels in die Warteschlange": the game, then the updates (the older
+    // first), then the add-ons. Empty with fewer than two complete ones, or when all of them wait
+    // already.
+    std::vector<std::string> title_group(const Package &p) const
+    {
+        const auto order = [](const Package &k)
+        {
+            return k.kind == "base" ? 0 : k.kind == "update" ? 1 : k.kind == "dlc" ? 2 : 3;
+        };
+        std::vector<const Package *> all;
+        bool some_left = false;
+        if (!p.title_id.empty() && p.title_id != "UNKNOWN")
+        {
+            for (const Package &k : packages_)
+            {
+                if (k.title_id != p.title_id || k.parts_found < k.parts_total || order(k) > 2)
+                    continue;
+                all.push_back(&k);
+                const PackageQueueItem *q = queued(k.id);
+                some_left =
+                    some_left || q == nullptr || (q->state != "waiting" && q->state != "running");
+            }
+        }
+        if (all.size() < 2 || !some_left)
+            return {};
+        std::stable_sort(all.begin(), all.end(),
+                         [&](const Package *a, const Package *b)
+                         {
+                             if (order(*a) != order(*b))
+                                 return order(*a) < order(*b);
+                             return a->kind == "update"
+                                        ? version_numbers(a->version) < version_numbers(b->version)
+                                        : a->name < b->name;
+                         });
+        std::vector<std::string> ids;
+        for (const Package *k : all)
+            ids.push_back(k->id);
+        return ids;
+    }
+
     // As the web app's canSplit: a single file of at least 128 MB, nothing else running.
     bool can_split(const Package &p) const
     {
@@ -555,6 +611,19 @@ class PackagesPage final : public Page
         // list and deletes no file, so it does not ask
         if (!queue_.running && !queue_.items.empty())
             add("Alle entfernen", kQueueClearAll);
+        menu_title_ids_.clear();
+        if (const Package *p = focused())
+        {
+            const std::vector<std::string> group = title_group(*p);
+            if (!group.empty())
+            {
+                for (const std::string &id : group)
+                    menu_title_ids_ += (menu_title_ids_.empty() ? "" : ",") + id;
+                add(("Alle " + std::to_string(group.size()) + " Pakete dieses Titels").c_str(),
+                    kQueueTitle);
+                items.back().shortcut = "Warteschlange"; // the web app's words are too long here
+            }
+        }
         if (split_.active)
             add("Aufteilen abbrechen", kSplitCancel, true);
         else if (const Package *p = focused())
@@ -674,6 +743,9 @@ class PackagesPage final : public Page
             break;
         case kQueueClearAll:
             source().package_action("queue_clear_all", {});
+            break;
+        case kQueueTitle:
+            source().package_action("queue_add", menu_title_ids_);
             break;
         case kSplitCancel:
             source().package_action("split_cancel", {});
@@ -837,6 +909,7 @@ class PackagesPage final : public Page
     std::string split_id_; // the package the drive and size menus are about
     std::uint64_t split_size_ = 0;
     std::string split_target_;
+    std::string menu_title_ids_;    // the packages the open menu's "Alle … dieses Titels" puts in
     bool menu_queue_pause_ = false; // what the open menu's queue item says: pause (else start)
 };
 

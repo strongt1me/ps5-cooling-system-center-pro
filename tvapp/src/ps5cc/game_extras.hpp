@@ -12,6 +12,7 @@
 #include "core/input.hpp"
 #include "core/tween.hpp"
 #include "ps5cc/data.hpp"
+#include "ps5cc/delete_ask.hpp"
 #include "ui/components.hpp"
 
 #include <functional>
@@ -90,6 +91,7 @@ class GameExtras
         true; // the person said which version of ShadowMountPlus runs (smp_version is not empty)
     ui::Dialog ask_;         // "ShadowMountPlus umstellen?" before an NG version goes in
     ui::Dialog ask_version_; // "Welche Version von ShadowMountPlus nutzt du?", once, before that
+    DeleteAsk finish_ask_;   // "Originale entfernen?" after a packing that was cut off
     std::string pending_version_; // the version that waits for the answer
     bool zstd_ = false;           // the pack settings are for zstd packs (AMPR EMU NG), not LZ4
     std::vector<std::string> profile_ids_; // the choices of the LZ4 mode, "" = automatic

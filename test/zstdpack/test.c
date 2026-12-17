@@ -118,6 +118,10 @@ main(int argc, char **argv) {
   CHECK(zsp_stays_loose("ampr_zstd.index", 10));
   CHECK(zsp_stays_loose("ampr_zstd-000.pak", 10));
   CHECK(zsp_stays_loose("ampr_emu.index", 10));
+  CHECK(zsp_stays_loose("ampr_emu.index.bak", 10));               /* the app's own backup of the index (16.12.2026) */
+  CHECK(zsp_stays_loose("ampr_emu.index.tmp", 10));
+  CHECK(!zsp_stays_loose("data/ampr_emu.index.bak", 10));         /* only at the root of the game */
+  CHECK(!zsp_stays_loose("ampr_emu.indexes", 10));
   CHECK(zsp_stays_loose("data/x.bin", 0));
   CHECK(!zsp_stays_loose("data/x.bin", 1));
   CHECK(!zsp_stays_loose("movie.mp4", 5));
@@ -269,8 +273,24 @@ main(int argc, char **argv) {
   /* remove the originals, then the set */
   lzp_stats_t rs;
   CHECK(zsp_verify(root, root, &vs, NULL, err, sizeof(err)) == 0);
+  CHECK(zsp_sources_left(root, root) == 1);
+  {
+    /* interrupted ("Originale entfernen", review 16.12.2026): one is gone already, the rest is compared and goes */
+    char gone[PATH_MAX], last[PATH_MAX];
+    snprintf(gone, sizeof(gone), "%s/data/big.bin", root);
+    snprintf(last, sizeof(last), "%s/movie.mp4", root);
+    CHECK(unlink(gone) == 0);
+    CHECK(zsp_sources_left(root, root) == 1);
+    CHECK(zsp_verify(root, root, &vs, NULL, err, sizeof(err)) != 0);
+    CHECK(zsp_verify_left(root, root, &vs, NULL, err, sizeof(err)) == 0);
+    flip_byte(last, 999);
+    CHECK(zsp_verify_left(root, root, &vs, NULL, err, sizeof(err)) != 0);
+    flip_byte(last, 999);
+    CHECK(zsp_verify_left(root, root, &vs, NULL, err, sizeof(err)) == 0);
+  }
   CHECK(zsp_remove_sources(root, root, 1, &rs, NULL, err, sizeof(err)) == 0);
-  CHECK(rs.files_packed == 6);
+  CHECK(rs.files_packed == 5);
+  CHECK(zsp_sources_left(root, root) == 0);
   {
     char a[PATH_MAX];
     snprintf(a, sizeof(a), "%s/data/big.bin", root);

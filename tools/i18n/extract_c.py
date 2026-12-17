@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Finds the German texts the console itself produces (API error messages, job states and notes, log lines): every
-C string literal of src/*.c that reads like German, adjacent literals joined, printf conversions turned into {n}
+C string literal of src/*.c, *.inc and *.h that reads like German, adjacent literals joined, printf conversions turned into {n}
 placeholders. Output: strings_c.json (same shape as strings.json, plus "fmt": the original format)."""
 import glob
 import json
@@ -77,7 +77,7 @@ def c_literals(src):
                     j += 1
             text = "".join(buf)
             between = src[last_end:st] if last_end >= 0 else None
-            if cur is not None and between is not None and between.strip() == "":
+            if cur is not None and between is not None and between.replace("\\\n", "").replace("\\\r\n", "").strip() == "":
                 cur += text
             else:
                 if cur is not None:
@@ -107,7 +107,7 @@ def to_pattern(fmt):
 
 def main():
     seen = {}
-    for path in sorted(glob.glob(os.path.join(SRC, "*.c")) + glob.glob(os.path.join(SRC, "*.inc")) + glob.glob(os.path.join(SRC, "helper", "*.c"))):
+    for path in sorted(glob.glob(os.path.join(SRC, "*.c")) + glob.glob(os.path.join(SRC, "*.inc")) + glob.glob(os.path.join(SRC, "*.h")) + glob.glob(os.path.join(SRC, "helper", "*.c"))):
         name = os.path.basename(path)
         src = open(path, encoding="utf-8", errors="replace").read()
         for text, line in c_literals(src):

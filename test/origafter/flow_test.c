@@ -112,6 +112,8 @@ int ps5tm_kraken_find_source(const char *tid, const char *src, char *kpath, size
 /* whether Kraken Mount runs: the plan passes it on as "kraken_running" (15.12.2026) */
 static int g_kraken_alive;
 int ps5tm_kraken_alive(void) { return g_kraken_alive; }
+static int g_kraken_rescans;                               /* the hand-over asks it to look again (kraken_takes_over) */
+int ps5tm_kraken_rescan(void) { g_kraken_rescans++; return 0; }
 int ps5tm_gamedelete_original_ok(const char *id, const char *path, char *why, size_t n) {
   (void)id;
   struct stat st;
@@ -312,6 +314,43 @@ main(void) {
   CHECK(!exists("/mnt/usb0/homebrew/PPSA00001"));
   CHECK(exists("/mnt/usb1/PPSA00001.exfat"));
   CHECK(wait_notes(1) && g_nnotes == 1 && strstr(g_notes[0], "wurde gelöscht") != NULL);
+
+  /* ---- the job ended well, but the original stays on purpose (3): neither touched nor called unsuccessful */
+  for(int cp = 0; cp < 2; cp++) {
+    const char *k = cp ? "copy" : "convert";
+    reset_stubs();
+    mk_orig();
+    CHECK(ps5tm_orig_prepare(k, "PPSA00001", "delete", "", &r, err, sizeof(err)) == 0);
+    CHECK(ps5tm_orig_arm(&r, k) == 0);
+    ps5tm_orig_commit(&r, k, 1);
+    ps5tm_orig_job_done(k, "PPSA00001", 3, "/mnt/usb1/PPSA00001.exfat", 0);
+    CHECK(wait_end() && !strcmp(g_state, "skipped") && strstr(g_msg, "nicht erfolgreich") == NULL);
+    CHECK(strstr(g_msg, cp ? "Verknüpfungen oder Sonderdateien ausgelassen" : "Das Ergebnis ist fertig") != NULL);
+    CHECK(g_del_calls == 0 && exists("/mnt/usb0/homebrew/PPSA00001"));
+  }
+
+  /* ---- the hand-over to Kraken Mount: the result lies in Kraken-Games. Running: it is asked to look again, once. Off: nothing is asked, and a second
+     notice says why the game is missing for now (review 16.12.2026). The result elsewhere (above): neither. */
+  CHECK(g_kraken_rescans == 0);
+  for(int on = 1; on >= 0; on--) {
+    reset_stubs();
+    g_kraken_rescans = 0;
+    g_kraken_alive = on;
+    mk_orig();
+    CHECK(system("mkdir -p '" ROOT "/mnt/usb1/Kraken-Games'") == 0);
+    mk("/mnt/usb1/Kraken-Games/PPSA00001.pkg", 0);
+    CHECK(ps5tm_orig_prepare("convert", "PPSA00001", "delete", "", &r, err, sizeof(err)) == 0);
+    CHECK(ps5tm_orig_arm(&r, "convert") == 0);
+    ps5tm_orig_commit(&r, "convert", 1);
+    ps5tm_orig_job_done("convert", "PPSA00001", 1, "/mnt/usb1/Kraken-Games/PPSA00001.pkg", 0);
+    CHECK(wait_end() && !strcmp(g_state, "done"));
+    CHECK(wait_notes(on ? 1 : 2));
+    usleep(100000);                                          /* the call comes after the notice */
+    CHECK(g_kraken_rescans == on);
+    CHECK(g_nnotes == (on ? 1 : 2) && (on || strstr(g_notes[1], "Kraken Mount läuft nicht") != NULL));
+  }
+  g_kraken_alive = 0;
+  CHECK(system("rm -rf '" ROOT "/mnt/usb1/Kraken-Games'") == 0);
 
   /* ---- the job ends before the choice was made firm (a job that finishes at once) */
   reset_stubs();

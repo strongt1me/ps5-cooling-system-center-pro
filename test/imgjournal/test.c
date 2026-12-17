@@ -7,7 +7,20 @@
      - the journal could not be read just now: it stays where it is (JR_DEFECT, nothing renamed)
      - only the unfinished .undo.neu: the run had not begun to write, it goes (JR_INCOMPLETE) */
 #include "../../src/imgedit.c"
+#define IU_REST_S 1
+#include "../../src/imgundo.c"
+#include <stdarg.h>
 #include <sys/wait.h>
+
+/* what src/imgundo.c asks of the app */
+static int g_gate = -1, g_gate_in, g_kraken, g_smp, g_job;
+static const char *g_smp_only;          /* ShadowMountPlus knows the image under this name only */
+int  ps5tm_drive_enter(const char *path) { (void)path; if(g_gate > 0) g_gate_in++; return g_gate; }
+void ps5tm_drive_leave(int token) { if(token > 0) g_gate_in--; }
+int  ps5tm_kraken_image_held(const char *path) { (void)path; return g_kraken; }
+int  ps5tm_smp_image_mounted(const char *path) { return g_smp_only ? !strcmp(path, g_smp_only) : g_smp; }
+int  ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)flags; if(g_job && g_job != self) { snprintf(why, n, "Es läuft eine Kopie"); return 1; } return 0; }
+void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (void)level; (void)code; (void)fmt; }
 
 static int g_fail, g_checks;
 #define CHECK(c, ...) do { g_checks++; if(!(c)) { g_fail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while(0)
@@ -172,6 +185,131 @@ pfs_cases(void) {
   unlink(PIMG); unlink(PUNDO);
 }
 
+static int
+pfs_same(const char *path, const uint8_t *bytes, size_t n) {
+  uint8_t *b = malloc(n + 1);
+  int fd = open(path, O_RDONLY);
+  ssize_t got = fd >= 0 && b ? read(fd, b, n + 1) : -1;
+  if(fd >= 0) close(fd);
+  const int same = got == (ssize_t)n && !memcmp(b, bytes, n);
+  free(b);
+  return same;
+}
+
+/* src/imgundo.c (17.12.2026): what the app asks before it copies, moves, converts, renames or starts an image */
+static void
+settle_cases(void) {
+  char why[500];
+  g_gate = 1;
+  static const char *const points[] = { "journal", "data", "mid" };
+  for(size_t i = 0; i < sizeof(points) / sizeof(points[0]); i++) {
+    unlink(PUNDO); pfs_put();
+    CHECK(pfs_crash_at(points[i]) == 9, "settle %s: the crash point was not reached", points[i]);
+    CHECK(ps5tm_image_undo_there(PIMG), "settle %s: no .undo", points[i]);
+    struct stat st;
+    stat(PIMG, &st);
+    const off_t half = st.st_size;
+
+    g_smp = 1;                                                   /* mounted: nothing is written, the way back stays */
+    CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == -1 && strstr(why, "eingehängt"), "mounted by ShadowMountPlus: %s", why);
+    g_smp = -1;                                                  /* it does not answer, and something is still mounted below /mnt/shadowmnt */
+    CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == -1 && strstr(why, "nicht feststellen"), "not to be known: %s", why);
+    g_smp = 0; g_kraken = 1;
+    CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == -1 && strstr(why, "eingehängt"), "mounted by Kraken Mount: %s", why);
+    g_kraken = 0; g_gate = 0;
+    CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == -1 && strstr(why, "ausgeworfen"), "drive being ejected: %s", why);
+    g_gate = 1;
+    ps5tm_image_write_begin();                                   /* a change under way: its .undo is not a left-over one */
+    CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == -1 && strstr(why, "schreibt gerade"), "being written: %s", why);
+    ps5tm_image_write_end();
+    g_job = 5;                                                   /* another job may be reading the image; the job itself may go on */
+    CHECK(ps5tm_image_settle_idle(PIMG, -1, why, sizeof(why)) == -1 && strstr(why, "Es läuft eine Kopie. Bitte danach"), "a job: %s", why);
+    CHECK(ps5tm_image_settle_idle(PIMG, 4, why, sizeof(why)) == -1, "a job other than the caller's");
+    g_job = 0;
+    CHECK(ps5tm_image_undo_there(PIMG) && stat(PIMG, &st) == 0 && st.st_size == half, "refused: the image or its .undo was touched");
+
+    CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == 0 && !why[0], "settle %s: %s", points[i], why);
+    /* whole either way: as before the change, or ("mid", where this small image has every place written) with it */
+    CHECK(!ps5tm_image_undo_there(PIMG) && (pfs_same(PIMG, g_pimg, sizeof(g_pimg)) || (i == 2 && pfs_state() == 1)), "settle %s: the image is not whole", points[i]);
+    CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == 0, "settle %s twice: %s", points[i], why);
+  }
+  /* the caller's own job is no reason */
+  unlink(PUNDO); pfs_put(); g_job = 4;
+  CHECK(pfs_crash_at("data") == 9 && ps5tm_image_settle_idle(PIMG, 4, why, sizeof(why)) == 0 && !ps5tm_image_undo_there(PIMG), "own job: %s", why);
+  g_job = 0;
+
+  /* only a .undo.neu: a journal that was never finished goes, and while the image is mounted or a job runs it stops nothing; a complete one whose
+     rename was lost with the power is played back */
+  pfs_put();
+  int part = open(PUNDO ".neu", O_WRONLY | O_CREAT, 0644);
+  if(part >= 0) { CHECK(write(part, JR_MAGIC2, 4) == 4, "write .neu"); close(part); }
+  g_smp = 1;
+  CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == 0 && exists_path(PUNDO ".neu"), "unfinished journal, mounted: %s", why);
+  g_smp = 0; g_job = 5;
+  CHECK(ps5tm_image_settle_idle(PIMG, -1, why, sizeof(why)) == 0 && exists_path(PUNDO ".neu"), "unfinished journal, a job: %s", why);
+  g_job = 0;
+  CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == 0 && !exists_path(PUNDO ".neu") && pfs_same(PIMG, g_pimg, sizeof(g_pimg)), "unfinished journal: %s", why);
+  CHECK(pfs_crash_at("data") == 9 && rename(PUNDO, PUNDO ".neu") == 0, "the rename that was lost");
+  CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == 0 && !exists_path(PUNDO ".neu") && pfs_same(PIMG, g_pimg, sizeof(g_pimg)), "complete .undo.neu: %s", why);
+
+  /* an image changed just now: the start waits until ShadowMountPlus takes it (here 1 s instead of 10) */
+  pfs_put();
+  const time_t t0 = time(NULL);
+  const int waited = ps5tm_image_rest(PIMG);
+  CHECK(waited >= 1 && waited <= 2 && time(NULL) - t0 >= 1, "rest: %d s", waited);
+  CHECK(ps5tm_image_rest(PIMG) == 0 && ps5tm_image_rest(IJ_ROOT) == 0 && ps5tm_image_rest(IJ_ROOT "/nothing.ffpfs") == 0, "rest: waited again, for a folder or for nothing");
+
+  /* the internal storage has two names: mounted under the other one */
+  g_smp_only = "/data/homebrew/x.ffpfs";
+  CHECK(mounted("/user/data/homebrew/x.ffpfs") == 1 && mounted("/data/homebrew/x.ffpfs") == 1 && mounted("/data/homebrew/y.ffpfs") == 0, "/user/data");
+  g_smp_only = "/user/data/homebrew/x.ffpfs";
+  CHECK(mounted("/data/homebrew/x.ffpfs") == 1, "/data");
+  g_smp_only = NULL;
+  CHECK(g_gate_in == 0, "the drive gate was left %d times too few", g_gate_in);
+
+  /* a damaged .undo: refused once with the reason */
+  unlink(PUNDO); pfs_put();
+  CHECK(pfs_crash_at("mid") == 9, "settle damaged: the crash point was not reached");
+  CHECK(truncate(PUNDO, 60) == 0 && ps5tm_image_settle(PIMG, why, sizeof(why)) == -1 && strstr(why, ".defekt"), "damaged: %s", why);
+  unlink(PUNDO ".defekt");
+
+  /* other files are none of its business, even with a .undo beside them */
+  pfs_put();
+  CHECK(rename(PIMG, IJ_ROOT "/game.exfat") == 0, "rename");
+  int fd = open(IJ_ROOT "/game.exfat.undo", O_WRONLY | O_CREAT, 0644);
+  if(fd >= 0) close(fd);
+  g_gate = 0;
+  CHECK(ps5tm_image_settle(IJ_ROOT "/game.exfat", why, sizeof(why)) == 0 && exists_path(IJ_ROOT "/game.exfat.undo"), "exfat: %s", why);
+  g_gate = 1;
+  unlink(IJ_ROOT "/game.exfat"); unlink(IJ_ROOT "/game.exfat.undo");
+
+  /* set aside and back (dupimg.c): the .undo follows the image both ways, and never goes over one that is there */
+  pfs_put();
+  CHECK(pfs_crash_at("data") == 9, "follow: the crash point was not reached");
+  CHECK(rename(PIMG, PIMG ".off") == 0, "rename .off");
+  ps5tm_image_undo_follow(PIMG, PIMG ".off");
+  CHECK(!exists_path(PUNDO) && exists_path(PIMG ".off.undo"), "follow to .off");
+  CHECK(rename(PIMG ".off", PIMG) == 0, "rename back");
+  fd = open(PUNDO, O_WRONLY | O_CREAT, 0644);
+  if(fd >= 0) close(fd);
+  ps5tm_image_undo_follow(PIMG ".off", PIMG);
+  CHECK(exists_path(PIMG ".off.undo"), "follow went over a file");
+  unlink(PUNDO);
+  ps5tm_image_undo_follow(PIMG ".off", PIMG);
+  CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == 0 && pfs_same(PIMG, g_pimg, sizeof(g_pimg)), "follow back: %s", why);
+
+  /* deleted: its .undo goes with it, not before and not what was set aside */
+  CHECK(pfs_crash_at("data") == 9, "delete: the crash point was not reached");
+  fd = open(PUNDO ".fremd", O_WRONLY | O_CREAT, 0644);
+  if(fd >= 0) close(fd);
+  ps5tm_image_undo_delete(PIMG);
+  CHECK(exists_path(PUNDO), "the .undo went while the image is there");
+  unlink(PIMG);
+  ps5tm_image_undo_delete(PIMG);
+  CHECK(!exists_path(PUNDO) && exists_path(PUNDO ".fremd"), "deleted: .undo or .undo.fremd");
+  unlink(PUNDO ".fremd");
+}
+
 int
 main(void) {
   for(size_t i = 0; i < IMG_SZ; i++) g_old[i] = (uint8_t)(i * 7 + 3);
@@ -279,6 +417,7 @@ main(void) {
 
   clean();
   pfs_cases();
+  settle_cases();
   if(g_fail) { printf("%d of %d failed\n", g_fail, g_checks); return 1; }
   printf("imgjournal: %d checks passed\n", g_checks);
   return 0;

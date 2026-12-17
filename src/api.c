@@ -641,6 +641,9 @@ handle_game_rules_import(int fd, const ps5tm_request_t *req) {
     if(n >= PS5TM_MAX_GAME_RULES) break;
     const cJSON *tid = cJSON_GetObjectItem(e, "title_id");
     if(!cJSON_IsString(tid) || !rule_id_ok(tid->valuestring)) continue;
+    int twice = 0;
+    for(unsigned i = 0; i < n && !twice; i++) twice = !strcmp(tmp[i].title_id, tid->valuestring);
+    if(twice) continue;                                 /* one profile per game, as the page keeps them: the first one counts */
 
     memset(&tmp[n], 0, sizeof(tmp[n]));
     snprintf(tmp[n].title_id, sizeof(tmp[n].title_id), "%s", tid->valuestring);
@@ -660,6 +663,10 @@ handle_game_rules_import(int fd, const ps5tm_request_t *req) {
     n++;
   }
   cJSON_Delete(root);
+  if(n == 0) {                                          /* an empty or foreign list used to delete every profile and say it had worked (review 16.12.2026) */
+    ps5tm_http_send_error(fd, 400, "no_rules", "In der Datei steht kein gültiges Profil. Deine Profile bleiben, wie sie sind.");
+    return;
+  }
 
   ps5tm_config_lock();
   memset(g_config.game_rules, 0, sizeof(g_config.game_rules));
@@ -1537,6 +1544,15 @@ launched_anyway(const char *id, int rc) {
   return 0;
 }
 
+/* The image of a title, before it is started: 0 whole (or no image), -1 with the reason (imgundo.c). Only with a .undo beside the image anything is
+   asked or refused; a damaged one refuses once, says so, and is set aside as .undo.defekt. */
+static int
+start_image_settle(const char *id, char *err, size_t n) {
+  ps5tm_libdel_t li;
+  if(ps5tm_library_delete_info(id, &li) != 0 || li.path[0] != '/' || ps5tm_usbeject_settling(li.path)) return 0;   /* right after an eject the app looks at no drive */
+  return ps5tm_image_settle_idle(li.path, -1, err, n);
+}
+
 /* ShadowMountPlus sometimes refuses a start with "Device busy" (its log: "launch mount unavailable: <id> status=16"), and the
  * launcher answers 0x80940033; a later call goes through (23.11.2026 at the Slim: the zstd test copy PPSA99998 was refused at
  * 10:06 and started at 10:11; the dump queue met the same on 16.11.2026). In its source (1.7beta12, sm_shellcore_service.c) that
@@ -1872,6 +1888,7 @@ ps5tm_library_switch(const char *id, char *err, size_t err_len) {
     return -1;
   }
   if(ps5tm_procmgr_title_running(id) == 1) return 0;
+  if(start_image_settle(id, err, err_len) != 0) return -1;
   char rid[16] = "";
   if(ps5tm_procmgr_game_title(0, rid, sizeof(rid)) == 0 && rid[0] && strcmp(rid, id)) {
     int rc = ps5tm_procmgr_close_game(rid, 6000);
@@ -2171,6 +2188,15 @@ handle_library_launch(int fd, const ps5tm_request_t *req) {
   int same_running  = gs.title_id[0] && !strcmp(gs.title_id, id);
   int other_running = gs.title_id[0] && !same_running;
   char out[256];
+
+  /* A game is never started from an image a change left half written: it is taken back first, else the start is refused (imgundo.c, 17.12.2026) */
+  if(!same_running) {
+    char uerr[500];
+    if(start_image_settle(id, uerr, sizeof(uerr)) != 0) {
+      ps5tm_http_send_error(fd, 409, "image_unfinished", uerr);
+      return;
+    }
+  }
 
   if(after_id[0] && !other_running) {
     /* The game asked for is the one that runs behind the full-screen app: nothing is started and the tile need not end, the game only
@@ -3636,6 +3662,7 @@ handle_config_put(int fd, const ps5tm_request_t *req) {
   unsigned after_target = g_config.target_temp_c;
   ps5tm_config_unlock();
   ps5tm_fan_pin_from_config();            /* the fixed threshold of observe mode follows the settings (fan.c) */
+  ps5tm_fanguard_overheat_from_config();  /* at once, not only with the next normal pass of the fan loop (fanguard.c) */
   int saved = (ps5tm_config_save() == 0);
   if(before_profile != after_profile)
     PS5TM_INFO("profile_changed", "Profil gewechselt: %s → %s.", profile_name(before_profile), profile_name(after_profile));
@@ -3919,6 +3946,7 @@ handle_config_import(int fd, const ps5tm_request_t *req) {
   ps5tm_config_unlock();
   cJSON_Delete(root);
   ps5tm_fan_pin_from_config();            /* an import may take the fixed threshold of observe mode away or change it (fan.c) */
+  ps5tm_fanguard_overheat_from_config();
   int saved = (ps5tm_config_save() == 0);
   if(before_cache != after_cache) ps5tm_library_forget();   /* as PUT does: the switch takes effect now */
 

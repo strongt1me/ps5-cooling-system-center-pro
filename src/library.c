@@ -930,6 +930,7 @@ cache_seed(void) {
       md->playgo     = m->playgo;
       md->lz4        = m->lz4;
       md->zstd       = m->zstd;
+      md->fakelib2   = m->fakelib2;
       md->extra_libs = m->extra_libs;
       md->eboot_sdk  = m->eboot_sdk;
       md->more_libs  = m->more_libs;
@@ -997,13 +998,16 @@ cache_save(const lib_game_t *list, int n) {
     m->size     = -1;
     const mods_cache_t *mc = g->mods.state == MODS_CHECKED ? mods_find(g->title_id) : NULL;
     if(mc) {
-      const lib_mods_t *md = &g->mods;
+      /* what was found in the game itself, as the keys below say it: g->mods carries the backport folder's files on top (overlay_backports), and those
+         came back as the game's own after a restart, also when the folder was gone (review 16.12.2026) */
+      const lib_mods_t *md = &mc->mods;
       m->mods_checked  = 1;
       m->backport      = md->backport;
       m->ampr          = md->ampr;
       m->playgo        = md->playgo;
       m->lz4           = md->lz4;
       m->zstd          = md->zstd;
+      m->fakelib2      = md->fakelib2;
       m->extra_libs    = md->extra_libs;
       m->eboot_sdk     = md->eboot_sdk;
       m->more_libs     = md->more_libs;
@@ -2146,6 +2150,8 @@ ps5tm_library_start(const char *title_id) {
   /* A game the app mounted through ShadowMountPlus and nobody started would make the console refuse this start ("Device busy");
      it goes first (smphold.c), so no start from the app fails for that. Nothing happens when the app holds nothing. */
   ps5tm_smphold_release_for_start(title_id);
+  ps5tm_smp_game_t sg;
+  if(ps5tm_smp_find(title_id, &sg) == 0 && !sg.mounted && sg.path[0] == '/') (void)ps5tm_image_rest(sg.path);   /* an image changed a moment ago (imgundo.c) */
 
   launch_ctx_t ctx;
   memset(&ctx, 0, sizeof(ctx));
@@ -3047,6 +3053,14 @@ probe_round(void) {
       return;
     }
     if(ps5tm_pfail_skip(&g_probe_mount_bad, todo[i].tid, 0, 0, ps5tm_mono_ms())) continue;      /* mounted and not readable a short while ago (audit F-255) */
+    {                                                             /* an image a change left half written is not mounted by the app (imgundo.c, 17.12.2026) */
+      ps5tm_libdel_t li;
+      const int known = ps5tm_library_delete_info(todo[i].tid, &li) == 0;
+      const int gate = known ? ps5tm_drive_enter(li.path) : -1;
+      const int half = known && gate != 0 && ps5tm_image_undo_there(li.path);
+      ps5tm_drive_leave(gate);
+      if(half || gate == 0) continue;
+    }
     char err[200];
     probe_mark_set(todo[i].tid);
     if(probe_post("/games/mount", todo[i].tid, 1, err, sizeof(err)) != 0) {

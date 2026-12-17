@@ -239,6 +239,20 @@ std::string message_of(const std::string &body, const char *fallback)
     return text.empty() ? fallback : text;
 }
 
+// An answer that did not come, for a window that shows the raw answer: "" reads as "still loading"
+// there, and that stood for good after an error (review of 16.12.2026).
+std::string error_json(const std::string &why)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "valid", 0);
+    cJSON_AddStringToObject(root, "error", why.c_str());
+    char *text = cJSON_PrintUnformatted(root);
+    std::string out = text != nullptr ? text : "{}";
+    cJSON_free(text);
+    cJSON_Delete(root);
+    return out;
+}
+
 void *thread_main(void *self)
 {
     static_cast<HttpSource *>(self)->run();
@@ -1754,8 +1768,8 @@ void HttpSource::run()
         {
             if (!long_open || now - last_long >= 60000000)
             {
-                last_long = now;
-                poll_long_history();
+                // an answer that did not come is asked for again after 10 s, not after a minute
+                last_long = poll_long_history() ? now : now - 50000000;
             }
             long_open = true;
         }
@@ -2296,7 +2310,7 @@ void HttpSource::handle(const Request &request)
         std::string route, json = "{}";
         if (a == "scan")
         {
-            poll_packages(true);
+            poll_packages(true, true);
             break;
         }
         if (a == "split" || a == "split_cancel")
@@ -2353,7 +2367,20 @@ void HttpSource::handle(const Request &request)
         if (!request.id.empty())
         {
             cJSON *root = cJSON_CreateObject();
-            cJSON_AddStringToObject(root, "id", request.id.c_str());
+            if (a == "queue_add" && request.id.find(',') != std::string::npos)
+            {
+                // all packages of a title: their ids with commas between them
+                cJSON *ids = cJSON_AddArrayToObject(root, "ids");
+                for (std::size_t from = 0; from <= request.id.size();)
+                {
+                    const std::size_t to = std::min(request.id.find(',', from), request.id.size());
+                    cJSON_AddItemToArray(
+                        ids, cJSON_CreateString(request.id.substr(from, to - from).c_str()));
+                    from = to + 1;
+                }
+            }
+            else
+                cJSON_AddStringToObject(root, "id", request.id.c_str());
             char *text = cJSON_PrintUnformatted(root);
             json = text != nullptr ? text : "{}";
             cJSON_free(text);
@@ -2373,8 +2400,11 @@ void HttpSource::handle(const Request &request)
             const int added = reply != nullptr ? static_cast<int>(num(reply, "added")) : 0;
             const std::string msg = reply != nullptr ? str(reply, "message") : "";
             cJSON_Delete(reply);
-            if (added > 0)
-                notice(Notice::Kind::success, "In die Warteschlange gelegt");
+            if (added > 1)
+                notice(Notice::Kind::success,
+                       "In die Warteschlange gelegt: " + std::to_string(added), msg);
+            else if (added > 0)
+                notice(Notice::Kind::success, "In die Warteschlange gelegt", msg);
             else
                 notice(Notice::Kind::info, "Schon in der Warteschlange", msg);
         }
@@ -2641,7 +2671,11 @@ void HttpSource::handle(const Request &request)
         std::lock_guard<std::mutex> lock(mutex_);
         data_.extras_versions.seq++;
         data_.extras_versions.lib = request.id;
-        data_.extras_versions.json = net == Net::ok && status == 200 ? body : std::string();
+        data_.extras_versions.json =
+            net == Net::ok && status == 200
+                ? body
+                : error_json(net == Net::ok ? message_of(body, "Die App hat nicht geantwortet.")
+                                            : "Die App hat nicht rechtzeitig geantwortet.");
         ++data_.serial;
         break;
     }
@@ -2655,7 +2689,11 @@ void HttpSource::handle(const Request &request)
         std::lock_guard<std::mutex> lock(mutex_);
         data_.extras_lz4_plan.seq++;
         data_.extras_lz4_plan.id = request.id;
-        data_.extras_lz4_plan.json = net == Net::ok && status == 200 ? body : std::string();
+        data_.extras_lz4_plan.json =
+            net == Net::ok && status == 200
+                ? body
+                : error_json(net == Net::ok ? message_of(body, "Die App hat nicht geantwortet.")
+                                            : "Die App hat nicht rechtzeitig geantwortet.");
         ++data_.serial;
         break;
     }
@@ -4097,14 +4135,22 @@ void HttpSource::fetch_cover()
         covers().deliver(want.id, std::move(rgba));
 }
 
-void HttpSource::poll_packages(bool scan)
+void HttpSource::poll_packages(bool scan, bool by_hand)
 {
     int status = 0;
     std::string body;
-    if (exchange(scan ? "POST" : "GET", scan ? "/api/v1/packages/scan" : "/api/v1/packages",
-                 scan ? "{}" : "", &status, &body, 8) != Net::ok ||
-        status != 200)
+    const Net net =
+        exchange(scan ? "POST" : "GET", scan ? "/api/v1/packages/scan" : "/api/v1/packages",
+                 scan ? "{}" : "", &status, &body, 8);
+    if (net != Net::ok || status != 200)
+    {
+        // pressed by hand ("Neu suchen"): a refusal (a drive is being ejected) is said
+        if (by_hand)
+            notice(Notice::Kind::error, "Pakete",
+                   net == Net::ok ? message_of(body, "Die App hat nicht geantwortet.")
+                                  : "Die App hat nicht rechtzeitig geantwortet.");
         return;
+    }
     cJSON *root = cJSON_Parse(body.c_str());
     if (root == nullptr)
         return;
@@ -4319,15 +4365,15 @@ void HttpSource::poll_curve()
     ++data_.serial;
 }
 
-void HttpSource::poll_long_history()
+bool HttpSource::poll_long_history()
 {
     int status = 0;
     std::string body;
     if (exchange("GET", "/api/v1/history", {}, &status, &body, 10) != Net::ok || status != 200)
-        return;
+        return false;
     cJSON *root = cJSON_Parse(body.c_str());
     if (root == nullptr)
-        return;
+        return false;
     LongHistory h;
     h.loaded = true;
     const cJSON *pk = cJSON_GetObjectItemCaseSensitive(root, "peaks");
@@ -4357,6 +4403,7 @@ void HttpSource::poll_long_history()
     std::lock_guard<std::mutex> lock(mutex_);
     data_.long_history = std::move(h);
     ++data_.serial;
+    return true;
 }
 
 void HttpSource::poll_playtime()
@@ -4489,15 +4536,10 @@ void HttpSource::poll_saves()
     {
         s.error = net == Net::ok ? message_of(body, "Die Spielstände ließen sich nicht lesen.")
                                  : "Die App hat nicht rechtzeitig geantwortet.";
+        // what was read before stays, all of it (the note which backups go, the running game)
         std::lock_guard<std::mutex> lock(mutex_);
-        s.users = data_.saves.users;
-        s.backups = data_.saves.backups;
-        s.drives = data_.saves.drives;
-        s.zips = data_.saves.zips;
-        s.plan = data_.saves.plan;
-        s.job = data_.saves.job;
-        s.automatic = data_.saves.automatic;
-        data_.saves = std::move(s);
+        data_.saves.loaded = true;
+        data_.saves.error = s.error;
         ++data_.serial;
         return;
     }
@@ -5319,12 +5361,18 @@ void HttpSource::run_extras_post(const std::string &id, const std::string &text)
             notice(Notice::Kind::success, "Extras", msg);
     }
     std::string open_id;
+    bool versions = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         open_id = extras_id_;
+        versions = data_.extras_versions.lib == "ampr";
     }
     if (!open_id.empty())
         poll_extras(open_id);
+    // the list was asked for while the check still ran (it named the old versions and "busy"): read
+    // once more, now that the new files are there (review of 16.12.2026)
+    if (id == "ampr-emu/fetch-ng" && !open_id.empty() && versions)
+        extras_versions("ampr");
 }
 
 void HttpSource::run_engine_fetch(const std::string &id, const std::string &body)
@@ -6415,7 +6463,7 @@ void HttpSource::poll_history()
     const cJSON *item = nullptr;
     cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "entries"))
     {
-        if (history.size() >= 20)
+        if (history.size() >= kHistoryShown)
             break;
         HistoryEntry e;
         e.t = static_cast<std::int64_t>(num(item, "t"));

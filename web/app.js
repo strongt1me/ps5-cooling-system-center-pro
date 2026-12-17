@@ -1253,7 +1253,8 @@
   let adDone = null;
   const adShell = () => {
     let o = $("#ad-overlay");
-    if (o) return o;
+    /* immer das letzte: ein Fenster, das später entstand, lag sonst ab der zweiten Frage davor, und sie war unsichtbar (Prüfrunde 16.12.2026) */
+    if (o) { document.body.appendChild(o); return o; }
     o = document.createElement("div");
     o.id = "ad-overlay";
     o.className = "gm-overlay";
@@ -2455,7 +2456,7 @@
           <small>Vorschlag: ${esc(profileLabel[s.profile] || s.profile)} bei ${esc(s.target_c)} °C</small>
           ${why.map((t) => `<p class="sg-why">${esc(t)}</p>`).join("")}</div>
         <div class="sg-act">
-          <button class="btn primary" data-sg-take="${esc(g.id)}">Kachel übernehmen</button>
+          <button class="btn primary" data-sg-take="${esc(g.id)}">Übernehmen</button>
           <button class="btn ghost" data-sg-hide="${esc(g.id)}">Ausblenden</button></div>
       </div>`;
     }).join("");
@@ -2783,11 +2784,15 @@
   const psRunning = () => !!(ps.data && ps.data.job && ps.data.job.state === "running");
   const psLoad = async (mode) => {
     try { ps.data = await api(`/api/v1/paystore?refresh=${mode || 0}`, { timeoutMs: 60000 }); }
-    catch (e) { ps.data = ps.data || null; txt("#pl-count-store", "nicht verfügbar"); $("#ps-list").innerHTML = `<p class="muted">${esc(e.message)}</p>`; $("#ps-refresh").disabled = false; return; }
+    catch (e) {
+      /* eine verlorene Antwort (WLAN) während eines Downloads: die Anzeige bleibt, gleich wird noch einmal gefragt (Prüfrunde 16.12.2026) */
+      if (psRunning()) { psSync(3000); return; }
+      ps.data = ps.data || null; txt("#pl-count-store", "nicht verfügbar"); setHtml($("#ps-list"), `<p class="muted">${esc(e.message)}</p>`); $("#ps-refresh").disabled = false; return;
+    }
     psRender();
     psSync();
   };
-  const psSync = () => {
+  const psSync = (wait = 700) => {
     clearTimeout(ps.timer);
     ps.timer = 0;
     if (state.page === "payloads" && !document.hidden && psRunning())
@@ -2799,7 +2804,7 @@
           if (j.state === "done") { toast(`${j.name} geladen.`); loadPayloadFiles(true); }
           else if (j.state === "failed") toast(j.error || "Der Download ist gescheitert.", "error");
         }
-      }, 700);
+      }, wait);
   };
   const psPost = async (body) => {
     try {
@@ -3233,7 +3238,11 @@
     clearTimeout(plRunTimer);
     plRunTimer = 0;
     let d;
-    try { d = await api("/api/v1/payload-profiles/status"); } catch { return; }
+    try { d = await api("/api/v1/payload-profiles/status"); }
+    catch {      /* eine verlorene Antwort hält die Anzeige eines laufenden Profils nicht an (Prüfrunde 16.12.2026) */
+      if (plRunState && plRunState.running && state.page === "payloads") plRunTimer = setTimeout(plPollRun, 3000);
+      return;
+    }
     plRenderRun(d);
     if (d.running) plRunTimer = setTimeout(plPollRun, 1200);
   };
@@ -3603,20 +3612,20 @@
     let cls, title, text;
     if (dl >= 5) {
       cls = "hot"; title = "Wärmer als in den ersten Wochen";
-      text = `Seit dem ${since} läuft die Konsole bei gleicher Last, Drehzahl und gleichen Einstellungen <b>${dl.toFixed(1)} °C wärmer</b>.
+      text = `Seit dem ${since} läuft die Konsole bei gleicher Last, Drehzahl und gleichen Einstellungen <b>${num(dl, 1)} °C wärmer</b>.
               Mögliche Ursachen: Staub im Lüfter oder in den Kühlrippen, trockene Wärmeleitpaste oder ein wärmerer Raum.
               Ein Hinweis, kein Beweis.`;
     } else if (dl >= 2) {
       cls = "warn"; title = "Etwas wärmer als in den ersten Wochen";
-      text = `Seit dem ${since} <b>${dl.toFixed(1)} °C wärmer</b>, bei gleicher Last, Drehzahl und gleichen Einstellungen.
+      text = `Seit dem ${since} <b>${num(dl, 1)} °C wärmer</b>, bei gleicher Last, Drehzahl und gleichen Einstellungen.
               Noch unkritisch — im Auge behalten.`;
     } else if (dl <= -2) {
       cls = "ok"; title = "Kühler als in den ersten Wochen";
-      text = `Seit dem ${since} <b>${Math.abs(dl).toFixed(1)} °C kühler</b>, bei gleichen Einstellungen.
+      text = `Seit dem ${since} <b>${num(Math.abs(dl), 1)} °C kühler</b>, bei gleichen Einstellungen.
               Nach einer Reinigung oder in einem kühleren Raum zu erwarten.`;
     } else {
       cls = "ok"; title = "Stabil";
-      text = `Gegenüber den ersten Wochen seit dem ${since} unverändert (${dl >= 0 ? "+" : ""}${dl.toFixed(1)} °C), bei gleichen Einstellungen.`;
+      text = `Gegenüber den ersten Wochen seit dem ${since} unverändert (${dl >= 0 ? "+" : ""}${num(dl, 1)} °C), bei gleichen Einstellungen.`;
     }
 
     box.innerHTML = `
@@ -3625,9 +3634,9 @@
         <p class="muted">${text}</p>
       </div>
       <div class="kv-grid">
-        <div><span>Am Anfang</span><b>${d.baseline_c.toFixed(1)} °C</b></div>
-        <div><span>Jetzt</span><b>${d.current_c.toFixed(1)} °C</b></div>
-        <div><span>Unterschied</span><b>${dl >= 0 ? "+" : ""}${dl.toFixed(1)} °C</b></div>
+        <div><span>Am Anfang</span><b>${num(d.baseline_c, 1)} °C</b></div>
+        <div><span>Jetzt</span><b>${num(d.current_c, 1)} °C</b></div>
+        <div><span>Unterschied</span><b>${dl >= 0 ? "+" : ""}${num(dl, 1)} °C</b></div>
         <div><span>Wochen erfasst</span><b>${d.weeks_usable}</b></div>
       </div>`;
     box.className = cls;
@@ -3726,6 +3735,7 @@
     const body = { probe_mask: mask };
     if (opts.revertAfterS) body.probe_revert_after_s = opts.revertAfterS;
     await api("/api/v1/config", { method: "PUT", body: JSON.stringify(body) });
+    if (state.cfg) state.cfg.probe_mask = mask;      /* der Reiter System fragt danach, welche Sonden aus sind */
     showProbes(mask);
     updateRiskyAutoState();
     if (!opts.revertAfterS) endProbeDiagLocal();
@@ -4983,8 +4993,8 @@
       }
       rows.push(["Controller-Akku", text]);
     }
-    $("#sys-list").innerHTML = rows
-      .map(([k, v, extra]) => `<div><span>${esc(k)}</span><b>${esc(v)}${extra || ""}</b></div>`).join("");
+    setHtml($("#sys-list"), rows      /* neu gebaut nur, wenn sich etwas ändert: ein Knopf darin verlor sonst alle 10 s den Fokus */
+      .map(([k, v, extra]) => `<div><span>${esc(k)}</span><b>${esc(v)}${extra || ""}</b></div>`).join(""));
 
     const localeCard = $("#locale-expert-card");
     const localeList = $("#locale-expert-list");
@@ -5391,7 +5401,7 @@
         const mine = /ps5tm/.test(p.name);
         return `<div class="vol">
           <div class="vol-head"><b>${esc(p.name)}${mine ? " · diese App" : ""}</b>
-            <span>${(Number(p.used_mb) || 0).toFixed(1)} / ${(Number(p.total_mb) || 0).toFixed(1)} MB</span></div>
+            <span>${num(Number(p.used_mb) || 0, 1)} / ${num(Number(p.total_mb) || 0, 1)} MB</span></div>
           <div class="bar"><span class="${mine ? "s3" : "s1"}" style="width:${pct}%"></span></div>
         </div>`;
       }).join("") : "";
@@ -6266,8 +6276,8 @@
     btn.disabled = true;
     try {
       /* up to two more launcher calls 3 s apart when ShadowMountPlus is busy for a moment (api.c start_retrying_busy): longer
-         than the usual 8 s */
-      const r = await api("/api/v1/library/launch", { method: "POST", body: JSON.stringify(close ? { id, close: close.id } : { id }), timeoutMs: 20000 });
+         than the usual 8 s; up to 11 s more after a change inside the image (imgundo.c ps5tm_image_rest) */
+      const r = await api("/api/v1/library/launch", { method: "POST", body: JSON.stringify(close ? { id, close: close.id } : { id }), timeoutMs: 30000 });
       if (r.state === "closing") {
         toast(`„${close.name}“ wird geschlossen, danach startet „${name}“.`);
         setTimeout(() => { btn.disabled = false; }, 3000);
@@ -6373,7 +6383,8 @@
   /* Die Übergabe an Kraken Mount (14.12.2026, Wunsch des Users): ein PS4-Paket für Kraken Mount. Kraken Mount nimmt es erst an, wenn kein anderes Werkzeug
      den Titel mehr angemeldet hat (an der Slim: „in app.db but not Kraken Mount's“, solange ShadowMountPlus das Original hielt). „Verschieben“ oder
      „Löschen“ meldet das Original ab (ShadowMountPlus' eigenes Deinstallieren bzw. das Löschen über Kraken Mount) und räumt es weg; danach lässt die
-     Konsole Kraken Mount gleich neu suchen (origafter.c). Darum ist dort „Verschieben“ vorgewählt, solange man selbst nichts gewählt hat. */
+     Konsole Kraken Mount gleich neu suchen (origafter.c). Darum ist dort „Verschieben“ vorgewählt, solange man selbst nichts gewählt hat – aber nur,
+     wenn Kraken Mount läuft: Ist es aus, fehlte das Spiel danach auf dem Startbildschirm, ohne dass es jemand so gewählt hätte (Prüfung 16.12.2026). */
   const ogHandover = (ctx) => !!ctx && ctx.kind === "convert" && !!ctx.ps4pkg && ctx.mode === "kraken";
   /* Die Felder der Start-Anfrage: nur wenn nicht „behalten“. */
   const ogFields = (s) => {
@@ -6439,7 +6450,7 @@
   const ogAutoHandover = () => {
     const c = ogCtx();
     if (!c || !og.plan || og.id !== c.id || og.touched) return false;
-    const want = ogHandover(c) && !!og.plan.can_move;
+    const want = ogHandover(c) && !!og.plan.can_move && !!og.plan.kraken_running;
     if (want && og.after === "keep") { og.after = "move"; og.auto = true; ogCheckSoon(true); return true; }
     if (!want && og.auto && og.after === "move") { og.after = "keep"; og.auto = false; og.pickOpen = false; og.pick = null; og.pickSeq++; return true; }
     return false;
@@ -6543,6 +6554,10 @@
         ? `<div class="cp-warn"><span aria-hidden="true">⚠</span> Ergebnis und Original liegen beide in einem Ordner, den ShadowMountPlus durchsucht: Er meldet dasselbe Spiel zweimal.${p.kraken_running
             ? ` <span>Kraken Mount läuft: Es kann das Ergebnis statt des Originals als Quelle des Spiels nehmen, denn beide haben dieselbe Titel-ID.</span>` : ""}</div>` : "";
     const hand = !ogHandover(ctx) ? ""
+      : !p.kraken_running
+        ? (og.after === "keep"
+          ? `<div class="cp-warn"><span aria-hidden="true">⚠</span> Übergabe an Kraken Mount: Kraken Mount läuft gerade nicht. Es richtet das PS4-Paket erst ein, wenn es läuft und das Original nirgends mehr angemeldet ist. Schalte es zuerst im Reiter „KrakenMount“ ein.</div>`
+          : `<div class="cp-warn"><span aria-hidden="true">⚠</span> Übergabe an Kraken Mount: Kraken Mount läuft gerade nicht. Nach dem Prüfen meldet die App das Original ab und räumt es weg; das Spiel fehlt dann auf dem Startbildschirm, bis Kraken Mount läuft und das PS4-Paket eingerichtet hat. Schalte es am besten zuerst im Reiter „KrakenMount“ ein.</div>`)
       : og.after === "keep"
         ? `<div class="cp-warn"><span aria-hidden="true">⚠</span> Übergabe an Kraken Mount: Solange das Original angemeldet ist (bei ShadowMountPlus oder Kraken Mount), nimmt Kraken Mount das PS4-Paket nicht an. Mit „Verschieben“ oder „Löschen“ meldet die App das Original nach dem Prüfen ab und räumt es weg, danach sucht Kraken Mount gleich neu und richtet das Paket ein.</div>`
         : og.after === "move"
@@ -8120,7 +8135,7 @@
           : `✓ Fertig und geprüft: ${bytes(j.output_bytes)}.`}</p>${where}
         ${cpSums(j, "das Ergebnis")}
         ${cvIsPs4Pkg(j.op) && j.mode === "kraken" ? (ogHandled("convert", j.title_id)
-          ? `<p class="muted">Übergabe an Kraken Mount: Sobald die App das Original abgemeldet und weggeräumt hat (Zeile „Original danach“), sucht Kraken Mount neu und richtet das PS4-Paket ein. Die Trophäen meldet die Konsole beim ersten Start an.</p>`
+          ? `<p class="muted">Übergabe an Kraken Mount: Sobald die App das Original abgemeldet und weggeräumt hat (Zeile „Original danach“), sucht Kraken Mount neu und richtet das PS4-Paket ein; dafür muss es eingeschaltet sein (Reiter „KrakenMount“). Die Trophäen meldet die Konsole beim ersten Start an.</p>`
           : `<p class="muted">Kraken Mount findet das PS4-Paket im Ordner „Kraken-Games“ des Laufwerks und richtet es ein; die Trophäen meldet die Konsole beim ersten Start an. Solange das Original angemeldet ist (bei ShadowMountPlus oder Kraken Mount), nimmt Kraken Mount das Paket nicht an: Lösche das Original in der Spieleliste (die App meldet es dabei ab), dann im Reiter „KrakenMount“ „Jetzt suchen“.</p>`)
         : j.mode === "kraken" || (cvIsFpkg(j.op) && j.mode === "homebrew") ? `<p class="muted">Kraken Mount findet das Ergebnis im Ordner „Kraken-Games“ des Laufwerks (Reiter „KrakenMount“, Knopf „Jetzt suchen“) und meldet es an. Läuft das Original noch bei ShadowMountPlus, hänge es vorher aus.</p>`
         : /^CUSA/.test(j.title_id || "") && j.mode === "homebrew" ? `<p class="muted">ShadowMountPlus findet das Abbild bei seinem nächsten Durchlauf im Ordner „homebrew“ des Laufwerks. Ob das Spiel läuft, zeigt erst ein Test. Aus einem Abbild meldet die Konsole bei PS4-Spielen „Trophy registration failed“ (0x80551618), und manche Titel bleiben bei „Bitte warten“ stehen. Für die Trophäen gibt es das Format „PS4-PKG (mit Trophäen)“ für Kraken Mount.</p>`
@@ -9136,7 +9151,7 @@
   const ptCover = (id, name) => {
     const g = gm.list.find((x) => x.title_id === id);
     const ini = String(name).split(/\s+/)
-      .map((w) => w.replace(/[^0-9A-Za-zÀ-ÿ]/g, "")).filter(Boolean)
+      .map((w) => w.replace(NOT_LETTER_RE, "")).filter(Boolean)      /* wie die Spielkarten: auch kyrillische und japanische Namen */
       .slice(0, 2).map((w) => w[0]).join("").toUpperCase();
     return `<div class="pt-cover"><span>${esc(ini || "?")}</span>${g && g.cover
       ? `<img src="${esc(g.cover)}" alt="" loading="lazy" decoding="async">` : ""}</div>`;
@@ -9809,7 +9824,7 @@
     saves_backup: ["💾", "Spielstände gesichert"], saves_restore: ["💾", "Spielstände zurückgespielt"],
     saves_auto: ["💾", "Spielstände automatisch gesichert"], saves_verify: ["💾", "Spielstände geprüft"], saves_delete: ["💾", "Spielstände gelöscht"], saves_export: ["💾", "Spielstand als ZIP ausgelesen"], saves_import: ["💾", "Spielstand eingespielt"],
     emu_load: ["🕹", "Emulator heruntergeladen"], emu_delete: ["🕹", "Emulator gelöscht"],
-    img_lz4pack: ["🗜", "LZ4 gepackt"], img_lz4copy: ["🗜", "LZ4-Kopie gemacht"], img_lz4verify: ["🔍", "LZ4-Pakete geprüft"], img_lz4unpack: ["📂", "LZ4 entpackt"], ampr_emu: ["🧩", "APR-EMU geändert"], playgo: ["🧩", "PlayGo geändert"], img_check: ["🔍", "Abbild geprüft"], img_unpack: ["📂", "Abbild entpackt"], img_repair: ["🛠", "Abbild repariert"]
+    img_lz4pack: ["🗜", "LZ4 gepackt"], img_lz4copy: ["🗜", "LZ4-Kopie gemacht"], img_lz4finish: ["🗜", "Originale nach dem Packen entfernt"], img_lz4verify: ["🔍", "LZ4-Pakete geprüft"], img_lz4unpack: ["📂", "LZ4 entpackt"], ampr_emu: ["🧩", "APR-EMU geändert"], playgo: ["🧩", "PlayGo geändert"], img_check: ["🔍", "Abbild geprüft"], img_unpack: ["📂", "Abbild entpackt"], img_repair: ["🛠", "Abbild repariert"]
   };
   const HV_RES = { done: ["ok", "Fertig"], failed: ["bad", "Fehler"], cancelled: ["stop", "Abgebrochen"], partial: ["stop", "Teilweise"] };
   /* „fertig“ mit einem Fehler (das Paket des Spiels fertig, ein DLC-Paket nicht): gelb, und der Filter „Fehler“ findet es (Prüfung 30.11.2026) */
@@ -9909,14 +9924,24 @@
     const lk = mine && ij && !ij.active && /^lz4/.test(ij.kind) && ij.state !== "idle" ? ij : null;
     let result = "";
     if (lk) {
+      /* was der Auftrag dazu sagt (Signieren, Rechte): jeder Teil für sich, damit er übersetzt wird; beim Packen im Ordner fehlte es ganz (Prüfrunde 16.12.2026) */
+      const noted = lk.note ? String(lk.note).split(" · ").map((s) => `<p class="cp-warn">${esc(s)}</p>`).join("") : "";
       if (lk.state === "done") {
         result = lk.kind === "lz4verify" ? `<p class="cp-ok">✓ Alle Pakete gelesen: ${num(lk.lz4_packed)} Dateien in Ordnung.</p>${aprLz4Repairs(lk)}`
           : lk.kind === "lz4unpack" ? `<p class="cp-ok">✓ Entpackt: ${num(lk.lz4_packed)} Dateien, jede mit den Paketen verglichen.</p>`
+          : lk.kind === "lz4finish" ? `<p class="cp-ok">✓ Originale entfernt: ${num(lk.lz4_packed)} Dateien, ${bytes(lk.lz4_logical)} frei geworden.</p>
+              <small>Jede Datei wurde vorher Byte für Byte mit den Paketen verglichen.</small>${noted}`
           : lk.kind === "lz4copy" ? `<p class="cp-ok">✓ Fertig: ${num(lk.lz4_packed)} Dateien gepackt, ${bytes(lk.lz4_logical)} → ${bytes(lk.lz4_stored)}.</p>
-              <small>Das gepackte Spiel liegt in:</small><small><code>${esc(lk.dest || "")}</code></small><small>Das Original blieb unberührt.</small>${lk.note ? `<p class="cp-warn">${esc(lk.note)}</p>` : ""}`
+              <small>Das gepackte Spiel liegt in:</small><small><code>${esc(lk.dest || "")}</code></small><small>Das Original blieb unberührt.</small>${noted}`
           : `<p class="cp-ok">✓ Gepackt: ${num(lk.lz4_packed)} Dateien, ${bytes(lk.lz4_logical)} → ${bytes(lk.lz4_stored)}.</p>
-              <small>Jede Datei wurde Byte für Byte mit dem Original verglichen, bevor das Original entfernt wurde.</small>`;
-      } else if (lk.state === "cancelled") result = `<small>${lk.kind === "lz4unpack" ? "Abgebrochen. Die Pakete sind noch da." : "Abgebrochen. Das Spiel ist wie vorher."}</small>`;
+              <small>Jede Datei wurde Byte für Byte mit dem Original verglichen, bevor das Original entfernt wurde.</small>${noted}`;
+      } else if (lk.state === "cancelled") {
+        /* Die Konsole sagt dazu, was sie aufgeräumt hat oder was liegen blieb („… das Entfernen der Originale ist unterbrochen worden …“): das geht vor. „Das Spiel ist
+           wie vorher“ stand auch dann da, wenn schon Originale entfernt waren (Prüfung 16.12.2026). Teile an „ · “ getrennt, damit jeder übersetzt wird. */
+        const said = String(lk.error || "").split(" · ").filter((s) => s && s !== "Abgebrochen.");
+        result = said.length ? `<small>Abgebrochen.</small>${said.map((s) => `<p class="cp-warn">${esc(s)}</p>`).join("")}`
+          : `<small>${lk.kind === "lz4unpack" ? "Abgebrochen. Die Pakete sind noch da." : lk.kind === "lz4verify" || lk.kind === "lz4finish" ? "Abgebrochen." : "Abgebrochen. Das Spiel ist wie vorher."}</small>`;
+      }
       else result = `<p class="cp-err">✗ ${esc(lk.error || "Das ging nicht.")}</p>`;
     }
     const prog = run ? aprProgress(ij) : "";
@@ -9957,7 +9982,7 @@
       const pct = pk.logical_bytes ? Math.round(pk.stored_bytes * 100 / pk.logical_bytes) : 0;
       const lc = z.last_check;
       const lastLine = lc ? `<small>Letzte Prüfung: ${esc(hvWhen(lc.when))} · ${num(lc.files)} Dateien, ${lc.bytewise ? "jede Datei Byte für Byte gleich" : "alle Blöcke gelesen und geprüft"}.</small>` : "";
-      const need = (pk.logical_bytes || 0) + 268435456;
+      const need = pk.unpack_need || (pk.logical_bytes || 0) + 268435456;      /* die App rechnet ab, was schon lose daliegt */
       const room = z.free_bytes >= need;
       const unWhy = anyRunning ? "Es läuft schon ein Vorgang." : !room ? `Zum Entpacken fehlt Platz: nötig sind ${bytes(need)}, frei sind ${bytes(z.free_bytes)}.` : "";
       return `<div class="apr-row"><div><b>${zst ? "zstd-Asset-Packs" : "LZ4-Asset-Packs"}</b>
@@ -9967,6 +9992,9 @@
           ${(z.start_problems || []).map((t) => `<p class="cp-warn">${esc(t)}</p>`).join("")}
           ${lastLine}${prog}${result}</div>
           ${run ? cancel : `<button type="button" class="btn primary" data-apr-lz4="verify" ${anyRunning ? "disabled" : ""}>Pakete prüfen</button>`}</div>
+        ${pk.originals_left ? `<div class="apr-row"><div><b>Die Originale sind noch da</b>
+          <small>Das Packen wurde vor dem Ende unterbrochen: Neben den Paketen liegen noch Originaldateien und belegen Platz. „Originale entfernen“ vergleicht jede zuerst Byte für Byte mit den Paketen; weicht eine ab, bleibt alles liegen.</small></div>
+          <button type="button" class="btn danger" data-apr-lz4="finish" ${anyRunning ? "disabled" : ""}>Originale entfernen …</button></div>` : ""}
         <div class="apr-row"><div><b>Zurück zu losen Dateien</b>
           <small>Entpackt die Pakete wieder in den Spielordner und prüft jede Datei. Danach lassen sich Index und APR-EMU-Version wieder ändern.</small>
           ${unWhy && !anyRunning ? `<small class="cp-why">${esc(unWhy)}</small>` : ""}</div>
@@ -10568,6 +10596,12 @@
       if (my !== apr.gen || !aprViews.includes(cp.view)) return;
       const bodyEl = $("#cp-body");
       if (!bodyEl) return;                         /* the dialog was closed while the request was failing */
+      /* an answer lost while a job runs does not end its window: asked again (review of 16.12.2026) */
+      if ((apr.job && apr.job.active) || (apr.ij && apr.ij.active) || (apr.trace && apr.trace.busy)) {
+        clearTimeout(apr.timer);
+        apr.timer = setTimeout(aprLoad, 3000);
+        return;
+      }
       bodyEl.innerHTML = `<p class="cp-err">${esc(e.message)}</p>
         <div class="cp-actions"><button type="button" class="btn primary" data-cp="close">Schließen</button></div>`;
     }
@@ -10761,9 +10795,17 @@
         aprRender();
         aprLz4Plan();
       } else {
+        const id = apr.id, finish = what === "finish";
+        if (finish) {
+          const g = gm.list.find((x) => x.title_id === id);
+          if (!(await askDelete({ title: "Originale entfernen?", lead: "Die Originaldateien neben den Paketen werden gelöscht:", items: [{ name: (g && g.name) || id, info: id }],
+                                  notes: ["Vorher wird jede mit den Paketen verglichen."], warn: ["Das Spiel liegt danach nur noch in den Paketen.", "„LZ4 entpacken“ oder „zstd entpacken“ bringt die Dateien zurück."] }))) return;
+          if (apr.id !== id || !aprViews.includes(cp.view)) return;      /* das Fenster wurde inzwischen geschlossen oder zeigt ein anderes Spiel */
+        }
         b.disabled = true;
         try {
-          apr.ij = await api("/api/v1/library/lz4", { method: "POST", body: JSON.stringify({ id: apr.id, kind: what }) });
+          const zst = !!(apr.lz4 && apr.lz4.pack && apr.lz4.pack.kind === "zstd");
+          apr.ij = await api("/api/v1/library/lz4", { method: "POST", body: JSON.stringify(finish ? { id, kind: what, sign: zst } : { id, kind: what }) });
           apr.view = "main";
           aprLoad();
         } catch (err) { toast(err.message, "error"); aprLoad(); }
@@ -11621,8 +11663,9 @@
           : `<button type="button" class="fm-pick-nav" data-fmpicknav="${esc(full)}">${esc(p || "/")}</button>`;
       }).join(" / ");
       const dirs = d.entries.filter((e) => e.type === "dir" || e.type === "dirlink");
-      const rows = (d.parent ? [`<div class="fm-pick-row" data-fmpicknav="${esc(d.parent)}"><span class="fm-ico dir">${FM_ICO.dir}</span><span class="fm-name">.. (Übergeordnet)</span></div>`] : [])
-        .concat(dirs.map((e) => `<div class="fm-pick-row" data-fmpicknav="${esc(fmJoin(d.path, e.name))}"><span class="fm-ico dir">${FM_ICO.dir}</span><span class="fm-name">${esc(e.name)}</span></div>`))
+      /* Knöpfe, damit man auch mit der Tastatur hindurchkommt; „.. (Übergeordnet)“ ist kein Name und wird übersetzt (Prüfrunde 16.12.2026) */
+      const rows = (d.parent ? [`<button type="button" class="fm-pick-row og-row" data-fmpicknav="${esc(d.parent)}"><span class="fm-ico dir">${FM_ICO.dir}</span><span class="fm-up">.. (Übergeordnet)</span></button>`] : [])
+        .concat(dirs.map((e) => `<button type="button" class="fm-pick-row og-row" data-fmpicknav="${esc(fmJoin(d.path, e.name))}"><span class="fm-ico dir">${FM_ICO.dir}</span><span class="fm-name">${esc(e.name)}</span></button>`))
         .join("");
       /* die Laufwerke und Orte der Konsole: von jedem Ordner aus ein Sprung dorthin */
       const inPlace = (pl) => d.path === pl.path || d.path.startsWith(pl.path === "/" ? "/" : `${pl.path}/`);
@@ -11640,14 +11683,14 @@
       const okDis = !canDrop || (move && sameDir);
       $("#fm-dlg-body").innerHTML = `
         ${places ? `<div class="fm-pick-places" id="fm-pick-places">${places}</div>` : ""}
-        <p class="fm-pick-crumb">${crumbs}</p>
+        <p class="fm-pick-crumb" id="fm-pick-crumb">${crumbs}</p>
         <div class="fm-pick-list" id="fm-pick-list">${rows || `<p class="fm-pick-empty">Keine Unterordner</p>`}</div>
         <p class="muted" style="font-size:12px;margin:0 0 10px">Aktuell: <b>${esc(d.path)}</b></p>
         <div class="cp-actions">
           <button type="button" class="btn" data-fmd="close">Abbrechen</button>
           <button type="button" class="btn primary" id="fm-pick-ok"${okDis ? " disabled" : ""} title="${esc(okTip)}">${esc(okLbl)}</button>
         </div>`;
-      for (const box of [$("#fm-pick-list"), $("#fm-pick-places")]) {
+      for (const box of [$("#fm-pick-list"), $("#fm-pick-places"), $("#fm-pick-crumb")]) {
         if (!box) continue;
         box.addEventListener("click", (ev) => {
           const row = ev.target.closest("[data-fmpicknav]");
@@ -11903,9 +11946,9 @@
     txt("#fm-dlg-title", "Berechtigungen");
     $("#fm-dlg-body").innerHTML = `<div id="fm-perm">
       <p class="fm-perm-name"><b data-no-i18n>${esc(en.name)}</b>${Number.isInteger(en.mode) ? ` <span class="muted">· Jetzt: <code>${fmPermText(en.mode & 0o777)}</code> <code>${(en.mode & 0o777).toString(8).padStart(3, "0")}</code></span>` : ""}</p>
-      <table class="fm-perm-grid"><thead><tr><th></th>${FM_PERM_WHAT.map(([w]) => `<th>${esc(w)}</th>`).join("")}</tr></thead><tbody>
-        ${FM_PERM_WHO.map(([who, sh]) => `<tr><th>${esc(who)}</th>${FM_PERM_WHAT.map(([, b]) =>
-          `<td><input type="checkbox" data-perm-bit="${b << sh}"${m & (b << sh) ? " checked" : ""} aria-label="${esc(who)}"></td>`).join("")}</tr>`).join("")}
+      <table class="fm-perm-grid"><thead><tr><th></th>${FM_PERM_WHAT.map(([w], k) => `<th id="fm-perm-what${k}">${esc(w)}</th>`).join("")}</tr></thead><tbody>
+        ${FM_PERM_WHO.map(([who, sh], i) => `<tr><th id="fm-perm-who${i}">${esc(who)}</th>${FM_PERM_WHAT.map(([, b], k) =>
+          `<td><input type="checkbox" data-perm-bit="${b << sh}"${m & (b << sh) ? " checked" : ""} aria-labelledby="fm-perm-who${i} fm-perm-what${k}"></td>`).join("")}</tr>`).join("")}
       </tbody></table>
       <div class="fm-perm-row"><label class="fm-field"><span>Als Zahl</span>
         <input type="text" id="fm-perm-oct" inputmode="numeric" maxlength="3" autocomplete="off" value="${m.toString(8).padStart(3, "0")}"></label>
@@ -11914,7 +11957,7 @@
       ${dir ? `<label class="fm-perm-check"><input type="checkbox" id="fm-perm-deep"> Auch für alles darin (Unterordner und Dateien)</label>
         <p class="muted">Ordner behalten das Recht zum Öffnen, wo Lesen erlaubt ist.</p>` : ""}
       <div class="cp-warn"><b>⚠ Vorsicht:</b> <span>Falsche Berechtigungen können Apps, Spiele oder Spielstände unbrauchbar machen. Nur ändern, wenn klar ist, wofür – zum Beispiel, wenn sich ein Ordner sonst nicht ersetzen lässt.</span></div>
-      <div class="cp-warn" id="fm-perm-deepwarn" hidden><b>⚠ Gilt für jede Datei und jeden Ordner darin.</b> <span>Die bisherigen Rechte merkt sich die App für „Rückgängig“ (bis 50 000 Einträge, bis zum nächsten Ändern oder Neustart der App).</span></div>
+      <div class="cp-warn" id="fm-perm-deepwarn" hidden><b>⚠ Gilt für jede Datei und jeden Ordner darin.</b> <span>Die bisherigen Rechte merkt sich die App für „Rückgängig“ (bis 50 000 Einträge, bis zur nächsten Änderung).</span></div>
       <div class="fm-perm-undo" id="fm-perm-undo" hidden></div>
       <p class="cp-err" id="fm-perm-err" hidden></p>
       <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Abbrechen</button>
@@ -11923,7 +11966,7 @@
     fmPermUndoShow(en);
   };
   /* Rückgängig (11.12.2026): Die App merkt sich die alten Rechte der letzten Änderung. Steht dieser Eintrag dort, bietet das Fenster
-     den Weg zurück an – auch nach dem Neuladen der Seite, solange die App läuft. */
+     den Weg zurück an – auch nach dem Neuladen der Seite und einem Neustart der App (files-chmod-undo.bin). */
   const fmPermUndoLine = (u) => `<span>${esc(`Zuletzt geändert auf ${u.new_mode}${u.entries === 1 ? ", dazu 1 Eintrag darin" : u.entries ? `, dazu ${u.entries} Einträge darin` : ""}.`)}</span>
       <button type="button" class="btn" data-fmd="perm-undo">Rückgängig: zurück auf ${esc(u.old_mode)}</button>`;
   const fmPermUndoShow = async (en) => {
@@ -11935,15 +11978,23 @@
     box.innerHTML = fmPermUndoLine(u);
     box.hidden = false;
   };
+  /* Steht das Fenster noch da, in dem „Ändern“ gedrückt wurde? Ein großer Ordner braucht lange; wer es schließt und ein anderes öffnet,
+     bekommt die späte Antwort als Meldung und nicht in das neue Fenster (Prüfrunde 16.12.2026). */
+  const fmPermOpen = (en) => fmPermEntry === en && !!$("#fm-perm") && !fmShell().hidden;
   const fmPermUndo = async (b) => {
     if (!fmPermEntry) return;
+    const en = fmPermEntry;
     b.disabled = true;
     try {
-      const r = await api("/api/v1/files/chmod/undo", { method: "POST", body: JSON.stringify({ path: fmFull(fmPermEntry) }), timeoutMs: 120000 });
-      fmClose();
+      const r = await api("/api/v1/files/chmod/undo", { method: "POST", body: JSON.stringify({ path: fmFull(en) }), timeoutMs: 120000 });
+      if (fmPermOpen(en)) fmClose();
       toast(r.message || "Alte Rechte wiederhergestellt.", r.failed ? "error" : undefined);
       fmLoad(fm.path, true);
-    } catch (e) { const err = $("#fm-perm-err"); if (err) { err.textContent = e.message; err.hidden = false; } b.disabled = false; }
+    } catch (e) {
+      const err = fmPermOpen(en) ? $("#fm-perm-err") : null;
+      if (err) { err.textContent = e.message; err.hidden = false; } else toast(e.message, "error");
+      b.disabled = false;
+    }
   };
   const fmPermSet = (oct) => {
     const m = parseInt(oct, 8);
@@ -11967,10 +12018,12 @@
     const deep = !!($("#fm-perm-deep") && $("#fm-perm-deep").checked);
     const btn = document.querySelector('#fm-perm [data-fmd="perm"]');
     btn.disabled = true;
+    const en = fmPermEntry;
     try {
-      const r = await api("/api/v1/files/chmod", { method: "POST", body: JSON.stringify({ path: fmFull(fmPermEntry), mode: oct, recursive: deep }), timeoutMs: 120000 });
+      const r = await api("/api/v1/files/chmod", { method: "POST", body: JSON.stringify({ path: fmFull(en), mode: oct, recursive: deep }), timeoutMs: 120000 });
       fmLoad(fm.path, true);
-      if (!r.undo && !r.undo_full) { fmClose(); toast(r.message || "Berechtigungen geändert.", r.failed ? "error" : undefined); return; }
+      const here = fmPermOpen(en);
+      if (!here || (!r.undo && !r.undo_full)) { if (here) fmClose(); toast(r.message || "Berechtigungen geändert.", r.failed ? "error" : undefined); return; }
       /* das Ergebnis im Fenster, mit dem Weg zurück daneben */
       const old = Number.isInteger(fmPermEntry.mode) ? (fmPermEntry.mode & 0o777).toString(8).padStart(3, "0") : "";
       $("#fm-dlg-body").innerHTML = `<div id="fm-perm">
@@ -11980,7 +12033,7 @@
         <p class="cp-err" id="fm-perm-err" hidden></p>
         <div class="cp-actions">${r.undo ? `<button type="button" class="btn" data-fmd="perm-undo">${old ? `Rückgängig: zurück auf ${old}` : "Rückgängig"}</button>` : ""}
           <button type="button" class="btn primary" data-fmd="close">Fertig</button></div></div>`;
-    } catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; }
+    } catch (e) { if (!fmPermOpen(en)) toast(e.message, "error"); err.textContent = e.message; err.hidden = false; btn.disabled = false; }
   };
 
   /* Löschen der Auswahl: fragt zuerst (fmAskDelete), der Plan der Konsole liefert das Kennwort. */
@@ -13418,6 +13471,7 @@
       if (was && !j.active && j.kind === "import" && (j.state === "done" || ((j.state === "failed" || j.state === "cancelled") && svIm.names.length > 1))) {
         const left = j.state === "done" ? [] : svIm.names.slice();      /* was der Auftrag nicht verbraucht hat, bleibt sonst für immer im Eingang liegen */
         svIm.plan = null; svIm.name = ""; svIm.names = [];
+        svImRender();
         for (const name of left) { try { await api("/api/v1/saves/import/discard", { method: "POST", body: JSON.stringify({ name }) }); } catch { /* schon verbraucht (404) */ } }
       }
       if (was && !j.active) await loadSaves();
@@ -15394,7 +15448,11 @@
 
   $$("input[name=profile]").forEach((r) => r.addEventListener("change", () => {
     saveConfig({ profile: r.value }, "Betriebsart geändert.")
-      .catch((e) => toast(e.message, "error"));
+      .catch((e) => {      /* abgelehnt: die Auswahl zeigt wieder, was die App wirklich hat */
+        const was = state.cfg && state.cfg.profile;
+        if (was) $$("input[name=profile]").forEach((x) => { x.checked = x.value === was; });
+        toast(e.message, "error");
+      });
   }));
 
   /* Obergrenze der Lüfterdrehzahl: beim Ziehen nur die Anzeige, gespeichert wird beim Loslassen. */
@@ -15468,7 +15526,7 @@
   });
   if ($("#s-smp-version")) $("#s-smp-version").addEventListener("change", (e) => {
     saveConfig({ smp_version: e.target.value }, "Version von ShadowMountPlus gespeichert.")
-      .catch((err) => toast(err.message, "error"));
+      .catch((err) => { if (state.cfg) e.target.value = state.cfg.smp_version || "auto"; toast(err.message, "error"); });
   });
 
   /* Der Schlüssel heißt weiter ps_button_status: so bleiben alte Einstellungen
@@ -16659,6 +16717,8 @@
     sl.setAttribute("x1", sx); sl.setAttribute("x2", sx);
     const lt = $("#fc-lbl-target"), ls = $("#fc-lbl-safety");
     lt.setAttribute("x", tx); lt.setAttribute("y", ly); lt.setAttribute("text-anchor", "middle");
+    const ltText = `Ziel ${c.target_c} °C`;                            /* with the degrees: “Ziel” alone is the place a job writes to (es, it have two words) */
+    if (lt.dataset.t !== ltText) { lt.dataset.t = ltText; lt.textContent = ltText; }      /* only when it changed: the translator has put its own words there */
     ls.setAttribute("x", sx); ls.setAttribute("y", ly); ls.setAttribute("text-anchor", "end");
     const now = c.now_c10 >= 0 ? c.now_c10 / 10 : null;
     const dot = $("#fc-now");

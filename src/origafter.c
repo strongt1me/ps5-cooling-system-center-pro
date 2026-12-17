@@ -75,7 +75,8 @@ typedef struct {
   ps5tm_orig_req_t   r;
   uint64_t           armed_ms;           /* when the choice was noted: the end of a job that began before is another job's */
   int                probing;            /* the worker is looking whether the app is quiet: counts as busy for the others (ps5tm_orig_busy) */
-  int                outcome;            /* -1 the job has not ended yet, 0 it did not end well, 1 it did, 2 it did but its result was only spot-checked */
+  int                outcome;            /* -1 the job has not ended yet, 0 it did not end well, 1 it did, 2 it did but its result was only spot-checked,
+                                            3 it did, and the original stays on purpose (it holds something the result lacks, or the cancel came too late) */
   char               result[320];        /* where the job's result lies (from the hook), "" when not told */
   char               message[400];
   char               target[340];        /* move: where the original goes / went */
@@ -498,6 +499,16 @@ settle_locked(oa_item_t *it) {
     PS5TM_INFO("orig_skipped", "Original von %s bleibt liegen: das Ergebnis (%s) wurde nur schnell geprüft.", it->r.title, it->kind);
     return 0;
   }
+  if(it->outcome == 3) {                                                    /* "nicht erfolgreich" beside a finished result read as a broken one (review 16.12.2026) */
+    char m[400];
+    if(!strcmp(it->kind, "copy"))
+      snprintf(m, sizeof(m), "Das Original „%.120s“ blieb liegen: Die Kopie hat Verknüpfungen oder Sonderdateien ausgelassen.", it->r.name);
+    else
+      snprintf(m, sizeof(m), "Das Original „%.120s“ blieb liegen. Das Ergebnis ist fertig, den Grund nennt der Hinweis dazu.", it->r.name);
+    touch_locked(it, OA_SKIPPED, m);
+    PS5TM_INFO("orig_skipped", "Original von %s bleibt liegen: der Vorgang (%s) ist fertig, das Ergebnis ersetzt es aber nicht ganz.", it->r.title, it->kind);
+    return 0;
+  }
   if(it->outcome >= 1) {
     touch_locked(it, OA_WAIT, it->r.mode == PS5TM_ORIG_MOVE ? "Das Original wird verschoben, sobald nichts anderes mehr läuft."
                                                             : "Das Original wird gelöscht, sobald nichts anderes mehr läuft.");
@@ -537,7 +548,7 @@ ps5tm_orig_job_done(const char *kind, const char *title_id, int ok, const char *
   /* a job that began before this choice was noted is another job of the same kind and title (a direct start and a queue entry): its end is not this one's */
   if(it && started_ms != 0 && started_ms < it->armed_ms) it = NULL;
   if(it) {
-    it->outcome = ok < 0 ? 0 : ok > 2 ? 2 : ok;
+    it->outcome = ok < 0 ? 0 : ok > 3 ? 3 : ok;
     snprintf(it->result, sizeof(it->result), "%s", target ? target : "");
     if(it->state == OA_ARMED) { go = settle_locked(it); touched = 1; }
   }
@@ -586,16 +597,18 @@ progress(uint64_t seq, const char *msg, const char *target) {
    to look again at once, so that it registers the result now and not at some later pass. */
 static void
 kraken_takes_over(const oa_item_t *it) {
-#ifndef PS5TM_HOST_TEST
-  if(!strstr(it->result, "/Kraken-Games/") || !ps5tm_kraken_alive()) return;
+  if(!strstr(it->result, "/Kraken-Games/")) return;
+  if(!ps5tm_kraken_alive()) {                              /* off: the game is on no one's list until it runs again, and that is said (review 16.12.2026) */
+    PS5TM_WARN("orig_kraken_off", "Original von %s ist abgemeldet, aber Kraken Mount läuft nicht: %.150s richtet es erst nach dem Einschalten ein.",
+               it->r.title, it->result);
+    ps5tm_notify_plain("Kraken Mount läuft nicht: „%s“ richtet es erst nach dem Einschalten ein.", it->r.name);
+    return;
+  }
   if(ps5tm_kraken_rescan() == 0)
     PS5TM_INFO("orig_kraken_rescan", "Original von %s ist abgemeldet: Kraken Mount sucht neu und richtet %.150s ein.", it->r.title, it->result);
   else
     PS5TM_WARN("orig_kraken_rescan", "Original von %s ist abgemeldet; Kraken Mount nahm die neue Suche nicht an, %.150s kommt bei seinem nächsten Durchlauf.",
                it->r.title, it->result);
-#else
-  (void)it;
-#endif
 }
 
 int

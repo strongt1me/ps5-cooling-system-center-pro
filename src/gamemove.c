@@ -708,6 +708,8 @@ gamemove_start_checked(const char *title_id, const char *op, const char *dest_di
       return 409;
     }
   }
+  /* ShadowMountPlus moves or unpacks the image alone: a change that broke off is taken back before it gets it (imgundo.c, 17.12.2026) */
+  if(ps5tm_image_settle_idle(s.path, PS5TM_JOB_GAMEMOVE, err, err_len) != 0) return 409;
   uint64_t size = 0, largest = 0;
   if(ps5tm_gamecopy_measure(s.path, &size, &largest) != 0) {
     snprintf(err, err_len, "%s", ps5tm_usbeject_settling(s.path) ? "Das Laufwerk wird gerade ausgeworfen. Bitte gleich noch einmal." : "Die Spieldaten sind nicht lesbar.");

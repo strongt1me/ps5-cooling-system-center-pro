@@ -128,7 +128,8 @@ write_atomic(const char *path, const char *data, size_t n) {
     if(w <= 0) { if(w < 0 && errno == EINTR) continue; close(fd); unlink(tmp); return -1; }
     off += (size_t)w;
   }
-  if(fsync(fd) != 0 || close(fd) != 0) { unlink(tmp); return -1; }
+  const int synced = fsync(fd) == 0;                       /* closed in every case (review 16.12.2026) */
+  if(close(fd) != 0 || !synced) { unlink(tmp); return -1; }
   if(rename(tmp, path) != 0) { unlink(tmp); return -1; }
   return 0;
 }

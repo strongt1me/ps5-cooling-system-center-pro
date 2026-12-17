@@ -23,6 +23,7 @@ constexpr int kExtrasTag = 200;
 constexpr int kLibraryTag = 201;
 constexpr int kRemountTag = 202; // + 0 remount, 1 unmount, 2 mount
 constexpr int kCloseTag = 205;
+constexpr int kPathTag = 206;
 
 using gfx::Color;
 using gfx::Rect;
@@ -552,6 +553,14 @@ void GameTools::open_menu(const Game &game, bool running, ui::Feedback &feedback
     extras.disabled = game.path.empty() || game.format == "pkg" || game.format == "fpkg" ||
                       game.format == "ps4mount" || game.format == "fpkgmount";
     items.push_back(extras);
+    // the folder of the game (or the one its image lies in) in the file manager, as the web app's
+    // "Pfad öffnen"
+    ui::MenuItem path;
+    path.label = "Pfad öffnen";
+    path.tag = kPathTag;
+    path.shortcut = "Dateimanager";
+    path.disabled = game.path.empty() || game.format == "pkg";
+    items.push_back(path);
     // Taken out of ShadowMountPlus and put back (30.10.2026): for a game that hangs or should be
     // found anew after copying, moving or deleting. Mounted: "Neu einhängen", else "Einhängen";
     // "Aushängen" after either. Never while it runs.
@@ -1160,8 +1169,7 @@ void GameTools::auto_handover()
 {
     if (!orig_tool() || orig_touched_)
         return;
-    const bool want =
-        kraken_handover(plan_, choice_) && orig_way_blocked(orig_plan_, kOrigMove).empty();
+    const bool want = handover_moves(plan_, choice_, orig_plan_);
     int way = orig_choice_.after;
     if (want && way == kOrigKeep)
         way = kOrigMove;
@@ -1302,6 +1310,11 @@ void GameTools::handle(const InputFrame &input, ui::Feedback &feedback)
                 {
                     if (on_extras)
                         on_extras(game_, feedback);
+                }
+                else if (tag == kPathTag)
+                {
+                    if (on_path)
+                        on_path(game_.path, feedback);
                 }
                 else if (tag == kLibraryTag)
                 {
@@ -2128,7 +2141,17 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
             orig_notes();
         // the hand-over of a PS4 package to Kraken Mount (14.12.2026): what "Original danach" does
         // for it, or why the package waits while the original stays
-        if (kraken_handover(plan_, choice_) && (!orig_side || choice_.orig == kOrigKeep))
+        if (kraken_handover(plan_, choice_) && orig_plan_.ok && !orig_plan_.kraken_running)
+            para(choice_.orig == kOrigKeep
+                     ? "Übergabe an Kraken Mount: Kraken Mount läuft gerade nicht. Es richtet das "
+                       "PS4-Paket erst ein, wenn es läuft und das Original nirgends mehr "
+                       "angemeldet ist. Schalte es zuerst im Reiter „KrakenMount“ ein."
+                     : "Übergabe an Kraken Mount: Kraken Mount läuft gerade nicht. Nach dem "
+                       "Prüfen meldet die App das Original ab und räumt es weg; das Spiel fehlt "
+                       "dann auf dem Startbildschirm, bis Kraken Mount läuft und das PS4-Paket "
+                       "eingerichtet hat. Schalte es am besten zuerst im Reiter „KrakenMount“ ein.",
+                 kWarning, 7);
+        else if (kraken_handover(plan_, choice_) && (!orig_side || choice_.orig == kOrigKeep))
             para("Übergabe an Kraken Mount: Solange das Original angemeldet ist (bei "
                  "ShadowMountPlus oder Kraken Mount), nimmt Kraken Mount das PS4-Paket nicht an. "
                  "Mit „Verschieben“ oder „Löschen“ bei „Original danach“ meldet die App das "

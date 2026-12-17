@@ -832,6 +832,7 @@ direct_job(const ai_args_t *a, ai_ctx_t *c, const ps5tm_libdel_t *li, const ps5t
     }
   }
   int rc, untouched = 1;
+  ps5tm_image_write_begin();                 /* the .undo it makes is not a left-over one (imgundo.c) */
   if(a->emu) {
     const int pg = !strcmp(a->lib, "playgo");
     phase(!strcmp(a->op, "apply") ? (pg ? "Die PlayGo-Datei wird ins Abbild geschrieben" : "Die APR-EMU-Datei wird ins Abbild geschrieben")
@@ -841,6 +842,7 @@ direct_job(const ai_args_t *a, ai_ctx_t *c, const ps5tm_libdel_t *li, const ps5t
     phase("Die Dateien des Abbilds werden gelesen");
     rc = index_into_image(li->path, upper, c, &untouched);
   }
+  ps5tm_image_write_end();
   /* ShadowMountPlus may have mounted it on its own meanwhile (its scanner): that view is of before. Let go, then as before the job. */
   ps5tm_smp_forget();
   ps5tm_smp_game_t g;
@@ -887,7 +889,9 @@ ai_run(const ai_args_t *a, ai_ctx_t *c, char *fail, size_t fail_len) {
   char place[10] = "game", pwhy[200] = "";
   if(a->emu && ps5tm_amprlib_place(a->lib, a->id, a->prefer, place, sizeof(place), pwhy, sizeof(pwhy)) != 0) { snprintf(fail, fail_len, "Das Spiel ist nicht mehr in der Liste."); return -1; }
   if(a->emu && !strcmp(place, "backport")) {
-    /* a compressed .ffpfsc, an existing backport folder or the person's choice: nothing is mounted, the game stays untouched */
+    /* a compressed .ffpfsc, an existing backport folder or the person's choice: nothing is mounted, the game stays untouched. Files may be copied out
+       of the image, so a change in it that broke off goes back first (imgundo.c, 17.12.2026) */
+    if(ps5tm_image_settle(li.path, fail, fail_len) != 0) return -1;
     rc = root_job(NULL, &ctx);
   } else if(!strcmp(li.format, "folder")) {
     rc = root_job(li.path, &ctx);
@@ -920,6 +924,8 @@ ai_run(const ai_args_t *a, ai_ctx_t *c, char *fail, size_t fail_len) {
       ps5tm_smp_forget();
       if(ps5tm_smp_find(a->id, &s) != 0) { ps5tm_drive_leave(gate); snprintf(fail, fail_len, "ShadowMountPlus kennt das Spiel gerade nicht."); return -1; }
     }
+    /* not the direct way (it takes a broken-off change back itself): never an index of a half-written image (imgundo.c, 17.12.2026) */
+    if(ps5tm_image_settle(li.path, fail, fail_len) != 0) { ps5tm_drive_leave(gate); return -1; }
     int was_mounted = s.mounted;
     const int was_held = ps5tm_smphold_is_held(a->id);       /* the app held it already (button "Einhängen"): it stays held */
     char err[300] = "";

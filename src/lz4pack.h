@@ -75,11 +75,18 @@ int lzp_info(const char *dir, lzp_info_t *info);
    sidecar. With srcroot, every packed file is also compared byte for byte with the file of that name under srcroot. */
 int lzp_verify(const char *dir, const char *srcroot, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t n);
 
+/* The same against the originals that are still in root: one that is gone is no error (its blocks are read and checked all the same). For a
+   packing whose originals were not, or not all, removed. */
+int lzp_verify_left(const char *dir, const char *root, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t n);
+
+/* 1 when originals of the set still lie in root: the removal goes through the files in their order, so the last one that would be removed tells. */
+int lzp_sources_left(const char *dir, const char *root);
+
 /* Writes every packed file of the set in dir to destroot (each as <name>.ps5cc-teil first, then renamed), CRC-checked. */
 int lzp_unpack(const char *dir, const char *destroot, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t n);
 
 /* Removes from root the files the set in dir holds packed (never programs, system folders or the packs themselves; each
-   must be a regular file of the size the manifest says). With empty_dirs the folders that become empty go too. The
+   must be a regular file of the size the manifest says; one that is gone already is passed over). With empty_dirs the folders that become empty go too. The
    caller verified the set against root just before. */
 int lzp_remove_sources(const char *dir, const char *root, int empty_dirs, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t n);
 

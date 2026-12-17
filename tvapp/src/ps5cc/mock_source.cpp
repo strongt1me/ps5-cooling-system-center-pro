@@ -1523,6 +1523,16 @@ class MockSource final : public Source
             changed();
             return;
         }
+        if (action == "queue_add" && id.find(',') != std::string::npos)
+        {
+            for (std::size_t from = 0; from <= id.size();) // all packages of a title
+            {
+                const std::size_t to = std::min(id.find(',', from), id.size());
+                package_action(action, id.substr(from, to - from));
+                from = to + 1;
+            }
+            return;
+        }
         PackageInstall &job = data_.package_install;
         PackageQueue &q = data_.package_queue;
         const Package *pkg = nullptr;

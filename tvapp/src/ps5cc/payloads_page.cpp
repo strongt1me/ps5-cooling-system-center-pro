@@ -1064,15 +1064,18 @@ class PayloadsPage final : public Page
         // The lists that change by themselves (a payload ends, a stick goes) keep the focus on its
         // row, not on its place: the tags are indexes and shift with the rows above. A running
         // payload is its name and PID (the megabytes after it move), a file its name, size and
-        // date. The profile editor stays by place: there the person removes rows, and equal
+        // date, a profile its name and what it runs: the line "Läuft: …" comes and goes above it,
+        // and X then stopped or started the neighbour (review of 16.12.2026). The profile editor
+        // stays by place: there the person removes rows, and equal
         // entries (the same pause twice) are common (audit of 01.12.2026).
-        const bool by_row = !switched && !editing_ && (view_ == kRunning || view_ == kFiles);
+        const bool by_row =
+            !switched && !editing_ && (view_ == kRunning || view_ == kFiles || view_ == kProfiles);
         const int keep =
             switched ? focus_[static_cast<std::size_t>(view_)]
             : by_row ? refocus_by(list_, next,
                                   [this](const ui::ListItem &i)
                                   {
-                                      if (i.header || i.tag < 0)
+                                      if (i.header || (i.tag < 0 && i.tag != kNewProfile))
                                           return std::string();
                                       return i.title + '\t' +
                                              (view_ == kRunning

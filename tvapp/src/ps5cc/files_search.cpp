@@ -122,6 +122,22 @@ std::string fs_parent_of(std::string_view path)
     return std::string(path.substr(0, s));
 }
 
+std::string fs_folder_of_game(const std::string &path)
+{
+    const std::size_t dot = path.find_last_of('.');
+    if (dot == std::string::npos)
+        return path;
+    std::string end = path.substr(dot);
+    for (char &c : end)
+        c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    for (const char *image : {".exfat", ".ffpkg", ".ffpfs", ".ffpfsc", ".img", ".iso"})
+    {
+        if (end == image)
+            return fs_parent_of(path);
+    }
+    return path;
+}
+
 bool fs_system_path(std::string_view path)
 {
     const auto under = [&](std::string_view top, bool numbered)

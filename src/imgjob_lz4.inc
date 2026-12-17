@@ -7,6 +7,7 @@
  *              the originals removed. Whatever fails before that takes the packs away again: the game is as it was.
  *   lz4copy    The same, into a new folder <name>-lz4 beside the game (made as <name>-lz4.ps5cc-teil, renamed when whole):
  *              the originals stay untouched; the files that are not packed are copied and read back.
+ *   lz4finish  "Originale entfernen": the rest of a packing in the game's folder whose originals were not, or not all, removed.
  *   lz4verify  Reads every block of the packs, decodes it and checks its CRC.
  *   lz4unpack  Writes the packed files back into the game folder, compares them with the packs, then takes the packs away. */
 
@@ -602,7 +603,9 @@ lz4_make_cfg(const lz4arg_t *a, lzc_cfg_t *cfg, char *err, size_t en) {
 }
 
 /* lzp_info on a thread with a big stack (the callers are connection threads) */
-typedef struct { char dir[256]; lzp_info_t info; int packed; int zstd, level; } lz4infoarg_t;
+static uint64_t lz4_unpack_need(const char *root, int zs, uint64_t logical);
+
+typedef struct { char dir[256]; lzp_info_t info; int packed; int zstd, level; int left; uint64_t need; } lz4infoarg_t;   /* left: originals still there; need: the room an unpack wants */
 
 static void *
 lz4_info_thread(void *arg) {
@@ -614,12 +617,18 @@ lz4_info_thread(void *arg) {
     int zp = zsp_info(x->dir, &zi, &lv);
     if(zp || zi.why[0]) { x->info = zi; x->packed = zp; x->zstd = 1; x->level = lv; }
   }
+  if(x->packed) {
+    x->left = x->zstd ? zsp_sources_left(x->dir, x->dir) : lzp_sources_left(x->dir, x->dir);
+    x->need = x->left ? lz4_unpack_need(x->dir, x->zstd, x->info.logical_bytes) : x->info.logical_bytes + IJ_RESERVE;
+  }
   return NULL;
 }
 
-/* *zstd is 1 when the set is a zstd one, *level then its level */
+/* *zstd is 1 when the set is a zstd one, *level then its level; left and need (each may be NULL): see lz4infoarg_t */
 static int
-lz4_info_big(const char *dir, lzp_info_t *out, int *zstd, int *level) {
+lz4_info_big(const char *dir, lzp_info_t *out, int *zstd, int *level, int *left, uint64_t *need) {
+  if(left) *left = 0;
+  if(need) *need = 0;
   lz4infoarg_t *x = calloc(1, sizeof(*x));
   if(!x) { memset(out, 0, sizeof(*out)); if(zstd) *zstd = 0; return 0; }
   snprintf(x->dir, sizeof(x->dir), "%s", dir);
@@ -628,6 +637,8 @@ lz4_info_big(const char *dir, lzp_info_t *out, int *zstd, int *level) {
   int p = x->packed;
   if(zstd) *zstd = x->zstd;
   if(level) *level = x->level;
+  if(left) *left = x->left;
+  if(need) *need = x->need;
   free(x);
   return p;
 }
@@ -651,6 +662,65 @@ lz4_rollback(int copy, const char *tmp, const char *root, int zstd) {
                 "Dateien ampr_zstd* im Spielordner löschen"
               : "ACHTUNG: Die Pakete ließen sich nicht ganz wieder entfernen (siehe Protokoll). Bitte „LZ4 entpacken“ wählen oder die "
                 "Dateien ampr_assets* im Spielordner löschen";
+}
+
+/* One more thing the job has to say, beside what its note says already (" · ": the parts are looked up on their own). */
+static void
+lz4_add_note(const char *t) {
+  if(!t[0]) return;
+  pthread_mutex_lock(&g_lock);
+  const size_t nl = strlen(g_job.note);
+  snprintf(g_job.note + nl, sizeof(g_job.note) - nl, "%s%s", nl ? " · " : "", t);
+  pthread_mutex_unlock(&g_lock);
+}
+
+/* zstd always packs in the game's folder: its unsigned executables are replaced there (fsign.c). note: what came of it, "" for nothing to say. */
+static void
+lz4_sign_in_place(const char *id, const char *root, char *note, size_t nn) {
+  if(ps5tm_procmgr_title_running(id) == 1) {                   /* asked again before the executables are replaced (F-11) */
+    snprintf(note, nn, "Das Signieren der Programmdateien wurde übersprungen: Das Spiel wurde währenddessen gestartet.");
+    return;
+  }
+  fsign_list_t sl;
+  set_phase("Die Programmdateien werden signiert");
+  int scr = ps5tm_fsign_scan(root, &g_cancel, &sl);
+  unsigned total = sl.n, refused = sl.refused, done = 0, fx = 0;
+  char swhy[300] = "";
+  int sr = scr == 1 ? 1 : 0;
+  if(scr == 0 && sl.n) {
+    uint64_t big = 0;
+    for(unsigned i = 0; i < sl.n; i++) if(sl.it[i].self_size > big) big = sl.it[i].self_size;
+    if(lz4_free(root) < big + (64ull << 20)) { sr = -1; snprintf(swhy, sizeof(swhy), "zu wenig Platz auf dem Laufwerk"); }
+    else { lz4_ui_total(NULL, sl.elf_bytes * 2 + 1); sr = ps5tm_fsign_replace(root, &sl, &g_cancel, sign_prog, NULL, &done, &fx, swhy, sizeof(swhy)); }
+  }
+  if(scr == 1) snprintf(note, nn, "Das Signieren der Programmdateien wurde abgebrochen; sie blieben, wie sie waren.");
+  else if(sr != 0) {
+    if(sr == 1) snprintf(swhy, sizeof(swhy), "abgebrochen");
+    PS5TM_WARN("zstd_pack_sign_failed", "zstd-Pakete für %s: Signieren im Spielordner gescheitert: %.200s", id, swhy);
+    snprintf(note, nn, "Das Signieren der Programmdateien ist nicht fertig geworden (%s); %u von %u sind schon FSELF, die übrigen blieben, wie sie waren.", swhy, done, total);
+  } else if(done) {
+    PS5TM_INFO("zstd_pack_signed", "zstd-Pakete für %s: %u unsignierte Programmdateien im Spielordner als FSELF geschrieben%s.", id, done, fx ? " (AMPR-Index angepasst)" : "");
+    if(refused)
+      snprintf(note, nn, "%u Programmdateien waren nicht signiert und sind im Spielordner jetzt FSELF; %u ließen sich nicht signieren und blieben, wie sie sind.", done, refused);
+    else
+      snprintf(note, nn, "%u Programmdateien waren nicht signiert (einfache ELF-Dateien, die die Konsole nicht startet) und sind im Spielordner jetzt FSELF.", done);
+  } else if(refused) {
+    snprintf(note, nn, "%u Programmdateien sind nicht signiert und ließen sich nicht signieren; sie blieben, wie sie sind.", refused);
+  }
+  ps5tm_fsign_free(&sl);
+}
+
+/* originals that came as 0666 (an .exfat copy) crash the packed game */
+static void
+lz4_fix_modes_said(const char *id, const char *dir, const char *fmt_name) {
+  unsigned mf = 0, mfail = 0;
+  lzp_fix_modes(dir, &mf, &mfail);
+  if(mf) PS5TM_INFO("lz4_pack_modes", "%s-Pakete für %s: Rechte an %u Einträgen auf 0777 gesetzt.", fmt_name, id, mf);
+  if(!mfail) return;                                           /* said, not swallowed: such a file can crash the game */
+  PS5TM_WARN("lz4_pack_modes_failed", "%s-Pakete für %s: Rechte an %u Einträgen ließen sich nicht auf 0777 setzen.", fmt_name, id, mfail);
+  char m[200];
+  snprintf(m, sizeof(m), "Rechte an %u Dateien oder Ordnern ließen sich nicht auf 0777 setzen. Startet das Spiel nicht, „Pakete prüfen“ wählen.", mfail);
+  lz4_add_note(m);
 }
 
 static void
@@ -860,7 +930,7 @@ lz4_run_pack(const char *id, const char *root, const lz4arg_t *a, int copy) {
     made_tmp = 0;
   } else if(ps5tm_procmgr_title_running(id) == 1) {
     /* asked again right before the originals go (audit 11.11.2026, F-11): the game may have been started while the packs were made */
-    lz4_fail("Das Spiel wurde während des Packens gestartet. Die Pakete sind fertig, die Originale bleiben liegen. Spiel beenden und noch einmal packen.", -1);
+    lz4_fail("Das Spiel wurde während des Packens gestartet. Die Pakete sind fertig, die Originale bleiben liegen. Spiel beenden und dann „Originale entfernen“ wählen.", -1);
     ps5tm_library_forget();
     goto out;
   } else {
@@ -868,61 +938,15 @@ lz4_run_pack(const char *id, const char *root, const lz4arg_t *a, int copy) {
     if((zs ? zsp_remove_sources(root, root, 1, &rs, &ui, err, sizeof(err)) : lzp_remove_sources(root, root, 1, &rs, &ui, err, sizeof(err))) != 0) {
       /* the packs and the APR-EMU are in, the game works with the originals it still has: say so */
       char m[600];
-      snprintf(m, sizeof(m), "Die Pakete sind fertig und geprüft, aber das Entfernen der Originale ist unterbrochen worden (%s). Das Spiel läuft mit den Dateien, die noch da sind.", err);
+      snprintf(m, sizeof(m), "Die Pakete sind fertig und geprüft, aber das Entfernen der Originale ist unterbrochen worden (%s). Das Spiel läuft trotzdem; „Originale entfernen“ holt den Rest nach.", err);
       lz4_fail(m, cancelled() ? ECANCELED : -1);
       ps5tm_library_forget();
       goto out;
     }
   }
-  if(!copy && zs && a->sign && ps5tm_procmgr_title_running(id) == 1) {   /* and before the executables are replaced (F-11) */
-    snprintf(sign_note, sizeof(sign_note), "Das Signieren der Programmdateien wurde übersprungen: Das Spiel wurde währenddessen gestartet.");
-  } else if(!copy && zs && a->sign) {                          /* zstd always packs in the game's folder: its unsigned executables are replaced there (fsign.c) */
-    fsign_list_t sl;
-    set_phase("Die Programmdateien werden signiert");
-    int scr = ps5tm_fsign_scan(root, &g_cancel, &sl);
-    unsigned total = sl.n, refused = sl.refused, done = 0, fx = 0;
-    char swhy[300] = "";
-    int sr = scr == 1 ? 1 : 0;
-    if(scr == 0 && sl.n) {
-      uint64_t big = 0;
-      for(unsigned i = 0; i < sl.n; i++) if(sl.it[i].self_size > big) big = sl.it[i].self_size;
-      if(lz4_free(root) < big + (64ull << 20)) { sr = -1; snprintf(swhy, sizeof(swhy), "zu wenig Platz auf dem Laufwerk"); }
-      else { lz4_ui_total(NULL, sl.elf_bytes * 2 + 1); sr = ps5tm_fsign_replace(root, &sl, &g_cancel, sign_prog, NULL, &done, &fx, swhy, sizeof(swhy)); }
-    }
-    if(scr == 1) snprintf(sign_note, sizeof(sign_note), "Das Signieren der Programmdateien wurde abgebrochen; sie blieben, wie sie waren.");
-    else if(sr != 0) {
-      if(sr == 1) snprintf(swhy, sizeof(swhy), "abgebrochen");
-      PS5TM_WARN("zstd_pack_sign_failed", "zstd-Pakete für %s: Signieren im Spielordner gescheitert: %.200s", id, swhy);
-      snprintf(sign_note, sizeof(sign_note), "Das Signieren der Programmdateien ist nicht fertig geworden (%s); %u von %u sind schon FSELF, die übrigen blieben, wie sie waren.", swhy, done, total);
-    } else if(done) {
-      PS5TM_INFO("zstd_pack_signed", "zstd-Pakete für %s: %u unsignierte Programmdateien im Spielordner als FSELF geschrieben%s.", id, done, fx ? " (AMPR-Index angepasst)" : "");
-      if(refused)
-        snprintf(sign_note, sizeof(sign_note), "%u Programmdateien waren nicht signiert und sind im Spielordner jetzt FSELF; %u ließen sich nicht signieren und blieben, wie sie sind.", done, refused);
-      else
-        snprintf(sign_note, sizeof(sign_note), "%u Programmdateien waren nicht signiert (einfache ELF-Dateien, die die Konsole nicht startet) und sind im Spielordner jetzt FSELF.", done);
-    } else if(refused) {
-      snprintf(sign_note, sizeof(sign_note), "%u Programmdateien sind nicht signiert und ließen sich nicht signieren; sie blieben, wie sie sind.", refused);
-    }
-    ps5tm_fsign_free(&sl);
-  }
-  {                                                            /* originals that came as 0666 (an .exfat copy) crash the packed game */
-    unsigned mf = 0, mfail = 0;
-    lzp_fix_modes(copy ? fin : root, &mf, &mfail);
-    if(mf) PS5TM_INFO("lz4_pack_modes", "%s-Pakete für %s: Rechte an %u Einträgen auf 0777 gesetzt.", fmt_name, id, mf);
-    if(mfail) {                                                /* said, not swallowed: such a file can crash the game */
-      PS5TM_WARN("lz4_pack_modes_failed", "%s-Pakete für %s: Rechte an %u Einträgen ließen sich nicht auf 0777 setzen.", fmt_name, id, mfail);
-      pthread_mutex_lock(&g_lock);
-      snprintf(g_job.note, sizeof(g_job.note), "Rechte an %u Dateien oder Ordnern ließen sich nicht auf 0777 setzen. Startet das Spiel nicht, "
-               "„Pakete prüfen“ wählen.", mfail);
-      pthread_mutex_unlock(&g_lock);
-    }
-  }
-  if(sign_note[0]) {
-    pthread_mutex_lock(&g_lock);
-    size_t nl = strlen(g_job.note);
-    snprintf(g_job.note + nl, sizeof(g_job.note) - nl, "%s%s", nl ? " · " : "", sign_note);
-    pthread_mutex_unlock(&g_lock);
-  }
+  if(!copy && zs && a->sign) lz4_sign_in_place(id, root, sign_note, sizeof(sign_note));
+  lz4_fix_modes_said(id, copy ? fin : root, fmt_name);
+  lz4_add_note(sign_note);
   ps5tm_library_forget();
   {
     char d1[32], d2[32];
@@ -934,6 +958,57 @@ lz4_run_pack(const char *id, const char *root, const lz4arg_t *a, int copy) {
 out:
   (void)made_tmp;
   if(have_cfg) lzc_free(&cfg);
+}
+
+/* "Originale entfernen": a packing in the game's folder whose packs are whole, but whose originals were not (the game was started meanwhile) or not
+   all (cancelled, an error) removed. Until 16.12.2026 that was a dead end: packing again was refused, the folder being packed already, and
+   the only way on was to unpack everything. The packs are read and what is still there of the originals is compared byte for byte first; an original
+   that differs stops it and nothing is removed. */
+static void
+lz4_run_finish(const char *id, const char *root, const lz4arg_t *a) {
+  const int zs = a->zstd;
+  const char *fmt_name = zs ? "zstd" : "LZ4";
+  lzp_ui_t ui = lz4_ui();
+  char err[500] = "";
+  lzp_stats_t st, rs;
+  if((zs ? zsp_verify_left(root, root, &st, &ui, err, sizeof(err)) : lzp_verify_left(root, root, &st, &ui, err, sizeof(err))) != 0) { lz4_fail(err, cancelled() ? ECANCELED : -1); return; }
+  lz4_last_set(id, 0, st.files_packed, st.logical_bytes);
+
+  set_phase("Die APR-EMU-Datei wird geprüft");
+  char warn[640] = "", why[300] = "";
+  const int apr = ps5tm_amprlib_pack_check(id, root, 1, zs, warn, sizeof(warn), why, sizeof(why));
+  if(apr < 0 || apr == 2) {                                    /* nothing would read the packs: the originals stay */
+    char m[600];
+    snprintf(m, sizeof(m), apr < 0 ? "Die Pakete sind in Ordnung, aber die APR-EMU-Datei, die sie liest, ließ sich nicht einbauen: %s"
+                                   : "Die Pakete sind in Ordnung, aber das Spiel bekäme keine APR-EMU, die sie liest: %s", why[0] ? why : "ohne Angabe");
+    lz4_fail(m, -1);
+    return;
+  }
+  if(warn[0]) lz4_add_note(warn);
+  if(ps5tm_procmgr_title_running(id) == 1) {
+    lz4_fail("Das Spiel wurde währenddessen gestartet. Die Originale bleiben liegen. Spiel beenden und noch einmal „Originale entfernen“ wählen.", -1);
+    return;
+  }
+  if((zs ? zsp_remove_sources(root, root, 1, &rs, &ui, err, sizeof(err)) : lzp_remove_sources(root, root, 1, &rs, &ui, err, sizeof(err))) != 0) {
+    char m[600];
+    snprintf(m, sizeof(m), "Die Pakete sind fertig und geprüft, aber das Entfernen der Originale ist unterbrochen worden (%s). Das Spiel läuft trotzdem; „Originale entfernen“ holt den Rest nach.", err);
+    lz4_fail(m, cancelled() ? ECANCELED : -1);
+    ps5tm_library_forget();
+    return;
+  }
+  lz4_job_stats(&rs, 0);
+  pthread_mutex_lock(&g_lock);
+  g_job.bytes_files = rs.logical_bytes;
+  pthread_mutex_unlock(&g_lock);
+  char sign_note[300] = "";
+  if(zs && a->sign) lz4_sign_in_place(id, root, sign_note, sizeof(sign_note));
+  lz4_fix_modes_said(id, root, fmt_name);
+  lz4_add_note(sign_note);
+  ps5tm_library_forget();
+  char d1[32];
+  PS5TM_INFO("lz4_finish_done", "%s-Pakete für %s: %llu Originale entfernt, %s GB frei geworden.", fmt_name, id, (unsigned long long)rs.files_packed,
+             ps5tm_decimal(d1, sizeof(d1), (double)rs.logical_bytes / 1e9, 1));
+  finish(IJ_DONE, NULL);
 }
 
 /* ---------------------------------------------------------------- verify, unpack */
@@ -1093,6 +1168,25 @@ lz4_unpack_fail(const char *msg, int rc, const char *root, const lzp_list_t *pk,
   lz4_fail(m, rc);
 }
 
+/* What an unpack needs of the drive: every packed file, less those that lie there loose already (each is replaced one after the other, so the biggest of them
+   once more), and the reserve. Reads the whole list: on a thread with a big stack. */
+static uint64_t
+lz4_unpack_need(const char *root, int zs, uint64_t logical) {
+  char e2[200];
+  lzp_list_t pk = { NULL, 0 };
+  if((zs ? zsp_list(root, &pk, e2, sizeof(e2)) : lzp_list(root, &pk, e2, sizeof(e2))) != 0) return logical + IJ_RESERVE;
+  uint64_t there = 0, big = 0;
+  for(size_t i = 0; i < pk.n; i++) {
+    char p[PATH_MAX + 300];
+    struct stat st;
+    if(snprintf(p, sizeof(p), "%s/%s", root, pk.rel[i]) >= (int)sizeof(p) || lstat(p, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+    there += (uint64_t)st.st_size;
+    if((uint64_t)st.st_size > big) big = (uint64_t)st.st_size;
+  }
+  lzp_list_free(&pk);
+  return (there < logical ? logical - there : 0) + big + IJ_RESERVE;
+}
+
 static void
 lz4_run_unpack(const char *id, const char *root, const lz4arg_t *a) {
   const int zs = a->zstd;
@@ -1100,7 +1194,7 @@ lz4_run_unpack(const char *id, const char *root, const lz4arg_t *a) {
   char err[500] = "";
   lzp_info_t inf;
   if(!(zs ? zsp_info(root, &inf, NULL) : lzp_info(root, &inf))) { lz4_fail(inf.why[0] ? inf.why : zs ? "Das Spiel liegt nicht in zstd-Paketen." : "Das Spiel liegt nicht in LZ4-Paketen.", -1); return; }
-  uint64_t need = inf.logical_bytes + IJ_RESERVE;
+  uint64_t need = lz4_unpack_need(root, zs, inf.logical_bytes);
   uint64_t avail = lz4_free(root);
   if(avail < need) {
     char m[200];
@@ -1208,6 +1302,7 @@ lz4_run(void *arg) {
       orig_index_restore(&k);
     }
   }
+  else if(!strcmp(a->kind, "lz4finish")) lz4_run_finish(id, root, a);
   else if(!strcmp(a->kind, "lz4verify")) lz4_run_verify(id, root, a);
   else lz4_run_unpack(id, root, a);
   free(a);
@@ -1445,8 +1540,9 @@ ps5tm_lz4_info(const char *id, int *http) {
   cJSON_AddBoolToObject(o, "has_index", stat(ip, &st) == 0);
   cJSON_AddNumberToObject(o, "free_bytes", (double)lz4_free(li.path));
   lzp_info_t inf;
-  int is_zstd = 0, zlevel = 0;
-  int packed = lz4_info_big(li.path, &inf, &is_zstd, &zlevel);
+  int is_zstd = 0, zlevel = 0, left = 0;
+  uint64_t need = 0;
+  int packed = lz4_info_big(li.path, &inf, &is_zstd, &zlevel, &left, &need);
   cJSON_AddBoolToObject(o, "packed", packed);
   if(packed) {
     cJSON *p = cJSON_AddObjectToObject(o, "pack");
@@ -1461,6 +1557,8 @@ ps5tm_lz4_info(const char *id, int *http) {
     cJSON_AddBoolToObject(p, "has_crc", inf.has_crc);
     cJSON_AddBoolToObject(p, "has_runtime", inf.has_runtime);
     cJSON_AddStringToObject(p, "build_id", inf.build_id);
+    cJSON_AddBoolToObject(p, "originals_left", left);              /* a packing whose originals were not (all) removed: kind "finish" does the rest */
+    cJSON_AddNumberToObject(p, "unpack_need", (double)need);
     /* what would keep the packed game from starting, as far as the app can see it (the start check of exFAT2AMPR 1.104 by
        V-10): eboot.bin without the right to run, and ShadowMountPlus mounting no fakelib for it (then the APR-EMU that reads
        the packs is not loaded). The APR-EMU itself, fakelib2 and the backport folder are the row "APR-EMU im Spiel". */
@@ -1575,6 +1673,7 @@ ps5tm_lz4_start(const char *kind_in, const char *id, int level, const char *prof
   char kind[10] = "";
   if(kind_in && !strcmp(kind_in, "pack")) strcpy(kind, "lz4pack");
   else if(kind_in && !strcmp(kind_in, "copy")) strcpy(kind, "lz4copy");
+  else if(kind_in && !strcmp(kind_in, "finish")) strcpy(kind, "lz4finish");
   else if(kind_in && !strcmp(kind_in, "verify")) strcpy(kind, "lz4verify");
   else if(kind_in && !strcmp(kind_in, "unpack")) strcpy(kind, "lz4unpack");
   else { snprintf(err, n, "Unbekannter Vorgang."); return 400; }
@@ -1590,14 +1689,16 @@ ps5tm_lz4_start(const char *kind_in, const char *id, int level, const char *prof
   if(ps5tm_procmgr_title_running(id) == 1) { snprintf(err, n, "Das Spiel läuft gerade. Bitte zuerst beenden."); return 409; }
   /* what is there: reading the manifest takes a big stack */
   lzp_info_t inf0;
-  int set_zstd = 0;
-  int packed = lz4_info_big(li.path, &inf0, &set_zstd, NULL);
+  int set_zstd = 0, left = 0;
+  int packed = lz4_info_big(li.path, &inf0, &set_zstd, NULL, &left, NULL);
+  if(is_pack && packed && left) { snprintf(err, n, "Das Spiel liegt schon in Paketen, die Originale sind aber noch da. Bitte „Originale entfernen“ wählen."); return 409; }
   if(is_pack && packed) { snprintf(err, n, set_zstd ? "Das Spiel liegt schon in zstd-Paketen." : "Das Spiel liegt schon in LZ4-Paketen."); return 409; }
   if(is_pack && lz4_ampr_import(li.path) == 0) {
     snprintf(err, n, "Dieses Spiel bindet libSceAmpr weder in eboot.bin noch in sce_module ein. Es würde seine Dateien in den Paketen nicht wiederfinden. Für solche Spiele gibt es nur die Komprimierung zu einem .ffpfsc-Abbild (Knopf „Konvertieren“).");
     return 409;
   }
   if(!is_pack && !packed) { snprintf(err, n, "Das Spiel liegt nicht in Paketen."); return 409; }
+  if(!strcmp(kind, "lz4finish") && !left) { snprintf(err, n, "Im Spielordner liegen keine Originale mehr neben den Paketen."); return 409; }
   if(!strcmp(kind, "lz4copy")) {                              /* the folder of the copy must not be there yet: asked before anything is touched */
     char fin[PATH_MAX];
     const char *base = strrchr(li.path, '/');
@@ -1611,7 +1712,7 @@ ps5tm_lz4_start(const char *kind_in, const char *id, int level, const char *prof
   snprintf(a->kind, sizeof(a->kind), "%s", kind);
   a->level = level;
   a->zstd = is_pack ? want_zstd : set_zstd;
-  a->sign = is_pack && want_zstd && !strcmp(kind, "lz4pack") && sign;      /* only zstd in place: a copy signs by itself, LZ4 in place leaves them */
+  a->sign = sign && ((want_zstd && !strcmp(kind, "lz4pack")) || (set_zstd && !strcmp(kind, "lz4finish")));      /* only zstd in place: a copy signs by itself, LZ4 in place leaves them */
   snprintf(a->profile, sizeof(a->profile), "%s", prof);
   pthread_mutex_lock(&g_lock);
   if(active_locked()) { pthread_mutex_unlock(&g_lock); free(a); snprintf(err, n, "Es läuft schon ein Vorgang an einem Abbild oder an LZ4-Paketen."); return 409; }

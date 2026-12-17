@@ -35,7 +35,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/mount.h>
+#include <sys/param.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
 
@@ -327,6 +330,49 @@ ps5tm_smp_find(const char *title_id, ps5tm_smp_game_t *out) {
   }
   pthread_mutex_unlock(&g_lock);
   return rc;
+}
+
+/* Is something mounted below /mnt/shadowmnt? A ShadowMountPlus that ended leaves its images mounted there. 1 yes or not to be known, 0 no. */
+static int
+shadow_mounts_left(void) {
+  int count = getfsstat(NULL, 0, MNT_NOWAIT), left = 0;
+  struct statfs *list = count > 0 ? malloc(sizeof(*list) * (size_t)(count + 16)) : NULL;
+  if(list) count = getfsstat(list, (long)(sizeof(*list) * (size_t)(count + 16)), MNT_NOWAIT);
+  if(!list || count <= 0) left = 1;
+  for(int i = 0; i < count && !left; i++) left = !strncmp(list[i].f_mntonname, "/mnt/shadowmnt/", 15);
+  free(list);
+  return left;
+}
+
+/* 1 when ShadowMountPlus has exactly this image file mounted: by its path, or the same file under another path (the file manager may have come
+   to it through another folder). 0 not; -1 not to be known now: it does not answer while something is still mounted below /mnt/shadowmnt, or it is
+   not asked because a drive is being ejected. Asked afresh (17.12.2026, imgundo.c). */
+int
+ps5tm_smp_image_mounted(const char *path) {
+  if(!path || path[0] != '/') return 0;
+  if(ps5tm_usbeject_active()) return -1;
+  const char *base = strrchr(path, '/');
+  struct stat want;
+  const int have = lstat(path, &want) == 0;
+  ps5tm_smp_forget();
+  for(int from = 0;;) {
+    char other[sizeof(((ps5tm_smp_game_t *)0)->path)] = "";
+    pthread_mutex_lock(&g_lock);
+    refresh_locked();
+    const int silent = g_count < 0;
+    for(; from < g_count && !other[0]; from++) {
+      const char *b = g_games[from].mounted ? strrchr(g_games[from].path, '/') : NULL;
+      if(b && !strcmp(b, base)) snprintf(other, sizeof(other), "%s", g_games[from].path);
+    }
+    pthread_mutex_unlock(&g_lock);
+    if(!other[0]) return silent && shadow_mounts_left() ? -1 : 0;
+    if(!strcmp(other, path)) return 1;
+    struct stat st;
+    const int gate = ps5tm_drive_enter(other);
+    const int same = have && gate != 0 && lstat(other, &st) == 0 && st.st_dev == want.st_dev && st.st_ino == want.st_ino;
+    ps5tm_drive_leave(gate);
+    if(same) return 1;
+  }
 }
 
 /* What the last ask found, without asking (audit 17.11.2026, F-180): 1 when ShadowMountPlus answered then - or has never been asked, so

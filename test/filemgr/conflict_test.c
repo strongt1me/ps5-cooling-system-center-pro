@@ -56,6 +56,30 @@ int ps5tm_drive_enter(const char *path) {
   return strncmp(path, "/mnt/usb", 8) ? -1 : 1;
 }
 void ps5tm_drive_leave(int token) { if(token > 0) g_gate_out++; }
+/* A change inside an image that broke off (imgundo.c, tested itself in test/imgjournal): here its .undo holds the old text of the image. Taken back, or
+   refused while g_settle_no is set (the image is mounted). */
+static int g_settle_no, g_settle_calls;
+int ps5tm_image_undo_there(const char *path) {
+  char u[1200];
+  struct stat st;
+  const size_t n = strlen(path);
+  snprintf(u, sizeof(u), "%s.undo", path);
+  return n > 6 && !strcmp(path + n - 6, ".ffpfs") && lstat(u, &st) == 0;
+}
+int ps5tm_image_settle(const char *path, char *why, size_t n) {
+  if(n) why[0] = 0;
+  if(!ps5tm_image_undo_there(path)) return 0;
+  g_settle_calls++;
+  if(g_settle_no) { snprintf(why, n, "eingehängt"); return -1; }
+  char u[1200], old[64] = "";
+  snprintf(u, sizeof(u), "%s.undo", path);
+  FILE *f = fopen(u, "r");
+  if(f) { if(!fgets(old, sizeof(old), f)) old[0] = 0; fclose(f); }
+  f = fopen(path, "w");
+  if(f) { fputs(old, f); fclose(f); }
+  unlink(u);
+  return 0;
+}
 /* filemgr.c calls this while a read is entered (-DFM_TEST_HOOK_READ, see run.sh): what the readers' count says at that moment */
 static int g_probe_n, g_probe_reading;
 int ps5tm_filemgr_reading(void);
@@ -220,6 +244,21 @@ callq(const char *path, const char *query) {
   ps5tm_filemgr_api(0, &req);
 }
 
+/* Saving in the text editor: the raw body under a path in the query. */
+static void
+write_text(const char *query, const char *body) {
+  ps5tm_request_t req;
+  memset(&req, 0, sizeof(req));
+  snprintf(req.method, sizeof(req.method), "POST");
+  snprintf(req.path, sizeof(req.path), "/api/v1/files/write");
+  snprintf(req.query, sizeof(req.query), "%s", query);
+  req.body = (char *)body;
+  req.body_len = strlen(body);
+  g_status = 0;
+  g_body[0] = 0;
+  ps5tm_filemgr_api(0, &req);
+}
+
 /* A copy or move; returns the HTTP status, and waits for the job. */
 static int
 transfer(const char *what, const char *src, const char *dest, const char *conflict) {
@@ -341,6 +380,50 @@ main(void) {
   fresh();
   CHECK(transfer("/api/v1/files/move", "/data/src/f.txt", "/data/dst", "replace") == 200, "move replace: %d %s", g_status, g_body);
   CHECK(is("/data/dst/f.txt", "NEW") && !has("/data/src/f.txt"), "moved over");
+
+  /* 6a. several entries of one name (hits of the search from different folders): "Ersetzen" replaces what was in the target, never an entry of the same
+     selection (review 16.12.2026: only the last one was left) */
+  for(int mv = 0; mv < 2; mv++) {
+    const char *api = mv ? "/api/v1/files/move" : "/api/v1/files/copy";
+    fresh();
+    put("/data/a/s.dat", "AAA"); put("/data/b/s.dat", "BBB"); put("/data/c/s.dat", "CCC"); put("/data/z/s.dat", "ZZZ");
+    CHECK(transfer(api, "/data/a/s.dat\",\"/data/b/s.dat\",\"/data/c/s.dat", "/data/z", "replace") == 200, "three of one name: %d %s", g_status, g_body);
+    CHECK(is("/data/z/s.dat", "AAA") && is("/data/z/s (2).dat", "BBB") && is("/data/z/s (3).dat", "CCC"), "all three are there (move %d)", mv);
+    CHECK(has("/data/a/s.dat") == !mv && has("/data/b/s.dat") == !mv && has("/data/c/s.dat") == !mv, "the sources (move %d)", mv);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "2 Einträge heißen wie ein anderer der Auswahl") != NULL, "said in the note: %s", g_body);
+    /* nothing of that name in the target: no question is asked, and the second one no longer stops the job */
+    fresh();
+    put("/data/a/s.dat", "AAA"); put("/data/b/s.dat", "BBB"); put("/data/z/other", "Z");
+    CHECK(transfer(api, "/data/a/s.dat\",\"/data/b/s.dat", "/data/z", NULL) == 200, "two of one name: %d %s", g_status, g_body);
+    CHECK(is("/data/z/s.dat", "AAA") && is("/data/z/s (2).dat", "BBB"), "both are there (move %d)", mv);
+    /* one of them lies in the target itself, behind or before the other */
+    for(int first = 0; first < 2; first++) {
+      fresh();
+      put("/data/a/s.dat", "AAA"); put("/data/z/s.dat", "ZZZ");
+      CHECK(transfer(api, first ? "/data/z/s.dat\",\"/data/a/s.dat" : "/data/a/s.dat\",\"/data/z/s.dat", "/data/z", "replace") == 200, "own name: %d %s", g_status,
+            g_body);
+      CHECK(is("/data/z/s.dat", "ZZZ") && is("/data/z/s (2).dat", "AAA"), "the entry in the target stays (move %d, first %d)", mv, first);
+    }
+    /* folders: not merged into each other */
+    fresh();
+    put("/data/a/d/x", "AX"); put("/data/b/d/x", "BX"); put("/data/z/d/x", "ZX"); put("/data/z/d/y", "ZY");
+    CHECK(transfer(api, "/data/a/d\",\"/data/b/d", "/data/z", "replace") == 200, "two folders of one name: %d %s", g_status, g_body);
+    CHECK(is("/data/z/d/x", "AX") && is("/data/z/d/y", "ZY") && is("/data/z/d (2)/x", "BX") && !has("/data/z/d (2)/y"), "the folders (move %d)", mv);
+  }
+
+  /* 6b. saving a text keeps the rights of the file (the umask cut 0777 to 0755, review 16.12.2026) */
+  {
+    fresh();
+    char p[600];
+    struct stat st;
+    snprintf(p, sizeof(p), "%s/data/src/f.txt", ROOT);
+    (void)umask(022);
+    CHECK(chmod(p, 0777) == 0, "chmod");
+    write_text("path=%2Fdata%2Fsrc%2Ff.txt", "EDITED");
+    CHECK(g_status == 200 && is("/data/src/f.txt", "EDITED"), "text saved: %d %s", g_status, g_body);
+    CHECK(stat(p, &st) == 0 && (st.st_mode & 0777) == 0777, "the rights stay 777: %o", (unsigned)(st.st_mode & 0777));
+  }
 
   /* 7. move of a folder onto a folder: merged, then the source is cleaned */
   fresh();
@@ -929,6 +1012,16 @@ main(void) {
     CHECK(strstr(g_body, "\"chmod_undo\":{\"name\":\"app\",\"old_mode\":\"") != NULL, "the folder list names the entry with an undo: %s", g_body);
     callq("/api/v1/files/list", "path=%2Fdata%2Fr%2Fapp");
     CHECK(strstr(g_body, "\"chmod_undo\"") == NULL, "not in another folder: %s", g_body);
+    /* more entries than the record holds (-DFM_UNDO_MAX, run.sh): no undo for this change, and the step before it is gone, too (review 16.12.2026) */
+    for(int i = 0; i < 25; i++) { char n[64]; snprintf(n, sizeof(n), "/data/r/app/viele/%d", i); put(n, "x"); }
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/app\",\"mode\":\"750\",\"recursive\":true}");
+    CHECK(g_status == 200 && strstr(g_body, "\"undo_full\":true") != NULL, "too many for an undo: %d %s", g_status, g_body);
+    callq("/api/v1/files/chmod/undo", "");
+    CHECK(strstr(g_body, "\"available\":false") != NULL, "the older step is not offered any more: %s", g_body);
+    fm_test_undo_restart();
+    callq("/api/v1/files/chmod/undo", "");
+    CHECK(strstr(g_body, "\"available\":false") != NULL, "nor after a restart: %s", g_body);
+    call("POST", "/api/v1/files/chmod", "{\"path\":\"/data/r/app\",\"mode\":\"700\"}");
     call("POST", "/api/v1/files/rename", "{\"path\":\"/data/r/app\",\"name\":\"app2\"}");
     call("POST", "/api/v1/files/chmod/undo", "{\"path\":\"/data/r/app\"}");
     CHECK(g_status == 409, "a folder renamed meanwhile is not touched: %d %s", g_status, g_body);
@@ -1104,6 +1197,45 @@ main(void) {
       unlink(huge);
     } else printf("(no sparse file of 4 TB here: the room part of test 23 is left out)\n");
   }
+
+  /* 24. an image with a broken-off change (its .undo beside it) is taken back before it is copied, moved or renamed; while it is mounted nothing
+     happens to it; a .undo that is selected too leaves the selection (17.12.2026: the copy was half written and the .undo stayed behind) */
+  for(int mv = 0; mv < 2; mv++) {
+    const char *api = mv ? "/api/v1/files/move" : "/api/v1/files/copy";
+    fresh(); g_settle_no = 0; g_settle_calls = 0;
+    put("/data/a/g.ffpfs", "HALF"); put("/data/a/g.ffpfs.undo", "WHOLE"); put("/data/z/other", "Z");
+    CHECK(transfer(api, "/data/a/g.ffpfs", "/data/z", NULL) == 200, "image: %d %s", g_status, g_body);
+    CHECK(is("/data/z/g.ffpfs", "WHOLE") && !has("/data/a/g.ffpfs.undo") && !has("/data/z/g.ffpfs.undo"), "taken back first (move %d)", mv);
+    CHECK(has("/data/a/g.ffpfs") == !mv && (mv || is("/data/a/g.ffpfs", "WHOLE")), "the source (move %d)", mv);
+
+    fresh(); g_settle_no = 1;
+    put("/data/a/g.ffpfs", "HALF"); put("/data/a/g.ffpfs.undo", "WHOLE"); put("/data/z/other", "Z");
+    CHECK(transfer(api, "/data/a/g.ffpfs", "/data/z", NULL) == 200, "mounted: %d %s", g_status, g_body);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"state\":\"failed\"") && strstr(g_body, "eingehängt"), "refused with the reason: %s", g_body);
+    CHECK(!has("/data/z/g.ffpfs") && is("/data/a/g.ffpfs", "HALF") && is("/data/a/g.ffpfs.undo", "WHOLE"), "nothing happened (move %d)", mv);
+
+    fresh(); g_settle_no = 0; g_settle_calls = 0;
+    put("/data/a/g.ffpfs", "HALF"); put("/data/a/g.ffpfs.undo", "WHOLE"); put("/data/z/other", "Z");
+    CHECK(transfer(api, "/data/a/g.ffpfs.undo\",\"/data/a/g.ffpfs", "/data/z", NULL) == 200, "both: %d %s", g_status, g_body);
+    CHECK(g_settle_calls == 1 && is("/data/z/g.ffpfs", "WHOLE") && !has("/data/z/g.ffpfs.undo") && !has("/data/a/g.ffpfs.undo"), "taken back, the .undo left out (move %d)", mv);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"state\":\"done\"") && strstr(g_body, "\"items\":1"), "one entry: %s", g_body);
+
+    /* the other way round, with entries after it, and the name taken in the target ("Beide behalten") */
+    fresh(); g_settle_calls = 0;
+    put("/data/a/g.ffpfs", "HALF"); put("/data/a/g.ffpfs.undo", "WHOLE"); put("/data/a/t1", "1"); put("/data/a/t2", "2"); put("/data/z/g.ffpfs", "OTHER");
+    CHECK(transfer(api, "/data/a/t1\",\"/data/a/g.ffpfs\",\"/data/a/g.ffpfs.undo\",\"/data/a/t2", "/data/z", "keep") == 200, "keep: %d %s", g_status, g_body);
+    CHECK(is("/data/z/g (2).ffpfs", "WHOLE") && is("/data/z/g.ffpfs", "OTHER") && is("/data/z/t1", "1") && is("/data/z/t2", "2") &&
+          !has("/data/z/g.ffpfs.undo") && !has("/data/a/g.ffpfs.undo"), "keep both (move %d)", mv);
+  }
+  fresh(); g_settle_no = 1;
+  put("/data/a/g.ffpfs", "HALF"); put("/data/a/g.ffpfs.undo", "WHOLE");
+  call("POST", "/api/v1/files/rename", "{\"path\":\"/data/a/g.ffpfs\",\"name\":\"h.ffpfs\"}");
+  CHECK(g_status == 409 && strstr(g_body, "image_unfinished") && has("/data/a/g.ffpfs") && !has("/data/a/h.ffpfs"), "rename refused: %d %s", g_status, g_body);
+  g_settle_no = 0;
+  call("POST", "/api/v1/files/rename", "{\"path\":\"/data/a/g.ffpfs\",\"name\":\"h.ffpfs\"}");
+  CHECK(g_status == 200 && is("/data/a/h.ffpfs", "WHOLE") && !has("/data/a/g.ffpfs.undo"), "renamed after taking back: %d %s", g_status, g_body);
 
   printf("%d checks passed, %d failed\n", g_ok, g_fail);
   return g_fail ? 1 : 0;

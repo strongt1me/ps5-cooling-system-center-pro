@@ -4,6 +4,51 @@
 
 ## Unveröffentlicht
 
+### Prüfrunde über das ganze Projekt (16.12.2026)
+
+**Konsolen-App**
+
+- **Übertemperaturschutz:** „Aus“ oder andere Grenzen gelten jetzt sofort, auch während des Countdowns; bisher übernahm der Wächter sie erst mit dem nächsten normalen Durchgang der Lüfterregelung, und die Konsole ging trotzdem aus. Solange der Wächter den Lüfter hält, läuft der Langzeitverlauf weiter (die heißesten Minuten fehlten im Bild).
+- **Dateimanager, gleiche Namen:** Haben mehrere ausgewählte Einträge denselben Namen (etwa Treffer der Suche aus drei Ordnern), ersetzte „Ersetzen“ beim Kopieren und Verschieben einen durch den anderen; nur der letzte blieb. Jetzt bekommt jeder weitere eine Nummer in den Namen, und der Auftrag sagt es. Gilt auch für NTFS und für Laufwerke ohne Groß- und Kleinschreibung.
+- **Dateimanager, kleiner:** Eine bearbeitete Textdatei behält Besitzer und Rechte der alten. „Rückgängig“ bei den Berechtigungen bietet nach einer zu großen Änderung nicht mehr die vorletzte an.
+- **Spielprofile laden:** Eine leere oder fremde Datei löschte alle Profile und meldete Erfolg. Jetzt lehnt die App sie ab, und die Profile bleiben. Steht ein Spiel doppelt darin, zählt der erste Eintrag.
+- **LZ4/zstd, unterbrochenes Packen:** Neuer Knopf **Originale entfernen …**, wenn das Packen vor dem Ende unterbrochen wurde und neben den Paketen noch Originale liegen (Spiel gestartet, Abbruch, Stromausfall). Jede Datei wird vorher Byte für Byte mit den Paketen verglichen; weicht eine ab, bleibt alles liegen. Das Entpacken rechnet beim Platz ab, was schon lose daliegt. Hinweise zum Signieren und zu Rechten erscheinen auch beim Packen im Spielordner.
+- **Dumpen von PS4-Spielen:** „Nur Update“ entfernte einen fertigen Dump des Spiels, und die Warteschlange übersprang das Update, weil das Spiel schon gedumpt war. Beide Teile gelten jetzt für sich.
+- **Disc automatisch sichern:** Läuft beim Einlegen schon ein anderer Auftrag, versucht es die App danach von selbst noch einmal (bisher erst nach erneutem Einlegen).
+- **PS4-PKG und Kraken Mount:** Die Prüfung vor dem Start sagt, wenn Kraken Mount nicht läuft oder noch keine PS4-Pakete spielt. „Original danach“ wählt „Verschieben“ nur noch vor, solange Kraken Mount läuft; sonst fehlte das Spiel danach auf dem Startbildschirm. Ist Kraken Mount nach dem Wegräumen aus, sagt es eine Meldung.
+- **„Original danach“ ehrlicher:** Bleibt das Original liegen, weil die Kopie Verknüpfungen ausgelassen hat oder das Ergebnis etwas nicht enthält, heißt es nicht mehr „nicht erfolgreich“.
+- **Selbst-Update:** Zwei Stellen ersetzten dieselbe Kachel gleichzeitig; das Update endete dann mit „ließ sich nicht ganz ersetzen“, obwohl alles da war. Meldet sich die neue Version nach drei Minuten nicht, sagt es die App, statt dauerhaft „Die App startet neu.“ zu zeigen und jeden weiteren Versuch abzulehnen.
+- **Abgesicherter Modus:** Nimmt die Konsole den Neustart an und läuft nach zwei Minuten immer noch, nimmt die App das Kennzeichen zurück; der nächste normale Neustart führte sonst in den abgesicherten Modus.
+- **ShadowMountPlus und Kraken Mount zusammen:** Fünf Minuten nach jedem Start nahm Kraken Mount Spiele von ShadowMountPlus vom Startbildschirm, wenn es diese Abbilder früher selbst eingehängt hatte (an der Slim acht Spiele). ShadowMountPlus meldete sie gleich wieder an, und ein Spielstart genau in diesem Moment endete mit „Device busy“. Die App entfernt die alten Einträge von Kraken Mount jetzt vorher (`src/krakensmp.h`); seine eigenen Spiele verschwinden weiterhin mit ihrer Datei.
+- **zstd-Pakete:** Die Sicherung des AMPR-Index (`ampr_emu.index.bak`) bleibt neben dem Index liegen, statt mit in die Pakete zu wandern.
+- **Abbilder, abgebrochene Änderung:** Wurde das Schreiben von AMPR-Index, APR-EMU oder PlayGo in ein `.ffpkg` oder `.ffpfs` unterbrochen (Absturz, Stromausfall), nahm nur der nächste Auftrag dieser Art die Änderung zurück. Wer das Abbild vorher kopierte, verschob oder umwandelte, arbeitete mit einem halb geschriebenen, und `<Abbild>.undo` blieb liegen; bei `.ffpfs` fehlten der Kopie dann Dateien. Jetzt setzt die App das Abbild vorher zurück, auch vor dem Starten, Einhängen, Umbenennen und Entpacken. Ist es noch eingehängt, lehnt sie ab und sagt, warum.
+- **Start gleich nach einer Änderung am Abbild:** ShadowMountPlus hängt ein Abbild erst zehn Sekunden nach der letzten Änderung ein; ein Start in dieser Zeit (etwa direkt nach dem Bau des AMPR-Index) endete mit einer Fehlermeldung der Konsole. Die App wartet die restlichen Sekunden jetzt selbst ab.
+- **APR-EMU und PlayGo:** Scheitert das Einbauen in einen neuen Backport-Ordner, räumt die App ihn wieder weg (halb gefüllt verdeckte er die Fakelib des Spiels). Die Meldung zur gesicherten Datei nennt bei PlayGo die richtige. Dateien von AMPR EMU NG aus älteren Fassungen der App (0.4.1, 0.5.0, 0.5.1) erkennt sie als eigene.
+- **Bibliothek:** Nach einem Neustart galten Dateien aus dem Backport-Ordner als Teil des Spiels selbst, auch wenn der Ordner weg war.
+- **Emulatoren:** Auch der erste Katalog lädt im Hintergrund. Ohne Internet stand die Vollbild-App sonst bis zu einer Minute still.
+- **LZ4-Mitschnitt:** Er meldet jeden Zugriff auf das Laufwerk des Spiels an, wie alle anderen Funktionen.
+
+**Weboberfläche**
+
+- Die Rückfrage vor dem Löschen konnte ab der zweiten Frage hinter einem Fenster liegen und war dann unsichtbar.
+- Geht eine Antwort der Konsole verloren (WLAN), bleibt die Anzeige laufender Downloads, Payload-Profile und Packaufträge stehen und fragt noch einmal, statt abzubrechen.
+- Abgebrochene Packaufträge sagen, was wirklich geschehen ist („Das Spiel ist wie vorher“ stand auch da, wenn schon Originale entfernt waren).
+- Abgelehnte Einstellungen springen in der Auswahl auf den geltenden Wert zurück. Eine späte Antwort der Berechtigungen landet nicht mehr im Fenster eines anderen Eintrags.
+- Die Ordnerauswahl und die Häkchen der Berechtigungen sind mit der Tastatur und mit Vorlesehilfen bedienbar. Zahlen im Langzeitvergleich folgen der Sprache.
+- Spanisch und Italienisch: „Ziel“ eines Auftrags heißt jetzt „Destino“/„Destinazione“ statt wie die Zieltemperatur; die Lüfterkurve nennt die Zieltemperatur mit Zahl.
+
+**Vollbild-App**
+
+- Neu wie im Browser: **Nur DLC dumpen** (Disc, Dreieck-Taste, solange das Spiel läuft), **Originale entfernen …**, **Pfad öffnen** (Aktionen eines Spiels, öffnet den Dateimanager) und **Alle … Pakete dieses Titels** in die Warteschlange (Pakete, Dreieck-Taste).
+- Antwortet die Konsole nicht, steht der Grund im Fenster statt dauerhaft „wird geladen“. Spielstände und Langzeitverlauf behalten nach einem Fehler, was schon da war. „Neu suchen“ bei den Paketen sagt, wenn es abgelehnt wurde. Beim Leeren des Verlaufs steht bei mehr als zwanzig Einträgen „Alle Einträge“. Der Cursor bleibt auf dem Payload-Profil, auch wenn darüber die Zeile „Läuft: …“ erscheint.
+
+**Texte und Doku**
+
+- Rund 160 fehlende Übersetzungen je Sprache nachgetragen, 50 zitierte Knopfnamen an die echten Knöpfe angeglichen. `tools/i18n/extract_c.py` findet jetzt auch Texte in Kopfdateien und über Zeilenumbrüche hinweg.
+- README, Handbuch und FAQ (7 Sprachen): Das Programm sucht von selbst nach neuen Versionen, „Internet nur auf Knopfdruck“ stimmte nicht mehr. Korrigiert sind auch das Löschen eines ganzen Laufwerks, die Medien-Kachel, die Vorgabe der Spieleansicht und mehrere Stellen in `docs/API.md`.
+- **Kacheln bauen:** `tools/make_starter.sh` braucht kein Werkzeug aus einem fremden Projektordner mehr; fehlte er, ließ sich keine Browser-Kachel bauen. Das Werkzeug kommt jetzt aus `tvapp/tooling/native` (neue Option `--heap`), die gebaute Kachel ist byte-gleich mit der bisherigen.
+- **Tests:** neu `test/lz4pack` und `test/krakensmp`; erweitert `dumpdir`, `filemgr`, `ntfsfm`, `origafter`, `selfupdate`, `sim` und `zstdpack` sowie die Unit-Tests der Vollbild-App.
+
 ### PS4-Spiele mit Trophäen: neues Format „PS4-PKG“ (14.12.2026)
 
 - **Ursache von „Trophy registration failed“:** Startet ein PS4-Spiel aus einem Dump-Ordner oder einem Abbild (ShadowMountPlus oder Kraken Mount), meldet die Konsole bei jedem Start „Trophy registration failed“ (0x80551618); das Spiel läuft trotzdem. Die Trophäen eines PS4-Spiels meldet sie nur aus einem Paket an (Eintrag `trophy/trophyNN.trp` im Paket). An der Slim geprüft: Ein aus dem Abbild gebautes PS4-Paket, von Kraken Mount eingerichtet, startete ohne die Meldung, die Trophäen wurden angemeldet; derselbe Titel aus dem Abbild meldete den Fehler weiter.

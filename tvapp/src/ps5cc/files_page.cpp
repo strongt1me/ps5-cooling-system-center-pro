@@ -520,6 +520,13 @@ class FilesPage final : public Page
         }
     }
 
+    void show_folder(const std::string &path, ui::Feedback &feedback) override
+    {
+        entered_ = true; // not the places: this folder
+        end_search();
+        open(path, feedback);
+    }
+
     bool modal() const override
     {
         return menu_.is_open() || dialog_ != kNone || ask_.is_open();

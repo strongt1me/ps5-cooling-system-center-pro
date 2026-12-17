@@ -208,6 +208,9 @@ struct OrigReply
     std::string json;
 };
 
+// How many of the newest entries of the jobs' history the snapshot carries (the app keeps more).
+constexpr std::size_t kHistoryShown = 20;
+
 struct HistoryEntry
 {
     std::int64_t t = 0; // seconds since 1970

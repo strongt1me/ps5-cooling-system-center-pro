@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the dictionary of a language of the web interface: python tools/i18n/check_lang.py <lang> [--list]
 
-  - every German text found in web/index.html, web/app.js and src/*.c has an entry (else: missing, German stays)
+  - every German text found in web/index.html, web/app.js and src/*.c, *.inc, *.h has an entry (else: missing, German stays)
   - the placeholders {0}, {1}, ... of an entry are the same as in its German key (any order)
   - the entry is not empty, and has no HTML the key did not have
 Exit code 1 when a placeholder or an empty entry is found; missing texts are only reported (--list shows them all).

@@ -19,6 +19,10 @@ bool fs_name_matches(std::string_view term, std::string_view name);
 // The folder a path lies in ("/data/a/b.txt" -> "/data/a", "/x" -> "/").
 std::string fs_parent_of(std::string_view path);
 
+// The folder to show for a game: its own, or the one its image file lies in (as the web app's
+// "Pfad öffnen").
+std::string fs_folder_of_game(const std::string &path);
+
 // Is the path in the console's system area (all but /data, /mnt/usbN, /mnt/extN, /ntfsN), where
 // the page warns before changes (as system_area in src/filemgr.c, 11.12.2026)?
 bool fs_system_path(std::string_view path);
