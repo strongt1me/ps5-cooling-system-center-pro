@@ -474,7 +474,7 @@ void ps5tm_sony_api_unlock(void);
 
 /* Around every call of the SDK's kernel_... functions: they all read and write through one pair of sockets and one pipe, so that two threads
    at once could write to each other's address (review 17.12.2026). Recursive, held for a moment only, nothing else is waited for under it. */
-#ifdef PS5TM_HOST_TEST
+#if defined(PS5TM_HOST_TEST) && !defined(PS5TM_TEST_KERNEL_LOCK)       /* test/unjail brings its own and checks it */
 #define ps5tm_kernel_lock()   ((void)0)
 #define ps5tm_kernel_unlock() ((void)0)
 #else
@@ -1054,7 +1054,7 @@ int           ps5tm_amprlib_pack_check(const char *title_id, const char *root, i
                                        char *why, size_t why_len);
 /* zstd = 1: the check is for zstd packs (06.11.2026), which only ampr-emu-ng reads: the file must be an NG build, and repair puts the
    embedded NG release in (ps5tm_amprng_name()). */
-/* The name of the NG release the app carries, as it stands in the folder AMPR_EMU: "libSceAmpr.sprx-0.5.3-ng" (the newest of the two the app carries). */
+/* The name of the NG release the app carries, as it stands in the folder AMPR_EMU: "libSceAmpr.sprx-0.5.4-ng" (the newest of the two the app carries). */
 const char   *ps5tm_amprng_name(void);
 /* ampr-emu-ng builds in the folder AMPR_EMU (amprlib.c): only the two newest versions are offered; the newest plain build (name, version; 1, or 0 when there is none),
    what dropped out and that the app put there itself is deleted (the number), and a file the app fetched is written into the ledger. */

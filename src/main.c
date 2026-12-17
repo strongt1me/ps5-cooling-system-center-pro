@@ -15,6 +15,7 @@
 
 #include "instlock.h"
 #include "ntfsvol.h"
+#include "dump_self.h"
 #include "emustore.h"
 #include "ps5tm.h"
 #include "sandboxrest.h"
@@ -242,10 +243,17 @@ retire_siblings(unsigned own_port) {
 static volatile sig_atomic_t g_stop_pending;       /* SIGTERM/SIGINT seen, stopper_thread does the rest */
 static volatile sig_atomic_t g_stopper_ready;      /* stopper_thread runs: the handler leaves the fan to it */
 
-/* Backstop when stopper_thread is stuck (a lock held by a stuck job): hand the fan back anyway, and end the process 3 s later. */
+/* Backstop when stopper_thread is stuck (a lock held by a stuck job): hand the fan back anyway, and end the process 3 s later. Not while the console's
+   menu is held (webfull.c: for a few ms, 62 s at the very most): it would end with this process. */
 static void
 on_stop_alarm(int sig) {
+  static volatile sig_atomic_t waits;
   (void)sig;
+  if(ps5tm_webfull_held() && waits < 21) {
+    waits++;
+    alarm(3);
+    return;
+  }
   ps5tm_fan_request_stop();
   signal(SIGALRM, SIG_DFL);                         /* the next SIGALRM ends the process */
   alarm(3);
@@ -313,6 +321,7 @@ stopper_thread(void *arg) {
   /* NTFS sticks, after the jobs had their time to stop (audit 23.11.2026: before, the flush ran while a cancelled copy still tidied up),
      and also when nothing ran: what was written goes out to them (ntfsvol.c) */
   ps5tm_ntfs_shutdown();
+  ps5tm_dump_self_shutdown();                        /* last: a decryption that could not be cancelled in time must not leave its pointer behind */
   ps5tm_fan_request_stop();
   return NULL;
 }

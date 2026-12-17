@@ -3009,7 +3009,16 @@ void HttpSource::handle(const Request &request)
             folder = data_.fs_list.path;
         }
         if ((request.id == "chmod" || request.id == "chmod/undo") && net == Net::ok && status < 300)
-            notice(Notice::Kind::success, "Berechtigungen", message_of(body, "Ge\xC3\xA4ndert."));
+        {
+            std::string text = message_of(body, "Ge\xC3\xA4ndert.");
+            if (cJSON *root = cJSON_Parse(body.c_str()))
+            {
+                if (flag(root, "undo_full"))
+                    text += " · Rückgängig ist hier nicht möglich: mehr als 50 000 Einträge.";
+                cJSON_Delete(root);
+            }
+            notice(Notice::Kind::success, "Berechtigungen", text);
+        }
         if (request.id == "mkdir" || request.id == "rename" || request.id == "chmod" ||
             request.id == "chmod/undo")
             poll_fs_list(folder);
@@ -5597,9 +5606,20 @@ bool HttpSource::poll_ps4handover()
     std::lock_guard<std::mutex> poll_lock(kraken_poll_mutex_);
     int status = 0;
     std::string body;
-    // An app without the route (older than the tile) answers 404: no card then.
-    if (exchange("GET", "/api/v1/ps4handover", {}, &status, &body, 8) != Net::ok || status != 200)
+    // An app without the route (older than the tile) answers 404: no card then. Without an answer
+    // the last state stays, and the card says that it may be old, as the browser does.
+    const Net net = exchange("GET", "/api/v1/ps4handover", {}, &status, &body, 8);
+    if (net != Net::ok || status != 200)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if ((net != Net::ok || status >= 500) && data_.ps4handover.loaded &&
+            !data_.ps4handover.stale)
+        {
+            data_.ps4handover.stale = true;
+            ++data_.serial;
+        }
         return false;
+    }
     cJSON *root = cJSON_Parse(body.c_str());
     if (root == nullptr)
         return false;

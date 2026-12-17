@@ -607,6 +607,8 @@ class KrakenPage final : public Page
     // are the web page's ("Übergebe {0} … ({1} von {2})"), so one dictionary entry serves both.
     std::string handover_status() const
     {
+        if (handover_.stale)
+            return "Die Konsole antwortet gerade nicht: Der Stand kann veraltet sein.";
         if (handover_.job_running)
         {
             const std::string of = "(" + std::to_string(std::max(handover_.done, 0)) + " von " +
@@ -719,7 +721,8 @@ class KrakenPage final : public Page
             const ui::Painter paint(canvas.list, canvas.fonts, theme_);
             ui::text(canvas.list, canvas.fonts.semibold,
                      ui::fit_label(paint, status, 22.0f, card.w - 60.0f), card.x + 30.0f,
-                     card.y + 140.0f, 22.0f, handover_.job_running ? kGood : kWarning);
+                     card.y + 140.0f, 22.0f,
+                     handover_.job_running && !handover_.stale ? kGood : kWarning);
         }
         const float x = card.x + 30.0f, w = card.w - 60.0f;
         float y = card.y + (status.empty() ? 140.0f : 196.0f);

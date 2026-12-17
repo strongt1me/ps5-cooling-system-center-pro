@@ -256,7 +256,10 @@ unjail(pid_t pid) {
 
 void
 ps5tm_platform_root_back(void) {
-  if(g_root_before) (void)kernel_set_proc_rootdir(getpid(), g_root_before);
+  if(!g_root_before) return;
+  ps5tm_kernel_lock();
+  (void)kernel_set_proc_rootdir(getpid(), g_root_before);
+  ps5tm_kernel_unlock();
 }
 
 

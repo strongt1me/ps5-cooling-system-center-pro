@@ -476,7 +476,7 @@ entpacken) und wenn sich das nicht prüfen lässt; für **ffpfsc** gibt es die W
 <Größe des Spiels> (n %)“. Ob ein gepacktes Spiel läuft, hängt von AMPR EMU NG ab: zuerst an einem kleinen Spiel probieren.
 
 **Neueste NG ins Abbild (seit 12.12.2026, Wunsch des Users):** Dump Forge bringt eine ältere NG mit (0.6.3 und 0.6.4: 0.5.1). Ist
-die neueste der App (`ps5tm_amprlib_ng_data`, zurzeit 0.5.3) neuer als die im fertigen Abbild, legt die App sie als
+die neueste der App (`ps5tm_amprlib_ng_data`, zurzeit 0.5.4) neuer als die im fertigen Abbild, legt die App sie als
 `/data/PS5-Cooling-Center/ng-fuer-abbild.sprx` bereit und lässt sie Dump Forge mit seinem **Bearbeitungsauftrag** (`edits`:
 `add` nach `fakelib/libSceAmpr.sprx`; Undo-Journal neben dem Abbild, Prüfung über den Leser des Abbilds, Rücknahme bei einem
 Fehler) in `.exfat` und `.ffpkg` setzen, solange es noch läuft; danach liest sie die Datei über das Dateisystem des Abbilds
@@ -573,7 +573,7 @@ Datei entfernen. Die Versionen liegen in `/data/PS5-Cooling-Center/AMPR_EMU` (Na
 `libSceAmpr.sprx-0.4.2.1-test-pack`). Mitgeliefert sind sieben Fassungen; sie stehen in der Auswahl, auch wenn sie noch nicht
 im Ordner liegen:
 
-- **AMPR EMU NG @quer3q** (liest LZ4- und zstd-Packs, Marke „NG“): NG 0.5.3, NG 0.5.3 debug, NG 0.5.2, NG 0.5.2 debug;
+- **AMPR EMU NG @quer3q** (liest LZ4- und zstd-Packs, Marke „NG“): NG 0.5.4, NG 0.5.4 debug, NG 0.5.3, NG 0.5.3 debug;
 - **AMPR EMU @Drakmor**: 0.4.2.1 (ohne Paketunterstützung, `test-nopack`);
 - **LZ4 Asset Pack Version**: `0.4.2.1 test-pack` und `test-debug-pack`.
 
@@ -748,7 +748,7 @@ Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) un
 (GPL-3.0-or-later, Version 0.5.1; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
-Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.5.1: AMPR EMU NG 0.5.3). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.3)
+Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.5.1: AMPR EMU NG 0.5.3). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
 nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte `libSceAmpr.sprx` bleibt.
 
 **Neben ShadowMountPlus:** Drei Fälle.
@@ -936,6 +936,7 @@ schon ein anderes Spiel, fehlt ein Ziel oder gibt es den Dump schon, startet der
   und „Als FSELF signieren“ (beide nötig, damit der Dump startet und ShadowMountPlus ihn einbindet; das Entschlüsseln ist laut
   Oberfläche noch nicht an der Konsole erprobt). Unter „Für
   Fortgeschrittene“: **SDK herunterpatchen (Backport)** für ältere Firmware (kann den Dump beschädigen).
+- **Nur DLC** (seit 16.12.2026; Vollbild-App: Dreieck-Taste → Nur DLC dumpen): dumpt allein die DLC-Pakete eines Spiels, solange es läuft.
 - **Dump-Warteschlange:** dumpt mehrere Spiele nacheinander (jedes wird gestartet, ein laufendes beendet; Ladezeit 5–600 s);
   fehlt eine Disc, wartet sie und erinnert alle zwei Minuten. Vorhandene Dumps: überspringen oder ersetzen. Sie läuft auf der
   Konsole weiter, auch bei geschlossener Seite.
@@ -1304,7 +1305,7 @@ oder Löschen läuft, startet kein zweiter solcher Auftrag, und der Dateimanager
 
 **USB-Laufwerk sicher auswerfen.** Neben jedem USB-Laufwerk (`/mnt/usb0`–`usb7`, `/mnt/ext0`) steht **Auswerfen**; im Browser
 wechselt die Seite dafür auf System → Speicherplatz und wirft dort aus (Regeln siehe [System](#system)). Vollbild-App:
-Quadrat-Taste auf dem Laufwerk unter „Orte“ oder △ → Mehr → **Sicher auswerfen**.
+Quadrat-Taste auf dem Laufwerk unter „Orte“ oder Dreieck-Taste → Mehr → **Sicher auswerfen**.
 
 **Vollbild-App.** Dieselben Routen und Regeln; dazu ein **Auswahlmodus** (X setzt den Haken und geht weiter, O beendet), **Alle
 Größen messen** (Dreieck-Taste → Mehr), Bearbeiten von Textdateien zeilenweise mit der Bildschirmtastatur und die Suche über
@@ -1690,6 +1691,12 @@ langer Druck zählt nur, wenn die Taste so belegt noch gedrückt ist. Geht der B
 ein eigener Eintrag im Verlauf das ab. Beim Laden und bei den ersten Drücken steht eine Zeile `ui_otaste` im Protokoll (höchstens
 15 je Besuch). Am Handy und PC bleibt Escape, wie es war.
 
+Die **Quadrat-Taste** wechselt zwischen dem Fenster und dem ganzen Fernseher (seit 17.12.2026), solange die Seite über die Kachel, die
+Vollbild-App oder den Knopf „Vollbild“/„Fenster“ oben rechts geöffnet wurde; die Seite bleibt dabei, wie sie ist. Der Knopf öffnet sie
+neu und schlägt denselben Reiter wieder auf. Die App ändert dafür einige Werte im laufenden Menü der Konsole, nur im Arbeitsspeicher
+(`src/webfull.c`); nach einem Neustart der Konsole ist alles wie vorher. Findet sie die Stellen auf einer Firmware nicht, ändert sie
+nichts, die Seite öffnet sich im Fenster, und der Knopf verschwindet nach dem ersten Versuch.
+
 Die Browser-Kachel öffnet die Seite immer unter einer neuen Adresse (`/?t=…`), und die Seite lädt ihre Skripte mit der Kennung
 ihres Baus (`?b=…`): Der Browser der Konsole zeigte sonst nach einer neuen ELF mit gleicher Versionsnummer die gespeicherte
 Seite. Stammt eine offene Seite aus einem anderen Bau als die laufende App (`app_build` in `/api/v1/system`), zeigt sie „Neue
@@ -1712,6 +1719,12 @@ Zeit die Einhängung der Kachel frei). Nur für echte Spiele (PPSA/CUSA, nie ein
 der Startbildschirm selbst vorn ist, einmal je Aufenthalt im Hintergrund und nur, solange ShadowMountPlus antwortet; ein kleines
 Hilfsprogramm (`src/helper/bgpause_helper.c`) ruft dafür die Konsole auf. Protokoll `bg_pause`, `bg_pause_skip`,
 `bg_pause_failed`.
+
+**Browser-App im Vollbild öffnen** (Schalter „Im Vollbild öffnen“ im Reiter System, Karte „Weitere Einstellungen“, ab Werk aus;
+Vollbild-App: System → Weitere Einstellungen → „Browser-App im Vollbild öffnen“; seit 17.12.2026): Die Browser-Kachel und der Weg aus
+der Vollbild-App öffnen die Seite gleich über den ganzen Fernseher statt im Fenster. Gilt nur für den Browser der Konsole, nicht für
+Handy und PC. Kennt die App das Menü der Firmware nicht, bleibt es beim Fenster. Umschalten mit der Quadrat-Taste, siehe
+[Tasten am Controller im Browser](#tasten-am-controller-im-browser).
 
 Ein dauerhaft eingeblendetes Overlay wie bei etaHEN ist von außen nicht möglich (dafür müsste die App den Renderer des Spiels
 hooken); die Systembenachrichtigung erscheint zuverlässig über Spielen und Menüs.

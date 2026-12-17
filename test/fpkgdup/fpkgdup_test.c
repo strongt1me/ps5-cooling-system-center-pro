@@ -18,7 +18,8 @@ static char g_title[12], g_state[24] = "kein Spiel";
 static int g_measured = 1;
 static uint64_t g_age;
 static int g_conflict, g_mounted = 1, g_unmounts, g_notices, g_warns, g_pkg;
-static char g_conflict_id[12] = "PPSA02664";
+static char g_conflict_id[12] = "PPSA02664", g_last[12];
+static int g_refuse;                                /* so many asks are refused ("Device busy") */
 
 void ps5tm_log(const char *level, const char *code, const char *fmt, ...) {
   (void)level; (void)fmt;
@@ -53,10 +54,11 @@ int ps5tm_smp_find(const char *id, ps5tm_smp_game_t *out) {
   return 0;
 }
 int ps5tm_smpremount(const char *id, const char *a, char *msg, size_t n) {
-  (void)id; (void)msg; (void)n;
+  (void)msg; (void)n;
   CHECK(!strcmp(a, "unmount"));
+  snprintf(g_last, sizeof(g_last), "%s", id);
   g_unmounts++;
-  return 200;
+  return g_unmounts <= g_refuse ? 502 : 200;
 }
 int ps5tm_library_launch_info(const char *id, char *name, size_t nn, char *link, size_t ln) {
   (void)link; (void)ln;
@@ -71,7 +73,7 @@ static void reset(void) {
   snprintf(g_state, sizeof(g_state), "kein Spiel");
   g_measured = 1; g_age = 0; g_conflict = 1; g_mounted = 1; g_pkg = 0;
   g_unmounts = g_notices = g_warns = 0;
-  g_title_running = 0;
+  g_title_running = 0; g_refuse = 0; g_last[0] = 0;
   snprintf(g_conflict_id, sizeof(g_conflict_id), "PPSA02664");
 }
 static void play(char *playing, const char *id) {
@@ -79,11 +81,14 @@ static void play(char *playing, const char *id) {
   snprintf(g_state, sizeof(g_state), "%s", "läuft");
   ps5tm_fpkgdup_step(playing);
 }
-static void quit_game(char *playing) {
+static void looks(char *playing, int n) { while(n-- > 0) ps5tm_fpkgdup_step(playing); }
+static void quit_only(char *playing) {
   g_title[0] = 0;
   snprintf(g_state, sizeof(g_state), "kein Spiel");
   ps5tm_fpkgdup_step(playing);
 }
+/* the end, and the looks until ShadowMountPlus is asked */
+static void quit_game(char *playing) { quit_only(playing); looks(playing, 4); }
 
 int main(void) {
   char playing[12] = "";
@@ -137,7 +142,7 @@ int main(void) {
   ps5tm_fpkgdup_step(playing);
   CHECK(g_unmounts == 0);
   g_measured = 1;
-  ps5tm_fpkgdup_step(playing);
+  ps5tm_fpkgdup_step(playing); looks(playing, 4);
   CHECK(g_unmounts == 1);
 
   /* still playing: nothing */
@@ -156,6 +161,49 @@ int main(void) {
   play(playing, "PPSA02664");
   g_title_running = -1; quit_game(playing);
   CHECK(g_unmounts == 1);
+
+  /* ShadowMountPlus is not asked right after the end: it would refuse (Slim, 17.12.2026) */
+  reset(); playing[0] = 0;
+  play(playing, "PPSA02664"); quit_only(playing);
+  CHECK(g_unmounts == 0 && !playing[0]);
+  looks(playing, 3); CHECK(g_unmounts == 0);
+  looks(playing, 1); CHECK(g_unmounts == 1 && g_notices == 1);
+  looks(playing, 9); CHECK(g_unmounts == 1);
+
+  /* it let go by itself meanwhile: nothing to ask, no warning */
+  reset(); playing[0] = 0;
+  play(playing, "PPSA02664"); quit_only(playing);
+  g_mounted = 0; looks(playing, 9);
+  CHECK(g_unmounts == 0 && g_warns == 0 && g_notices == 0);
+
+  /* refused twice, then done: one notice, no warning */
+  reset(); playing[0] = 0; g_refuse = 2;
+  play(playing, "PPSA02664"); quit_only(playing); looks(playing, 9);
+  CHECK(g_unmounts == 3 && g_warns == 0 && g_notices == 1);
+
+  /* refused every time: four tries, one warning, then it is left alone */
+  reset(); playing[0] = 0; g_refuse = 99;
+  play(playing, "PPSA02664"); quit_only(playing); looks(playing, 20);
+  CHECK(g_unmounts == 4 && g_warns == 1 && g_notices == 0);
+
+  /* the same game again before it was asked: left mounted, its next end counts */
+  reset(); playing[0] = 0;
+  play(playing, "PPSA02664"); quit_only(playing); play(playing, "PPSA02664");
+  for(int i = 0; i < 9; i++) play(playing, "PPSA02664");
+  CHECK(g_unmounts == 0);
+  quit_game(playing); CHECK(g_unmounts == 1);
+
+  /* another game starts and plays on: the one before is unmounted all the same */
+  reset(); playing[0] = 0;
+  play(playing, "PPSA02664"); quit_only(playing);
+  for(int i = 0; i < 9; i++) play(playing, "PPSA07029");
+  CHECK(g_unmounts == 1 && !strcmp(g_last, "PPSA02664") && !strcmp(playing, "PPSA07029"));
+
+  /* a second one ends while the first is still to be unmounted: the first gets its turn at once */
+  reset(); playing[0] = 0;
+  play(playing, "PPSA02664"); quit_only(playing);
+  play(playing, "PPSA07029"); quit_only(playing);
+  CHECK(g_unmounts == 1 && !strcmp(g_last, "PPSA02664"));
 
   printf("%d Prüfungen, %d Fehler\n", g_n, g_fail);
   return g_fail ? 1 : 0;

@@ -7,7 +7,7 @@
 
 /* Opens url (an address of this app's page that carries t=<token>) in the console's browser through the menu's own link: full 1 over the whole
    TV, 0 as the usual card with the browser's title bar. Where the menu allows it, the square button switches between the two. 0 = asked. Below 0 nothing was opened and the menu is as before: -ENOTSUP the menu of this firmware looks different, -EBUSY the page is
-   being opened right now, -EAGAIN another task of the app holds the lock it needs, anything else the console refused. */
+   being opened right now, -EALREADY it is open and only the sizes are still to be put back, -EAGAIN another task of the app holds the lock it needs, anything else the console refused. */
 int ps5tm_webfull_open(const char *url, unsigned long long token, int full);
 
 /* The page was asked for with this query (assets.c): the menu has read the sizes by then, they are put back. */
@@ -16,6 +16,9 @@ void ps5tm_webfull_page_seen(const char *query);
 /* The app is about to end: puts the sizes back now, starts no change any more, and waits: a second at most for the sizes, but always until
    the menu runs freely. The menu ends with a program that ends while it holds it. */
 void ps5tm_webfull_shutdown(void);
+
+/* 1 while the menu is held: whoever ends the process waits for it. For a signal handler, too. */
+int ps5tm_webfull_held(void);
 
 /* One place of the menu to change: len bytes at address at. */
 typedef struct {

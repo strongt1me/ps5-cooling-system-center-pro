@@ -473,6 +473,12 @@ src/smp.c           Schnittstelle zu ShadowMountPlus (Port 10101; erkennt, wenn 
 src/smpcfg.c        config.ini von ShadowMountPlus: update_emulators bzw. update_enabled lesen und ändern (flaches und v2-Format)
 src/smpremount.c    ein Spiel über ShadowMountPlus aus-, ein- oder neu einhängen
 src/smphold.c       ein über ShadowMountPlus eingehängtes, nicht gestartetes Spiel wieder freigeben (smp-mounted.txt)
+src/webfull.c       Browser-App über den ganzen Fernseher und Quadrat-Taste (17.12.2026): ändert Werte im laufenden Menü der Konsole (ptrace, nur im Arbeitsspeicher; Host-Test test/webfull)
+src/imgedit.c       Dateien in einem .ffpkg oder .ffpfs direkt ändern, mit Undo-Journal (imgundo.c nimmt eine abgebrochene Änderung zurück)
+src/selfupdate.c    die App aktualisiert sich aus ihren GitHub-Releases
+src/emustore.c      Reiter Emulatoren (mit emucat.c: Katalog, emuzip.c: Archiv entpacken)
+src/drivetemp.c     Temperatur eines USB-Laufwerks per SMART
+src/reqstats.c      Zähler der eigenen HTTP-Routen für die Fehlersuche
 src/bgpause.c       Pausieren des Hintergrund-Spiels vor dem Antippen einer Kachel (17.11.2026): `ps5tm_bgpause_decide` (reine Entscheidung, Host-Test `test/bgpause`), `ps5tm_bgpause_tick` (aus der Probe-Schleife, zweimal pro Sekunde solange ein Spiel läuft), startet das Hilfsprogramm über `ps5tm_loader_inject_mem`; liest dessen Antwort aus `bgpause.res`
 src/mounters.c      Titel, die zwei Einbinder zugleich führen (Kraken Mount, ShadowMountPlus, alte PS4Mount-Anmeldungen): die Warnliste conflicts
 src/fpkgdup.c       ein Spiel, das Kraken Mount und ShadowMountPlus beide führen, nach dem Beenden bei ShadowMountPlus aushängen

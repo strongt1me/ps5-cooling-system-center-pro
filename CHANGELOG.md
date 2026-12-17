@@ -4,6 +4,21 @@
 
 ## Unveröffentlicht
 
+### Fremdbaustein: AMPR EMU NG v0.5.4 (quer3q, 17.12.2026)
+
+- **Eingebettet sind jetzt 0.5.4 und 0.5.3** (je normal und debug), 0.5.2 ist entfernt (Regel: die zwei neuesten). Pack- und Index-Formate und der Indexspeicher sind unverändert, die Prüfung „Passt der Index?“ rechnet wie bisher.
+- **Neu in 0.5.4 laut Veröffentlichung:** Ein Spiel blieb als installiertes FPKG auf einem schwarzen Bild, weil seine Dateien kein Datum tragen. Für solche Dateien nennt AMPR EMU NG jetzt ein gültiges Datum.
+- **Kraken Mount** bringt selbst noch 0.5.3 mit. Die App legt ihm vor jedem Start ihre 0.5.4 in den Ordner, auch ohne Internet. Läuft Kraken Mount beim Aktualisieren der App schon, gilt sie ab seinem nächsten Start. Eine von Hand abgelegte Fassung bleibt.
+- **Dump Forge:** In Abbilder mit Paketen setzt die App danach ebenfalls ihre 0.5.4 ein.
+
+### Nachprüfung (17.12.2026)
+
+- **Beenden der App:** Wird die App beendet oder durch eine neue Fassung ersetzt, während sie das Menü der Konsole für das Vollbild im Browser anhält, wartet sie, bis es weiterläuft; danach fasst sie es nicht mehr an. Vorher konnte das Menü in seltenen Fällen mit der App enden. Auch das Entschlüsseln beim Dumpen hinterlässt beim Beenden nichts Halbfertiges im Kern der Konsole.
+- **Spiel bei Kraken Mount und ShadowMountPlus zugleich:** Nach dem Spielende bat die App ShadowMountPlus sofort ums Aushängen; das wartet aber noch einige Sekunden und lehnte ab („Device busy“), im Protokoll standen zwei Warnungen. Jetzt wartet die App kurz, fragt bei Bedarf noch einmal und warnt erst, wenn es dabei bleibt.
+- **Vollbild im Browser:** Kennt die App das Menü der Firmware nicht, verschwindet der Knopf „Vollbild“ nach dem ersten Versuch, statt jedes Mal denselben Fehler zu melden. Wird die Kachel noch einmal angetippt, während die App die Fenstergröße zurückstellt, öffnet sich die Seite trotzdem.
+- **Vollbild-App, Berechtigungen:** „Rückgängig“ stand auch nach einer Änderung mit mehr als 50 000 Einträgen im Menü, die sich nicht zurücknehmen lässt. Jetzt sagt es die Meldung, wie im Browser. Ein Suchtreffer bekommt auch nicht mehr das „Rückgängig“ eines gleichnamigen Eintrags im offenen Ordner angeboten.
+- **Vollbild-App, gleich wie im Browser:** Nach dem Packen, Prüfen, Entpacken und „Originale entfernen“ steht das Ergebnis mit Zahl und Größe im Fenster. Antwortet die Konsole nicht, sagt die Karte der alten PS4Mount-Spiele, dass der Stand veraltet sein kann.
+
 ### Browser-App im Vollbild (17.12.2026)
 
 - **Quadrat-Taste:** Im Browser der Konsole wechselt sie zwischen dem Fenster und dem ganzen Fernseher; im Fenster steht sie unten in der Leiste des Browsers neben Dreieck und Options. Die Seite bleibt, wie sie ist. Die Titelleiste oben gibt es nur im Fenster; über den ganzen Fernseher gehört der Platz der Seite.

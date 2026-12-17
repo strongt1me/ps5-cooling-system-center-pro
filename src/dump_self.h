@@ -38,6 +38,9 @@ int ps5tm_dump_self_count(const char *src_root, volatile int *cancel, unsigned *
 int ps5tm_dump_self_run(const char *src_root, const char *dst_root, const char *temp_suffix, int fself, int keep_plain,
                         volatile int *cancel, dj_self_cb_t cb, void *ctx, dj_self_res_t *res);
 
+/* Before the app ends: no kernel pointer of a decryption stays changed. A decryption that still runs fails from here on. */
+void ps5tm_dump_self_shutdown(void);
+
 /* elf2fself of the dumper: the plain ELF at elf_path becomes an FSELF at fself_path. 0, or -1 with the reason in why. */
 int ps5tm_dump_elf2fself(const char *elf_path, const char *fself_path, char *why, size_t why_len);
 

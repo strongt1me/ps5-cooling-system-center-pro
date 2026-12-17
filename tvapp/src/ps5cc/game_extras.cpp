@@ -18,6 +18,8 @@ namespace hui::ps5cc
 namespace
 {
 
+constexpr float kResultFine = -2.0f; // job_line: the last job ended well, nothing to note
+
 using gfx::Color;
 using gfx::Rect;
 
@@ -365,9 +367,9 @@ void GameExtras::build_main()
     // Do the tables of the pack fit into AMPR EMU NG? It serves no packed file when they do not,
     // and the game does not start (ampr-emu-ng #67, #61, #53). Estimated by src/indexlimit.c from
     // the pack index and ampr_emu.index (14.11.2026); "tight" is within 2 MiB of the limit.
-    // "index_check" is the result for the newest version the app ships (ng_version, 0.5.3 since
-    // 10.12.2026, 0.5.2 from 05.12.2026: the view of all files and the pack tables in 80 MiB of
-    // index memory; the second version the app ships, 0.5.2, has the same layout). The estimate for
+    // "index_check" is the result for the newest version the app ships (ng_version, 0.5.4 since
+    // 17.12.2026, 0.5.3 from 10.12.2026: the view of all files and the pack tables in 80 MiB of
+    // index memory; the second version the app ships, 0.5.3, has the same layout). The estimate for
     // an older version ("index_check_old", 0.4.0) is no longer sent since 0.3.5 is the second
     // version again.
     {
@@ -1223,7 +1225,7 @@ bool GameExtras::image_job_active() const
 }
 
 // The job of the window's game: the AMPR job (index, APR-EMU) or the image job (LZ4), whichever
-// runs.
+// runs. *fraction: how far it is, -1 when none runs, kResultFine for a result without a remark.
 std::string GameExtras::job_line(float *fraction) const
 {
     *fraction = -1.0f;
@@ -1278,11 +1280,31 @@ std::string GameExtras::job_line(float *fraction) const
                          " Dateien)");
     if (done_a && str(a.root, "index_after") == "skipped")
         return with_note("Eingebaut · AMPR-Index nicht neu gebaut: " + str(a.root, "index_why"));
-    // what a finished packing, removal or copy adds (signing, modes), as the browser shows it under
-    // its result (review of 16.12.2026)
+    // a finished packing, check, removal or copy: the browser's sentence for it, and what the app
+    // adds (signing, modes; reviews of 16.12.2026 and 17.12.2026)
     if (note.empty() && mine_i && str(i.root, "state") == "done" &&
         str(i.root, "kind").compare(0, 3, "lz4") == 0)
-        return str(i.root, "note");
+    {
+        const std::string kind = str(i.root, "kind");
+        const std::string files =
+            std::to_string(static_cast<long long>(num(i.root, "lz4_packed"))) + " Dateien";
+        const std::string logical =
+            format_bytes(static_cast<std::uint64_t>(std::max(0.0, num(i.root, "lz4_logical"))));
+        const std::string stored =
+            format_bytes(static_cast<std::uint64_t>(std::max(0.0, num(i.root, "lz4_stored"))));
+        std::string line =
+            kind == "lz4verify"   ? "Alle Pakete gelesen: " + files + " in Ordnung."
+            : kind == "lz4unpack" ? "Entpackt: " + files + ", jede mit den Paketen verglichen."
+            : kind == "lz4finish"
+                ? "Originale entfernt: " + files + ", " + logical + " frei geworden."
+            : kind == "lz4copy" ? "Fertig: " + files + " gepackt, " + logical + " → " + stored + "."
+                                : "Gepackt: " + files + ", " + logical + " → " + stored + ".";
+        const std::string more = str(i.root, "note");
+        if (!more.empty())
+            return line + " · " + more;
+        *fraction = kResultFine;
+        return line;
+    }
     return with_note({});
 }
 
@@ -1386,7 +1408,8 @@ void GameExtras::draw_overlay(ui::Canvas &canvas) const
                     row = ui::fit_label(paint, row, 19.0f, job_width);
                 }
                 ui::text(list, fonts.regular, row, panel.x + 1060.0f,
-                         jy + 32.0f + 25.0f * static_cast<float>(i), 19.0f, kWarning);
+                         jy + 32.0f + 25.0f * static_cast<float>(i), 19.0f,
+                         fraction == kResultFine ? kGood : kWarning);
             }
         }
         else

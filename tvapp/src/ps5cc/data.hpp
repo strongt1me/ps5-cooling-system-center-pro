@@ -1105,6 +1105,7 @@ struct Ps4HandoverResult
 struct Ps4Handover
 {
     bool loaded = false;
+    bool stale = false;          // the console did not answer the last time: the state may be old
     bool kraken_running = false; // the hand-over needs Kraken Mount
     std::vector<Ps4HandoverTitle> titles;
     // the hand-over of all of them ("job")

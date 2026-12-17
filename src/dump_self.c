@@ -204,6 +204,7 @@ static const int k_self_index = 7;
 static pthread_mutex_t g_win_mx = PTHREAD_MUTEX_INITIALIZER;   /* the window in the pager table */
 static pthread_mutex_t g_run_mx = PTHREAD_MUTEX_INITIALIZER;   /* one run at a time */
 static int      g_ready;
+static int      g_closed;                                      /* the app ends: no new window (atomic) */
 static int      g_broken;                                      /* the pointer could not be put back */
 static uint16_t g_fwver;
 static intptr_t g_pagertab, g_vnode_ops, g_self_ops;
@@ -255,6 +256,11 @@ self_map(size_t len, int flags, int fd, off_t off, int *critical) {
   void *res;
   int eno;
   pthread_mutex_lock(&g_win_mx);
+  if(__atomic_load_n(&g_closed, __ATOMIC_SEQ_CST)) {
+    pthread_mutex_unlock(&g_win_mx);
+    errno = ECANCELED;
+    return MAP_FAILED;
+  }
   if(g_broken) {
     pthread_mutex_unlock(&g_win_mx);
     errno = EIO;
@@ -301,6 +307,20 @@ self_map(size_t len, int flags, int fd, off_t off, int *critical) {
   pthread_mutex_unlock(&g_win_mx);
   errno = eno;
   return res;
+}
+
+/* The app ends: the pointer must not stay changed behind it, the whole console reads through that table. Lets no other window begin, then waits
+   for an open one (well under a millisecond, 1 s at the most; review 17.12.2026). */
+void
+ps5tm_dump_self_shutdown(void) {
+  __atomic_store_n(&g_closed, 1, __ATOMIC_SEQ_CST);               /* before the wait: a map() that takes longer must not be followed by another */
+  for(int i = 0; i < 100; i++) {
+    if(pthread_mutex_trylock(&g_win_mx) == 0) {
+      pthread_mutex_unlock(&g_win_mx);
+      return;
+    }
+    usleep(10 * 1000);
+  }
 }
 
 /* ---------------------------------------------------------------- small helpers */

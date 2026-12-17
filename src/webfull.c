@@ -142,6 +142,7 @@ static struct {
 static int g_busy;                           /* a page is being opened, or its sizes are still to be put back */
 static int g_attached;                       /* the menu is held, or about to be: the app must not end now */
 static int g_closing;                        /* the app ends */
+static int g_no_attach;                      /* its end waits no longer: the menu must not be taken any more, not even to put the sizes back */
 static int g_seen;                           /* the page that was opened asked for itself */
 static int g_large;                          /* the sizes are large, or may be: they are to be put back */
 static unsigned long long g_token;
@@ -341,7 +342,7 @@ menu_change(int pid, const ps5tm_webfull_edit_t *list, int count, int back) {
   int rc = webfull_identity(DEBUGGER);
   if(rc == 0) {
     __atomic_store_n(&g_attached, 1, __ATOMIC_SEQ_CST);                      /* first this, then the question whether the app ends */
-    if(__atomic_load_n(&g_closing, __ATOMIC_SEQ_CST) && !back) rc = -ECANCELED;
+    if(__atomic_load_n(&g_no_attach, __ATOMIC_SEQ_CST) || (__atomic_load_n(&g_closing, __ATOMIC_SEQ_CST) && !back)) rc = -ECANCELED;
     else if((rc = webfull_trace_attach(pid)) == 0) {
       int held = 0, still = wait_stopped(pid, &held, STOP_WAIT_MS);
       rc = still ? still : change_stopped(pid, list, count);
@@ -548,7 +549,7 @@ number_edit(ps5tm_webfull_edit_t *e, const pattern_t *s, uint64_t at) {
 /* Looks through the scripts of the menu. 0 when the page can fill the TV; g_found.square says whether the button can switch, too. */
 static int
 find_places(int pid) {
-  uint64_t start, end;
+  uint64_t start = 0, end = 0;
   g_found.pid = 0;
   g_found.square = 0;
   int rc = webfull_identity(OWN);
@@ -748,7 +749,7 @@ back_thread(void *arg) {
 int
 ps5tm_webfull_open(const char *url, unsigned long long token, int full) {
   if(!url || __atomic_load_n(&g_closing, __ATOMIC_ACQUIRE)) return -EINVAL;
-  if(__atomic_exchange_n(&g_busy, 1, __ATOMIC_ACQ_REL)) return -EBUSY;
+  if(__atomic_exchange_n(&g_busy, 1, __ATOMIC_ACQ_REL)) return __atomic_load_n(&g_seen, __ATOMIC_ACQUIRE) ? -EALREADY : -EBUSY;
   __atomic_store_n(&g_token, token, __ATOMIC_RELEASE);
   __atomic_store_n(&g_seen, 0, __ATOMIC_RELEASE);
   g_large = 0;
@@ -783,12 +784,20 @@ ps5tm_webfull_page_seen(const char *query) {
     }
 }
 
+int
+ps5tm_webfull_held(void) {
+  return __atomic_load_n(&g_attached, __ATOMIC_SEQ_CST);
+}
+
 void
 ps5tm_webfull_shutdown(void) {
   __atomic_store_n(&g_closing, 1, __ATOMIC_SEQ_CST);
   /* a menu that is held while its debugger ends would end with it: that is waited for, whatever it takes */
-  for(int t = 0; (t < SHUTDOWN_WAIT_MS && __atomic_load_n(&g_busy, __ATOMIC_ACQUIRE)) || __atomic_load_n(&g_attached, __ATOMIC_SEQ_CST); t += 10)
-    usleep(10 * 1000);
+  for(int t = 0; t < SHUTDOWN_WAIT_MS && __atomic_load_n(&g_busy, __ATOMIC_ACQUIRE); usleep(10 * 1000))
+    if(!__atomic_load_n(&g_attached, __ATOMIC_SEQ_CST)) t += 10;
+  /* whoever still waits for the lock finds this and leaves the menu alone; who took the menu just before is waited for */
+  __atomic_store_n(&g_no_attach, 1, __ATOMIC_SEQ_CST);
+  while(__atomic_load_n(&g_attached, __ATOMIC_SEQ_CST)) usleep(10 * 1000);
 }
 
 #ifdef PS5TM_HOST_TEST
@@ -801,7 +810,7 @@ void
 webfull_test_reset(void) {
   webfull_test_wait();
   memset(&g_found, 0, sizeof(g_found));
-  g_closing = g_seen = 0;
+  g_closing = g_no_attach = g_seen = 0;
   g_token = 0;
 }
 #endif

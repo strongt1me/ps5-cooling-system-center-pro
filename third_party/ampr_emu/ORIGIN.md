@@ -5,12 +5,20 @@ Die sieben Dateien hier sind Bauten von **ampr_emu** (drakmor, GPL-3.0-or-later,
 <https://github.com/quer3q/ampr-emu-ng>, eine Weiterentwicklung von ampr_emu); sie werden von `tools/gen_emu_blob.py`
 gepackt in die App eingebettet (`gen/ampr_emu_blob.c`) und dort nur auf Wunsch in den Ordner
 `/data/PS5-Cooling-Center/AMPR_EMU` gelegt oder in ein Spiel eingebaut (`src/amprlib.c`). Quelltext der Programme: die
-Projekte oben (ampr_emu: Veröffentlichung 0.4.2.1 vom 06.09.2026; ampr-emu-ng: Veröffentlichungen v0.5.3 vom 10.12.2026 und v0.5.2 vom 05.12.2026; v0.5.1 vom 23.11.2026 war vom 24.11. bis 10.12.2026 eingebettet, v0.5.0 vom 20.11.2026 war vom 20.11. bis 05.12.2026 eingebettet, v0.4.1 vom 15.11.2026 war vom 15. bis 24.11.2026 eingebettet, v0.3.5 vom 11.11.2026 war vom 15. bis 20.11.2026 die zweite Fassung, v0.4.0 vom 13.11.2026 war eine Zeit lang eingebettet).
+Projekte oben (ampr_emu: Veröffentlichung 0.4.2.1 vom 06.09.2026; ampr-emu-ng: Veröffentlichungen v0.5.4 vom 17.12.2026 und v0.5.3 vom 10.12.2026; v0.5.2 vom 05.12.2026 war vom 05. bis 17.12.2026 eingebettet, v0.5.1 vom 23.11.2026 war vom 24.11. bis 10.12.2026 eingebettet, v0.5.0 vom 20.11.2026 war vom 20.11. bis 05.12.2026 eingebettet, v0.4.1 vom 15.11.2026 war vom 15. bis 24.11.2026 eingebettet, v0.3.5 vom 11.11.2026 war vom 15. bis 20.11.2026 die zweite Fassung, v0.4.0 vom 13.11.2026 war eine Zeit lang eingebettet).
 
 ampr_emu: bezogen am 11.10.2026 von der Veröffentlichungsseite des Projekts (Anhänge der Veröffentlichungen), vom
 Nutzer bereitgestellt; geprüft: SELF-Kopf (`4F 15 3D 1D`) und Kennung `[AMPR_EMU]` in jeder Datei.
 `libSceAmpr.sprx-0.4.2.1-test-pack` ist byte-gleich mit der Laufzeit „0.4.2.1 PackedStdio“ im LZ4-Werkzeug
 (theghostonline, PS5 LZ4 Compression 1.3.0).
+
+ampr-emu-ng v0.5.4: am 17.12.2026 von der Veröffentlichungsseite geladen (`gh release download v0.5.4`: die beiden Anhänge und `SHA256SUMS`; Tag-Commit
+`4444208cd266f49988f1e651bb393dcfbeaeae5e`), SHA-256 mit `SHA256SUMS` verglichen: gleich; geprüft: SELF-Kopf (`4F 15 3D 1D`) und Kennung
+`ampr-emu-ng 0.5.4` in beiden Dateien (die Debug-Datei trägt zusätzlich `ampr-emu-ng debugpack_format`). Namen hier `libSceAmpr.sprx-0.5.4-ng` und `-ng-debug`.
+Neu in 0.5.4 laut Veröffentlichung: Ghost of Tsushima Director's Cut blieb als installiertes FPKG auf einem schwarzen Bild (#134). Die Dateien eines installierten
+Pakets können ohne Datum sein; das Spiel hielt ein Datum 0 für „nicht geändert“ und lud sein Verzeichnis der Level nie. Für Dateien und Ordner im Index des Spiels
+nennt die Laufzeit statt 0 jetzt 1 Sekunde (`rt/index.rs` `date_undated`, `rt/services.rs`). Sonst ist am Quelltext nichts anders: `rt/index_view.rs` und
+`rt/index_memory.rs` sind unverändert, die App rechnet für 0.5.4 wie für 0.5.3 (`src/indexlimit.c`).
 
 ampr-emu-ng v0.5.3: am 10.12.2026 von der Veröffentlichungsseite geladen (`gh release download v0.5.3`: die beiden Anhänge und `SHA256SUMS`; Tag-Commit
 `97ccaf538ad44de5f70abe993f66d802aa90134d`), SHA-256 mit `SHA256SUMS` verglichen: gleich; geprüft: SELF-Kopf (`4F 15 3D 1D`) und Kennung
@@ -22,7 +30,7 @@ vorhanden). Die Debug-Fassung nennt bei einem gescheiterten Lesezugriff Datei, S
 bleibt laut Veröffentlichung experimentell.** `rt/index_view.rs` und `rt/index_memory.rs` sind unverändert, Paketformate und Indexspeicher damit auch: die App
 rechnet für 0.5.3 wie für 0.5.2 (`src/indexlimit.c`).
 
-ampr-emu-ng v0.5.2: am 05.12.2026 von der Veröffentlichungsseite geladen (`gh release download v0.5.2`: die beiden Anhänge und `SHA256SUMS`; Tag-Commit
+ampr-emu-ng v0.5.2 (eingebettet bis 17.12.2026, mit v0.5.4 abgelöst, die beiden Dateien sind entfernt): am 05.12.2026 von der Veröffentlichungsseite geladen (`gh release download v0.5.2`: die beiden Anhänge und `SHA256SUMS`; Tag-Commit
 `608a40c85710462d6b8e9e594869946b3bb20f70`), SHA-256 mit `SHA256SUMS` verglichen: gleich; geprüft: SELF-Kopf (`4F 15 3D 1D`) und Kennung
 `ampr-emu-ng 0.5.2` in beiden Dateien (die Debug-Datei trägt zusätzlich `ampr-emu-ng debugpack_format`). Namen hier `libSceAmpr.sprx-0.5.2-ng` und `-ng-debug`.
 Neu in 0.5.2 laut Veröffentlichung: Marvel's Wolverine zeigte ohne Pakete einen Fehler bei den Benutzereinstellungen, Spielstände schlugen fehl (#116): Das Spiel
@@ -76,16 +84,16 @@ ampr-emu-ng v0.3.5 (vom 11.11.2026) war vom 11. bis 20.11.2026 eingebettet (als 
 
 | Datei | Größe | SHA-256 (Anfang) | Bauart |
 |---|---|---|---|
+| libSceAmpr.sprx-0.5.4-ng | 708.272 | 61ad78cf0bcb8baa5f64 | NG, liest LZ4- und zstd-Pakete, ohne Protokoll; nie ein Datum 0 für Dateien im Index |
+| libSceAmpr.sprx-0.5.4-ng-debug | 840.528 | ca8ff854ee06f8d85693 | NG, liest LZ4- und zstd-Pakete, mit Protokoll |
 | libSceAmpr.sprx-0.5.3-ng | 708.144 | 742f22b7c9993d7ab246 | NG, liest LZ4- und zstd-Pakete, ohne Protokoll; lose Dateien auf nur lesbarem /app0 unveränderlich |
 | libSceAmpr.sprx-0.5.3-ng-debug | 840.464 | 23ef076ffd7654c91da2 | NG, liest LZ4- und zstd-Pakete, mit Protokoll |
-| libSceAmpr.sprx-0.5.2-ng | 707.568 | 149c46321d93d24cda48 | NG, liest LZ4- und zstd-Pakete, ohne Protokoll; weniger offene Dateien ohne Pakete (Wolverine) |
-| libSceAmpr.sprx-0.5.2-ng-debug | 837.488 | 502391ff689e599622c3 | NG, liest LZ4- und zstd-Pakete, mit Protokoll |
 | libSceAmpr.sprx-0.4.2.1-test-pack | 423.350 | 69e6c4d5e4f5fb83 | liest LZ4-Pakete, ohne Protokoll |
 | libSceAmpr.sprx-0.4.2.1-test-debug-pack | 633.094 | b44a986f2fa9903e | liest LZ4-Pakete, mit Protokoll (die Mitschnitt-Funktion legt diese Datei ein) |
 | libSceAmpr.sprx-0.4.2.1-test-nopack | 303.878 | 0aadd31dbe72c080 | ohne Paketunterstützung |
 
 Die Fassungen 0.3.6.6 (`test`, `test-debug`, ältere Fassung) lagen bis zum 05.11.2026 ebenfalls bei; sie sind für den
 Platz von NG entfallen (Wunsch des Users, 06.11.2026). NG 0.3.1 (vom 05.11.2026) war am selben Tag eingebettet und wurde
-von 0.3.2 abgelöst, NG 0.3.2 (vom 06.11.2026) am 07.11.2026 von 0.3.3 und NG 0.3.3 am 10.11.2026 von 0.3.4 und NG 0.3.4 am 11.11.2026 von 0.3.5. Seit dem 13.11.2026 (Wunsch des Users) stehen immer die zwei neuesten NG-Fassungen zur Auswahl: 0.4.1 kam, 0.4.0 blieb, 0.3.5 ging; am 15.11.2026 (Wunsch des Users, 0.4.0 hatte bekannte Fehler) kam 0.3.5 wieder an die Stelle von 0.4.0; am 20.11.2026 kam 0.5.0, 0.4.1 blieb, 0.3.5 ging; am 24.11.2026 kam 0.5.1, 0.5.0 blieb, 0.4.1 ging; am 05.12.2026 kam 0.5.2, 0.5.1 blieb, 0.5.0 ging; am 10.12.2026 kam 0.5.3, 0.5.2 blieb, 0.5.1 ging; kommt eine neuere, geht die älteste. Weitere Fassungen legt man im Fenster „APR & LZ4“ mit
+von 0.3.2 abgelöst, NG 0.3.2 (vom 06.11.2026) am 07.11.2026 von 0.3.3 und NG 0.3.3 am 10.11.2026 von 0.3.4 und NG 0.3.4 am 11.11.2026 von 0.3.5. Seit dem 13.11.2026 (Wunsch des Users) stehen immer die zwei neuesten NG-Fassungen zur Auswahl: 0.4.1 kam, 0.4.0 blieb, 0.3.5 ging; am 15.11.2026 (Wunsch des Users, 0.4.0 hatte bekannte Fehler) kam 0.3.5 wieder an die Stelle von 0.4.0; am 20.11.2026 kam 0.5.0, 0.4.1 blieb, 0.3.5 ging; am 24.11.2026 kam 0.5.1, 0.5.0 blieb, 0.4.1 ging; am 05.12.2026 kam 0.5.2, 0.5.1 blieb, 0.5.0 ging; am 10.12.2026 kam 0.5.3, 0.5.2 blieb, 0.5.1 ging; am 17.12.2026 kam 0.5.4, 0.5.3 blieb, 0.5.2 ging; kommt eine neuere, geht die älteste. Weitere Fassungen legt man im Fenster „APR & LZ4“ mit
 „Datei hinzufügen“ in den Ordner AMPR_EMU. Mehr Fassungen einzubetten kostet Platz im ELF (die fünf: rund 1,1 MB gepackt;
 die Nutzlast sparsam halten; eine harte Grenze bei 10 MB gibt es nicht, siehe Test vom 11.11.2026).

@@ -1919,10 +1919,10 @@ class MockSource final : public Source
                       (smp_update_off_ ? "false" : "true") +
                       R"(,"key":"update_emulators","format":"flat","warning":"","smp_version":")" +
                       data_.config.smp_version +
-                      R"("},"ng_release":{"version":"0.5.3","missing":0,"busy":false},"versions":[{"name":"libSceAmpr.sprx-0.5.3-ng","label":"NG 0.5.3","ng":true,"pack":true,)"
-                      R"("valid":true,"bundled":true,"sha256":"n3"},{"name":"libSceAmpr.sprx-0.5.3-ng-debug","label":"NG 0.5.3 debug","ng":true,"pack":true,)"
-                      R"("debug":true,"valid":true,"bundled":true,"sha256":"n4"},{"name":"libSceAmpr.sprx-0.5.2-ng","label":"NG 0.5.2","ng":true,"pack":true,)"
-                      R"("valid":true,"bundled":true,"sha256":"n1"},{"name":"libSceAmpr.sprx-0.5.2-ng-debug","label":"NG 0.5.2 debug","ng":true,"pack":true,)"
+                      R"("},"ng_release":{"version":"0.5.4","missing":0,"busy":false},"versions":[{"name":"libSceAmpr.sprx-0.5.4-ng","label":"NG 0.5.4","ng":true,"pack":true,)"
+                      R"("valid":true,"bundled":true,"sha256":"n3"},{"name":"libSceAmpr.sprx-0.5.4-ng-debug","label":"NG 0.5.4 debug","ng":true,"pack":true,)"
+                      R"("debug":true,"valid":true,"bundled":true,"sha256":"n4"},{"name":"libSceAmpr.sprx-0.5.3-ng","label":"NG 0.5.3","ng":true,"pack":true,)"
+                      R"("valid":true,"bundled":true,"sha256":"n1"},{"name":"libSceAmpr.sprx-0.5.3-ng-debug","label":"NG 0.5.3 debug","ng":true,"pack":true,)"
                       R"("debug":true,"valid":true,"bundled":true,"sha256":"n2"},{"name":"libSceAmpr.sprx-0.4.2.1-test-debug-pack","label":"0.4.2.1 test-debug-pack",)"
                       R"("pack":true,"debug":true,"valid":true,"bundled":true,"sha256":"a2"},{"name":"libSceAmpr.sprx-0.4.2.1-test-nopack","label":"0.4.2.1",)"
                       R"("valid":true,"bundled":true,"sha256":"a3"},{"name":"libSceAmpr.sprx-0.4.2.1-test-pack","label":"0.4.2.1 test-pack","pack":true,)"
@@ -2257,13 +2257,30 @@ class MockSource final : public Source
             j.eta_s = 24;
         }
         else if (route == "chmod")
+        {
             notice(Notice::Kind::success, "Berechtigungen",
                    json.find("\"recursive\":true") != std::string::npos
                        ? "Rechte gesetzt, dazu f\xC3\xBCr 214 Eintr\xC3\xA4ge darin."
                        : "Rechte gesetzt.");
+            // the folder list names the entry and its old rights, as the app's does
+            for (const FsEntry &e : data_.fs_list.entries)
+                if (e.mode >= 0 && json.find("/" + e.name + "\"") != std::string::npos)
+                {
+                    char old[8];
+                    std::snprintf(old, sizeof(old), "%03o", static_cast<unsigned>(e.mode) & 0777u);
+                    data_.fs_list.undo_name = e.name;
+                    data_.fs_list.undo_old = old;
+                    data_.fs_list.seq = ++fs_seq_;
+                }
+        }
         else if (route == "chmod/undo")
+        {
+            data_.fs_list.undo_name.clear();
+            data_.fs_list.undo_old.clear();
+            data_.fs_list.seq = ++fs_seq_;
             notice(Notice::Kind::success, "Berechtigungen",
                    "Alte Rechte 755 wiederhergestellt, dazu f\xC3\xBCr 214 Eintr\xC3\xA4ge darin.");
+        }
         else if (route == "mkdir")
             notice(Notice::Kind::success, "Dateien", "Der Ordner ist angelegt.");
         else if (route == "eject")

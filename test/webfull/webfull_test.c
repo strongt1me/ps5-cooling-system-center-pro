@@ -50,7 +50,8 @@ webfull_menu_read(int pid, uint64_t at, void *out, size_t len) {
   return 0;
 }
 
-int webfull_lock(int wait_ms) { (void)wait_ms; if(g_lock_rc) return g_lock_rc; CHECK(!g_locked); g_locked = 1; return 0; }
+static int g_lock_hold;                        /* another part of the app has the lock */
+int webfull_lock(int wait_ms) { (void)wait_ms; while(__atomic_load_n(&g_lock_hold, __ATOMIC_ACQUIRE)) usleep(500); if(g_lock_rc) return g_lock_rc; CHECK(!g_locked); g_locked = 1; return 0; }
 void webfull_unlock(void) { CHECK(g_locked == 1 && g_who == OWN); g_locked = 0; }
 int webfull_identity(int who) { CHECK(g_locked == 1); g_switches += g_who != who; g_who = who; return 0; }
 
@@ -616,6 +617,29 @@ main(int argc, char **argv) {
   ps5tm_webfull_shutdown();
   CHECK(__atomic_load_n(&g_held, __ATOMIC_ACQUIRE) == 0);
   pthread_join(th, NULL);
+  webfull_test_wait();
+  CHECK(width() == 1540 && height() == 810);
+  CLEAN();
+
+  /* the app ends while another part of it has the lock: the sizes come too late, and the menu is not taken any more (review 17.12.2026) */
+  menu_fresh();
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=30", 30, 1) == 0 && width() == 1920);
+  const int holds = g_holds;
+  __atomic_store_n(&g_lock_hold, 1, __ATOMIC_RELEASE);
+  ps5tm_webfull_shutdown();
+  __atomic_store_n(&g_lock_hold, 0, __ATOMIC_RELEASE);
+  webfull_test_wait();
+  CHECK(g_holds == holds && !ps5tm_webfull_held());
+  CLEAN();
+
+  /* the page is there, but its sizes cannot go back yet: a second tap is told apart from one while the page comes up */
+  menu_fresh();
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=31", 31, 1) == 0);
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=32", 32, 1) == -EBUSY);
+  __atomic_store_n(&g_lock_hold, 1, __ATOMIC_RELEASE);
+  ps5tm_webfull_page_seen("t=31");
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=33", 33, 1) == -EALREADY);
+  __atomic_store_n(&g_lock_hold, 0, __ATOMIC_RELEASE);
   webfull_test_wait();
   CHECK(width() == 1540 && height() == 810);
   CLEAN();

@@ -5820,7 +5820,7 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
       const int full = g_config.web_fullscreen != 0;
       ps5tm_config_unlock();
       rc = ps5tm_webfull_open(url, token, full);
-      if(rc == -EBUSY) rc = 0;                       /* a second tap while the page comes up */
+      if(rc == -EBUSY) rc = 0;                       /* a second tap while the page comes up; after that (-EALREADY) it opens the usual way */
     }
     if(rc != 0) rc = ps5tm_open_ui(url);
     ps5tm_http_send_json(fd, rc == 0 ? 200 : 503, rc == 0 ? "{\"ok\":true}" : "{\"ok\":false}");
@@ -5848,6 +5848,7 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     const unsigned long long token = (unsigned long long)ps5tm_mono_ms();
     snprintf(url, sizeof(url), "http://127.0.0.1:%d/?%st=%llu%s", PS5TM_TILE_DEEPLINK_PORT, from_fullscreen ? "vollbild=1&" : "", token, page);
     int rc = ps5tm_webfull_open(url, token, full);
+    if(rc == -EALREADY) rc = -EBUSY;
     if(rc != 0 && rc != -EBUSY && !full) rc = ps5tm_open_ui(url);          /* back to the window also without the square button */
     if(rc == 0) ps5tm_http_send_json(fd, 200, "{\"ok\":true}");
     else if(rc == -EBUSY) ps5tm_http_send_error(fd, 409, "busy", "Die Seite wird gerade geöffnet.");

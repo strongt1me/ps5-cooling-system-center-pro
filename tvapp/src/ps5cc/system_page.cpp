@@ -512,7 +512,8 @@ class SystemPage final : public Page
                     mic   ? "Das Mikrofon wird dabei zweimal umgeschaltet und ist danach wieder "
                             "wie vorher. Höchstens alle 5 Sekunden."
                     : web ? "Mit der Quadrat-Taste oder „Fenster“ oben rechts kommst du jederzeit "
-                            "zurück. Handy und PC betrifft das nicht."
+                            "zurück. Kennt die App das Menü der Firmware nicht, bleibt es beim "
+                            "Fenster. Handy und PC betrifft das nicht."
                           : "So startet die Kachel ohne Fehlstart und ohne Fehlermeldung. Das "
                             "Spiel macht danach dort weiter, wo es war.",
                     x, y + 20.0f, w, kMuted, 6);
