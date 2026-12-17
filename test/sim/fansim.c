@@ -509,6 +509,8 @@ int  ps5tm_sony_api_trylock(void) { return 1; }
 void ps5tm_sony_api_unlock(void) {}
 int  ps5tm_platform_escalate(void) { return 0; }
 void ps5tm_platform_root_back(void) { }
+void ps5tm_webfull_forbid(void) { }
+int ps5tm_webfull_held(void) { return 0; }
 int  ps5tm_platform_fan_available(void) { return 1; }
 const char *ps5tm_platform_fan_message(void) { return "sim"; }
 uint32_t ps5tm_platform_firmware(void) { return 0x12000043; }

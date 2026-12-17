@@ -10,6 +10,12 @@
 - **PS4-Spiel mit Update in einem Ordner:** Der Dump nannte sich weiter 01.00 und behielt Bilder, Trophäendatei und „Was ist neu“ des Spiels. Jetzt kommen sie aus dem Update, und die `param.sfo` nennt dessen Version.
 - **Tests:** neu `test/dumpself` und `test/dumpunpkg`; `test/lz4pack` prüft das Ende der gepackten Dateien.
 
+### Vollbild im Browser: zwei seltene Lücken (18.12.2026)
+
+- **Fenstergröße bleibt nicht mehr groß stehen:** Konnte die App beim Zurückstellen der Fenstergröße gerade nicht nachsehen, welches Menü läuft, hielt sie das für „ein anderes Menü“ und ließ die große Größe stehen. Andere Karten des Menüs wären dann bis zum Neustart des Menüs über den ganzen Fernseher gekommen. Jetzt versucht sie es noch einmal (`put_sizes_back` in `src/webfull.c`).
+- **Beenden am geordneten Weg vorbei:** Endet die App über den Notweg (der Faden fürs Beenden hängt oder ließ sich nicht starten), nimmt sie das Menü ab diesem Moment nicht mehr und wartet vor dem Ende, bis es weiterläuft (`ps5tm_webfull_forbid`, `src/main.c`, `src/fan.c`). Vorher blieb dazwischen ein kurzes Fenster, in dem das Menü mit der App hätte enden können.
+- **Tests:** `test/webfull` prüft beides. Gefunden beim Einbau des Vollbilds in ein anderes Programm.
+
 ### Fremdbaustein: AMPR EMU NG v0.5.4 (quer3q, 17.12.2026)
 
 - **Eingebettet sind jetzt 0.5.4 und 0.5.3** (je normal und debug), 0.5.2 ist entfernt (Regel: die zwei neuesten). Pack- und Index-Formate und der Indexspeicher sind unverändert, die Prüfung „Passt der Index?“ rechnet wie bisher.

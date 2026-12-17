@@ -249,6 +249,7 @@ static void
 on_stop_alarm(int sig) {
   static volatile sig_atomic_t waits;
   (void)sig;
+  ps5tm_webfull_forbid();                           /* first this, then the question: nothing may take the menu between the question and the end */
   if(ps5tm_webfull_held() && waits < 21) {
     waits++;
     alarm(3);
@@ -266,6 +267,7 @@ on_stop_signal(int sig) {
     g_stop_pending = 1;
     alarm(5);
   } else {
+    ps5tm_webfull_forbid();                         /* no stopper_thread: the fan thread ends the process, and waits for a held menu (fan.c) */
     ps5tm_fan_request_stop();
     alarm(5);
   }

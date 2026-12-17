@@ -28,6 +28,7 @@
 #include <unistd.h>
 
 #include "ps5tm.h"
+#include "webfull.h"
 
 /* ------------------------------------------------------------- servo tuning */
 
@@ -1214,6 +1215,10 @@ fan_worker(void *arg) {
       PS5TM_INFO("fan_stop", "Beenden angefordert – die Lüftereinstellung geht an die Konsole zurück.");
       ps5tm_log_file_end("vom System beendet (SIGTERM/SIGINT)");
       if(hand_back) ps5tm_platform_set_fan_threshold(PS5TM_NEUTRAL_THRESHOLD_C, &eno);
+      /* The console's menu ends with a program that ends while it holds it (webfull.c). stopper_thread has seen to that; this is for the ways
+         past it (it never started, or it is stuck and SIGALRM asked for the end). A held menu is let go within 62 s at the very most. */
+      ps5tm_webfull_forbid();
+      for(int t = 0; ps5tm_webfull_held() && t < 70 * 1000; t += 10) usleep(10 * 1000);
       ps5tm_platform_root_back();
       _exit(0);
     }

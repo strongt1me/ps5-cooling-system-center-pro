@@ -20,6 +20,10 @@ void ps5tm_webfull_shutdown(void);
 /* 1 while the menu is held: whoever ends the process waits for it. For a signal handler, too. */
 int ps5tm_webfull_held(void);
 
+/* The process ends without ps5tm_webfull_shutdown (main.c on_stop_alarm, fan.c): from here on nothing takes the menu any more, not even to
+   put the sizes back. Call it first, then ask ps5tm_webfull_held: who took the menu just before is seen there. For a signal handler, too. */
+void ps5tm_webfull_forbid(void);
+
 /* One place of the menu to change: len bytes at address at. */
 typedef struct {
   uint64_t at;

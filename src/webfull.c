@@ -652,8 +652,10 @@ put_sizes_back(void) {
   int rc = 0;
   for(int i = 0; i < BACK_TRIES; i++) {
     const int closing = __atomic_load_n(&g_closing, __ATOMIC_ACQUIRE);
-    if(webfull_menu_pid() != g_found.pid) return 0;                          /* another menu: nothing in it is changed */
-    if((rc = webfull_lock(LOCK_WAIT_MS)) == 0) {
+    const int pid = webfull_menu_pid();
+    if(pid == -2) rc = -EAGAIN;                                              /* could not look (procmgr.c): that is not "another menu" */
+    else if(pid != g_found.pid) return 0;                                    /* another menu, or none: nothing in it is changed */
+    else if((rc = webfull_lock(LOCK_WAIT_MS)) == 0) {
       rc = webfull_identity(READER);
       if(rc == 0) rc = set_places(0, 1);
       release_identity();
@@ -787,6 +789,11 @@ ps5tm_webfull_page_seen(const char *query) {
 int
 ps5tm_webfull_held(void) {
   return __atomic_load_n(&g_attached, __ATOMIC_SEQ_CST);
+}
+
+void
+ps5tm_webfull_forbid(void) {
+  __atomic_store_n(&g_no_attach, 1, __ATOMIC_SEQ_CST);
 }
 
 void

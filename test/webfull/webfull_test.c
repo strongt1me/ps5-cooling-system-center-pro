@@ -29,7 +29,7 @@ int ps5tm_thread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *
 #define STEP   0x100000u
 #define STEPS  80u
 static uint8_t *g_mem, *g_before;
-static int g_pid = 61, g_change_rc, g_link_rc, g_changes, g_reads, g_links;
+static int g_pid = 61, g_pid_fails, g_change_rc, g_link_rc, g_changes, g_reads, g_links;
 enum { OWN, READER, DEBUGGER };                /* as in webfull.c */
 static int g_who, g_locked, g_lock_rc, g_switches;
 /* the menu under a debugger: 0 runs freely, 1 runs and will stop, 2 stands still and the debugger has seen it */
@@ -38,7 +38,7 @@ static char g_uri[2048];
 static unsigned g_link_w, g_link_h;
 static uint8_t *g_w, *g_h;                     /* the two sizes in the played memory */
 
-int webfull_menu_pid(void) { return g_pid; }
+int webfull_menu_pid(void) { if(g_pid_fails > 0) { g_pid_fails--; return -2; } return g_pid; }   /* -2: the process table could not be read */
 int webfull_menu_heap(int pid, uint64_t *s, uint64_t *e) { (void)pid; CHECK(g_locked == 1 && g_who == OWN); *s = BASE + 0x3000; *e = BASE + STEP * STEPS; return 0; }
 
 int
@@ -469,6 +469,23 @@ main(int argc, char **argv) {
   CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=15", 15, 1) == 0);
   webfull_test_wait();
   CHECK(width() == 1540 && height() == 810);
+
+  /* the process table cannot be read for a moment while the sizes go back: that is not "another menu", they go back at the next look */
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=33", 33, 1) == 0 && width() == 1920 && height() == 1080);
+  g_pid_fails = 3;
+  ps5tm_webfull_page_seen("t=33");
+  webfull_test_wait();
+  CHECK(g_pid_fails == 0 && width() == 1540 && height() == 810);
+
+  /* the app ends past its orderly way (main.c on_stop_alarm, fan.c): nothing takes the menu any more */
+  {
+    const int changes = g_changes;
+    ps5tm_webfull_forbid();
+    CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=34", 34, 1) == -ECANCELED && g_changes == changes && !ps5tm_webfull_held());
+    webfull_test_wait();
+    CHECK(width() == 1540 && height() == 810);
+    CLEAN();
+  }
 
   /* a new run of the app finds its own change of the square button */
   webfull_test_reset();
