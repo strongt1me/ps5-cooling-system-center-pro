@@ -1560,8 +1560,13 @@ start_image_settle(const char *id, char *err, size_t n) {
  * EBUSY comes from states of seconds: a start still being prepared, an image being mounted, a title being released. So a start
  * refused with this code is asked again twice, 3 s apart, before the shell's own way (the notification) is offered. The refusal
  * comes before any launch, and a title that runs meanwhile is never launched again. *anyway is set when the title runs although
- * the answer was an error (launched_anyway); *calls counts the launcher calls. */
+ * the answer was an error (launched_anyway); *calls counts the launcher calls.
+ *
+ * 0x80020010 is the same thing said by the kernel (EBUSY): the answer to a start within about six seconds after a game ended, while the shell and
+ * ShadowMountPlus still let go of it (17.12.2026 at the Slim). Someone who ends a game in the menu of the PS button and taps "Starten" at once met
+ * it; sw_thread waits for the sandbox instead. */
 #define START_BUSY_CODE    0x80940033u
+#define START_EBUSY_CODE   0x80020010u
 #define START_BUSY_RETRIES 2
 #define START_BUSY_GAP_MS  3000
 
@@ -1570,7 +1575,7 @@ start_retrying_busy(const char *id, int *anyway, int *calls) {
   int rc = ps5tm_library_start(id);
   int n = 1;
   *anyway = 0;
-  while((unsigned)rc == START_BUSY_CODE && n <= START_BUSY_RETRIES) {
+  while(((unsigned)rc == START_BUSY_CODE || (unsigned)rc == START_EBUSY_CODE) && n <= START_BUSY_RETRIES) {
     for(int ms = START_BUSY_GAP_MS; ms > 0; ms -= 250) usleep(250 * 1000);   /* in slices: a second or more is not portable */
     if(ps5tm_procmgr_title_running(id) == 1) { *anyway = 1; break; }
     rc = ps5tm_library_start(id);
@@ -1782,7 +1787,7 @@ sw_thread(void *arg) {
       if(ps5tm_procmgr_title_running(job.then_id) == 1) { anyway = 1; break; }
       continue;
     }
-    if(c != 0x80940010u && c != 0x80020010u && ++other >= SW_OTHER_TRIES) break;
+    if(c != 0x80940010u && c != START_EBUSY_CODE && ++other >= SW_OTHER_TRIES) break;
     sw_pause(SW_RETRY_MS);
   }
   if(lrc >= 0 || anyway) {
@@ -1916,7 +1921,7 @@ ps5tm_library_switch(const char *id, char *err, size_t err_len) {
       if(ps5tm_procmgr_title_running(id) == 1) { anyway = 1; break; }
       continue;
     }
-    if(c != 0x80940010u && c != 0x80020010u && ++other >= SW_OTHER_TRIES) break;
+    if(c != 0x80940010u && c != START_EBUSY_CODE && ++other >= SW_OTHER_TRIES) break;
     sw_pause(SW_RETRY_MS);
   }
   if(lrc >= 0 || anyway) {

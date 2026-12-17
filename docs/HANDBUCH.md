@@ -324,7 +324,8 @@ sich der Browser sofort beim Tippen, damit das Spiel vorn ist; Meldungen der Kon
   deshalb nichts, solange der erste Start läuft und noch 30 s danach (je Titel).
 - **„Device busy“:** Lehnt ShadowMountPlus einen Start kurz ab (Starter `0x80940033`, im Protokoll von ShadowMountPlus
   `launch mount unavailable … status=16`), fragt die App noch zweimal im Abstand von 3 s, bevor sie die Meldung mit „Starten“
-  anbietet – im Browser, nach dem Ende der Vollbild-App, beim Spielwechsel und in der Dump-Warteschlange.
+  anbietet – im Browser, nach dem Ende der Vollbild-App, beim Spielwechsel und in der Dump-Warteschlange. Seit 17.12.2026
+  gilt das auch für `0x80020010`: So antwortet die Konsole, wenn ein Spiel erst vor wenigen Sekunden endete.
 
 ## Ein- und Aushängen über ShadowMountPlus
 

@@ -18,6 +18,7 @@
 - **Vollbild im Browser:** Kennt die App das Menü der Firmware nicht, verschwindet der Knopf „Vollbild“ nach dem ersten Versuch, statt jedes Mal denselben Fehler zu melden. Wird die Kachel noch einmal angetippt, während die App die Fenstergröße zurückstellt, öffnet sich die Seite trotzdem.
 - **Vollbild-App, Berechtigungen:** „Rückgängig“ stand auch nach einer Änderung mit mehr als 50 000 Einträgen im Menü, die sich nicht zurücknehmen lässt. Jetzt sagt es die Meldung, wie im Browser. Ein Suchtreffer bekommt auch nicht mehr das „Rückgängig“ eines gleichnamigen Eintrags im offenen Ordner angeboten.
 - **Vollbild-App, gleich wie im Browser:** Nach dem Packen, Prüfen, Entpacken und „Originale entfernen“ steht das Ergebnis mit Zahl und Größe im Fenster. Antwortet die Konsole nicht, sagt die Karte der alten PS4Mount-Spiele, dass der Stand veraltet sein kann.
+- **Spiel gleich nach dem Beenden wieder starten:** Wer ein Spiel über das Menü der PS-Taste beendete und in der App sofort „Starten“ wählte, bekam statt des Spiels nur die Meldung mit „Starten“, weil die Konsole das alte Spiel noch freigab (`0x80020010`). Die App fragt jetzt auch dann noch zweimal im Abstand von 3 Sekunden.
 
 ### Browser-App im Vollbild (17.12.2026)
 
