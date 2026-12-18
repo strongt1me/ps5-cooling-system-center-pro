@@ -945,7 +945,8 @@ schon ein anderes Spiel, fehlt ein Ziel oder gibt es den Dump schon, startet der
   PS4-Spielen, ob Spiel und Update getrennt, nur das Spiel, nur das Update oder beide in einem Ordner gedumpt werden. Browser:
   „Einstellungen“ am Eintrag; Vollbild-App: X-Taste auf dem Eintrag. „Wie die Dump-Einstellungen“ (`reset`) nimmt sie zurück.
   Ziel, Ordner, DLC und Prüfen kommen immer aus den Dump-Einstellungen.
-- **Dumps aus dem Disc-Bereich** listet nur die hier entstandenen Dumps (USB, M.2, `homebrew` intern).
+- **Dumps aus dem Disc-Bereich** listet nur die hier entstandenen Dumps (USB, M.2; intern `homebrew` und der
+  eingestellte Dump-Ordner).
 
 Nur für Sicherungen eigener Spiele. Schnittstelle: `GET`/`POST /api/v1/disc` ([API.md](API.md)).
 

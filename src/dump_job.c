@@ -2600,6 +2600,13 @@ ps5tm_dump_last(char *state, size_t sn, char *msg, size_t mn) {
   return j.state >= DJ_DONE;
 }
 
+/* The folder of the settings below a drive that dumps go to ("" when the stored one is no safe name): for the search of the list (dump_lib.c). */
+void
+ps5tm_dump_subdir(char *out, size_t len) {
+  const dj_cfg_t cfg = cfg_get();
+  snprintf(out, len, "%s", subdir_ok(cfg.subdir) ? cfg.subdir : "");
+}
+
 /* A dump of this title at the chosen drive: 0 none, 1 a finished one, 2 only one that was cut short. opt: a queued title with settings of its own (which
    parts of a PS4 title are asked for), else NULL. */
 int

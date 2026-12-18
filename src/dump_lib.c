@@ -426,8 +426,14 @@ scan_main(void *arg) {
     /* through the gate: a drive that is being ejected is passed by, one that is walked is waited for (review 08.12.2026, K-7) */
     const int gate = ps5tm_drive_enter(dr[i].base);
     if(gate == 0) continue;
-    if(dr[i].internal) walk(&c, "homebrew", 1);                     /* the console's storage is not crawled from the top */
-    else walk(&c, "", 0);
+    if(dr[i].internal) {
+      walk(&c, "homebrew", 1);                                      /* the console's storage is not crawled from the top */
+      /* The folder of the settings, when it is not below "homebrew": a dump on the console's storage in a folder of the user's own
+         was written but never listed, so the list could not delete it either (found 18.12.2026). Its dumps lie right in it. */
+      char sd[96];
+      ps5tm_dump_subdir(sd, sizeof(sd));
+      if(sd[0] && strcmp(sd, "homebrew") && strncmp(sd, "homebrew/", 9)) walk(&c, sd, DL_SCAN_DEPTH);
+    } else walk(&c, "", 0);
     ps5tm_drive_leave(gate);
     counts[i] = c.n - before;
   }

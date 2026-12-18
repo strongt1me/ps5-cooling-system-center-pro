@@ -2272,6 +2272,7 @@ void ps5tm_dump_abort(void);
 void ps5tm_dumpq_shutdown(void);                                  /* the app ends: stops the dump queue without its usual end, cancels a running dump */
 int  ps5tm_dump_last(char *state, size_t state_len, char *msg, size_t msg_len);
 int  ps5tm_dump_present(const char *tid, const ps5tm_dumpopt_t *opt);
+void ps5tm_dump_subdir(char *out, size_t len);                    /* the folder of the settings below a drive, "" when it is no safe name */
 void ps5tm_dump_settings(ps5tm_dumpopt_t *o, char *target, size_t target_len);
 /* The queue of the Disc tab (dump_queue.c): its state as JSON for GET /api/v1/dump, the POST actions queue_add | queue_remove |
    queue_clear | queue_set | queue_start | queue_stop | queue_skip | queue_settings (an HTTP status, a sentence in msg), and 1 while it runs. */
