@@ -1696,7 +1696,10 @@ ein eigener Eintrag im Verlauf das ab. Beim Laden und bei den ersten Drücken st
 Die **Quadrat-Taste** wechselt zwischen dem Fenster und dem ganzen Fernseher (seit 17.12.2026), solange die Seite über die Kachel, die
 Vollbild-App oder den Knopf „Vollbild“/„Fenster“ oben rechts geöffnet wurde; die Seite bleibt dabei, wie sie ist. Der Knopf öffnet sie
 neu und schlägt denselben Reiter wieder auf. Die App ändert dafür einige Werte im laufenden Menü der Konsole, nur im Arbeitsspeicher
-(`src/webfull.c`); nach einem Neustart der Konsole ist alles wie vorher. Findet sie die Stellen auf einer Firmware nicht, ändert sie
+(`src/webfull.c`); nach einem Neustart der Konsole ist alles wie vorher. Nach dem Ruhemodus lädt das Menü seinen Teil für den Browser erst
+wieder, wenn ein Browser aufgeht. Fehlt die Quadrat-Taste deshalb beim Öffnen, öffnet die App die Seite zuerst auf dem üblichen Weg,
+sucht nach, sobald sie da ist, und öffnet sie dann einmal neu mit der Taste (Protokoll `webfull_plain`, `webfull_late`; seit 18.12.2026).
+Ein Suchergebnis ohne Quadrat-Taste behält sie nicht, das nächste Öffnen sucht wieder. Findet sie die Stellen auf einer Firmware nicht, ändert sie
 nichts, die Seite öffnet sich im Fenster, und der Knopf verschwindet nach dem ersten Versuch.
 
 Die Browser-Kachel öffnet die Seite immer unter einer neuen Adresse (`/?t=…`), und die Seite lädt ihre Skripte mit der Kennung

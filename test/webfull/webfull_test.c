@@ -115,6 +115,23 @@ webfull_open_link(const char *uri) {
   return g_link_rc;
 }
 
+/* the console's own way: the usual card, nothing in the menu changed */
+static int g_plains, g_plain_rc;
+int
+webfull_open_plain(const char *url) {
+  CLEAN();
+  CHECK(strstr(url, "http://127.0.0.1:8086/?") == url);
+  g_plains++;
+  return g_plain_rc;
+}
+
+/* the token of the last link: the page the menu opens asks for itself with it */
+static unsigned long long
+token_of(const char *uri) {
+  const char *p = strstr(uri, "t%3D");
+  return p ? strtoull(p + 4, NULL, 10) : 0;
+}
+
 
 /* ---- the played scripts */
 
@@ -222,7 +239,7 @@ menu_fresh(void) {
   limits(g_mem + 6 * STEP + 0x4080 + 0x3000);                 /* a third script with the same limits: never touched */
   browser_script(9, 0x4000);
   memcpy(g_before, g_mem, (size_t)STEP * STEPS);
-  g_change_rc = g_link_rc = g_changes = g_reads = g_links = g_lock_rc = g_switches = 0;
+  g_change_rc = g_link_rc = g_changes = g_reads = g_links = g_lock_rc = g_switches = g_plains = g_plain_rc = 0;
   g_held = g_firsts = g_stop_after = g_detach_fails = g_continue_fails = g_write_fails = 0;
   g_uri[0] = 0;
   g_link_w = g_link_h = 0;
@@ -534,13 +551,88 @@ main(int argc, char **argv) {
       g_toggle[55] = D_ID & 255;
     }
     memcpy(g_before, g_mem, (size_t)STEP * STEPS);
-    CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=21", 21, 0) == -ENOTSUP && g_links == 0 && changed() == 0 && g_holds == holds);
+    /* the window the console's way; looked for again once the page is there, still not found: nothing opened anew */
+    CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=21", 21, 0) == 0 && g_plains == 1 && g_links == 0 && changed() == 0 && g_holds == holds);
+    ps5tm_webfull_page_seen("t=21");
+    webfull_test_wait();
+    CHECK(g_plains == 1 && g_links == 0 && changed() == 0 && g_holds == holds);
     CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=22", 22, 1) == 0 && strstr(g_uri, "enableSplitScreen%22%3Afalse%2C%22hideHeader%22%3Atrue"));
     CHECK(g_link_w == 1920 && !memcmp(g_toggle, g_before + (g_toggle - g_mem), 121));
     ps5tm_webfull_page_seen("t=22");
     webfull_test_wait();
-    CHECK(width() == 1540 && height() == 810);
+    CHECK(width() == 1540 && height() == 810 && g_links == 1 && g_plains == 1);
+    CHECK(!memcmp(g_toggle, g_before + (g_toggle - g_mem), 121));
   }
+
+  /* after the rest mode (Slim, 18.12.2026): the browser card's script is not there yet. The window opens the console's way; once the page is
+     there, a browser card is open and its script loaded: the button is found, and the page opened anew with it */
+  menu_fresh();
+  memset(g_mem + 9 * STEP, 0, STEP);
+  memcpy(g_before, g_mem, (size_t)STEP * STEPS);
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=50", 50, 0) == 0 && g_plains == 1 && g_links == 0 && changed() == 0);
+  browser_script(9, 0x4000);
+  memcpy(g_before, g_mem, (size_t)STEP * STEPS);
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=56", 56, 0) == -EBUSY);   /* a second tap meanwhile */
+  ps5tm_webfull_page_seen("t=50");
+  webfull_test_wait();
+  CHECK(g_links == 1 && g_plains == 1 && toggle_done() && *g_both == 6 && width() == 1540 && height() == 810);
+  CHECK(strstr(g_uri, "enableSplitScreen%22%3Atrue%2C%22hideHeader%22%3Afalse") && token_of(g_uri) > 50);
+  square(g_mem + 9 * STEP + 0x4080, g_before + (g_toggle - g_mem), g_toggle);
+  CLEAN();
+
+  /* the same over the whole TV (the setting, or the button of the page): large for the first page, back, large again for the new one */
+  menu_fresh();
+  memset(g_mem + 9 * STEP, 0, STEP);
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?vollbild=1&t=51&seite=games", 51, 1) == 0 && g_links == 1 && g_plains == 0);
+  CHECK(g_link_w == 1920 && strstr(g_uri, "enableSplitScreen%22%3Afalse%2C%22hideHeader%22%3Atrue"));
+  browser_script(9, 0x4000);
+  memcpy(g_before + 9 * STEP, g_mem + 9 * STEP, STEP);
+  ps5tm_webfull_page_seen("vollbild=1&t=51&seite=games");
+  for(int i = 0; i < 2000 && __atomic_load_n(&g_links, __ATOMIC_ACQUIRE) < 2; i++) usleep(1000);
+  CHECK(g_links == 2 && g_link_w == 1920 && g_link_h == 1080 && width() == 1920 && toggle_done() && *g_both == 6);
+  CHECK(strstr(g_uri, "enableSplitScreen%22%3Atrue%2C%22hideHeader%22%3Atrue") && strstr(g_uri, "vollbild%3D1%26t%3D") && strstr(g_uri, "%26seite%3Dgames%22"));
+  {
+    char seen[48];
+    snprintf(seen, sizeof(seen), "vollbild=1&t=51&seite=games");
+    ps5tm_webfull_page_seen(seen);                              /* the old page once more: not the one */
+    usleep(120 * 1000);
+    CHECK(width() == 1920);
+    snprintf(seen, sizeof(seen), "vollbild=1&t=%llu&seite=games", token_of(g_uri));
+    ps5tm_webfull_page_seen(seen);
+  }
+  webfull_test_wait();
+  CHECK(width() == 1540 && height() == 810 && g_links == 2);
+  CLEAN();
+
+  /* the button does not come with the page either: nothing opened anew. The next opening looks again (a result without it is not kept) */
+  menu_fresh();
+  memset(g_mem + 9 * STEP, 0, STEP);
+  memcpy(g_before, g_mem, (size_t)STEP * STEPS);
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=52", 52, 0) == 0 && g_plains == 1);
+  ps5tm_webfull_page_seen("t=52");
+  webfull_test_wait();
+  CHECK(g_links == 0 && changed() == 0);
+  browser_script(9, 0x4000);
+  memcpy(g_before, g_mem, (size_t)STEP * STEPS);
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=53", 53, 1) == 0 && g_links == 1 && toggle_done() && g_plains == 1);
+  CHECK(strstr(g_uri, "enableSplitScreen%22%3Atrue%2C%22hideHeader%22%3Atrue"));
+  ps5tm_webfull_page_seen("t=53");
+  webfull_test_wait();
+  CHECK(g_links == 1 && width() == 1540 && height() == 810);
+  CLEAN();
+
+  /* the page of the console's way never comes, or that way is refused: nothing is looked for or opened anew */
+  menu_fresh();
+  memset(g_mem + 9 * STEP, 0, STEP);
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=54", 54, 0) == 0);
+  browser_script(9, 0x4000);
+  webfull_test_wait();
+  CHECK(g_links == 0 && g_plains == 1);
+  memset(g_mem + 9 * STEP, 0, STEP);
+  g_plain_rc = -1;
+  CHECK(ps5tm_webfull_open("http://127.0.0.1:8086/?t=55", 55, 0) == -ECONNREFUSED && g_links == 0 && g_plains == 2);
+  g_plain_rc = 0;
+  CLEAN();
 
   /* the console refuses the change, or the link */
   menu_fresh();

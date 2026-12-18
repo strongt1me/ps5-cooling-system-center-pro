@@ -7,6 +7,12 @@
  * This file changes a few numbers in them. Only in memory: a restart of the menu, of the console, or the rest mode brings the originals back,
  * and the next opening looks and changes again. Read off the scripts of FW 12.00 on 17.12.2026.
  *
+ * After the rest mode the menu loads the browser card's script again only once a browser card opens (Slim, 18.12.2026: 8 scripts and no
+ * browser script when the tile asked, 9 with it 3 s later, the page open). The page then opened without the square button, and on a card
+ * opened over the whole TV the button did what the menu's own function does: back to the window, then a small card. So a result without the
+ * square button is never kept, the next opening looks again; and once a page opened without it is there, the scripts are looked through once
+ * more. Found then, the places are changed and the page is opened anew, with the button.
+ *
  *   WIDTH, HEIGHT   the size of a card that a link opens. Only while a page is being opened over the whole TV, put back as soon as the page
  *                   asks for itself: other links of the menu must open as always.
  *   MAX_W, MAX_H    the limits for a card, in both scripts. They only let more through, nothing else becomes larger by them.
@@ -146,6 +152,8 @@ static int g_no_attach;                      /* its end waits no longer: the men
 static int g_seen;                           /* the page that was opened asked for itself */
 static int g_large;                          /* the sizes are large, or may be: they are to be put back */
 static unsigned long long g_token;
+static char g_again[160];                    /* the page opened without the square button: opened anew with it once it is found, or "" */
+static int  g_again_full;                    /* only the one who holds g_busy touches these two */
 
 
 /* ------------------------------------------------------------- the console */
@@ -286,6 +294,12 @@ webfull_trace_copy(int write, int pid, uint64_t at, void *data, size_t len) {
 static int
 webfull_open_link(const char *uri) {
   return ps5tm_library_open_link(uri);
+}
+
+/* The console's own way to open its browser: the usual card, without the square button. */
+static int
+webfull_open_plain(const char *url) {
+  return ps5tm_open_ui(url);
 }
 #endif
 
@@ -562,8 +576,8 @@ find_places(int pid) {
   memset(place, 0, sizeof(place));
   int scripts = 0, empty = 0, links = 0, sizes = 0, browsers = 0;
   const uint64_t t0 = ps5tm_mono_ms();
-  for(uint64_t step = (start + BUNDLE_STEP - 1) & ~(uint64_t)(BUNDLE_STEP - 1);
-      step + BUNDLE_STEP <= end && empty < EMPTY_STEPS && scripts < BUNDLES_MAX; step += BUNDLE_STEP) {
+  uint64_t step = (start + BUNDLE_STEP - 1) & ~(uint64_t)(BUNDLE_STEP - 1);
+  for(; step + BUNDLE_STEP <= end && empty < EMPTY_STEPS && scripts < BUNDLES_MAX; step += BUNDLE_STEP) {
     uint8_t head[64];
     if((rc = webfull_menu_read(pid, step + BUNDLE_OFFSET, head, sizeof(head))) != 0) break;
     int blank = 1;
@@ -593,8 +607,11 @@ find_places(int pid) {
   free(buf);
   if(rc == 0 && (links != 1 || !sizes)) rc = -ENOTSUP;
   const int square = rc == 0 && browsers == 1 && place[L_BOTH].at && place[B_MAX_W].at;
-  PS5TM_INFO("webfull_search", "Vollbild im Browser: %d Skripte des Menüs in %llu ms durchsucht, Fenstergröße %s, Quadrat-Taste %s.", scripts,
-             (unsigned long long)(ps5tm_mono_ms() - t0), rc == 0 ? "gefunden" : "nicht gefunden", square ? "gefunden" : "nicht gefunden");
+  /* how far it looked, and how many browser scripts it saw: should the button be missing again, the line tells why */
+  PS5TM_INFO("webfull_search", "Vollbild im Browser: %d Skripte des Menüs in %llu ms durchsucht (bis %llu von %llu MiB), Fenstergröße %s, "
+             "Quadrat-Taste %s (Skripte des Browsers: %d).", scripts, (unsigned long long)(ps5tm_mono_ms() - t0),
+             (unsigned long long)((step > start ? step - start : 0) >> 20), (unsigned long long)((end - start) >> 20),
+             rc == 0 ? "gefunden" : "nicht gefunden", square ? "gefunden" : "nicht gefunden", browsers);
   if(rc) return rc;
   memcpy(g_found.place, place, sizeof(place));
   g_found.square = square;
@@ -673,7 +690,8 @@ static int
 prepare_locked(int pid, int full) {
   int rc = webfull_identity(READER);
   if(rc) return rc;
-  for(int again = g_found.pid == pid;; again = 0) {
+  /* a result without the square button is looked for again: the browser's script may be loaded by now (after the rest mode, 18.12.2026) */
+  for(int again = g_found.pid == pid && g_found.square;; again = 0) {
     if(!again && (rc = find_places(pid)) != 0) return rc;
     if(!full && !g_found.square) {
       (void)set_places(0, 1);                             /* nothing is written unless an earlier run left the sizes large */
@@ -727,23 +745,74 @@ open_link(const char *url, int full, int square) {
   return webfull_open_link(uri) == 0 ? 0 : -ECONNREFUSED;
 }
 
-/* Waits for the page, then puts the sizes back. Without a page (arg) only the latter. */
+/* url with t=was in it as t=now (by its t= the page says that it is there). 0, or -EINVAL. */
+static int
+retoken(const char *url, unsigned long long was, unsigned long long now, char *out, size_t cap) {
+  char mark[32];
+  const int n = snprintf(mark, sizeof(mark), "t=%llu", was);
+  for(const char *p = url; (p = strstr(p, mark)) != NULL; p += n)
+    if(p > url && (p[-1] == '?' || p[-1] == '&') && (p[n] == 0 || p[n] == '&')) {
+      const int len = snprintf(out, cap, "%.*st=%llu%s", (int)(p - url), url, now, p + n);
+      return len > 0 && (size_t)len < cap ? 0 : -EINVAL;
+    }
+  return -EINVAL;
+}
+
+/* The page of g_again is there without the square button: a browser card is open now, so the scripts are looked through once more. Found,
+   the places are changed and the page is opened anew with the button, over the whole TV or in the window as before. 0 then; the sizes can be
+   large from here on (g_large), whatever the answer. */
+static int
+late_square(void) {
+  const int pid = webfull_menu_pid();
+  if(pid <= 0) return -ESRCH;
+  int rc = webfull_lock(LOCK_WAIT_MS);
+  if(rc) return rc;
+  rc = webfull_identity(READER);
+  if(rc == 0) rc = find_places(pid);
+  if(rc == 0 && !g_found.square) rc = -ENOTSUP;
+  if(rc == 0) rc = set_places(g_again_full, 0);
+  release_identity();
+  char url[sizeof(g_again)];
+  const unsigned long long was = __atomic_load_n(&g_token, __ATOMIC_ACQUIRE);
+  unsigned long long token = (unsigned long long)ps5tm_mono_ms();
+  if(token <= was) token = was + 1;
+  if(rc == 0) rc = retoken(g_again, was, token, url, sizeof(url));
+  if(rc == 0) {
+    __atomic_store_n(&g_token, token, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_seen, 0, __ATOMIC_RELEASE);
+    rc = open_link(url, g_again_full, 1);
+  }
+  if(rc == 0) PS5TM_INFO("webfull_late", "Vollbild im Browser: Quadrat-Taste bei offener Seite gefunden, die Seite ist mit ihr neu geöffnet.");
+  else if(rc == -ENOTSUP) PS5TM_INFO("webfull_late", "Vollbild im Browser: Quadrat-Taste auch bei offener Seite nicht gefunden, es bleibt beim Fenster.");
+  else PS5TM_WARN("webfull_late", "Vollbild im Browser: Die Quadrat-Taste ließ sich bei offener Seite nicht einrichten (%d).", rc);
+  return rc;
+}
+
+/* Waits for the page, then puts the sizes back. Without a page (arg) only the latter. When the page came without the square button, it is
+   looked for once more as soon as the page is there (late_square), and the new page is waited for in its turn. */
 static void *
 back_thread(void *arg) {
-  int waited = 0;
-  if(arg) {
-    (void)put_sizes_back();
-    __atomic_store_n(&g_busy, 0, __ATOMIC_RELEASE);
-    return NULL;
+  int now = arg != NULL;                                  /* no page is coming: the sizes go back at once */
+  for(int round = 0;; round++) {
+    int waited = 0;
+    while(!now && !__atomic_load_n(&g_seen, __ATOMIC_ACQUIRE) && !__atomic_load_n(&g_closing, __ATOMIC_ACQUIRE) && waited < PAGE_WAIT_MS) {
+      usleep(50 * 1000);
+      waited += 50;
+    }
+    const int seen = __atomic_load_n(&g_seen, __ATOMIC_ACQUIRE);
+    if(g_large) {
+      const int rc = put_sizes_back();
+      if(now) (void)0;                                    /* nothing was opened: nothing to tell */
+      else if(seen) PS5TM_INFO("webfull_open", "Vollbild im Browser: Seite nach %d ms geöffnet, Fenstergröße zurückgestellt (%d).", waited, rc);
+      else PS5TM_WARN("webfull_open", "Vollbild im Browser: Die Seite hat sich nach %d ms noch nicht gemeldet, Fenstergröße zurückgestellt (%d).", waited, rc);
+      if(rc) break;
+      g_large = 0;
+    }
+    if(round || now || !seen || !g_again[0] || __atomic_load_n(&g_closing, __ATOMIC_ACQUIRE)) break;
+    now = late_square() != 0;
+    if(!g_large) break;                                   /* the window, or nothing changed: nothing to put back */
   }
-  while(!__atomic_load_n(&g_seen, __ATOMIC_ACQUIRE) && !__atomic_load_n(&g_closing, __ATOMIC_ACQUIRE) && waited < PAGE_WAIT_MS) {
-    usleep(50 * 1000);
-    waited += 50;
-  }
-  const int seen = __atomic_load_n(&g_seen, __ATOMIC_ACQUIRE);
-  const int rc = put_sizes_back();
-  if(seen) PS5TM_INFO("webfull_open", "Vollbild im Browser: Seite nach %d ms geöffnet, Fenstergröße zurückgestellt (%d).", waited, rc);
-  else PS5TM_WARN("webfull_open", "Vollbild im Browser: Die Seite hat sich nach %d ms noch nicht gemeldet, Fenstergröße zurückgestellt (%d).", waited, rc);
+  g_again[0] = 0;
   __atomic_store_n(&g_busy, 0, __ATOMIC_RELEASE);
   return NULL;
 }
@@ -755,10 +824,20 @@ ps5tm_webfull_open(const char *url, unsigned long long token, int full) {
   __atomic_store_n(&g_token, token, __ATOMIC_RELEASE);
   __atomic_store_n(&g_seen, 0, __ATOMIC_RELEASE);
   g_large = 0;
+  g_again[0] = 0;
   int rc = prepare(full);
   if(rc == 0) rc = open_link(url, full, g_found.square);
+  else if(rc == -ENOTSUP && !full && g_found.pid) {       /* the menu is known, only the square button was not found: the usual window */
+    rc = webfull_open_plain(url) == 0 ? 0 : -ECONNREFUSED;
+    if(rc == 0) PS5TM_INFO("webfull_plain", "Vollbild im Browser: Quadrat-Taste im Menü nicht gefunden, Seite im üblichen Fenster geöffnet.");
+  }
   if(rc) PS5TM_WARN("webfull_failed", "Vollbild im Browser: Das Menü der Konsole ließ sich nicht umstellen (%d).", rc);
-  if(!g_large) {
+  /* opened without the square button although the menu is known: looked for again once the page is there */
+  if(rc == 0 && g_found.pid && !g_found.square && strlen(url) < sizeof(g_again)) {
+    snprintf(g_again, sizeof(g_again), "%s", url);
+    g_again_full = full;
+  }
+  if(!g_large && !g_again[0]) {
     __atomic_store_n(&g_busy, 0, __ATOMIC_RELEASE);
     return rc;
   }

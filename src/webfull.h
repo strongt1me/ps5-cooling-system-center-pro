@@ -6,8 +6,11 @@
 #include <stdint.h>
 
 /* Opens url (an address of this app's page that carries t=<token>) in the console's browser through the menu's own link: full 1 over the whole
-   TV, 0 as the usual card with the browser's title bar. Where the menu allows it, the square button switches between the two. 0 = asked. Below 0 nothing was opened and the menu is as before: -ENOTSUP the menu of this firmware looks different, -EBUSY the page is
-   being opened right now, -EALREADY it is open and only the sizes are still to be put back, -EAGAIN another task of the app holds the lock it needs, anything else the console refused. */
+   TV, 0 as the usual card with the browser's title bar. Where the menu allows it, the square button switches between the two. 0 = asked. When
+   only the square button is missing, the window opens the console's own way (ps5tm_open_ui), and once the page is there the button is looked
+   for again; found then, the page is opened anew with it. Below 0 nothing was opened and the menu is as before: -ENOTSUP the menu of this
+   firmware looks different, -EBUSY the page is being opened right now, -EALREADY it is open and only the sizes are still to be put back (or
+   the square button looked for), -EAGAIN another task of the app holds the lock it needs, anything else the console refused. */
 int ps5tm_webfull_open(const char *url, unsigned long long token, int full);
 
 /* The page was asked for with this query (assets.c): the menu has read the sizes by then, they are put back. */
@@ -44,6 +47,7 @@ int  webfull_trace_detach(int pid);
 int  webfull_trace_wait(int pid, int *sig);
 int  webfull_trace_copy(int write, int pid, uint64_t at, void *data, size_t len);
 int  webfull_open_link(const char *uri);
+int  webfull_open_plain(const char *url);
 void webfull_test_reset(void);
 void webfull_test_wait(void);          /* until the sizes are put back */
 #endif

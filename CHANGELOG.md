@@ -15,6 +15,12 @@
 - **Dump fehlte in der Liste:** Wer in den Dump-Einstellungen einen eigenen Ordner eingetragen hat (zum Beispiel „Test Einzeln“) und auf die interne SSD dumpt, fand den fertigen Dump nicht in der Liste „Dumps aus dem Disc-Bereich“ und konnte ihn dort auch nicht löschen. Die Suche sah auf der internen SSD nur im Ordner `homebrew` nach. Jetzt sieht sie zusätzlich im eingestellten Dump-Ordner nach. Auf USB und M.2 war die Liste schon vollständig. Der Rest der internen SSD wird weiterhin nicht durchsucht.
 - **Test:** neu `test/dumplib`.
 
+### Vollbild im Browser: Quadrat-Taste nach dem Ruhemodus (18.12.2026)
+
+- **Quadrat-Taste fehlte nach dem Ruhemodus:** Nach dem Ruhemodus fand die App beim Öffnen die Quadrat-Taste im Menü der Konsole nicht: Das Menü lädt das Skript der Browser-Karte erst wieder, wenn eine Browser-Karte aufgeht (an der Slim gemessen: 8 Skripte ohne das des Browsers, drei Sekunden später bei offener Seite 9). Die Seite ging dann ohne Quadrat-Taste auf. Über den Knopf „Vollbild“ kam sie zwar über den ganzen Fernseher, aber die Quadrat-Taste tat dort, was das Menü selbst mit ihr macht: zurück ins Fenster und beim nächsten Druck eine kleine Karte. Jetzt sucht die App noch einmal, sobald die Seite offen ist, und öffnet sie dann einmal neu, mit der Quadrat-Taste. Ein Suchergebnis ohne Quadrat-Taste behält sie nicht mehr, das nächste Öffnen sucht wieder (`src/webfull.c`).
+- **Protokoll:** `webfull_search` nennt jetzt auch, wie weit im Speicher des Menüs gesucht wurde und wie viele Skripte des Browsers dabei waren; neu `webfull_plain` und `webfull_late`.
+- **Test:** `test/webfull` spielt den Fall nach (Skript der Browser-Karte erst da, wenn die Seite offen ist; im Fenster und über den ganzen Fernseher). An der Slim nach dem Ruhemodus bestanden: Die Seite lädt beim ersten Öffnen kurz zweimal, danach wechselt die Quadrat-Taste sauber. Das Handbuch nennt es in allen Sprachen.
+
 ### Vollbild im Browser: zwei seltene Lücken (18.12.2026)
 
 - **Fenstergröße bleibt nicht mehr groß stehen:** Konnte die App beim Zurückstellen der Fenstergröße gerade nicht nachsehen, welches Menü läuft, hielt sie das für „ein anderes Menü“ und ließ die große Größe stehen. Andere Karten des Menüs wären dann bis zum Neustart des Menüs über den ganzen Fernseher gekommen. Jetzt versucht sie es noch einmal (`put_sizes_back` in `src/webfull.c`).
