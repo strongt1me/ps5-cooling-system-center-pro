@@ -14,6 +14,8 @@
 
 #include "cJSON.h"
 #include "ps5tm.h"
+#include "savedb.h"
+#include "sqlite3/sqlite3.h"
 
 #undef pthread_create
 
@@ -130,6 +132,232 @@ wait_job(char *state, size_t sn, char *path, size_t pn) {
   if(path) snprintf(path, pn, "%s", cJSON_IsString(p) ? p->valuestring : "");
   cJSON_Delete(j);
   usleep(20000);
+}
+
+/* the entries of a folder, 0 when it is not there */
+static unsigned
+count_entries(const char *dir) {
+  DIR *d = opendir(dir);
+  unsigned n = 0;
+  struct dirent *e;
+  while(d && (e = readdir(d)) != NULL)
+    if(strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) n++;
+  if(d) closedir(d);
+  return n;
+}
+
+/* a text field of the job ("" when there is none) */
+static void
+job_str(const char *key, char *out, size_t n) {
+  cJSON *j = ps5tm_saves_job_json();
+  const cJSON *v = cJSON_GetObjectItem(j, key);
+  snprintf(out, n, "%s", cJSON_IsString(v) ? v->valuestring : "");
+  cJSON_Delete(j);
+}
+
+static long long
+db_count(const char *db, const char *title) {
+  sqlite3 *h = NULL;
+  sqlite3_stmt *st = NULL;
+  long long v = -1;
+  if(sqlite3_open_v2(db, &h, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK &&
+     sqlite3_prepare_v2(h, "select count(*) from savedata where title_id=?1", -1, &st, NULL) == SQLITE_OK) {
+    sqlite3_bind_text(st, 1, title, -1, SQLITE_STATIC);
+    if(sqlite3_step(st) == SQLITE_ROW) v = sqlite3_column_int64(st, 0);
+  }
+  if(st) sqlite3_finalize(st);
+  sqlite3_close(h);
+  return v;
+}
+
+/* the delete takes the title's rows of the console's save database along, its undo copy keeps a snapshot, and putting that copy back
+   brings the rows back for the slots that are there (18.12.2026) */
+static void
+delete_with_rows(void) {
+  char p[900], err[800], state[24], undo[700], note[1200], db[1000];
+  const char *T = "PPSA05555";
+  char g2[600], g2m[600];
+  snprintf(g2, sizeof(g2), "%s/%s/savedata_prospero/%s", HOME_, UID, T);
+  snprintf(g2m, sizeof(g2m), "%s/%s/savedata_prospero_meta/user/%s", HOME_, UID, T);
+  snprintf(p, sizeof(p), "%s/sdimg_SAVE1", g2); wfile(p, "eins");
+  snprintf(p, sizeof(p), "%s/sdimg_SAVE2", g2); wfile(p, "zwei");
+  snprintf(p, sizeof(p), "%s/SAVE1/param.sfo", g2m); wfile(p, "sfo1");
+  snprintf(p, sizeof(p), "%s/system/savedata_prospero/%s/db/user", ROOT, UID); mkdirs(p);
+  snprintf(db, sizeof(db), "%s/savedata.db", p);
+  {
+    sqlite3 *h = NULL;
+    CHECK(sqlite3_open(db, &h) == SQLITE_OK);
+    CHECK(sqlite3_exec(h,
+      "CREATE TABLE savedata (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,title_id NOT NULL, dir_name NOT NULL, main_title NOT NULL, sub_title , detail , "
+      "tmp_dir_name , is_broken , user_param , blocks , free_blocks , size_kib , mtime NOT NULL, fake_broken , account_id , user_id , faked_owner , "
+      "cloud_icon_url , cloud_revision , game_title_id NOT NULL, system_blocks , convert_performance , account_id_in_usb_path );"
+      "CREATE INDEX savedata_index on savedata(title_id, dir_name, user_param, size_kib, mtime, game_title_id);"
+      "PRAGMA user_version=11;"
+      "INSERT INTO savedata VALUES (1,'PPSA04242','SLOT0','Gespeicherte Daten','','','',0,0,48,8,3072,'2026-12-17T16:39:53.00Z',0,0,404100401,0,'',0,'PPSA04242',0,0,'0000000000000000');"
+      "INSERT INTO savedata VALUES (2,'PPSA05555','SAVE1','Eins','','','',0,0,48,8,3072,'2026-12-17T16:40:00.00Z',0,0,404100401,0,'',0,'PPSA05555',0,0,'0000000000000000');"
+      "INSERT INTO savedata VALUES (3,'PPSA05555','SAVE2','Zwei','','','',0,0,48,8,3072,'2026-12-17T16:41:00.00Z',0,0,404100401,0,'',0,'PPSA05555',0,0,'0000000000000000');",
+      NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(h);
+  }
+
+  /* delete with a copy first: folders and rows go, the other title's row stays */
+  CHECK(ps5tm_saves_delete_start(UID, T, "/user", 0, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+  job_str("undo", undo, sizeof(undo));
+  job_str("note", note, sizeof(note));
+  CHECK(undo[0] && !note[0]);
+  CHECK(!exists(g2) && !exists(g2m));
+  CHECK(db_count(db, T) == 0 && db_count(db, "PPSA04242") == 1);
+  CHECK(savedb_check(db, err, sizeof(err)) == 0);
+  snprintf(p, sizeof(p), "%s/system/%s/prospero/db/user/savedata.db", undo, UID);
+  CHECK(exists(p) && db_count(p, T) == 2);                                     /* the snapshot of the undo copy has the rows */
+  snprintf(p, sizeof(p), "%s/data/savexport/db-backup", ROOT);
+  CHECK(count_entries(p) == 0);                                                /* the copy before the change went once all was well */
+
+  /* putting the copy back: files and both rows are back, with their names and times */
+  CHECK(ps5tm_saves_restore_start(undo, UID, T, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+  snprintf(p, sizeof(p), "%s/sdimg_SAVE2", g2);
+  CHECK(rfile_is(p, "zwei"));
+  CHECK(db_count(db, T) == 2 && db_count(db, "PPSA04242") == 1);
+  CHECK(savedb_has_slot(db, T, "SAVE1", err, sizeof(err)) == 1 && savedb_has_slot(db, T, "SAVE2", err, sizeof(err)) == 1);
+  CHECK(savedb_check(db, err, sizeof(err)) == 0);
+  /* again: the rows are there, nothing doubles */
+  CHECK(ps5tm_saves_restore_start(undo, UID, T, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done") && db_count(db, T) == 2);
+
+  /* a slot that is not on the console after the restore gets no row: SAVE2's image goes before the next copy, its row stays in the snapshot */
+  char undo2[700], undo3[700];
+  snprintf(p, sizeof(p), "%s/sdimg_SAVE2", g2);
+  CHECK(unlink(p) == 0);
+  CHECK(ps5tm_saves_delete_start(UID, T, "/user", 0, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+  job_str("undo", undo2, sizeof(undo2));
+  CHECK(undo2[0] && strcmp(undo2, undo) && db_count(db, T) == 0);
+  snprintf(p, sizeof(p), "%s/system/%s/prospero/db/user/savedata.db", undo2, UID);
+  CHECK(db_count(p, T) == 2);
+  CHECK(ps5tm_saves_restore_start(undo2, UID, T, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done") && db_count(db, T) == 1);
+  CHECK(savedb_has_slot(db, T, "SAVE1", err, sizeof(err)) == 1 && savedb_has_slot(db, T, "SAVE2", err, sizeof(err)) == 0);
+
+  /* a restore that removes a slot the backup does not have (step 7b) takes that slot's row out too; the other title's row and SAVE1's stay */
+  snprintf(p, sizeof(p), "%s/sdimg_SAVE2", g2); wfile(p, "zwei neu");
+  snprintf(p, sizeof(p), "%s/SAVE2.bin", g2); wfile(p, "kopf");
+  {
+    sqlite3 *h = NULL;
+    sqlite3_open(db, &h);
+    sqlite3_exec(h, "INSERT INTO savedata (title_id, dir_name, main_title, mtime, game_title_id) VALUES ('PPSA05555','SAVE2','Neu','2026-12-18T10:00:00.00Z','PPSA05555');"
+                    "INSERT INTO savedata (title_id, dir_name, main_title, mtime, game_title_id) VALUES ('PPSA05555','SAVE3','Ohne Bild','2026-12-18T10:00:00.00Z','PPSA05555');",
+                 NULL, NULL, NULL);
+    sqlite3_close(h);
+  }
+  CHECK(db_count(db, T) == 3);
+  CHECK(ps5tm_saves_restore_start(undo2, UID, T, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+  snprintf(p, sizeof(p), "%s/sdimg_SAVE2", g2);
+  CHECK(!exists(p));
+  CHECK(savedb_has_slot(db, T, "SAVE2", err, sizeof(err)) == 0 && savedb_has_slot(db, T, "SAVE1", err, sizeof(err)) == 1);
+  CHECK(savedb_has_slot(db, T, "SAVE3", err, sizeof(err)) == 1);                /* a row whose image this restore did not remove stays */
+  CHECK(db_count(db, "PPSA04242") == 1);
+  {
+    sqlite3 *h = NULL;
+    sqlite3_open(db, &h);
+    sqlite3_exec(h, "DELETE FROM savedata WHERE dir_name='SAVE3'", NULL, NULL, NULL);
+    sqlite3_close(h);
+  }
+
+  /* a snapshot that changed after the backup is not used: the files come back, the rows do not, and the note says so */
+  CHECK(ps5tm_saves_delete_start(UID, T, "/user", 0, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+  job_str("undo", undo3, sizeof(undo3));
+  CHECK(undo3[0] && db_count(db, T) == 0);
+  snprintf(p, sizeof(p), "%s/system/%s/prospero/db/user/savedata.db", undo3, UID);
+  {
+    FILE *f = fopen(p, "ab");
+    CHECK(f != NULL);
+    if(f) { fputc('x', f); fclose(f); }
+  }
+  CHECK(ps5tm_saves_restore_start(undo3, UID, T, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+  job_str("note", note, sizeof(note));
+  CHECK(strstr(note, "nicht mehr in Ordnung") != NULL);
+  snprintf(p, sizeof(p), "%s/sdimg_SAVE1", g2);
+  CHECK(rfile_is(p, "eins") && db_count(db, T) == 0);
+  /* the first copy still brings them, now for the slots there */
+  CHECK(ps5tm_saves_restore_start(undo, UID, T, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done") && db_count(db, T) == 2);
+
+  /* the database cannot be changed (another shape): the saves are deleted all the same, the rows stay, the note says it */
+  {
+    sqlite3 *h = NULL;
+    sqlite3_open(db, &h);
+    sqlite3_exec(h, "ALTER TABLE savedata RENAME COLUMN detail TO detail_x", NULL, NULL, NULL);
+    sqlite3_close(h);
+  }
+  CHECK(ps5tm_saves_delete_start(UID, T, NULL, 1, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+  job_str("note", note, sizeof(note));
+  CHECK(strstr(note, "Liste der Konsole blieb stehen") != NULL);
+  CHECK(!exists(g2) && db_count(db, T) == 2);
+  {
+    sqlite3 *h = NULL;
+    sqlite3_open(db, &h);
+    sqlite3_exec(h, "ALTER TABLE savedata RENAME COLUMN detail_x TO detail", NULL, NULL, NULL);
+    sqlite3_close(h);
+  }
+  /* a PS4 title: its rows are in the other database (/system_data/savedata/<user>/db/user/savedata.db); the backup takes it through SQLite's own
+     backup, as the PS5 titles' one (review 18.12.2026) */
+  {
+    const char *T4 = "CUSA05555";
+    char g4[600], db4[1000], u4[700];
+    snprintf(g4, sizeof(g4), "%s/%s/savedata/%s", HOME_, UID, T4);
+    snprintf(p, sizeof(p), "%s/sdimg_GAME0", g4); wfile(p, "ps4 bild");
+    snprintf(p, sizeof(p), "%s/GAME0.bin", g4); wfile(p, "ps4 kopf");
+    snprintf(p, sizeof(p), "%s/sysave/%s/db/user", ROOT, UID); mkdirs(p);
+    snprintf(db4, sizeof(db4), "%s/savedata.db", p);
+    sqlite3 *h = NULL;
+    CHECK(sqlite3_open(db4, &h) == SQLITE_OK);
+    CHECK(sqlite3_exec(h,
+      "CREATE TABLE savedata (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,title_id NOT NULL, dir_name NOT NULL, main_title NOT NULL, sub_title , detail , "
+      "tmp_dir_name , is_broken , user_param , blocks , free_blocks , size_kib , mtime NOT NULL, fake_broken , account_id , user_id , faked_owner , "
+      "cloud_icon_url , cloud_revision , game_title_id NOT NULL, system_blocks , convert_performance , account_id_in_usb_path );"
+      "CREATE INDEX savedata_index on savedata(title_id, dir_name, user_param, size_kib, mtime, game_title_id);"
+      "PRAGMA user_version=11;"
+      "INSERT INTO savedata VALUES (1,'CUSA00775','autoSaveData','Auto','','','',0,0,48,8,3072,'2026-12-17T16:39:53.00Z',0,0,404100401,0,'',0,'CUSA00775',0,0,'0000000000000000');"
+      "INSERT INTO savedata VALUES (2,'CUSA05555','GAME0','Spiel','','','',0,0,48,8,3072,'2026-12-17T16:40:00.00Z',0,0,404100401,0,'',0,'CUSA05555',0,0,'0000000000000000');",
+      NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(h);
+    CHECK(ps5tm_saves_delete_start(UID, T4, "/user", 0, err, sizeof(err)) == 200);
+    wait_job(state, sizeof(state), NULL, 0);
+    CHECK(!strcmp(state, "done"));
+    job_str("undo", u4, sizeof(u4));
+    CHECK(u4[0] && !exists(g4) && db_count(db4, T4) == 0 && db_count(db4, "CUSA00775") == 1);
+    snprintf(p, sizeof(p), "%s/system/%s/db/user/savedata.db", u4, UID);
+    CHECK(db_count(p, T4) == 1);
+    CHECK(ps5tm_saves_restore_start(u4, UID, T4, err, sizeof(err)) == 200);
+    wait_job(state, sizeof(state), NULL, 0);
+    CHECK(!strcmp(state, "done"));
+    snprintf(p, sizeof(p), "%s/GAME0.bin", g4);
+    CHECK(rfile_is(p, "ps4 kopf") && db_count(db4, T4) == 1 && db_count(db4, "CUSA00775") == 1);
+    CHECK(savedb_check(db4, err, sizeof(err)) == 0);
+    CHECK(db_count(db, T4) == 0);                                                 /* nothing of it in the PS5 titles' database */
+  }
+
+  /* without a copy first and with a database in order: the rows go */
+  snprintf(p, sizeof(p), "%s/sdimg_SAVE1", g2); wfile(p, "eins");
+  CHECK(ps5tm_saves_delete_start(UID, T, NULL, 1, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done") && db_count(db, T) == 0 && db_count(db, "PPSA04242") == 1);
 }
 
 /* last.result of the automatic backup ("" when there is none) */
@@ -524,6 +752,8 @@ main(int argc, char **argv) {
     CHECK(n > 0 && strstr(b, "\"PPSA99008\"") && strstr(b, "\"PPSA04242\""));
     free(b);
   }
+
+  delete_with_rows();
 
   /* ---- off again: no watching */
   CHECK(ps5tm_saves_auto_set(0, NULL, -1, err, sizeof(err)) == 200);

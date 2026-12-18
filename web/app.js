@@ -13382,7 +13382,8 @@
             <p class="muted">Starte jetzt das Spiel und prüfe den Spielstand.</p>`;
         else if (j.kind === "delete")
           body = `<p class="cp-ok">Die Spielstände wurden gelöscht.</p>
-            ${j.undo ? `<p class="sv-job-path muted">Der Stand davor liegt hier und lässt sich zurückspielen: <code>${esc(j.undo)}</code></p>` : ""}`;
+            ${j.undo ? `<p class="sv-job-path muted">Der Stand davor liegt hier und lässt sich zurückspielen: <code>${esc(j.undo)}</code></p>` : ""}
+            ${j.note ? `<p class="muted">${esc(j.note)}</p>` : ""}`;
         else
           body = `<p class="cp-ok">${esc(String(j.ok_files))} Dateien zurückgespielt und geprüft.</p>
             ${j.undo ? `<p class="sv-job-path muted">Der Stand davor liegt hier und lässt sich genauso zurückspielen: <code>${esc(j.undo)}</code></p>` : ""}

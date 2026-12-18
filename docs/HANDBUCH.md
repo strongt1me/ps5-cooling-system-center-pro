@@ -1037,12 +1037,19 @@ Anzeige), mit denselben strengen Rechten wie auf der Konsole. Auf dem Ziel müss
 6. Die neuen Dateien werden in einem Zug umbenannt (Modus und Besitzer der alten); ab hier verschwindet „Abbrechen“.
 7. Zum Schluss wird alles gelesen und mit der Sicherung verglichen.
 
-Dateien, die nur auf der Konsole liegen, bleiben unberührt; die Datenbank wird nie zurückgespielt. **Nur zur selben Konsole:**
+Dateien dieses Titels, die es in der Sicherung nicht gab, werden entfernt, sofern der Stand davor gesichert wurde (dort liegen
+sie dann); andere Titel bleiben unberührt. Die Datenbank wird nie zurückgespielt, ihre Einträge folgen aber seit 18.12.2026 den
+Dateien: Ein Spielstand, den das Zurückspielen so entfernt hat, verliert seinen Eintrag, und fehlt der Eintrag eines Spielstands,
+der jetzt wieder da ist (er wurde mit „Löschen“ oder an der Konsole gelöscht), übernimmt die App ihn aus der Kopie der Datenbank
+in der Sicherung. Vorhandene Einträge bleiben, wie sie sind. **Nur zur selben Konsole:**
 Spielstände sind an ihre Konsole gebunden; eine fremde Sicherung trägt die Marke *andere Konsole* und lässt sich nur prüfen.
 
 **Löschen** je Titel: Das Fenster nennt den Titel und das Laufwerk, auf das vorher gesichert wird („Stand vor dem Löschen“;
 ohne Laufwerk wird ohne Sicherung gelöscht, ein Hinweis sagt es). Dann werden die Spielstand-Ordner dieses Titels für diesen
-Benutzer entfernt; `savedata.db` bleibt unberührt. Nur ohne laufendes Spiel.
+Benutzer entfernt und seit 18.12.2026 auch seine Einträge in der Spielstand-Datenbank der Konsole (`savedata.db`). Blieben
+sie stehen, meldete die Konsole beim nächsten Start des Spiels, die Daten seien wegen einer Beschädigung entfernt worden. Vorher
+kommt eine Kopie der Datenbank in den „Stand vor dem Löschen“, damit dessen Zurückspielen die Einträge wieder anlegt. Nur ohne
+laufendes Spiel.
 
 ### Automatisch sichern
 

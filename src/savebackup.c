@@ -174,7 +174,7 @@ typedef struct {
   unsigned files_total, files_done;
   char     current[160];
   char     error[640];        /* room for PS5TM_IO_TEXT_MAX (ioerr.h) after a label and a path */
-  char     note[640];            /* a sentence or two the person should read although it worked */
+  char     note[1280];           /* a sentence or two the person should read although it worked (the notes of a restore can add up: 7b and step 9) */
   char     path[320];            /* the backup made, or checked                  */
   char     undo[320];            /* the backup of the state before a restore     */
   unsigned ok_files, bad_files;
@@ -1061,9 +1061,7 @@ bk_collect(bk_t *b) {
   }
   for(unsigned u = 0; u < b->nusers && b->with_db; u++) {
     char abs[PATH_MAX], rel[SV_REL_MAX];
-    snprintf(abs, sizeof(abs), "%s/%s/db/user/savedata.db", PS5TM_SAVE_SYS, b->users[u]);
-    snprintf(rel, sizeof(rel), "system/%s/db/user/savedata.db", b->users[u]);
-    add_file(&b->files, abs, rel);
+    /* the users' save databases are not copied as files: bk_write takes them through SQLite's own backup (review 18.12.2026) */
     snprintf(abs, sizeof(abs), "%s/%s/game_setting.dat", PS5TM_SAVE_SYS, b->users[u]);
     snprintf(rel, sizeof(rel), "system/%s/game_setting.dat", b->users[u]);
     add_file(&b->files, abs, rel);
@@ -1150,14 +1148,18 @@ bk_write(bk_t *b, const char *tag, const char *phase, char *err, size_t err_len)
     if(!rc) job_file_done();
   }
 
-  /* The save database of the PS5 titles (/system_data/savedata_prospero/<user>/db/user/savedata.db) is a different file from the one bk_collect copies above (that one,
-     /system_data/savedata/<user>/..., is the PS4 titles' database): a snapshot by SQLite's own backup (the console may write to the file), read back and listed like the rest.
-     A record only: a restore never writes a database back. */
-  for(unsigned u = 0; !rc && b->with_db && u < b->nusers; u++) {
+  /* The save databases of a user, the PS4 titles' (/system_data/savedata/<user>/db/user/savedata.db) and the PS5 titles'
+     (/system_data/savedata_prospero/<user>/db/user/savedata.db): a snapshot by SQLite's own backup (the console may write to the file), read back and listed like the
+     rest. A restore never writes a database back, but takes missing rows of its title from the snapshot (restore step 9), so a copy of the file as it lies could
+     miss what SQLite still holds in a journal next to it: until 18.12.2026 the PS4 titles' database was copied that way. */
+  for(unsigned k = 0; !rc && b->with_db && k < b->nusers * 2; k++) {
+    const unsigned u = k / 2, ps5 = k % 2;
     char src[PATH_MAX], rel[SV_REL_MAX], dst[PATH_MAX], dir[PATH_MAX], e2[400];
     struct stat st;
-    if(snprintf(src, sizeof(src), "%s/savedata_prospero/%s/db/user/savedata.db", PS5TM_SYS_DATA, b->users[u]) >= (int)sizeof(src) || stat(src, &st) != 0 || !S_ISREG(st.st_mode)) continue;
-    snprintf(rel, sizeof(rel), "system/%s/prospero/db/user/savedata.db", b->users[u]);
+    const int sn = ps5 ? snprintf(src, sizeof(src), "%s/savedata_prospero/%s/db/user/savedata.db", PS5TM_SYS_DATA, b->users[u])
+                       : snprintf(src, sizeof(src), "%s/%s/db/user/savedata.db", PS5TM_SAVE_SYS, b->users[u]);
+    if(sn >= (int)sizeof(src) || stat(src, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+    snprintf(rel, sizeof(rel), ps5 ? "system/%s/prospero/db/user/savedata.db" : "system/%s/db/user/savedata.db", b->users[u]);
     if(snprintf(dst, sizeof(dst), "%s/%s", b->dir, rel) >= (int)sizeof(dst)) { rc = ENAMETOOLONG; snprintf(err, err_len, "Ein Dateipfad ist zu lang."); break; }
     snprintf(dir, sizeof(dir), "%s", dst);
     char *sl = strrchr(dir, '/');
@@ -1896,6 +1898,144 @@ drop_new_dirs(const char *uid, const char *id, unsigned areas, const int had[SV_
   }
 }
 
+/* ---- the console's save database of a title (18.12.2026). "Löschen" removed the folders and left the rows: at the title's next start the console
+   then took the save for damaged and said so ("Deine gespeicherten Daten wurden aufgrund einer Beschädigung entfernt", seen 18.12.2026 after the
+   files of a save had gone). The rows go with the folders now, and a restore gives a title that has no rows its rows back from the backup's
+   snapshot of the database (the undo copy of a delete has one since then). */
+#define SV_DB_BACKUP    PS5TM_DATA_DIR "/savexport/db-backup"   /* the copies of the database before a change (housekeeping: the newest 10 of a user) */
+
+/* the database of an area (0 PS4 titles, 1 PS5 titles) on the console, and its snapshot in a backup (bk_collect, bk_write) */
+static int
+db_path_of(const char *uid, int area, char *out, size_t n) {
+  if(area == 0) return snprintf(out, n, "%s/%s/db/user/savedata.db", PS5TM_SAVE_SYS, uid) < (int)n ? 0 : -1;
+  if(area == 1) return snprintf(out, n, "%s/savedata_prospero/%s/db/user/savedata.db", PS5TM_SYS_DATA, uid) < (int)n ? 0 : -1;
+  return -1;
+}
+
+/* its name inside a backup */
+static int
+db_snapshot_rel(const char *uid, int area, char *out, size_t n) {
+  if(area == 0) return snprintf(out, n, "system/%s/db/user/savedata.db", uid) < (int)n ? 0 : -1;
+  if(area == 1) return snprintf(out, n, "system/%s/prospero/db/user/savedata.db", uid) < (int)n ? 0 : -1;
+  return -1;
+}
+
+typedef struct { char data[PATH_MAX]; } slot_dir_t;
+
+/* a slot is on the console when its image is: <title folder>/sdimg_<slot> */
+static int
+slot_present(const char *dir_name, void *ctx) {
+  const slot_dir_t *s = ctx;
+  char p[PATH_MAX];
+  struct stat st;
+  if(!dir_name[0] || strchr(dir_name, '/') || snprintf(p, sizeof(p), "%s/sdimg_%s", s->data, dir_name) >= (int)sizeof(p)) return 0;
+  return lstat(p, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+/* the slots whose images a restore removed (step 7b) */
+typedef struct {
+  char   (*v)[64];
+  size_t   n, cap;
+} slot_list_t;
+
+/* a name that does not fit (or no memory): that slot's row stays, as before 18.12.2026 */
+static void
+slot_list_add(slot_list_t *l, const char *name) {
+  if(strlen(name) >= sizeof(l->v[0])) return;
+  if(l->n == l->cap) {
+    const size_t nc = l->cap ? l->cap * 2 : 16;
+    char (*g)[64] = realloc(l->v, nc * sizeof(*g));
+    if(!g) return;
+    l->v = g;
+    l->cap = nc;
+  }
+  snprintf(l->v[l->n++], sizeof(l->v[0]), "%s", name);
+}
+
+typedef struct {
+  enum { DB_DEL_ALL, DB_DEL_GONE, DB_ADD } mode;   /* every row of the title / rows of removed slots that are still gone / missing rows from snap */
+  const char        *id;
+  const char        *snap;
+  slot_dir_t         slots;
+  const slot_list_t *gone;
+} db_change_t;
+
+/* a slot this restore removed and whose image is still not there */
+static int
+slot_gone(const char *dir_name, void *ctx) {
+  const db_change_t *c = ctx;
+  for(size_t i = 0; i < c->gone->n; i++)
+    if(!strcmp(c->gone->v[i], dir_name)) return !slot_present(dir_name, (void *)&c->slots);
+  return 0;
+}
+
+static int
+db_change_run(const char *dbp, const db_change_t *c, int *n, char *err, size_t el) {
+  if(c->mode == DB_DEL_ALL)  return savedb_delete_title(dbp, c->id, n, err, el);
+  if(c->mode == DB_DEL_GONE) return savedb_delete_rows(dbp, c->id, slot_gone, (void *)c, n, err, el);
+  return savedb_add_missing_rows(dbp, c->snap, c->id, slot_present, (void *)&c->slots, n, err, el);
+}
+
+/* One change of the rows of a title: a copy of the database first, the change, the check, and the copy put back when the check fails. The copy goes
+   when all went well. 0 done (*n rows), -1 nothing changed or put back (note says why, in words for the page). */
+static int
+db_rows_change(const char *dbp, const char *uid, const db_change_t *c, int *n, char *note, size_t nl) {
+  char copy[PATH_MAX] = "", e2[400] = "";
+  struct stat st;
+  *n = 0;
+  note[0] = 0;
+  const int existed = stat(dbp, &st) == 0;
+  if(c->mode != DB_ADD && !existed) return 0;                     /* no database: no row to remove */
+  if(existed) {
+    int ok = mkdir_p(SV_DB_BACKUP, 0700) == 0;
+    char stamp[24] = "00000000-000000";                             /* named like the import's copies: savedata-<user>-<UTC time>-… */
+    const time_t now = time(NULL);
+    struct tm tmv;
+    memset(&tmv, 0, sizeof(tmv));
+    if(gmtime_r(&now, &tmv)) strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tmv);
+    for(unsigned k = 0; ok && k < 20; k++) {
+      if(snprintf(copy, sizeof(copy), SV_DB_BACKUP "/savedata-%s-%s-%s-%s-%u.db", uid, stamp, c->mode == DB_DEL_ALL ? "loeschen" : "zurueck", c->id, k)
+         >= (int)sizeof(copy)) { ok = 0; break; }
+      if(stat(copy, &st) != 0) break;
+      if(k == 19) ok = 0;
+    }
+    if(!ok || savedb_backup(dbp, copy, e2, sizeof(e2)) != 0) {
+      snprintf(note, nl, "Die Spielstand-Datenbank ließ sich vorher nicht sichern, deshalb wurde sie nicht geändert.%s%.300s", e2[0] ? " " : "", e2);
+      return -1;
+    }
+  }
+  if(db_change_run(dbp, c, n, e2, sizeof(e2)) != 0) {            /* SQLite rolled back: the file is as it was */
+    snprintf(note, nl, "%.400s", e2);
+    if(copy[0]) unlink(copy);
+    *n = 0;
+    return -1;
+  }
+  if(*n && savedb_check(dbp, e2, sizeof(e2)) != 0) {
+    char e3[400];
+    if(copy[0] && savedb_put_back(dbp, copy, e3, sizeof(e3)) == 0) {
+      snprintf(note, nl, "Die Spielstand-Datenbank war danach nicht in Ordnung (%.200s) und ist wieder wie vorher.", e2);
+      unlink(copy);
+    } else if(copy[0]) {
+      snprintf(note, nl, "Die Spielstand-Datenbank war danach nicht in Ordnung (%.150s) und ließ sich nicht zurücksetzen (%.150s). Die Kopie liegt unter %.200s.", e2, e3, copy);
+    } else {
+      snprintf(note, nl, "Die neu angelegte Spielstand-Datenbank war nicht in Ordnung (%.200s) und wurde wieder entfernt.", e2);
+      unlink(dbp);
+    }
+    *n = 0;
+    return -1;
+  }
+  if(copy[0]) unlink(copy);
+  return 0;
+}
+
+static void
+job_note_add(const char *text) {
+  pthread_mutex_lock(&g_lock);
+  const size_t on = strlen(g_job.note);
+  snprintf(g_job.note + on, sizeof(g_job.note) - on, "%s%s", on ? " " : "", text);
+  pthread_mutex_unlock(&g_lock);
+}
+
 static void *
 restore_main(void *arg) {
   job_args_t *a = arg;
@@ -1908,6 +2048,8 @@ restore_main(void *arg) {
   bk_t undo;
   memset(&undo, 0, sizeof(undo));
   unsigned areas = 0;                    /* bit 0: savedata (PS4), bit 1: savedata_prospero (PS5), bit 2: the emulator's */
+  slot_list_t gone[2];                   /* PS4, PS5: the slots whose images step 7b removed */
+  memset(gone, 0, sizeof(gone));
   int had[SV_AREAS][2] = { { 0, 0 }, { 0, 0 }, { 0, 0 } };/* [area][data, meta]: that folder was there before the job */
 
   if(backup_path_resolve(a->backup, &dr, dir, sizeof(dir)) != 0 || !backup_complete(dir) || !(m = manifest_load(dir))) {
@@ -2190,7 +2332,12 @@ restore_main(void *arg) {
         if(known) continue;
         char path[PATH_MAX];
         console_path(now.v[k].rel, path, sizeof(path));
-        if(unlink(path) == 0) removed++;
+        const size_t rdl = strlen(rd);
+        if(unlink(path) == 0) {
+          removed++;
+          const char *nm = now.v[k].rel + rdl;            /* <data folder>/sdimg_<slot>: that slot is gone */
+          if(ar < 2 && !strncmp(now.v[k].rel, rd, rdl) && !strncmp(nm, "/sdimg_", 7) && nm[7] && !strchr(nm + 7, '/')) slot_list_add(&gone[ar], nm + 7);
+        }
         else { kept_extra++; PS5TM_WARN("saves_restore_extra_failed", "Spielstände: %s ließ sich nicht entfernen (%s).", now.v[k].rel, strerror(errno)); }
       }
       free(now.v);
@@ -2234,6 +2381,61 @@ restore_main(void *arg) {
       goto out;
     }
   }
+  /* 9: the rows of the console's save database follow the files (18.12.2026): a slot whose image 7b removed loses its row (left, the console took
+        the save for damaged at the game's next start), and a slot without a row (deleted with it, or deleted at the console) gets it from the
+        backup's snapshot of the database; rows that are there stay as they are. A backup without a snapshot adds nothing. */
+  for(int ar = 0; ar < 2; ar++) {
+    if(!(areas & (1u << ar))) continue;
+    char dbp[PATH_MAX], snap[PATH_MAX], meta[PATH_MAX], note[600];
+    db_change_t c;
+    memset(&c, 0, sizeof(c));
+    c.id = a->id;
+    c.snap = snap;
+    c.gone = &gone[ar];
+    title_dirs(a->uid, ar, a->id, c.slots.data, sizeof(c.slots.data), meta, sizeof(meta));
+    char rel[SV_REL_MAX];
+    if(db_path_of(a->uid, ar, dbp, sizeof(dbp)) != 0 || db_snapshot_rel(a->uid, ar, rel, sizeof(rel)) != 0 ||
+       snprintf(snap, sizeof(snap), "%s/%s", dir, rel) >= (int)sizeof(snap)) continue;
+    if(gone[ar].n) {
+      int dropped = 0;
+      c.mode = DB_DEL_GONE;
+      if(db_rows_change(dbp, a->uid, &c, &dropped, note, sizeof(note)) != 0) {
+        PS5TM_WARN("saves_restore_rows_kept", "Spielstände: Einträge entfernter Spielstände von %s blieben in der Spielstand-Datenbank: %s", a->id, note);
+        char text[900];
+        snprintf(text, sizeof(text), "Spielstände, die es in der Sicherung nicht gab, sind entfernt, aber ihr Eintrag in der Liste der Konsole blieb stehen: %.250s "
+                 "Beim nächsten Start des Spiels meldet die Konsole deshalb vermutlich, Daten seien wegen einer Beschädigung entfernt worden; das ist harmlos.", note);
+        job_note_add(text);
+      } else if(dropped) {
+        PS5TM_INFO("saves_restore_rows_dropped", "Spielstände: %d Eintrag/Einträge entfernter Spielstände von %s aus der Spielstand-Datenbank genommen.", dropped, a->id);
+      }
+    }
+    c.mode = DB_ADD;
+    /* only a snapshot the manifest lists, unchanged since (a backup without one, an undo copy before a restore, changes nothing) */
+    const cJSON *sf, *want = NULL;
+    cJSON_ArrayForEach(sf, cJSON_GetObjectItem(m, "system")) {
+      const cJSON *p = cJSON_GetObjectItem(sf, "p");
+      if(cJSON_IsString(p) && !strcmp(p->valuestring, rel)) { want = sf; break; }
+    }
+    if(!want) continue;
+    const cJSON *wh = cJSON_GetObjectItem(want, "h");
+    uint64_t wsize = 0;
+    char e2[400] = "Eintrag ohne Prüfsumme";
+    if(!cJSON_IsString(wh) || json_size(cJSON_GetObjectItem(want, "s"), &wsize) != 0 || check_backup_file(dir, rel, wsize, wh->valuestring, e2, sizeof(e2)) != 0) {
+      PS5TM_WARN("saves_restore_rows_skipped", "Spielstände: Kopie der Spielstand-Datenbank in der Sicherung nicht verwendet: %s", e2);
+      job_note_add("Die Kopie der Spielstand-Datenbank in der Sicherung ist nicht mehr in Ordnung; fehlende Einträge in der Liste der Konsole wurden deshalb nicht angelegt.");
+      continue;
+    }
+    int added = 0;
+    if(db_rows_change(dbp, a->uid, &c, &added, note, sizeof(note)) != 0) {
+      PS5TM_WARN("saves_restore_rows_failed", "Spielstände: Einträge von %s ließen sich nicht in die Spielstand-Datenbank übernehmen: %s", a->id, note);
+      char text[800];
+      snprintf(text, sizeof(text), "Die Spielstände sind zurückgespielt, aber ihr Eintrag in der Liste der Konsole ließ sich nicht anlegen: %.250s", note);
+      job_note_add(text);
+    } else if(added) {
+      PS5TM_INFO("saves_restore_rows", "Spielstände: %d Eintrag/Einträge von %s aus der Sicherung in die Spielstand-Datenbank übernommen.", added, a->id);
+    }
+  }
+
   pthread_mutex_lock(&g_lock);
   g_job.ok_files = (unsigned)nfiles;
   pthread_mutex_unlock(&g_lock);
@@ -2241,6 +2443,8 @@ restore_main(void *arg) {
   job_state(J_DONE);
 
 out:
+  free(gone[0].v);
+  free(gone[1].v);
   free(files);
   free(undo.files.v);
   free(undo.sel);
@@ -2255,9 +2459,7 @@ out:
 
 
 /* ---- delete: a title's saved games for one user, with a copy of them first (the same "undo" copy a restore makes,
-   so it can be put back), then the folders are removed. The console's own save database is not touched. */
-
-static void *delete_main(void *arg);
+   so it can be put back), then the folders are removed, and since 18.12.2026 the title's rows in the console's save database too. */
 
 static void *
 delete_main(void *arg) {
@@ -2289,7 +2491,7 @@ delete_main(void *arg) {
     undo.nsel = 1;
     snprintf(undo.users[0], 9, "%s", a->uid);
     undo.nusers  = 1;
-    undo.with_db = 0;
+    undo.with_db = 1;                    /* the database's rows go with the folders: a restore of this copy takes the title's rows from it */
     snprintf(undo.base, sizeof(undo.base), "%s", a->base);
     snprintf(undo.kind, sizeof(undo.kind), "undo");
     char tag[40];
@@ -2326,8 +2528,24 @@ delete_main(void *arg) {
              undo.dir[0] ? " Der Stand davor ist gesichert." : "");
     goto out;
   }
-  PS5TM_INFO("saves_delete_done", "Spielstände: %s von Benutzer %s gelöscht%s.", a->id, a->uid,
-             undo.dir[0] ? ", der Stand davor ist gesichert" : " (ohne Sicherung davor)");
+  /* the title's rows in the console's save database go too */
+  int rows = 0;
+  {
+    char dbp[PATH_MAX], note[600];
+    db_change_t c;
+    memset(&c, 0, sizeof(c));
+    c.mode = DB_DEL_ALL;
+    c.id = a->id;
+    if(db_path_of(a->uid, area, dbp, sizeof(dbp)) == 0 && db_rows_change(dbp, a->uid, &c, &rows, note, sizeof(note)) != 0) {
+      PS5TM_WARN("saves_delete_rows_kept", "Spielstände: Einträge von %s in der Spielstand-Datenbank blieben stehen: %s", a->id, note);
+      char text[900];
+      snprintf(text, sizeof(text), "Die Spielstände sind gelöscht, aber ihr Eintrag in der Liste der Konsole blieb stehen: %.250s Beim nächsten Start des Spiels "
+               "meldet die Konsole deshalb vermutlich, die Daten seien wegen einer Beschädigung entfernt worden; das ist harmlos.", note);
+      job_note_add(text);
+    }
+  }
+  PS5TM_INFO("saves_delete_done", "Spielstände: %s von Benutzer %s gelöscht%s, %d Eintrag/Einträge der Spielstand-Datenbank entfernt.", a->id, a->uid,
+             undo.dir[0] ? ", der Stand davor ist gesichert" : " (ohne Sicherung davor)", rows);
   job_state(J_DONE);
 
 out:
@@ -2934,7 +3152,6 @@ export_delete_gated(const char *name, const char *mount, char *err, size_t err_l
 /* ---- import: a save from a ZIP of plain files put in on this console (saveimport.c) */
 
 #define SV_IMPORT_DIR   PS5TM_DATA_DIR "/savexport/import"
-#define SV_DB_BACKUP    PS5TM_DATA_DIR "/savexport/db-backup"
 
 /* ---- housekeeping and recovery: what the transfer leaves behind
    - the copies of the save database (one per put-in, 16 KB each): the newest SV_DBBK_KEEP of each user stay, the older ones go;

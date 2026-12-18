@@ -1,4 +1,5 @@
-/* Host test of src/savedb.c: the entry of a save in the console's save database (update, insert, create, refuse a strange schema, back up, check). */
+/* Host test of src/savedb.c: the entry of a save in the console's save database (update, insert, create, refuse a strange schema, back up, check;
+   since 18.12.2026 also delete a title's rows, take missing rows over from a snapshot, put a copy back). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,6 +74,14 @@ row(const char *title, const char *dir) {
   r.free_blocks = 10;
   r.size_kib = 3072;
   return r;
+}
+
+/* the slots "on the console" for savedb_add_missing_rows: a list of names */
+static int
+slot_in_list(const char *dir_name, void *ctx) {
+  for(const char **p = ctx; *p; p++)
+    if(!strcmp(*p, dir_name)) return 1;
+  return 0;
 }
 
 static int
@@ -196,6 +205,89 @@ main(int argc, char **argv) {
     sqlite3_exec(holder, "ROLLBACK", NULL, NULL, NULL);
     sqlite3_close(holder);
     CHECK(scalar(DB, "select count(*) from savedata where dir_name='LOCKED'") == 0);
+  }
+
+  /* --- delete a title's rows (18.12.2026): every slot of it, nothing of another title, the rest of the row's numbers stay */
+  {
+    char d1[500], snap[500];
+    snprintf(d1, sizeof(d1), "%s/del.db", DIR_);
+    snprintf(snap, sizeof(snap), "%s/del-snap.db", DIR_);
+    sql(d1, REAL_SCHEMA);
+    sql(d1, "INSERT INTO savedata VALUES (28,'PPSA99998','AsterixSave','Asterix','Sub','Det','',0,5,96,1,6144,'2026-12-17T21:00:00.00Z',0,0,404100401,0,'',0,'PPSA99998',0,0,'0000000000000000');"
+            "INSERT INTO savedata VALUES (45,'PPSA99998','sce_sdmemory','Gespeicherte Daten','','','',0,0,48,8,3072,'2026-12-17T21:05:00.00Z',0,0,404100401,0,'',0,'PPSA99998',0,0,'0000000000000000');"
+            "INSERT INTO savedata VALUES (46,'PPSA99999','sce_sdmemory','Fremd','','','',0,0,48,8,3072,'2026-12-17T21:06:00.00Z',0,0,404100401,0,'',0,'PPSA99999',0,0,'0000000000000000');");
+    CHECK(savedb_backup(d1, snap, err, sizeof(err)) == 0);
+    int n = -1;
+    CHECK(savedb_delete_title(d1, "PPSA99998", &n, err, sizeof(err)) == 0 && n == 2);
+    CHECK(scalar(d1, "select count(*) from savedata where title_id='PPSA99998'") == 0);
+    CHECK(scalar(d1, "select count(*) from savedata") == 3);                                     /* 1, 6 and 46 stay */
+    CHECK(scalar(d1, "select count(*) from savedata where title_id='PPSA99999'") == 1);
+    CHECK(savedb_check(d1, err, sizeof(err)) == 0);
+    CHECK(savedb_delete_title(d1, "PPSA99998", &n, err, sizeof(err)) == 0 && n == 0);             /* again: nothing more */
+    CHECK(savedb_delete_title("/nonexistent/savedata.db", "PPSA99998", &n, err, sizeof(err)) == 0 && n == 0);
+    CHECK(savedb_delete_title(other, "PPSA99998", &n, err, sizeof(err)) != 0);                  /* not a database: refused */
+    snprintf(other, sizeof(other), "%s/other.db", DIR_);
+    CHECK(savedb_delete_title(other, "PPSA99998", &n, err, sizeof(err)) != 0 && strstr(err, "anderen Aufbau"));
+    /* a name with quotes is a value, not a statement */
+    CHECK(savedb_delete_title(d1, "x' OR '1'='1", &n, err, sizeof(err)) == 0 && n == 0 && scalar(d1, "select count(*) from savedata") == 3);
+
+    /* --- the rows come back from the snapshot: only the slots that are there, every column as it was, a slot with a row stays as it is */
+    const char *only_one[] = { "sce_sdmemory", NULL };
+    int added = -1;
+    CHECK(savedb_add_missing_rows(d1, snap, "PPSA99998", slot_in_list, (void *)only_one, &added, err, sizeof(err)) == 0 && added == 1);
+    CHECK(scalar(d1, "select count(*) from savedata where title_id='PPSA99998'") == 1);
+    CHECK(text_is(d1, "select dir_name from savedata where title_id='PPSA99998'", "sce_sdmemory"));
+    CHECK(text_is(d1, "select mtime from savedata where title_id='PPSA99998'", "2026-12-17T21:05:00.00Z"));
+    CHECK(scalar(d1, "select user_id from savedata where title_id='PPSA99998'") == 404100401);
+    CHECK(text_is(d1, "select account_id_in_usb_path from savedata where title_id='PPSA99998'", "0000000000000000"));
+    CHECK(scalar(d1, "select id from savedata where title_id='PPSA99998'") > 46);                 /* a new id, never the old one */
+    const char *both[] = { "sce_sdmemory", "AsterixSave", NULL };
+    sql(d1, "UPDATE savedata SET blocks=777 WHERE title_id='PPSA99998' AND dir_name='sce_sdmemory'");
+    CHECK(savedb_add_missing_rows(d1, snap, "PPSA99998", slot_in_list, (void *)both, &added, err, sizeof(err)) == 0 && added == 1);
+    CHECK(scalar(d1, "select count(*) from savedata where title_id='PPSA99998'") == 2);
+    CHECK(scalar(d1, "select blocks from savedata where dir_name='sce_sdmemory' and title_id='PPSA99998'") == 777);   /* not overwritten */
+    CHECK(scalar(d1, "select user_param from savedata where dir_name='AsterixSave'") == 5);
+    CHECK(savedb_add_missing_rows(d1, snap, "PPSA99998", slot_in_list, (void *)both, &added, err, sizeof(err)) == 0 && added == 0);
+    CHECK(savedb_check(d1, err, sizeof(err)) == 0);
+    /* no snapshot: nothing, no error; a title the snapshot does not know: nothing */
+    CHECK(savedb_add_missing_rows(d1, "/nonexistent/snap.db", "PPSA99998", NULL, NULL, &added, err, sizeof(err)) == 0 && added == 0);
+    CHECK(savedb_add_missing_rows(d1, snap, "PPSA12345", NULL, NULL, &added, err, sizeof(err)) == 0 && added == 0);
+    /* no slot on the console: the database is not even opened (a missing one is not made) */
+    const char *none[] = { NULL };
+    char d2[500];
+    snprintf(d2, sizeof(d2), "%s/nodb/user/savedata.db", DIR_);
+    CHECK(savedb_add_missing_rows(d2, snap, "PPSA99998", slot_in_list, (void *)none, &added, err, sizeof(err)) == 0 && added == 0 && !exists_(d2));
+    /* the database is missing and its folder is there: made with the console's schema and the rows */
+    {
+      char mk[700];
+      snprintf(mk, sizeof(mk), "mkdir -p '%s/nodb/user'", DIR_);
+      if(system(mk)) {}
+    }
+    CHECK(savedb_add_missing_rows(d2, snap, "PPSA99998", slot_in_list, (void *)both, &added, err, sizeof(err)) == 0 && added == 2);
+    CHECK(scalar(d2, "pragma user_version") == 11 && scalar(d2, "select count(*) from savedata") == 2 && savedb_check(d2, err, sizeof(err)) == 0);
+    /* the database is held by somebody else: refused, nothing half-done */
+    {
+      sqlite3 *holder = NULL;
+      sqlite3_open(d1, &holder);
+      sqlite3_exec(holder, "BEGIN EXCLUSIVE", NULL, NULL, NULL);
+      CHECK(savedb_delete_title(d1, "PPSA99998", &n, err, sizeof(err)) != 0 && n == 0);
+      sqlite3_exec(holder, "ROLLBACK", NULL, NULL, NULL);
+      sqlite3_close(holder);
+      CHECK(scalar(d1, "select count(*) from savedata where title_id='PPSA99998'") == 2);
+    }
+    /* --- only the slots drop says yes to */
+    const char *only_asterix[] = { "AsterixSave", NULL };
+    CHECK(savedb_delete_rows(d1, "PPSA99998", slot_in_list, (void *)only_asterix, &n, err, sizeof(err)) == 0 && n == 1);
+    CHECK(scalar(d1, "select count(*) from savedata where title_id='PPSA99998'") == 1 && text_is(d1, "select dir_name from savedata where title_id='PPSA99998'", "sce_sdmemory"));
+    CHECK(savedb_delete_rows(d1, "PPSA99998", slot_in_list, (void *)none, &n, err, sizeof(err)) == 0 && n == 0);
+    CHECK(savedb_add_missing_rows(d1, snap, "PPSA99998", slot_in_list, (void *)both, &added, err, sizeof(err)) == 0 && added == 1);
+
+    /* --- put back from a copy: the database is the copy again */
+    CHECK(savedb_delete_title(d1, "PPSA99998", &n, err, sizeof(err)) == 0 && n == 2);
+    CHECK(savedb_put_back(d1, snap, err, sizeof(err)) == 0);
+    CHECK(scalar(d1, "select count(*) from savedata") == 5 && scalar(d1, "select id from savedata where dir_name='AsterixSave'") == 28);
+    CHECK(savedb_check(d1, err, sizeof(err)) == 0);
+    CHECK(savedb_put_back(d1, "/nonexistent/snap.db", err, sizeof(err)) != 0 && scalar(d1, "select count(*) from savedata") == 5);
   }
 
   snprintf(cmd, sizeof(cmd), "rm -rf '%s'", DIR_);

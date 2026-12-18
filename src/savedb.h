@@ -38,6 +38,24 @@ int savedb_backup(const char *db_path, const char *dest_path, char *err, size_t 
 /* PRAGMA quick_check: 0 when it says "ok". */
 int savedb_check(const char *db_path, char *err, size_t err_len);
 
+/* All rows of a title (every slot of it) are DELETEd, in one transaction: what "Spielstände löschen" does after the title's folders are gone, so that the
+   console does not keep a row for a save that is not there (it then says at the title's next start that the data was removed because it was damaged;
+   seen 18.12.2026). *removed tells how many. A database that does not exist has nothing to delete: 0, *removed 0. 0 or -1 (err says why). */
+int savedb_delete_title(const char *db_path, const char *title_id, int *removed, char *err, size_t err_len);
+
+/* The same for the rows of a title that drop says yes to (by slot); drop NULL is every row. */
+int savedb_delete_rows(const char *db_path, const char *title_id, int (*drop)(const char *dir_name, void *ctx), void *ctx, int *removed, char *err,
+                       size_t err_len);
+
+/* The rows of a title that db_path has no row for (by slot) are taken over from copy_path (the snapshot in a backup), every column but the id, for the
+   slots slot_ok says are on the console. Used after a restore, so that a title that was deleted with its rows is complete again. The database is made
+   with the console's schema when it does not exist. *added tells how many. 0 or -1. */
+int savedb_add_missing_rows(const char *db_path, const char *copy_path, const char *title_id, int (*slot_ok)(const char *dir_name, void *ctx), void *ctx,
+                            int *added, char *err, size_t err_len);
+
+/* The database is put back from copy_path (SQLite's own backup into the file, so a reader elsewhere sees the old or the whole copy). 0 or -1. */
+int savedb_put_back(const char *db_path, const char *copy_path, char *err, size_t err_len);
+
 /* The rows of a slot (0 or 1 normally): -1 on an error. For tests and for "does this slot exist". */
 int savedb_has_slot(const char *db_path, const char *title_id, const char *dir_name, char *err, size_t err_len);
 

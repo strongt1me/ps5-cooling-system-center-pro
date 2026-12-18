@@ -10,6 +10,15 @@
 - **PS4-Spiel mit Update in einem Ordner:** Der Dump nannte sich weiter 01.00 und behielt Bilder, Trophäendatei und „Was ist neu“ des Spiels. Jetzt kommen sie aus dem Update, und die `param.sfo` nennt dessen Version.
 - **Tests:** neu `test/dumpself` und `test/dumpunpkg`; `test/lz4pack` prüft das Ende der gepackten Dateien.
 
+### Spielstände löschen: auch der Eintrag in der Liste der Konsole (18.12.2026)
+
+- **Meldung „Daten wegen Beschädigung entfernt“:** „Löschen“ entfernte die Spielstand-Ordner eines Titels, ließ aber seine Einträge in der Spielstand-Datenbank der Konsole stehen. Beim nächsten Start des Spiels fand die Konsole den Eintrag ohne Datei und meldete, die Daten seien wegen einer Beschädigung entfernt worden. Jetzt gehen die Einträge mit (vorher eine Kopie der Datenbank, danach eine Prüfung, bei einem Fehler zurück zur Kopie). Ließen sie sich nicht entfernen, sind die Spielstände trotzdem gelöscht, und ein Hinweis sagt es.
+- **Rückgängig bleibt möglich:** Der „Stand vor dem Löschen“ enthält jetzt eine Kopie der Datenbank. Beim Zurückspielen legt die App fehlende Einträge des Titels daraus wieder an, nur für Spielstände, die danach wirklich auf der Konsole liegen; vorhandene Einträge bleiben, wie sie sind. Das hilft auch, wenn ein Spielstand an der Konsole selbst gelöscht und dann aus einer Sicherung zurückgespielt wird.
+- **Zurückspielen entfernt einen Spielstand, den die Sicherung nicht hat:** Dessen Eintrag geht jetzt mit; vorher blieb er stehen und führte zur selben Meldung. Das Handbuch sagte bisher, solche Dateien blieben unberührt; das stimmte seit Ende Oktober nicht mehr und ist berichtigt.
+- **Datenbank der PS4-Titel sicher kopiert:** Eine Sicherung kopierte die Spielstand-Datenbank der PS4-Titel bisher als einfache Datei, die der PS5-Titel über SQLite selbst. Weil das Zurückspielen jetzt Einträge aus dieser Kopie übernimmt, gehen beide über SQLite: Schreibt die Konsole während der Kopie in die Datenbank, ist die Kopie trotzdem ein fester, ganzer Stand und nicht halb alt, halb neu.
+- **Hinweise vollständig:** Der Hinweis am Ende eines Auftrags hat jetzt doppelt so viel Platz; beim Zurückspielen konnten zwei Hinweise zusammen mitten im Satz abbrechen.
+- **Tests:** `test/savedb` und `test/saveauto` prüfen Löschen und Zurückspielen mit der Datenbank.
+
 ### Dump-Liste: eigener Ordner auf der internen SSD (18.12.2026)
 
 - **Dump fehlte in der Liste:** Wer in den Dump-Einstellungen einen eigenen Ordner eingetragen hat (zum Beispiel „Test Einzeln“) und auf die interne SSD dumpt, fand den fertigen Dump nicht in der Liste „Dumps aus dem Disc-Bereich“ und konnte ihn dort auch nicht löschen. Die Suche sah auf der internen SSD nur im Ordner `homebrew` nach. Jetzt sieht sie zusätzlich im eingestellten Dump-Ordner nach. Auf USB und M.2 war die Liste schon vollständig. Der Rest der internen SSD wird weiterhin nicht durchsucht.
