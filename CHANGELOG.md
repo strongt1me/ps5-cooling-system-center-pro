@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.15.2 – 19.12.2026
 
 ### Fremdbaustein: Kraken Mount v0.6.0 (quer3q, 19.12.2026)
 
