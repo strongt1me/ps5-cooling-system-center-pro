@@ -841,7 +841,7 @@ fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *con
      23.11.2026, a 60 GB stick; copying onto it ran at 3 MB/s). So the body is gathered into whole blocks of FM_BUF first, as a copy writes them. */
   char *buf = malloc(FM_BUF);
   size_t got = 0, fill = 0;
-  int werr = buf ? 0 : ENOMEM, too_slow = 0;
+  int werr = buf ? 0 : ENOMEM, too_slow = 0, kraken = 0;
   size_t first = prefix_len < total ? prefix_len : total;
   if(!werr && first > FM_BUF) werr = fmn_write(&w, prefix, first);   /* (the part read with the head is far smaller) */
   else if(!werr && first) { memcpy(buf, prefix, first); fill = first; }
@@ -850,6 +850,8 @@ fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *con
   uint64_t t0 = ps5tm_mono_ms();
   while(!werr && got < total) {
     if(ps5tm_ntfs_closing()) { werr = ECANCELED; break; }   /* the app ends: removed, not left behind half written (audit 23.11.2026) */
+    /* a Kraken Mount sent by hand takes the drives over: no second program writing the stick (ps5tm_filemgr_ntfs_taken, 19.12.2026) */
+    if(ps5tm_ntfs_yielding()) { werr = ECANCELED; kraken = 1; break; }
     size_t want = total - got < FM_BUF - fill ? total - got : FM_BUF - fill;
     int r = read_some(fd, buf + fill, want);
     if(r <= 0) break;
@@ -870,7 +872,8 @@ fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *con
   fmn_unmake(&d);
   ps5tm_powerguard_release();
   if(!ok) {
-    if(werr) snprintf(msg, sizeof(msg), "Schreiben ging nicht: %s", ntfs_words(werr));
+    if(kraken) snprintf(msg, sizeof(msg), "%s Abgebrochen; nichts von dieser Datei wurde gespeichert.", FM_KRAKEN_STOP);
+    else if(werr) snprintf(msg, sizeof(msg), "Schreiben ging nicht: %s", ntfs_words(werr));
     else if(too_slow) snprintf(msg, sizeof(msg), "Die Übertragung war zu langsam und wurde nach %zu von %zu Bytes beendet. Nichts wurde gespeichert.", got, total);
     else snprintf(msg, sizeof(msg), "Die Übertragung brach nach %zu von %zu Bytes ab; nichts wurde gespeichert.", got, total);
     PS5TM_WARN("files_upload_failed", "Dateien: Hochladen von %.120s gescheitert: %.200s", t, msg);
@@ -1065,6 +1068,17 @@ fmn_delete_copied(fmn_node_t *s, fmn_node_t *t, int depth, unsigned *kept, unsig
 static int
 fmn_job_has_ntfs(const fm_args_t *a) {
   if(a->dest[0] && ps5tm_ntfs_path(a->dest)) return 1;
+  for(unsigned i = 0; i < a->n; i++)
+    if(ps5tm_ntfs_path(a->src[i])) return 1;
+  return 0;
+}
+
+/* 1 when the job writes to an NTFS drive: its target is one, or it deletes there (a delete, or a move whose originals go). Only such a job stops
+   when a Kraken Mount sent by hand takes the drives over (ps5tm_filemgr_ntfs_taken); a copy off a drive reads it to the end. */
+static int
+fmn_job_writes_ntfs(const fm_args_t *a) {
+  if(a->dest[0] && ps5tm_ntfs_path(a->dest)) return 1;
+  if(strcmp(a->kind, "delete") && strcmp(a->kind, "move")) return 0;
   for(unsigned i = 0; i < a->n; i++)
     if(ps5tm_ntfs_path(a->src[i])) return 1;
   return 0;

@@ -936,6 +936,10 @@ struct cJSON *ps5tm_orig_status_json(void);
 
 /* The file manager (filemgr.c): 1 while it copies, moves or deletes. */
 int           ps5tm_filemgr_busy(void);
+/* A Kraken Mount sent by hand takes the NTFS drives over (kraken.c, ntfsvol.c ps5tm_ntfs_yield; 19.12.2026): a job that writes to one stops now,
+   as with "Abbrechen", and its note says why; one that only reads from one goes on to its end (it keeps its drives: ps5tm_ntfs_pin). An upload
+   onto one stops by itself (fm_ntfs.inc). 1 when a job was stopped. */
+int           ps5tm_filemgr_ntfs_taken(void);
 /* 1 while the file manager reads from a drive for a request (folder list, view, size, download): they run in the thread of the request and are no
    job, so ps5tm_filemgr_busy() does not see them. An eject of a drive waits for them (usbeject.c, jobreg.c) - 21.11.2026. */
 int           ps5tm_filemgr_reading(void);

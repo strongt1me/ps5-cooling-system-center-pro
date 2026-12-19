@@ -86,6 +86,9 @@ static uint64_t         g_scan_at;
 static int              g_closing;                           /* the app ends: no drive is handed out any more */
 static int              g_stopping;                          /* the app is asked to end: an upload stops */
 static int              g_yield;                             /* a Kraken Mount with an NTFS driver of its own runs: no drive here (ps5tm_ntfs_yield) */
+/* the drives a file-manager job holds from its start to its end (ps5tm_ntfs_pin): one job thread, so per thread */
+static __thread ps5tm_ntfsvol_t *t_pin[PS5TM_NTFS_MAX];
+static __thread unsigned         t_npin;
 
 int
 ps5tm_ntfs_path(const char *p) {
@@ -234,6 +237,11 @@ ps5tm_ntfs_get(const char *p, const char **rest) {
     pthread_mutex_lock(&g_lock);
     for(int k = 0; k < PS5TM_NTFS_MAX && !found && !g_closing && !g_yield; k++)
       if(g_vol[k] && !strncmp(p + 1, g_vol[k]->name, 5)) found = g_vol[k];
+    /* left to a Kraken Mount: a job that began before keeps the drives it pinned, while they are still listed (one in use is never unlisted
+       by release_idle; one pulled meanwhile is not handed out again) */
+    for(unsigned i = 0; !found && g_yield && !g_closing && i < t_npin; i++)
+      for(int k = 0; k < PS5TM_NTFS_MAX && !found; k++)
+        if(g_vol[k] == t_pin[i] && !strncmp(p + 1, t_pin[i]->name, 5)) found = t_pin[i];
     if(found) found->refs++;
     int closing = g_closing || g_yield;
     pthread_mutex_unlock(&g_lock);
@@ -709,8 +717,30 @@ release_idle(void) {
   const uint64_t now = ps5tm_mono_ms();
   if(held && (!warned_ms || now - warned_ms > 60000u)) {
     warned_ms = now;
-    PS5TM_WARN("ntfs_yield_busy", "NTFS: Ein selbst geladenes Kraken Mount hängt NTFS-Laufwerke selbst ein, während der Dateimanager noch auf einem arbeitet. Die App gibt es frei, sobald die Arbeit endet.");
+    PS5TM_WARN("ntfs_yield_busy", "NTFS: Ein selbst geladenes Kraken Mount hängt NTFS-Laufwerke selbst ein, während der Dateimanager noch auf einem arbeitet. Schreibt er darauf, hört er sofort auf; liest er nur, liest er zu Ende. Danach gibt die App das Laufwerk frei.");
   }
+}
+
+void
+ps5tm_ntfs_pin(const char *p, ps5tm_ntfsvol_t **set, unsigned *n) {
+  if(!ps5tm_ntfs_path(p) || *n >= PS5TM_NTFS_MAX) return;
+  for(unsigned i = 0; i < *n; i++)
+    if(!strncmp(p + 1, set[i]->name, 5)) return;     /* this drive is held already */
+  ps5tm_ntfsvol_t *v = ps5tm_ntfs_get(p, NULL);
+  if(v) set[(*n)++] = v;
+}
+
+void
+ps5tm_ntfs_adopt(ps5tm_ntfsvol_t *const *set, unsigned n) {
+  for(unsigned i = 0; i < n && t_npin < PS5TM_NTFS_MAX; i++) t_pin[t_npin++] = set[i];
+}
+
+void
+ps5tm_ntfs_unpin_all(void) {
+  const unsigned n = t_npin;
+  for(unsigned i = 0; i < n; i++) ps5tm_ntfs_put(t_pin[i]);
+  t_npin = 0;
+  if(n && ps5tm_ntfs_yielding()) release_idle();      /* handed to the Kraken Mount at once, not at the watcher's next look */
 }
 
 void

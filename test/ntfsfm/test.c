@@ -55,7 +55,10 @@ int ps5tm_path_drive_present(const char *path);   /* sysinfo.c in the app: the t
 int ps5tm_path_drive_present(const char *path) { (void)path; return 1; }
 int ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)self; (void)flags; (void)why; (void)n; return 0; }
 unsigned ps5tm_pkg_drives(ps5tm_pkgdrive_t *out, unsigned max) { (void)out; (void)max; return 0; }
-void ps5tm_powerguard_hold(void) {}
+/* a job's thread calls this right after it pinned its drives (filemgr.c job_thread): the test holds a job there with g_gate, to hand the drives
+   over at that very moment (19.12.2026) */
+static int g_gate;
+void ps5tm_powerguard_hold(void) { while(__atomic_load_n(&g_gate, __ATOMIC_ACQUIRE)) usleep(1000); }
 void ps5tm_powerguard_release(void) {}
 void ps5tm_hist_add(const char *k, const char *t, const char *d, const char *r, const char *e, uint64_t b, uint64_t ms) {
   (void)k; (void)t; (void)d; (void)r; (void)e; (void)b; (void)ms;
@@ -236,6 +239,14 @@ exists(const char *rel) {
 }
 
 static int has(const char *s) { return strstr(g_body, s) != NULL; }
+
+/* an upload of 1 MB onto the stick that reads its body from a connection (the hand-over test below) */
+static void *
+upload_thread(void *arg) {
+  const int fd = *(const int *)arg;
+  ps5tm_filemgr_receive_upload(fd, "path=%2Fntfs0&name=halb.bin", "u", 1, 1024 * 1024);
+  return NULL;
+}
 
 int
 main(int argc, char **argv) {
@@ -451,6 +462,92 @@ main(int argc, char **argv) {
     CHECK(g_status == 200 && has("notiz.txt"), "after the yield what was written before is there");
     callq("/api/v1/files/list", "path=%2Fntfs2%2FPartition");
     CHECK(g_status == 200 && has("p.txt"), "after the yield the drive that was in use is back with its files");
+  }
+
+  /* A job that began before the hand-over (Slim 19.12.2026). Reading off a stick: it keeps its drive to the end (a copy of two entries lost the
+     second one, "ist nicht mehr da"), and the drive goes to the Kraken Mount as soon as it ends. Writing onto one: it stops at once, as with
+     "Abbrechen", and says why. The job is held right after it pinned its drives (g_gate), and the watcher's two calls (kraken.c) come then. */
+  {
+    CHECK(ps5tm_filemgr_ntfs_taken() == 0, "taken: nothing runs, nothing to stop");
+    call("POST", "/api/v1/files/mkdir", "{\"path\":\"/data\",\"name\":\"vomstick\"}");
+    __atomic_store_n(&g_gate, 1, __ATOMIC_RELEASE);
+    call("POST", "/api/v1/files/copy", "{\"paths\":[\"/ntfs0/Spiele/notiz.txt\",\"/ntfs0/Spiele/src\"],\"dest\":\"/data/vomstick\"}");
+    CHECK(g_status == 200, "a copy of two entries off the stick starts: %d", g_status);
+    CHECK(ps5tm_filemgr_ntfs_taken() == 0, "taken: a copy off the stick reads on");
+    ps5tm_ntfs_yield(1);
+    __atomic_store_n(&g_gate, 0, __ATOMIC_RELEASE);
+    wait_job();
+    CHECK(has("\"state\":\"done\""), "the copy off the stick ends with all entries during the hand-over");
+    size_t l1 = 0, l2 = 0;
+    char *n1 = read_file("/data/vomstick/notiz.txt", &l1), *n2 = read_file("/data/vomstick/src/big.bin", &l2);
+    CHECK(n1 && l1 == 10 && !memcmp(n1, "Hallo NTFS", 10), "the first entry came over");
+    CHECK(n2 && l2 == big_len && !memcmp(n2, big, big_len), "the second entry came over whole (before: \"ist nicht mehr da\")");
+    free(n1);
+    free(n2);
+    callq("/api/v1/files/places", "");
+    CHECK(!has("\"path\":\"/ntfs"), "the drive went to the Kraken Mount as soon as the job ended");
+    const char *rest = NULL;
+    CHECK(ps5tm_ntfs_get("/ntfs0/Spiele", &rest) == NULL, "after the job no step gets the drive");
+
+    /* a copy onto the stick is stopped before it writes, and says why; the target stays as it was */
+    ps5tm_ntfs_yield(0);
+    ps5tm_ntfs_scan(1);
+    __atomic_store_n(&g_gate, 1, __ATOMIC_RELEASE);
+    call("POST", "/api/v1/files/copy", "{\"paths\":[\"/data/src/sub\"],\"dest\":\"/ntfs0/Spiele\"}");
+    CHECK(g_status == 200, "a copy onto the stick starts: %d", g_status);
+    CHECK(ps5tm_filemgr_ntfs_taken() == 1, "taken: a copy onto the stick is stopped");
+    CHECK(ps5tm_filemgr_ntfs_taken() == 0, "taken: only once");
+    ps5tm_ntfs_yield(1);
+    __atomic_store_n(&g_gate, 0, __ATOMIC_RELEASE);
+    wait_job();
+    CHECK(has("\"state\":\"cancelled\"") && has("hat die NTFS-Laufwerke übernommen") && has("Abgebrochen"), "the stopped copy says why");
+    ps5tm_ntfs_yield(0);
+    ps5tm_ntfs_scan(1);
+    callq("/api/v1/files/list", "path=%2Fntfs0%2FSpiele");
+    CHECK(g_status == 200 && !has("\"name\":\"sub\""), "nothing of the stopped copy is on the stick");
+
+    /* a delete on the stick is stopped too; the file stays */
+    CHECK(upload("path=%2Fntfs0&name=weg.txt", "bleibt erst") == 200, "a file to delete");
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/ntfs0/weg.txt\"]}");
+    const char *c = strstr(g_body, "\"confirm\":\"");
+    char body[256];
+    snprintf(body, sizeof(body), "{\"paths\":[\"/ntfs0/weg.txt\"],\"confirm\":\"%.32s\"}", c ? c + 11 : "");
+    __atomic_store_n(&g_gate, 1, __ATOMIC_RELEASE);
+    call("POST", "/api/v1/files/delete", body);
+    CHECK(g_status == 200, "a delete on the stick starts: %d", g_status);
+    CHECK(ps5tm_filemgr_ntfs_taken() == 1, "taken: a delete on the stick is stopped");
+    ps5tm_ntfs_yield(1);
+    __atomic_store_n(&g_gate, 0, __ATOMIC_RELEASE);
+    wait_job();
+    CHECK(has("\"state\":\"cancelled\"") && has("hat die NTFS-Laufwerke übernommen"), "the stopped delete says why");
+    ps5tm_ntfs_yield(0);
+    ps5tm_ntfs_scan(1);
+    callq("/api/v1/files/list", "path=%2Fntfs0");
+    CHECK(g_status == 200 && has("\"name\":\"weg.txt\""), "the file of the stopped delete is still there");
+    CHECK(delete_path("/ntfs0/weg.txt") == 200, "and goes afterwards");
+
+    /* an upload onto the stick that is under way stops at its next block, says why, and leaves nothing: the hand-over comes while it waits for
+       the next piece of the body (64 KB each, below what a socket holds, so the test never waits on a full one) */
+    int sv[2];
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0, "a connection for the upload");
+    static char piece[65536];
+    memset(piece, 'u', sizeof(piece));
+    pthread_t th;
+    CHECK(pthread_create(&th, NULL, upload_thread, &sv[0]) == 0, "the upload starts");
+    CHECK(write(sv[1], piece, sizeof(piece)) == (ssize_t)sizeof(piece), "its first piece");
+    usleep(200 * 1000);                                /* it waits for the second one */
+    ps5tm_ntfs_yield(1);
+    CHECK(write(sv[1], piece, sizeof(piece)) == (ssize_t)sizeof(piece), "its second piece");
+    usleep(200 * 1000);
+    close(sv[1]);                                      /* whatever it still reads: the end */
+    pthread_join(th, NULL);
+    close(sv[0]);
+    CHECK(g_status >= 400 && has("hat die NTFS-Laufwerke übernommen") && has("nichts von dieser Datei wurde gespeichert"),
+          "the stopped upload says why");
+    ps5tm_ntfs_yield(0);
+    ps5tm_ntfs_scan(1);
+    callq("/api/v1/files/list", "path=%2Fntfs0");
+    CHECK(g_status == 200 && !has("halb.bin"), "nothing of the stopped upload is on the stick");
   }
 
   /* eject: gone from the list and the places, not taken up again */

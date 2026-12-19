@@ -91,7 +91,14 @@ typedef struct {
   /* speed (04.11.2026): a sample of the bytes done every second or more, smoothed; rate_ms/rate_bytes are the last sample */
   double   rate_bps;
   uint64_t rate_ms, rate_bytes;
+  /* it writes to an NTFS drive (its target is one, or it deletes there): stopped when a Kraken Mount sent by hand takes the drives over, and
+     kraken_stop says that this was the reason (ps5tm_filemgr_ntfs_taken, 19.12.2026) */
+  int      ntfs_writes, kraken_stop;
 } fm_job_t;
+
+/* Why a job or an upload onto an NTFS drive stopped without "Abbrechen" (ps5tm_filemgr_ntfs_taken). The dictionaries have it as "<this> {0}",
+   with the note of the cancel behind it. */
+#define FM_KRAKEN_STOP "Ein selbst geladenes Kraken Mount hat die NTFS-Laufwerke übernommen; die App schreibt nicht weiter darauf."
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_upload_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -138,6 +145,9 @@ typedef struct {
      (that second count had no deadline and no "Abbrechen", and ran minutes on a tree of 205,000 files) */
   uint64_t cnt_files[FM_SEL_MAX], cnt_bytes[FM_SEL_MAX];
   unsigned char counted[FM_SEL_MAX];
+  /* its NTFS drives, held from its start to its end, also through a hand-over to a Kraken Mount sent by hand (ps5tm_ntfs_pin, 19.12.2026) */
+  ps5tm_ntfsvol_t *pins[PS5TM_NTFS_MAX];
+  unsigned npins;
 } fm_args_t;
 
 /* NTFS drives (/ntfsN/..., 23.11.2026): fm_ntfs.inc, included further down where the job's parts are defined. */
@@ -2506,7 +2516,9 @@ job_finish(int state, const char *error, const char *note) {
   pthread_mutex_lock(&g_lock);
   g_job.state = state;
   snprintf(g_job.error, sizeof(g_job.error), "%s", error ? error : "");
-  snprintf(g_job.note, sizeof(g_job.note), "%s", note ? note : "");
+  if(state == FM_CANCELLED && g_job.kraken_stop)     /* nobody pressed "Abbrechen": the page says why */
+    snprintf(g_job.note, sizeof(g_job.note), "%s %s", FM_KRAKEN_STOP, note && note[0] ? note : "Abgebrochen.");
+  else snprintf(g_job.note, sizeof(g_job.note), "%s", note ? note : "");
   g_job.current[0] = 0;
   g_job.finished_ms = ps5tm_mono_ms();
   pthread_mutex_unlock(&g_lock);
@@ -2985,6 +2997,7 @@ job_count(fm_args_t *a, int ntfs, int move) {
 static void *
 job_thread(void *arg) {
   fm_args_t *a = arg;
+  ps5tm_ntfs_adopt(a->pins, a->npins);            /* the drives start_job pinned: this thread's now (ps5tm_ntfs_pin) */
   ps5tm_powerguard_hold();
   int ntfs = fmn_job_has_ntfs(a);                 /* an NTFS drive in it: the node layer of fm_ntfs.inc; else as before */
   if(!strcmp(a->kind, "delete")) {
@@ -2996,6 +3009,7 @@ job_thread(void *arg) {
   else if(a->count_first && job_count(a, ntfs, !strcmp(a->kind, "move")) != 0) { /* ended while counting (job_count) */ }
   else if(ntfs) fmn_run_copy(a, !strcmp(a->kind, "move"));
   else run_copy(a, !strcmp(a->kind, "move"));
+  ps5tm_ntfs_unpin_all();
   ps5tm_powerguard_release();
   /* one line in the history (jobhist.c) */
   {
@@ -3072,6 +3086,12 @@ start_job(fm_args_t *a, uint64_t bytes_total, uint64_t files_total, char *err, s
     return other ? 409 : 500;
   }
   a->buf = buf;
+  /* its NTFS drives are held from here, in the request: a hand-over to a Kraken Mount sent by hand in the moment before the job's thread runs
+     cannot take them (ps5tm_ntfs_pin; host test 19.12.2026) */
+  if(fmn_job_has_ntfs(a)) {
+    ps5tm_ntfs_pin(a->dest, a->pins, &a->npins);
+    for(unsigned i = 0; i < a->n; i++) ps5tm_ntfs_pin(a->src[i], a->pins, &a->npins);
+  }
   pthread_mutex_lock(&g_lock);
   g_buf = buf;
   memset(&g_job, 0, sizeof(g_job));
@@ -3084,6 +3104,7 @@ start_job(fm_args_t *a, uint64_t bytes_total, uint64_t files_total, char *err, s
   g_job.folders_total = a->folders_total;
   g_job.items = a->n;
   g_job.started_ms = ps5tm_mono_ms();
+  g_job.ntfs_writes = fmn_job_writes_ntfs(a);
   __atomic_store_n(&g_cancel, 0, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&g_lock);
   PS5TM_INFO("files_job_start", "Dateien: %s beginnt: %u Einträge, %llu MB%s%.100s.", a->kind, a->n,
@@ -3102,6 +3123,8 @@ start_job(fm_args_t *a, uint64_t bytes_total, uint64_t files_total, char *err, s
     pthread_mutex_unlock(&g_lock);
     free(buf);
     a->buf = NULL;
+    for(unsigned i = 0; i < a->npins; i++) ps5tm_ntfs_put(a->pins[i]);
+    a->npins = 0;
     job_finish(FM_FAILED, "Der Vorgang ließ sich nicht starten.", NULL);
     snprintf(err, n, "Der Vorgang ließ sich nicht starten.");
     return 500;
@@ -3485,6 +3508,22 @@ ps5tm_filemgr_busy(void) {
   int b = g_job.state == FM_COUNTING || g_job.state == FM_COPYING || g_job.state == FM_DELETING || g_uploads > 0;
   pthread_mutex_unlock(&g_lock);
   return b;
+}
+
+int
+ps5tm_filemgr_ntfs_taken(void) {
+  char kind[8] = "";
+  pthread_mutex_lock(&g_lock);
+  const int stop = g_job.ntfs_writes && !g_job.kraken_stop &&
+                   (g_job.state == FM_COUNTING || g_job.state == FM_COPYING || g_job.state == FM_DELETING);
+  if(stop) {
+    g_job.kraken_stop = 1;
+    snprintf(kind, sizeof(kind), "%s", g_job.kind);
+    __atomic_store_n(&g_cancel, 1, __ATOMIC_RELEASE);   /* as "Abbrechen": the file begun is removed, what was done stays */
+  }
+  pthread_mutex_unlock(&g_lock);
+  if(stop) PS5TM_WARN("files_ntfs_kraken_stop", "Dateien: %s abgebrochen, weil ein selbst geladenes Kraken Mount NTFS-Laufwerke selbst einhängt und der Auftrag auf eines schreibt.", kind);
+  return stop;
 }
 
 /* 1 while a folder list, view, size or download is under way (an eject waits for them: jobreg.c, PS5TM_JOB_FILEREAD). */

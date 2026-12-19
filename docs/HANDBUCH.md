@@ -1360,9 +1360,11 @@ Tabelle, MBR samt logischen, GPT) wird ein Ort `ntfs0` … `ntfs7` mit Pfaden `/
 - **Auswerfen** (`POST /api/v1/files/eject`, ohne ShadowMountPlus): schreibt Offenes aus, schließt das Gerät und meldet
   „ntfs0 kann jetzt abgezogen werden.“; abgelehnt, solange die App das Laufwerk benutzt.
 - **Kraken Mount:** Ein selbst gesendetes Kraken Mount ab 0.6.0 hängt NTFS-Sticks selbst ein. Solange es läuft (Port 8097 antwortet,
-  der Port 18097 der App-Fassung nicht), schreibt die App Offenes aus, gibt jedes NTFS-Laufwerk frei, sobald sie nicht mehr darauf
-  arbeitet, sucht keine neuen und sagt das unter den Orten (`ntfs_kraken` in `/api/v1/files/places`). Ist es beendet, erscheinen die
-  Laufwerke nach wenigen Sekunden wieder. Das Kraken Mount der App lässt NTFS in Ruhe.
+  der Port 18097 der App-Fassung nicht), schreibt die App Offenes aus, sucht keine neuen NTFS-Laufwerke und sagt das unter den Orten
+  (`ntfs_kraken` in `/api/v1/files/places`). Ein Auftrag des Dateimanagers, der auf ein NTFS-Laufwerk schreibt (auch Verschieben von
+  dort und Löschen), bricht sofort ab und nennt den Grund; ein Hochladen dorthin hört beim nächsten Block auf und lässt nichts zurück.
+  Ein Auftrag, der nur davon liest, behält seine Laufwerke bis zum Ende und liest alle Einträge. Danach gibt die App jedes Laufwerk frei.
+  Ist Kraken Mount beendet, erscheinen die Laufwerke nach wenigen Sekunden wieder. Das Kraken Mount der App lässt NTFS in Ruhe.
 
 ## Emulatoren
 

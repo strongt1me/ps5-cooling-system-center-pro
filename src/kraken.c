@@ -1217,6 +1217,9 @@ ntfs_foreign_look(void) {
   } else {
     ver[0] = 0;
   }
+  /* a job writing to an NTFS drive stops at once (a copy off one reads to its end): the stick is mostly free before it mounts it, seen 17 s
+     after this look on the Slim (19.12.2026) */
+  if(foreign) (void)ps5tm_filemgr_ntfs_taken();
   if(foreign || yielding) ps5tm_ntfs_yield(foreign);
   yielding = foreign;
 }

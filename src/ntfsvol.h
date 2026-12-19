@@ -78,6 +78,14 @@ void ps5tm_ntfs_console_ejected(const char *source);
 void ps5tm_ntfs_yield(int on);
 /* 1 while the drives are left to that Kraken Mount (the file manager says so). */
 int  ps5tm_ntfs_yielding(void);
+/* A file-manager job keeps its drives to its end (19.12.2026): while the drives are left to that Kraken Mount no new work gets one, but
+   ps5tm_ntfs_get still hands the job's thread the drives pinned for it (a copy of two entries off a stick lost the second one, "ist nicht mehr
+   da", Slim 19.12.2026). The request that starts the job pins them (a reference each, into set, each drive once; nothing when p is no drive's
+   path or the drive is not there), so that a hand-over in the moment before the job's thread runs cannot take them; the job's thread adopts them
+   first thing, and ps5tm_ntfs_unpin_all gives them back at its end (the drives then go to the Kraken Mount at once). */
+void ps5tm_ntfs_pin(const char *p, ps5tm_ntfsvol_t **set, unsigned *n);
+void ps5tm_ntfs_adopt(ps5tm_ntfsvol_t *const *set, unsigned n);
+void ps5tm_ntfs_unpin_all(void);
 
 /* The app is asked to end: an upload stops. */
 void ps5tm_ntfs_shutdown_begin(void);
