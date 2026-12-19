@@ -159,4 +159,33 @@ ps5tm_fpkgprog_check(ps5tm_fpkgprog_t *p, uint64_t jdone, uint64_t jtotal, uint6
   *done = d < t ? d : t;
 }
 
+/* A PS4 source that never becomes a PS4 package: the writer of Dump Forge (0.7.0, ps4_pkg_write.rs game_sfo) takes only a game, whose param.sfo says
+ * CATEGORY "gd". The same words before the start (the plan greys "ps4pkg" out, gameconvert.c) and after it (Dump Forge's own refusal, when the plan could not
+ * read the param.sfo). Since 19.12.2026 also every other category: a PS2 classic says "gdo" (seen on the Slim, 18.12.2026), and the plan offered the package,
+ * which Dump Forge then refused two seconds after the start. */
+#define PS5TM_PS4PKG_UPDATE_WHY  "Das ist ein PS4-Update. Ein PS4-Paket entsteht nur aus dem Spiel selbst: wähle den Ordner oder das Abbild des Spiels."
+#define PS5TM_PS4PKG_ADDON_WHY   "Das ist ein PS4-Zusatzinhalt. Ein PS4-Paket entsteht nur aus dem Spiel selbst: wähle den Ordner oder das Abbild des Spiels."
+#define PS5TM_PS4PKG_NOTGAME_WHY "Das ist kein gewöhnliches PS4-Spiel (zum Beispiel ein PS2-Klassiker). Ein PS4-Paket entsteht nur aus einem gewöhnlichen PS4-Spiel."
+
+/* The reason for the CATEGORY of a PS4 source's param.sfo: NULL for a game ("gd") and for none (Dump Forge then decides). */
+static inline const char *
+ps5tm_ps4pkg_category_why(const char *cat) {
+  if(!cat || !cat[0] || !strcmp(cat, "gd")) return NULL;
+  if(!strcmp(cat, "gp")) return PS5TM_PS4PKG_UPDATE_WHY;
+  if(!strcmp(cat, "ac")) return PS5TM_PS4PKG_ADDON_WHY;
+  return PS5TM_PS4PKG_NOTGAME_WHY;
+}
+
+/* The same reason for Dump Forge's refusal after the start, NULL for any other error. Its texts: "this is a PS4 update (CATEGORY gp) ...", "this is a PS4
+ * add-on (CATEGORY ac) ...", "this isn't a PS4 game: its param.sfo says CATEGORY \"gdo\", where a game says \"gd\"" (ps4_pkg_write.rs), and 0.7.0's own
+ * "a PS4 update holds only ..." / "only a PS4 game becomes ..." (core's ps4.rs). */
+static inline const char *
+ps5tm_ps4pkg_refusal_why(const char *err) {
+  if(!err) return NULL;
+  if(strstr(err, "CATEGORY gp") || strstr(err, "a PS4 update holds only")) return PS5TM_PS4PKG_UPDATE_WHY;
+  if(strstr(err, "CATEGORY ac") || strstr(err, "only a PS4 game becomes") || strstr(err, "PS4 add-on")) return PS5TM_PS4PKG_ADDON_WHY;
+  if(strstr(err, "its param.sfo says CATEGORY")) return PS5TM_PS4PKG_NOTGAME_WHY;
+  return NULL;
+}
+
 #endif

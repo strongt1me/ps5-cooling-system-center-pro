@@ -6,6 +6,8 @@
 
 static int fails;
 #define CHECK(c, ...) do { if(!(c)) { fails++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while(0)
+/* the same text (not the same pointer: equal literals need not share storage) */
+static int same(const char *a, const char *b) { return a && b && !strcmp(a, b); }
 
 int
 main(void) {
@@ -201,6 +203,24 @@ main(void) {
     CHECK(ps5tm_fpkgprog_ps4stage("compress", I + 5, I, &d, &t) == 1 && d == I, "ps4 0.7: never past the end");
     CHECK(ps5tm_fpkgprog_ps4stage("write", I / 2, I, &d, &t) == 2 && d == I / 2 && t == 2 * I, "ps4 0.7: the digests are the check's first half");
     CHECK(ps5tm_fpkgprog_ps4stage("write", I, I, &d, &t) == 2 && d * 2 == t, "ps4 0.7: the digests end at the half");
+  }
+  /* Only a game (CATEGORY "gd") becomes a PS4 package: the plan's reason for any other category, and the same words for Dump Forge's refusal (19.12.2026:
+     a PS2 classic, "gdo", was offered and refused two seconds after the start) */
+  {
+    CHECK(ps5tm_ps4pkg_category_why("gd") == NULL, "category: a game has no reason");
+    CHECK(ps5tm_ps4pkg_category_why("") == NULL && ps5tm_ps4pkg_category_why(NULL) == NULL, "category: none read, Dump Forge decides");
+    CHECK(same(ps5tm_ps4pkg_category_why("gp"), ps5tm_ps4pkg_refusal_why("this is a PS4 update (CATEGORY gp), and only a game")), "category: update");
+    CHECK(same(ps5tm_ps4pkg_category_why("ac"), ps5tm_ps4pkg_refusal_why("this is a PS4 add-on (CATEGORY ac), and only a game")), "category: add-on");
+    CHECK(ps5tm_ps4pkg_category_why("gdo") != NULL, "category: a PS2 classic is greyed out");
+    CHECK(same(ps5tm_ps4pkg_category_why("gdo"), ps5tm_ps4pkg_refusal_why("this isn't a PS4 game: its param.sfo says CATEGORY \"gdo\", where a game says \"gd\"")),
+          "category: the PS2 classic gets the same words before and after the start");
+    CHECK(!same(ps5tm_ps4pkg_category_why("gdo"), ps5tm_ps4pkg_category_why("gp")) && !same(ps5tm_ps4pkg_category_why("gdo"), ps5tm_ps4pkg_category_why("ac")),
+          "category: a PS2 classic is neither an update nor an add-on");
+    CHECK(same(ps5tm_ps4pkg_category_why("gde"), ps5tm_ps4pkg_category_why("gdo")), "category: any other category is no game either");
+    CHECK(same(ps5tm_ps4pkg_category_why("gp"), ps5tm_ps4pkg_refusal_why("a PS4 update holds only the changed files")), "category: 0.7.0's own update text");
+    CHECK(same(ps5tm_ps4pkg_category_why("ac"), ps5tm_ps4pkg_refusal_why("only a PS4 game becomes a package")), "category: 0.7.0's own add-on text");
+    CHECK(ps5tm_ps4pkg_refusal_why("this isn't a PS4 game: it has no sce_sys/param.sfo") == NULL, "refusal: no param.sfo keeps Dump Forge's own words");
+    CHECK(ps5tm_ps4pkg_refusal_why("disk full") == NULL && ps5tm_ps4pkg_refusal_why(NULL) == NULL, "refusal: another error is not a category");
   }
 
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);

@@ -360,13 +360,10 @@ ps4_sfo(const char *source) {
   return snprintf(p, sizeof(p), "%s/sce_sys/param.sfo", source) < (int)sizeof(p) && stat(p, &st) == 0 && S_ISREG(st.st_mode);
 }
 
-/* The two texts for a PS4 source that is not a game (Dump Forge refuses CATEGORY gp and ac); the same words as the error after the start below. */
-#define PS4PKG_UPDATE_WHY "Das ist ein PS4-Update. Ein PS4-Paket entsteht nur aus dem Spiel selbst: wähle den Ordner oder das Abbild des Spiels."
-#define PS4PKG_ADDON_WHY  "Das ist ein PS4-Zusatzinhalt. Ein PS4-Paket entsteht nur aus dem Spiel selbst: wähle den Ordner oder das Abbild des Spiels."
-
-/* Whether a PS4 source is an update or an add-on, which never becomes a PS4 package (15.12.2026: the plan says so before the start, instead of
-   Dump Forge after it). Reads the CATEGORY of its param.sfo, out of the folder or the image: "gp" an update, "ac" an add-on. out gets the reason,
-   "" for a game, for any other category and when the param.sfo cannot be read (Dump Forge then decides, and its refusal still gets these words). */
+/* Whether a PS4 source is no game and so never becomes a PS4 package (15.12.2026: the plan says so before the start, instead of Dump Forge after it;
+   19.12.2026 every category but "gd", a PS2 classic's "gdo" too). Reads the CATEGORY of its param.sfo, out of the folder or the image, the reason and
+   its words in fpkgprogress.h. out gets "" for a game and when the param.sfo cannot be read (Dump Forge then decides, and its refusal still gets these
+   words). */
 static void
 ps4pkg_category_why(const char *source, int folder, char *out, size_t n) {
   enum { SFO_MAX = 64 * 1024 };
@@ -393,8 +390,8 @@ ps4pkg_category_why(const char *source, int folder, char *out, size_t n) {
   }
   char cat[8];
   if(got > 0 && dimg_sfo_text(b, (size_t)got, "CATEGORY", cat, sizeof(cat)) == 0) {
-    if(!strcmp(cat, "gp")) snprintf(out, n, "%s", PS4PKG_UPDATE_WHY);
-    else if(!strcmp(cat, "ac")) snprintf(out, n, "%s", PS4PKG_ADDON_WHY);
+    const char *why = ps5tm_ps4pkg_category_why(cat);
+    if(why) snprintf(out, n, "%s", why);
   }
   free(b);
 }
@@ -1576,10 +1573,8 @@ cv_run_dumpforge(const cv_args_t *a) {
     else if(ps4pkg && strstr(jb.error, "param.json is missing"))      /* a Dump Forge without the PS4 writer took the job for a PS5 one */
       cv_fail("Dump Forge baut noch keine PS4-Pakete (es suchte eine param.json). Die in der App eingebaute Fassung kann es: die Datei aus dem Ordner %s entfernen.",
               PS5TM_DATA_DIR "/dumpforge");
-    else if(ps4pkg && (strstr(jb.error, "CATEGORY gp") || strstr(jb.error, "a PS4 update holds only")))   /* a PS4 update: only the game itself becomes a PS4 package */
-      cv_fail(PS4PKG_UPDATE_WHY);                                      /* (the second text: Dump Forge 0.7.0's own refusal, ps4.rs UPDATE_ALONE) */
-    else if(ps4pkg && (strstr(jb.error, "CATEGORY ac") || strstr(jb.error, "only a PS4 game becomes") || strstr(jb.error, "PS4 add-on")))   /* a PS4 add-on: the same */
-      cv_fail(PS4PKG_ADDON_WHY);
+    else if(ps4pkg && ps5tm_ps4pkg_refusal_why(jb.error))            /* an update, an add-on or another non-game (a PS2 classic): only a game becomes a PS4 package */
+      cv_fail("%s", ps5tm_ps4pkg_refusal_why(jb.error));
     else if(jb.error[0]) cv_fail("Dump Forge: %s", jb.error);
     else cv_fail("Dump Forge hat den Auftrag ohne Angabe eines Grundes beendet.");          /* an empty text must not leave the job "running" for ever (audit 18.11.2026) */
     PS5TM_WARN("game_convert_failed", "%s von %s gescheitert: %s", what, a->title_id,
@@ -2799,7 +2794,7 @@ plan_body(const char *title_id, char *err, size_t err_len) {
   char fpkg_why[400] = "";                             /* packs that could not be looked at, or both kinds (source_packs above) */
   int fpkg_unpack = 0;                                 /* a game with packs: Dump Forge decodes them first, Kraken Mount refuses a package with packs */
   uint64_t fpkg_unpack_bytes = 0;
-  if(can_ps4pkg) ps4pkg_category_why(source, folder, fpkg_why, sizeof(fpkg_why));   /* a PS4 update or add-on: "ps4pkg" greyed out with the reason */
+  if(can_ps4pkg) ps4pkg_category_why(source, folder, fpkg_why, sizeof(fpkg_why));   /* a PS4 update, add-on or PS2 classic: "ps4pkg" greyed out with the reason */
   char pack_why[400] = "";                             /* why this game cannot be packed while it is converted into an image (Dump Forge packs it, 19.11.2026) */
   if(folder && ps4) snprintf(pack_why, sizeof(pack_why), "PS4-Spiele haben keine AMPR-Packs: Packen geht nur bei PS5-Spielen.");
   if(can_fpkg) {
