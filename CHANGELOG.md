@@ -2,6 +2,12 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Spiele löschen: echte Installationen (19.12.2026)
+
+- **Von der Disc, aus dem Store oder als Paket installierte Spiele:** ShadowMountPlus führt sie seit 1.7-beta4 mit in seiner Liste. Der Lösch-Plan hielt sie deshalb für Spiele von ShadowMountPlus: Auf der internen SSD lehnte er ab („an einem Ort, an dem die App nichts löscht“), auf der M.2-Erweiterung hätte er nur die Datei `app.pkg` gelöscht, statt die Konsole deinstallieren zu lassen. Jetzt deinstalliert die Konsole sie wie im eigenen Menü „Löschen“, samt Updates und Zusatzinhalten; die Spielstände bleiben. Andere Teile der App (Verschieben, Neu einhängen, Original danach) ließen solche Einträge schon aus.
+
 ## v2.15.0 – 19.12.2026
 
 ### Fremdbaustein: Dump Forge v0.7.0 (quer3q, 19.12.2026)

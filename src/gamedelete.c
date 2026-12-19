@@ -632,6 +632,17 @@ smp_knows_now(const char *id) {
   return ps5tm_smp_find(id, &s) == 0;
 }
 
+/* ShadowMountPlus 1.7-beta4+ lists the console's installed packages too (source "pkg", its path <drive>/user/app/<TID>/app.pkg): from a disc,
+   the store or a package installed by hand. They are not its games, and the console uninstalls them, as its own menu "Löschen" does. Taken for
+   ShadowMountPlus games, they were refused on the internal SSD ("a place where the app deletes nothing"), and on the M.2 its way would have
+   deleted only the app.pkg behind the console's back (Slim, 19.12.2026: a PS4 disc game). gamemove.c, smpremount.c and origafter.c leave
+   such entries out already. */
+static int
+smp_lists_install(const char *id) {
+  ps5tm_smp_game_t s;
+  return ps5tm_smp_find(id, &s) == 0 && !strcmp(s.source_type, "pkg");
+}
+
 /* What deleting kind/id would do. 0 when there is such a thing (why says if it cannot be deleted now), 404 when
    there is not, 400 for a request that names nothing. */
 static int
@@ -660,7 +671,7 @@ make_plan(const char *kind, const char *id, plan_t *p) {
          installed package with /user/app/<TID> as its data, and its way said "a place where the app deletes nothing" (Slim, 15.12.2026, PS4 package
          with trophies): Kraken Mount deletes it itself, as in its own tab. */
       if(p->why[0]) return 0;
-    } else if(li.smp || smp_knows_now(id)) {
+    } else if((li.smp || smp_knows_now(id)) && !smp_lists_install(id)) {
       snprintf(p->kind, sizeof(p->kind), "smp");
       ps5tm_smp_game_t s;
       if(ps5tm_smp_find(id, &s) != 0) {
