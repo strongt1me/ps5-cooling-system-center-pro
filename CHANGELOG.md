@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.15.0 – 19.12.2026
 
 ### Fremdbaustein: Dump Forge v0.7.0 (quer3q, 19.12.2026)
 
@@ -49,7 +49,7 @@
 
 ### Dump-Liste: eigener Ordner auf der internen SSD (18.12.2026)
 
-- **Dump fehlte in der Liste:** Wer in den Dump-Einstellungen einen eigenen Ordner eingetragen hat (zum Beispiel „Test Einzeln“) und auf die interne SSD dumpt, fand den fertigen Dump nicht in der Liste „Dumps aus dem Disc-Bereich“ und konnte ihn dort auch nicht löschen. Die Suche sah auf der internen SSD nur im Ordner `homebrew` nach. Jetzt sieht sie zusätzlich im eingestellten Dump-Ordner nach. Auf USB und M.2 war die Liste schon vollständig. Der Rest der internen SSD wird weiterhin nicht durchsucht.
+- **Dump fehlte in der Liste:** Wer in den Dump-Einstellungen einen eigenen Ordner eingetragen hat (zum Beispiel „Meine Dumps“) und auf die interne SSD dumpt, fand den fertigen Dump nicht in der Liste „Dumps aus dem Disc-Bereich“ und konnte ihn dort auch nicht löschen. Die Suche sah auf der internen SSD nur im Ordner `homebrew` nach. Jetzt sieht sie zusätzlich im eingestellten Dump-Ordner nach. Auf USB und M.2 war die Liste schon vollständig. Der Rest der internen SSD wird weiterhin nicht durchsucht.
 - **Test:** neu `test/dumplib`.
 
 ### Vollbild im Browser: Quadrat-Taste nach dem Ruhemodus (18.12.2026)
