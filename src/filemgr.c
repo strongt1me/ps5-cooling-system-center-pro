@@ -2524,44 +2524,75 @@ static int names_alike(const char *x, const char *y);
 #include "fm_ntfs.inc"                           /* NTFS drives: listing, looking, uploading, and the jobs with them */
 #include "fm_search.inc"                         /* the search: names in a folder and below it (25.11.2026) */
 
+/* What was deleted may have been a save: then the console's save database follows (savebackup.c, 19.12.2026). Deleted here and left in that
+   list, the console said at the game's next start that data was removed because it was damaged - the very message the tab "Spielstände" avoids
+   since 18.12.2026. note keeps the first reason why the list could not follow. Not after a rename or a move: the files still exist, and
+   whoever puts them back finds their rows as they were. */
+static void
+saves_flush(char *held, char *note, size_t nl) {
+  char why[900];
+  if(!held[0]) return;
+  if(ps5tm_saves_rows_follow(held, why, sizeof(why)) < 0 && note && nl && !note[0]) snprintf(note, nl, "%s", why);
+  held[0] = 0;
+}
+
+/* Fifty saves of one title chosen: the list is brought in line once (each time is a check and a copy of the database). held is the path
+   of the title that still waits; it is settled as soon as an entry of another title was deleted, and by saves_flush on every way out of the
+   job. Waiting for "the next entry of the same title" instead lost the title when that entry was gone already - the folder and a file in it
+   chosen together (second review of 19.12.2026). */
+static void
+saves_follow(const char *real, char *held, size_t hl, char *note, size_t nl) {
+  char k1[40], k2[40];
+  if(!ps5tm_saves_title_of(real, k1, sizeof(k1))) return;
+  if(held[0] && !(ps5tm_saves_title_of(held, k2, sizeof(k2)) && !strcmp(k1, k2))) saves_flush(held, note, nl);
+  snprintf(held, hl, "%s", real);
+}
+
 static void
 run_delete(fm_args_t *a) {
   job_state(FM_DELETING);
-  char real[FM_PATH + 64], err[800] = "";
+  char real[FM_PATH + 64], held[FM_PATH + 64] = "", err[800] = "", note[900] = "";
   for(unsigned i = 0; i < a->n; i++) {
     struct stat st;
     if(real_path(a->src[i], real, sizeof(real)) != 0) continue;
     if(lstat(real, &st) != 0) {
       if(errno == ENOENT) continue;                           /* gone already */
       /* an unplugged stick (ENXIO, EIO) is no "deleted" (review 15.10.2026) */
-      snprintf(err, sizeof(err), "Beim Löschen von %.300s: %s", a->src[i], io_words(errno));
+      const int e = errno;
+      saves_flush(held, note, sizeof(note));
+      snprintf(err, sizeof(err), "Beim Löschen von %.300s: %s", a->src[i], io_words(e));
       PS5TM_WARN("files_delete_failed", "Dateien: %.170s", err);
-      job_finish(FM_FAILED, err, NULL);
+      job_finish(FM_FAILED, err, note[0] ? note : NULL);
       return;
     }
     int rc = delete_tree(real, a->src[i], st.st_dev, 0, 1);
+    saves_follow(real, held, sizeof(held), note, sizeof(note));   /* whatever went, also of a delete that broke off */
     if(rc) {
+      saves_flush(held, note, sizeof(note));
       if(rc == ECANCELED) {
-        job_finish(FM_CANCELLED, NULL, "Abgebrochen. Was bis dahin gelöscht war, ist weg; der Rest ist noch da.");
+        char end[1100];
+        snprintf(end, sizeof(end), "Abgebrochen. Was bis dahin gelöscht war, ist weg; der Rest ist noch da.%s%s", note[0] ? " " : "", note);
+        job_finish(FM_CANCELLED, NULL, end);
         PS5TM_INFO("files_delete_cancelled", "Dateien: Löschen abgebrochen bei %.120s", a->src[i]);
         return;
       }
       snprintf(err, sizeof(err), "Beim Löschen von %.300s: %s", a->src[i],
                rc == EXDEV ? "Ein Teil liegt auf einem anderen Laufwerk und wurde nicht angefasst." : io_words(rc));
       PS5TM_WARN("files_delete_failed", "Dateien: %.170s", err);
-      job_finish(FM_FAILED, err, NULL);
+      job_finish(FM_FAILED, err, note[0] ? note : NULL);
       return;
     }
     pthread_mutex_lock(&g_lock);
     g_job.items_done++;
     pthread_mutex_unlock(&g_lock);
   }
+  saves_flush(held, note, sizeof(note));
   pthread_mutex_lock(&g_lock);
   uint64_t files = g_job.files_done, bytes = g_job.bytes_done;
   pthread_mutex_unlock(&g_lock);
   PS5TM_INFO("files_delete_done", "Dateien: %u Einträge gelöscht (%llu Dateien, %llu MB).", a->n,
              (unsigned long long)files, (unsigned long long)(bytes >> 20));
-  job_finish(FM_DONE, NULL, NULL);
+  job_finish(FM_DONE, NULL, note[0] ? note : NULL);
 }
 
 /* After a move between drives: removes from the source exactly what the copy holds (same name, a file of the same size), then

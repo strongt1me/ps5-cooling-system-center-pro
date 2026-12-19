@@ -992,13 +992,25 @@ repair_run(void *arg) {
     goto out;
   }
   set_phase("Die Größe wird angepasst");
-  if(ftruncate(fd, (off_t)declared) != 0 || ps5tm_zero_range(fd, actual, declared) != 0 || fsync(fd) != 0) {
-    int e = errno ? errno : EIO;
-    close(fd);
-    char m[300];
-    snprintf(m, sizeof(m), "Die Größe ließ sich nicht ändern: %s", ps5tm_io_strerror(e));
-    finish(IJ_FAILED, m);
-    goto out;
+  {
+    int e = 0, grown = 0;
+    if(ftruncate(fd, (off_t)declared) != 0) e = errno ? errno : EIO;
+    else {
+      grown = declared > actual;
+      if(ps5tm_zero_range(fd, actual, declared) != 0 || fsync(fd) != 0) e = errno ? errno : EIO;
+    }
+    if(e) {
+      /* A file made longer whose new end could not be written (the drive is full, or gone): it goes back to the length it had. Left long, it
+         had the right size and, on exFAT, whatever lay in those clusters before as its content (review 19.12.2026). */
+      const int back = grown && ftruncate(fd, (off_t)actual) == 0;
+      if(back) (void)fsync(fd);
+      close(fd);
+      char m[400];
+      snprintf(m, sizeof(m), "Die Größe ließ sich nicht ändern: %s%s", ps5tm_io_strerror(e),
+               !grown ? "" : back ? " Die Datei hat wieder ihre Größe von vorher." : " Die Datei ist jetzt länger als vorher, ihr neues Ende aber nicht geschrieben.");
+      finish(IJ_FAILED, m);
+      goto out;
+    }
   }
   close(fd);
   /* and proof: the container is read once more, all of it */

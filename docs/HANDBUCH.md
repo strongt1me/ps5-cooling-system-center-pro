@@ -476,7 +476,8 @@ Der Name der Ausgabe darf höchstens 63 Bytes haben. **Ausgegraut** bei PS4-Spie
 entpacken) und wenn sich das nicht prüfen lässt; für **ffpfsc** gibt es die Wahl nicht. Am Ende steht „<Größe> statt
 <Größe des Spiels> (n %)“. Ob ein gepacktes Spiel läuft, hängt von AMPR EMU NG ab: zuerst an einem kleinen Spiel probieren.
 
-**Neueste NG ins Abbild (seit 12.12.2026, Wunsch des Users):** Dump Forge bringt eine ältere NG mit (0.6.3 und 0.6.4: 0.5.1). Ist
+**Neueste NG ins Abbild (seit 12.12.2026, Wunsch des Users):** Die Veröffentlichungen von Dump Forge bringen eine ältere NG mit (0.6.3 bis 0.7.0: 0.5.1),
+der eigene Bau der App seit dem 19.12.2026 die neueste (0.5.4; Skill `ampr-ng-aktuell`, `tools/dumpforge_ng.py`): dann ist hier nichts zu tun. Ist
 die neueste der App (`ps5tm_amprlib_ng_data`, zurzeit 0.5.4) neuer als die im fertigen Abbild, legt die App sie als
 `/data/PS5-Cooling-Center/ng-fuer-abbild.sprx` bereit und lässt sie Dump Forge mit seinem **Bearbeitungsauftrag** (`edits`:
 `add` nach `fakelib/libSceAmpr.sprx`; Undo-Journal neben dem Abbild, Prüfung über den Leser des Abbilds, Rücknahme bei einem
@@ -489,7 +490,7 @@ nennt es im Hinweis. Eine `.pkg` hat keine Laufzeit (die gibt Kraken Mount, auch
 ### Debug-FPKG mit Dump Forge
 
 Das Format **FPKG (Debug-.pkg)** schreibt **Dump Forge** (quer3q, GPL-3.0-or-later), ein eigenes PS5-Programm, das in der App steckt
-(Fassung 0.6.4, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
+(Fassung 0.7.0, eigener Bau mit den Trophäen-Einträgen für PS4-Pakete, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
 prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schritte und beendet es danach.
 
 - **Stufen:** **Schnell** (Kraken, empfohlen), **Ausgewogen** und **Kleinste** (rund 2,6 % kleiner, aber etwa 6- bzw.
@@ -511,7 +512,7 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
   gedacht zum Installieren über „Pakete“. Ein gescheitertes DLC-Paket ändert nichts am fertigen Paket des Spiels. Nicht bei
   Spielen mit AMPR-Packs (Dump Forge packt in diesem Auftrag nicht aus). Ein DLC nur mit Lizenz eines Spiels mit Symbolbild
   (`sce_sys/icon0.png` oder `.dds`) baut Dump Forge 0.6.1 aus dem Spielordner nicht: Es packt das Symbolbild mit ein und verwirft das
-  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 12.12.2026 die Fassung 0.6.4 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
+  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 19.12.2026 die Fassung 0.7.0 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
   oder älter läuft, baut die App ein solches DLC in einem zweiten Auftrag aus einem Hilfsordner
   `/data/PS5-Cooling-Center/dlc-licence/<Titel-ID>/`, der nur die `dlc_emu.ini` und `sce_sys/param.json` des Spiels enthält (aus dem
   Ordner oder dem Abbild kopiert), und entfernt ihn danach; am PC mit der CLI von 0.6.1 geprüft: aus dem Spielordner „unexpected:
@@ -1051,13 +1052,25 @@ sie stehen, meldete die Konsole beim nächsten Start des Spiels, die Daten seien
 kommt eine Kopie der Datenbank in den „Stand vor dem Löschen“, damit dessen Zurückspielen die Einträge wieder anlegt. Nur ohne
 laufendes Spiel.
 
+**Regeln für die Spielstand-Datenbank (seit 19.12.2026, `db_rows_change` in `src/savebackup.c`):** Vor jeder Änderung prüft die
+App die Datenbank; meldet die Prüfung einen Fehler, ändert die App nichts und sagt es. Nach der Änderung prüft sie noch einmal.
+Nur ein gemeldeter Fehler führt zum Zurücksetzen aus der Kopie. Konnte die Prüfung nicht laufen, weil die Konsole die Datenbank
+gerade hält, bleibt die Änderung stehen und die Kopie liegen (`/data/PS5-Cooling-Center/savexport/db-backup`): Ein Zurücksetzen
+würde überschreiben, was die Konsole inzwischen geschrieben hat. Löscht jemand Spielstände im **Dateimanager**
+(`/user/home/<Benutzer>/savedata[_prospero]/<Titel>/…`), nimmt die App die Einträge der Spielstände, deren Datei danach fehlt,
+ebenfalls aus der Datenbank; umbenennen und verschieben ändern nichts daran. Beim **Zurückspielen** bekommt ein Eintrag, der
+schon da ist, die Werte aus der Sicherung, wenn sein Spielstand aus dieser Sicherung zurückkam (Größe, Zeit, Marke „beschädigt“).
+Enthält die Sicherung keine Kopie der Datenbank und fehlt ein Eintrag, steht das als Hinweis am Auftrag.
+
 ### Automatisch sichern
 
 Eingeschaltet (Karte **Automatisch sichern**, ab Werk aus) sichert die App die Spielstände eines Spiels von selbst, sobald es
 beendet ist. Ein Wächter sieht alle 4 s nach, welches Spiel läuft (Apps zählen nicht), und merkt sich beim Start den Stand
 seiner Spielstände (Name, Größe und Zeit jeder Datei, je Benutzer; gelesen wird nichts). Ist es beendet und läuft 20 s lang
 kein Spiel, vergleicht die App erneut: Für jeden Benutzer, dessen Spielstände dieses Titels sich geändert haben, startet dieselbe
-Sicherung wie „Spielstände sichern“ (Ordner `<Zeit>_auto_<Titel-ID>`, ohne die Spielstand-Datenbank). Sie trägt die Marke
+Sicherung wie „Spielstände sichern“ (Ordner `<Zeit>_auto_<Titel-ID>`; seit 19.12.2026 mit einer Kopie der Spielstand-Datenbank,
+damit ein Zurückspielen nach „Löschen“ die Einträge wieder anlegt. Lässt sich die Datenbank in dem Moment nicht lesen, entsteht
+die Sicherung ohne sie, und das Protokoll sagt es). Sie trägt die Marke
 *automatisch* und lässt sich genauso prüfen und zurückspielen. Hat sich nichts geändert, sagt die Karte es.
 
 - **Ziel:** eines der Laufwerke der Liste, auch die interne SSD. Fehlt es beim Spielende, wird nichts gesichert; der

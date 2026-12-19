@@ -75,6 +75,11 @@ main(void) {
   CHECK(f_root == ROOT && f_jail == NONE);
   ps5tm_platform_root_back();
   CHECK(f_root == BOX);
+  /* a thread raises its rights once more after that (the fan is handed back while the app ends): the root stays the one given back, or the process
+     would end with the console's root and no reference of its own (19.12.2026) */
+  CHECK(ps5tm_platform_escalate() == 0 && f_root == BOX);
+  ps5tm_platform_escalate_as(1);
+  CHECK(f_root == BOX);
   end();
   CHECK(refs_root == root_was && refs_box >= 0);
 

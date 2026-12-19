@@ -1,20 +1,20 @@
 # Dump Forge
 
-**Version:** v0.6.4 (12.12.2026; davor v0.6.3 vom 09.12.2026, v0.6.2 vom 05.12.2026, v0.6.1 vom 29.11.2026)
+**Version:** v0.7.0 (19.12.2026; davor v0.6.4 vom 12.12.2026, v0.6.3 vom 09.12.2026, v0.6.2 vom 05.12.2026, v0.6.1 vom 29.11.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.6.4`, Commit `fa201d26d61104e0b26b0905adb28e35d91269d1`)
+**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.7.0`, Commit `5fd2ce8`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext im Quellprojekt)
 
-> **Seit 14.12.2026 ein eigener Bau, nicht die Veröffentlichung** (Abschnitt „Eigener Bau: PS4-Pakete mit Trophäen“ unten): v0.6.4 plus die PS4-Weiche
-> (Zweig `ps4-pkg-trophies` von strongt1me/ps5-dump-forge, ab Tag `v0.6.4`, Stand Commit `d705f2b`). Eingebettet ist `ps5-dump-forge-0.6.4-ps5.elf` aus diesem Bau, 21 155 016 Bytes,
-> SHA-256 des Baus `332c2c5a66db62b9958af149c0906134211d224d95315f881cb04061b3b41728`, nach `tools/patch_dumpforge.py` `f6a36a6f891075e75070235274fd49a3ede2f0911c7e97ee2230ae695a6bcb7d`
-> (steht in der `.sha256`), zstd-Rahmen 9 093 073 Bytes (neu gebaut 15.12.2026 nach der Prüfrunde: PS4-Erkennung zuerst über `param.json`, Vorprüfung der Ausgabe, Trophäen-Dateien in jeder Schreibweise, Ablehnungstext für Updates). Die Angaben zur Veröffentlichung darunter gelten für deren Datei. **`tools/pack-dumpforge.sh` nicht laufen lassen,
-> solange keine Veröffentlichung die Weiche enthält:** es lädt die offizielle Datei und ersetzt den Bau, das Format „PS4-PKG (mit Trophäen)“ ginge dann nicht mehr.
-**Datei:** `ps5-dump-forge-0.6.4-ps5.elf` (PS5-ELF, 20 581 568 Bytes), aus der Veröffentlichung, **in seinen Texten geändert: der Name des Konsolenherstellers
+> **Seit 14.12.2026 ein eigener Bau, nicht die Veröffentlichung** (Abschnitt „Eigener Bau: PS4-Pakete mit Trophäen“ unten): seit 19.12.2026 v0.7.0 plus die
+> Trophäen-Einträge im PS4-Schreiber (Zweig `ps4-pkg-trophies-070` von strongt1me/ps5-dump-forge, ab Tag `v0.7.0`, Stand Commit `81f5de3`: dazu AMPR EMU NG 0.5.4 statt 0.5.1). Eingebettet ist `ps5-dump-forge-0.7.0-ps5.elf` aus diesem Bau, 21 581 000 Bytes,
+> SHA-256 des Baus `dc6b060806ab5c965486c0ee21f689c77eeeec6d7e07726c9383163790dcd4ac`, nach `tools/patch_dumpforge.py` `e2692b754c43ef686a0a2b2ad86684d1601a73b14779318e0cfead86eeeb150f`
+> (steht in der `.sha256`), zstd-Rahmen 9 284 776 Bytes. Die Angaben zur Veröffentlichung darunter gelten für deren Datei. **`tools/pack-dumpforge.sh` nicht laufen lassen,
+> solange keine Veröffentlichung die Trophäen-Einträge enthält:** es lädt die offizielle Datei und ersetzt den Bau; deren PS4-Pakete hätten keine Trophäen (Start bleibt mit NP-103284-8 stehen).
+**Datei der Veröffentlichung:** `ps5-dump-forge-0.7.0-ps5.elf` (PS5-ELF, 21 531 840 Bytes; die Angaben bis zum Ende dieses Absatzes gelten noch für die zuletzt eingebettete offizielle Datei 0.6.4, 20 581 568 Bytes), **in seinen Texten geändert: der Name des Konsolenherstellers
 steht nicht mehr darin** (seit 03.12.2026, siehe „Änderung an der Kopie“ unten; gleiche Länge, jede andere Stelle bleibt, `tools/patch_dumpforge.py`). Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
 `ps5-dump-forge-0.6.4-ps5.elf.zst` (Stufe 19, 8 839 126 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
 **SHA-256:** der **geänderten** entpackten ELF `028f5f9a5a4ddda02cbdbb3c823b14a3f8b0c702a81575249fe3f1f9c0e08c68` (steht in `ps5-dump-forge-0.6.4-ps5.elf.sha256`; die App vergleicht das entpackte Programm und
-Dateien in ihren Ordnern damit); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): `033ae5e174f536ca416ab74c3bd0142d80bcc275fe9f128eaaf5c0a166795883`
+Dateien in ihren Ordnern damit); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): 0.6.4 `033ae5e174f536ca416ab74c3bd0142d80bcc275fe9f128eaaf5c0a166795883`, 0.7.0 `f7d33b34ae368b5b9b5d4ab778d300d9230d6e62fcf9ae53e2c76bac6f547824`
 
 ## Verwendung
 
@@ -55,6 +55,17 @@ schreibt (Kompressionsstufen `fast`, `balanced`, `smallest`, `stored`). Die App 
   folgen dem (`lzc_root_launcher` in `src/lz4cfg.c`, `src/zstdpack.c`, `src/lz4pack_write.inc`, `src/lz4pack_read.inc`). **(3)** Die mitgebrachte ampr-emu-ng bleibt v0.5.1; die App setzt
   danach ihre neueste (zurzeit 0.5.4) mit dem Bearbeitungsauftrag von Dump Forge ins fertige Abbild (`cv_ng_upgrade` in `src/gameconvert.c`, `ps5tm_dumpforge_job_start_put`; Dump Forge
   lässt eine gleich alte oder neuere NG stehen). Schnittstelle (`/api/start_job`, `/api/jobs`, `/api/cancel_job`, `/api/quit`), Stufen, Kraken-Stufen, Namensgrenze und `progress` unverändert.
+- Seit 0.7.0 (19.12.2026, Vergleich `v0.6.4...v0.7.0`): PS4-Spiele als Quelle (Fake-`.pkg`, Ordner, Abbild; `crates/ps5-dump-forge-core/src/ps4.rs`), ein PS4-Update wird in sein Spiel eingearbeitet
+  (`patch_base`), ein PS4-Spiel wird mit `format` `pkg` ein PS4-Fake-Paket (der vendorte PS4-Schreiber, aber **ohne Trophäen-Einträge**), Update-Pakete für PS5-Spiele (#117, `patch_rebuild`),
+  Reiter „Install“ (#115), Schlüssel für DLC-Lizenzen (#112, aus `dlc_emu.ini`, `entitlement_key.dat` oder `entitlements.txt`), anhaltbare Warteschlange (#88), geleerte Aufträge kommen nicht zurück (#114).
+  Für die App wichtig: **(1)** Neue Routen `POST /api/queue_hold {held}`, `POST /api/forget_jobs {ids}` und das Feld `held` in `GET /api/jobs` (nur im Speicher, Vorgabe aus). Ein Auftrag bei
+  angehaltener Warteschlange wartet ohne Stufe; die App gibt sie nicht frei (das entscheidet, wer sie angehalten hat), sagt aber, warum der Auftrag steht (`src/dumpforge.c`). Fertige Aufträge
+  bleiben wie bisher (die letzten 32), bis jemand sie auf der Seite von Dump Forge leert. **(2)** Ein PS4-Paket hat jetzt die Stufen preflight, check, plan, compress (Abbild, in Bytes),
+  write (Prüfsummen), verify, finalize; die App ordnet sie den Balken zu (`ps5tm_fpkgprog_ps4stage` in `src/fpkgprogress.h`), für den alten eigenen Bau bleibt `ps5tm_fpkgprog_ps4write`.
+  **(3)** Ablehnungen eines PS4-Updates oder Zusatzinhalts kommen mit den Texten aus `ps4.rs`; die App erkennt sie zusätzlich (`src/gameconvert.c`). **(4)** Neue Felder in `start_job`
+  (`patch_rebuild`, `entitlement_key`) haben Vorgaben; die App schickt sie nicht. **(5)** Unverändert: die übrigen Routen, die Felder der Auftragsliste, die PS5-Stufen, die Kraken-Stufen,
+  die Namensgrenze von 63 Bytes, der Prozessname `ps5-dump-forge.elf`, die Kachel `PDFG00001`, `PDFGSELF`, `fself.rs`, `sdk.rs`, `docs/zstd.md` und `lz4.rs` (`RuntimeAction::Keep`, also
+  `cv_ng_upgrade`); die Veröffentlichung bringt weiter ampr-emu-ng v0.5.1 mit, der eigene Bau seit dem 19.12.2026 v0.5.4 (Abschnitt „Eigener Bau“). Der Fix #86 (DLC nur mit Lizenz) ist enthalten, `dlc_df_old()` bleibt bei 0.6.2.
 - Seit 19.11.2026 schickt die App auch Aufträge, die ein Abbild mit gepacktem Spiel schreiben: `format` `exfat` oder `ffpkg` mit `lz4: "pack"` (`lz4_level` 0 oder 3 bis 12, `lz4_runtime` `ng`; `ampr_emu` nur bis Dump Forge 0.5.7) oder `zstd_pack: true` (`zstd_level` 1 bis 22), ohne `kraken_level`; Dump Forge misst und schreibt im Strom, ohne Zwischenordner (Stufen scan, preflight, measure, write, verify, finalize). Das verlangt Dump Forge 0.5.6 oder neuer (`src/dumpforge.c`, `ps5tm_dumpforge_lacks_image_pack`; `src/gameconvert.c`).
 - Das Programm ist bis auf die oben genannten Texte unverändert; aus seinem Quelltext ist nichts in diese App übernommen.
 
@@ -76,7 +87,21 @@ rief den mitgebrachten PS4-Schreiber von ps5upload nie auf; dieser hatte in der 
   mit `npm ci` + `npm run build:http`.
 - Geprüft: Host-Tests (core 2 neue, ps5upload-fpkg 191); `ps5-dump-forge convert <PS4-Abbild> --to pkg` am PC ergab ein Paket, das **byte-gleich** mit dem
   Paket aus ps5upload 13.1.38 (`ps4_pkg_build`) ist, das an der Slim die Trophäen anmeldete (14.12.2026, Kraken Mount 0.5.1).
-- Rückweg: Sobald eine Veröffentlichung die Weiche enthält, wieder die offizielle Datei mit `tools/pack-dumpforge.sh` einbetten und diesen Abschnitt streichen.
+- **Neu aufgesetzt auf v0.7.0 (19.12.2026, Zweig `ps4-pkg-trophies-070`, Commit `e9ecfdf`):** 0.7.0 bringt eine eigene PS4-Weiche (`ps4.rs`, ruft denselben
+  `ps4_pkg_write::write`), aber den Schreiber noch ohne Trophäen-Einträge (`ps4_pkg_write.rs` byte-gleich mit 0.6.4, kein `ps4_trophy.rs`). Darum fallen `ps4_package.rs`, die Weiche in
+  `convert.rs` und `dlc::sfo_content_id` weg (ein Zusammenführen hätte zwei PS4-Wege ergeben, und die eigene Ablehnung von `patch_base` hätte das Einarbeiten eines Updates aus 0.7.0 gebrochen).
+  Übrig bleiben die Vendor-Patches, jetzt `0034-ps4-trophy-entries.patch` und `0035-ps4-trophy-case.patch` (0032 und 0033 vergibt 0.7.0 selbst); 0035 ändert den Text für ein
+  Update nicht mehr, denn 0.7.0 arbeitet ein Update tatsächlich ins Spiel ein. Dazu `"ps4_pkg": true` in `GET /api/session` und ein Test in `ps4.rs`
+  (`a_ps4_package_carries_the_trophy_entries`: ein Auftrag `pkg` schreibt Eintrag 0x1400 bei `trophy00.trp` in Klein- und Großschreibung und die Datei steht im Abbild).
+  Geprüft am PC: core 6 PS4-Tests, ps5upload-fpkg 195 Tests bestanden.
+- **AMPR EMU NG v0.5.4 statt v0.5.1 (19.12.2026, Commit `81f5de3`, Wunsch des Users):** Der Bau bringt die neueste ampr-emu-ng mit, nicht die der
+  Veröffentlichung (`vendor/ampr-emu-ng/`: Datei der Veröffentlichung v0.5.4, SHA-256 `61ad78cf0bcb8baa5f64d356139b501e696818dcf58dcd64828d0b1b2c753e15`, mit `SHA256SUMS`, `VERSION`
+  und dem Quellarchiv des Tags, Commit `3c06e1d`). In `runtime.rs` sind `NG_VERSION`, `ZSTD_SHA256` und die Größe angehoben; 0.5.0 bis 0.5.3 bleiben per SHA-256 erkannt.
+  Vendor-Patch `0036-ng-releases-0.5.4.patch` trägt 0.5.2 bis 0.5.4 in `NG_RELEASES` ein. Paketformate, Indexansicht und Indexspeicher sind von 0.5.1 bis 0.5.4 gleich,
+  die Abhängigkeiten auch. Damit hat `cv_ng_upgrade` der App bei Abbildern aus diesem Bau nichts mehr zu tun; bei einer von GitHub geladenen Veröffentlichung
+  wirkt es weiter. Gemacht mit `tools/dumpforge_ng.py swap` (Skill `ampr-ng-aktuell`), an einer Kopie des Zweigs gegen den Handeinbau geprüft.
+  Geprüft am PC: lz4 23, ps5upload-fpkg 195, core 126 + 41, server 57 und cli bestanden.
+- Rückweg: Sobald eine Veröffentlichung die Trophäen-Einträge enthält (und `GET /api/session` das passend meldet), wieder die offizielle Datei mit `tools/pack-dumpforge.sh` einbetten und diesen Abschnitt streichen. Bringt sie eine ältere NG mit als die neueste, bleibt der eigene Bau (nur mit `swap`).
 
 ## Änderung an der Kopie (03.12.2026)
 
@@ -103,6 +128,10 @@ Spiels kommen vom offiziellen Update-Server), und zwar in der Weboberfläche (11
 - **0.6.3 (09.12.2026):** keine neue Wendung; die vorhandenen Regeln fanden 12 Wörterbücher und 13 Textstücke, `--check` findet außer dem Zertifikat keine Stelle. Die Selbstkopie liegt bei Offset 14 069 353, ihre Summe ist erneuert.
 - **0.6.4 (12.12.2026):** keine neue Wendung (12 Wörterbücher, 13 Textstücke, `--check` sauber). Die Selbstkopie liegt bei Offset 14 071 783, ihre Summe ist erneuert. `pack-dumpforge.sh` lief mit dem Python
   von Windows für den Änderungsschritt (in WSL fehlt das Modul zstandard) und `zstd` aus WSL für den Rahmen.
+- **0.7.0 (19.12.2026, eigener Bau):** drei neue Wendungen: der Hinweis `ps4Note` der Seite auf Deutsch („Die Metadaten von Sony …“) und Arabisch (ohne den Namens-Helfer), und
+  zwei Textstücke des Programms (die Ablehnung der Metadaten bei einer PS4-Quelle in `metadata.rs` und die Hilfe zur DLC-Lizenz der Kommandozeile); Regeln in `RULES` und `PLAIN` ergänzt.
+  Dazu nennt die Seite den Namen in Arabisch jetzt über eine Hilfsfunktion `o` statt `a` (minifizierter Code); die Regeln mit `${a(`Sony`)}` passen seitdem auf jeden Namen
+  (`rule_sub` in `tools/patch_dumpforge.py`). Ergebnis: 12 Wörterbücher und 16 Textstücke geändert, `--check` sauber; die Selbstkopie liegt bei Offset 14 841 887 (im ersten Bau ohne NG 0.5.4: 14 840 839), ihre Summe ist erneuert.
 - **Nicht geändert:** der Name im Zertifikat des Vertrauensankers („Sony Computer Entertainment Inc.“ im DER-Wurzelzertifikat, gegen das Dump Forge den offiziellen Update-Server prüft; kein Text,
   eine Änderung bräche die Prüfung). `tools/patch_dumpforge.py --check` listet jede andere Stelle des Wortes und endet mit Fehler, wenn eine bleibt; derselbe Aufruf läuft in der Prüfung
   der Schritte (`.github/workflows/tests.yml`) gegen den eingebetteten Rahmen.

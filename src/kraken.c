@@ -1691,13 +1691,26 @@ ps5tm_kraken_forget_source(const char *tid, const char *source) {
    /mnt/krakenmount/<name> is a mount point (as usbeject.c reads them). For setting an image aside (dupimg.c), review 28.11.2026. */
 int
 ps5tm_kraken_image_held(const char *path) {
+  return ps5tm_kraken_image_state(path) > 0;
+}
+
+/* The same question with the third answer, for whoever is about to write into the image (imgundo.c): 1 held, 0 not held, -1 not to be known - the
+   list of mounts could not be read, or Kraken Mount has an image mounted whose record cannot be read, so it could be this one. Until 19.12.2026 each
+   of these was "not held", and an interrupted change was taken back inside an image a game might be running from. A record that spells the path
+   another way is the same file all the same (device and file number), as smp.c compares. */
+int
+ps5tm_kraken_image_state(const char *path) {
   if(!path || path[0] != '/') return 0;
   int count = getfsstat(NULL, 0, MNT_NOWAIT);
-  if(count <= 0) return 0;
+  if(count < 0) return -1;
+  if(count == 0) return 0;
   struct statfs *list = malloc(sizeof(*list) * (size_t)(count + 16));
-  if(!list) return 0;
+  if(!list) return -1;
   count = getfsstat(list, (long)(sizeof(*list) * (size_t)(count + 16)), MNT_NOWAIT);
-  int held = 0;
+  if(count < 0) { free(list); return -1; }
+  int held = 0, unknown = 0;
+  struct stat want;
+  int have = -1;                                         /* -1: not asked yet (only when a record names another spelling) */
   for(int i = 0; i < count && !held; i++) {
     const char *on = list[i].f_mntonname;
     if(strncmp(on, "/mnt/krakenmount/", 17) || !on[17] || strchr(on + 17, '/')) continue;
@@ -1706,16 +1719,29 @@ ps5tm_kraken_image_held(const char *path) {
     int fd = open(rec, O_RDONLY | O_NONBLOCK);
     ssize_t got = fd >= 0 ? read(fd, buf, sizeof(buf) - 1) : -1;
     if(fd >= 0) close(fd);
-    if(got <= 0) continue;
+    if(got <= 0) { unknown = 1; continue; }
     buf[got] = 0;
     char *img = strchr(buf, '\n');
-    if(!img) continue;
+    if(!img) { unknown = 1; continue; }
     img++;
     for(size_t l = strlen(img); l && (img[l - 1] == '\n' || img[l - 1] == '\r' || img[l - 1] == ' '); l--) img[l - 1] = 0;
     held = !strcmp(img, path);
+    if(!held && img[0] == '/') {
+      struct stat st;
+      int gate = ps5tm_drive_enter(path);
+      if(gate != 0) {
+        if(have < 0) have = lstat(path, &want) == 0;
+        ps5tm_drive_leave(gate);
+      }
+      gate = have > 0 ? ps5tm_drive_enter(img) : 0;
+      if(gate != 0) {
+        held = lstat(img, &st) == 0 && st.st_dev == want.st_dev && st.st_ino == want.st_ino;
+        ps5tm_drive_leave(gate);
+      }
+    }
   }
   free(list);
-  return held;
+  return held ? 1 : unknown ? -1 : 0;
 }
 
 /* ------------------------------------------------------------------ download of a newer release */

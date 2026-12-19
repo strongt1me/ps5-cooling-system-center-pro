@@ -2245,7 +2245,7 @@ handover_thread(void *arg) {
     if(rc != 0)
       PS5TM_WARN("shellui_init", "sceShellUIUtilInitialize ergab 0x%08X.",
                  (unsigned)rc);
-    g_shellui_ready = 1;
+    else g_shellui_ready = 1;           /* a failed set-up is tried again at the next hand-over, not taken as done for the rest of the run (review 19.12.2026) */
   }
 
   shellui_uri_param_t prm = { sizeof(prm), h.user_id };
@@ -2320,7 +2320,7 @@ ps5tm_library_open_link(const char *uri) {
   if(!g_shellui_ready) {
     int rc = sceShellUIUtilInitialize();
     if(rc != 0) PS5TM_WARN("shellui_init", "sceShellUIUtilInitialize ergab 0x%08X.", (unsigned)rc);
-    g_shellui_ready = 1;
+    else g_shellui_ready = 1;
   }
   shellui_uri_param_t prm = { sizeof(prm), (uint32_t)uid };
   const int rc = sceShellUIUtilLaunchByUri(uri, &prm);

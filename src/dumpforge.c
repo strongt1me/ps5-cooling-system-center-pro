@@ -291,9 +291,10 @@ ps5tm_dumpforge_lacks_image_pack(int probe_running, char *ver, size_t vn) {
   return ps5tm_dumpforge_older_than("0.5.6", probe_running, ver, vn);
 }
 
-/* Whether the Dump Forge a job would use builds the PS4 package of a PS4 game (op "ps4pkg", 14.12.2026). The built-in one does (our build of 0.6.4 with
-   the PS4 writer; its /api/session says "ps4_pkg": true). One that runs says so itself (probe_running): a person's own official 0.6.4 has the same
-   version and lacks it, its session has no such field. A file that is not running: one of the built-in version is the built-in one (file_whole), a
+/* Whether the Dump Forge a job would use builds the PS4 package of a PS4 game with its trophies (op "ps4pkg", 14.12.2026). The built-in one does (our
+   build of 0.7.0 with the trophy entries, 19.12.2026; its /api/session says "ps4_pkg": true). One that runs says so itself (probe_running): a person's
+   own official 0.7.0 has the same version and writes PS4 packages without the trophies (the game then stops at start with NP-103284-8), older ones
+   none; their session has no such field. A file that is not running: one of the built-in version is the built-in one (file_whole), a
    newer one is let through (its job says it if it cannot). ver gets the version. */
 int
 ps5tm_dumpforge_builds_ps4pkg(int probe_running, char *ver, size_t vn) {
@@ -606,6 +607,9 @@ ps5tm_dumpforge_job_poll(int job, ps5tm_dumpforge_job_t *out) {
   cJSON *root = cJSON_Parse((char *)body);
   free(body);
   const cJSON *jobs = root ? cJSON_GetObjectItem(root, "jobs") : NULL, *x;
+  /* 0.7.0: someone held the queue in Dump Forge's own page; a job started then waits without a stage until it is released there. The app
+     does not release it (that is that person's choice), but the job says why it does not move. */
+  const int held = root && cJSON_IsTrue(cJSON_GetObjectItem(root, "held"));
   cJSON_ArrayForEach(x, jobs) {
     const cJSON *id = cJSON_GetObjectItem(x, "id");
     if(!cJSON_IsNumber(id) || (int)id->valuedouble != job) continue;
@@ -627,6 +631,7 @@ ps5tm_dumpforge_job_poll(int job, ps5tm_dumpforge_job_t *out) {
       const cJSON *sg;
       cJSON_ArrayForEach(sg, stages) {
         if(cJSON_IsString(sg) && !strcmp(sg->valuestring, out->stage)) out->stage_index = i;
+        if(cJSON_IsString(sg) && !strcmp(sg->valuestring, "compress")) out->has_compress = 1;
         i++;
       }
     }
@@ -635,7 +640,12 @@ ps5tm_dumpforge_job_poll(int job, ps5tm_dumpforge_job_t *out) {
       const cJSON *last = cJSON_GetArrayItem(log, cJSON_GetArraySize(log) - 1);
       if(cJSON_IsString(last)) snprintf(out->log, sizeof out->log, "%s", last->valuestring);
     }
+    out->held = held;
     const cJSON *done = cJSON_GetObjectItem(x, "done");
+    if(held && !out->stage[0] && !out->log[0] && !cJSON_IsObject(done)) {   /* a job that ended while held (cancelled) does not wait (review 19.12.2026) */
+      snprintf(out->log, sizeof out->log, "Die Warteschlange von Dump Forge ist angehalten: Der Auftrag wartet, bis sie in Dump Forge wieder freigegeben wird.");
+      out->held_note = 1;
+    }
     if(cJSON_IsObject(done)) {
       const cJSON *res = cJSON_GetObjectItem(done, "result"), *ok = res ? cJSON_GetObjectItem(res, "Ok") : NULL, *er = res ? cJSON_GetObjectItem(res, "Err") : NULL;
       if(cJSON_IsObject(ok)) {

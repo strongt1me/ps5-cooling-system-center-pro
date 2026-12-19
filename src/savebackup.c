@@ -790,7 +790,9 @@ typedef struct {
   unsigned nsel;
   char   (*users)[9];
   unsigned nusers;
-  int      with_db;           /* the users' save databases go in (a backup, not an undo copy) */
+  int      with_db;           /* the users' save databases go in */
+  int      db_optional;       /* a database that cannot be read now is left out, and the backup is made all the same (the automatic backup: the console
+                                 may be at it right after a game) */
 } bk_t;
 
 /* The name of a title as the page knows it: from the library, which only lists what is installed. A title that is
@@ -1166,7 +1168,16 @@ bk_write(bk_t *b, const char *tag, const char *phase, char *err, size_t err_len)
     if(sl) { *sl = 0; rc = mkdir_p(dir, 0700); }
     if(rc) { snprintf(err, err_len, "Ein Ordner der Sicherung ließ sich nicht anlegen: %s", err_text(rc)); break; }
     job_current(rel);
-    if(savedb_backup(src, dst, e2, sizeof(e2)) != 0) { rc = EIO; snprintf(err, err_len, "Die Spielstand-Datenbank ließ sich nicht sichern: %s", e2); break; }
+    if(savedb_backup(src, dst, e2, sizeof(e2)) != 0) {
+      if(b->db_optional) {
+        PS5TM_WARN("saves_db_left_out", "Spielstände: Die Spielstand-Datenbank ließ sich nicht mitsichern (%.200s); die Sicherung entsteht ohne sie.", e2);
+        unlink(dst);
+        continue;
+      }
+      rc = EIO;
+      snprintf(err, err_len, "Die Spielstand-Datenbank ließ sich nicht sichern: %s", e2);
+      break;
+    }
     (void)chmod(dst, 0600);
     const int dfd = open(dst, O_RDONLY);
     struct stat ds;
@@ -1932,32 +1943,56 @@ slot_present(const char *dir_name, void *ctx) {
   return lstat(p, &st) == 0 && S_ISREG(st.st_mode);
 }
 
-/* the slots whose images a restore removed (step 7b) */
+/* A slot whose image is surely not there: its name is free (ENOENT). Not the same as !slot_present: a folder that cannot be read now (an I/O error,
+   no right) says nothing, and its rows stay. */
+static int
+slot_missing(const char *dir_name, void *ctx) {
+  const slot_dir_t *s = ctx;
+  char p[PATH_MAX];
+  struct stat st;
+  if(!dir_name[0] || strchr(dir_name, '/') || snprintf(p, sizeof(p), "%s/sdimg_%s", s->data, dir_name) >= (int)sizeof(p)) return 0;
+  if(lstat(p, &st) == 0) return 0;
+  return errno == ENOENT || errno == ENOTDIR;
+}
+
+/* the slots whose images a restore removed (step 7b), or put back */
 typedef struct {
   char   (*v)[64];
   size_t   n, cap;
+  unsigned dropped;         /* names that did not fit, or no memory: what is done by this list is not done for them, and that is said */
 } slot_list_t;
 
-/* a name that does not fit (or no memory): that slot's row stays, as before 18.12.2026 */
 static void
 slot_list_add(slot_list_t *l, const char *name) {
-  if(strlen(name) >= sizeof(l->v[0])) return;
+  if(strlen(name) >= sizeof(l->v[0])) { l->dropped++; return; }
   if(l->n == l->cap) {
     const size_t nc = l->cap ? l->cap * 2 : 16;
     char (*g)[64] = realloc(l->v, nc * sizeof(*g));
-    if(!g) return;
+    if(!g) { l->dropped++; return; }
     l->v = g;
     l->cap = nc;
   }
   snprintf(l->v[l->n++], sizeof(l->v[0]), "%s", name);
 }
 
+static int
+slot_listed(const char *dir_name, void *ctx) {
+  const slot_list_t *l = ctx;
+  for(size_t i = 0; i < l->n; i++)
+    if(!strcmp(l->v[i], dir_name)) return 1;
+  return 0;
+}
+
 typedef struct {
-  enum { DB_DEL_ALL, DB_DEL_GONE, DB_ADD } mode;   /* every row of the title / rows of removed slots that are still gone / missing rows from snap */
+  /* every row of the title / rows of removed slots that are still gone / rows of slots whose image is not there / missing rows from snap (and the
+     rows of the slots in put made the snapshot's) */
+  enum { DB_DEL_ALL, DB_DEL_GONE, DB_DEL_MISSING, DB_ADD } mode;
   const char        *id;
   const char        *snap;
   slot_dir_t         slots;
   const slot_list_t *gone;
+  const slot_list_t *put;
+  int                renewed;      /* out, DB_ADD: rows that were there and are the snapshot's now */
 } db_change_t;
 
 /* a slot this restore removed and whose image is still not there */
@@ -1970,22 +2005,38 @@ slot_gone(const char *dir_name, void *ctx) {
 }
 
 static int
-db_change_run(const char *dbp, const db_change_t *c, int *n, char *err, size_t el) {
+db_change_run(const char *dbp, db_change_t *c, int *n, char *err, size_t el) {
   if(c->mode == DB_DEL_ALL)  return savedb_delete_title(dbp, c->id, n, err, el);
   if(c->mode == DB_DEL_GONE) return savedb_delete_rows(dbp, c->id, slot_gone, (void *)c, n, err, el);
-  return savedb_add_missing_rows(dbp, c->snap, c->id, slot_present, (void *)&c->slots, n, err, el);
+  if(c->mode == DB_DEL_MISSING) return savedb_delete_rows(dbp, c->id, slot_missing, (void *)&c->slots, n, err, el);
+  int added = 0, renewed = 0;
+  const int rc = savedb_take_rows(dbp, c->snap, c->id, slot_present, (void *)&c->slots, c->put ? slot_listed : NULL, (void *)c->put, &added, &renewed, err, el);
+  *n = added;
+  c->renewed = renewed;
+  return rc;
 }
 
-/* One change of the rows of a title: a copy of the database first, the change, the check, and the copy put back when the check fails. The copy goes
-   when all went well. 0 done (*n rows), -1 nothing changed or put back (note says why, in words for the page). */
+/* One change of the rows of a title: the check and a copy of the database first, the change, the check again, and the copy put back when that
+   one names a fault. The copy goes when all went well. 0 done (*n rows), -1 nothing changed or put back (note says why, in words for the page),
+   -2 the database was at fault after the change and could not be put back (note is then the whole message, with the place of the copy: the callers
+   show it as it is, not as the reason of a harmless leftover).
+
+   Since 19.12.2026: a database that is at fault already is not changed (the change was blamed for it, and taken back, at every try); and a
+   check that could not run - the console held the database - is no fault: the change SQLite has committed stays, and no copy is laid over what the
+   console may have written since the copy was made. */
 static int
-db_rows_change(const char *dbp, const char *uid, const db_change_t *c, int *n, char *note, size_t nl) {
+db_rows_change(const char *dbp, const char *uid, db_change_t *c, int *n, char *note, size_t nl) {
   char copy[PATH_MAX] = "", e2[400] = "";
   struct stat st;
   *n = 0;
+  c->renewed = 0;
   note[0] = 0;
   const int existed = stat(dbp, &st) == 0;
   if(c->mode != DB_ADD && !existed) return 0;                     /* no database: no row to remove */
+  if(existed && savedb_check(dbp, e2, sizeof(e2)) == SAVEDB_BAD) {
+    snprintf(note, nl, "Die Spielstand-Datenbank ist schon vorher nicht in Ordnung (%.200s), deshalb wurde sie nicht geändert.", e2);
+    return -1;
+  }
   if(existed) {
     int ok = mkdir_p(SV_DB_BACKUP, 0700) == 0;
     char stamp[24] = "00000000-000000";                             /* named like the import's copies: savedata-<user>-<UTC time>-… */
@@ -1994,7 +2045,8 @@ db_rows_change(const char *dbp, const char *uid, const db_change_t *c, int *n, c
     memset(&tmv, 0, sizeof(tmv));
     if(gmtime_r(&now, &tmv)) strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tmv);
     for(unsigned k = 0; ok && k < 20; k++) {
-      if(snprintf(copy, sizeof(copy), SV_DB_BACKUP "/savedata-%s-%s-%s-%s-%u.db", uid, stamp, c->mode == DB_DEL_ALL ? "loeschen" : "zurueck", c->id, k)
+      if(snprintf(copy, sizeof(copy), SV_DB_BACKUP "/savedata-%s-%s-%s-%s-%u.db", uid, stamp,
+                  c->mode == DB_DEL_ALL || c->mode == DB_DEL_MISSING ? "loeschen" : "zurueck", c->id, k)
          >= (int)sizeof(copy)) { ok = 0; break; }
       if(stat(copy, &st) != 0) break;
       if(k == 19) ok = 0;
@@ -2008,32 +2060,157 @@ db_rows_change(const char *dbp, const char *uid, const db_change_t *c, int *n, c
     snprintf(note, nl, "%.400s", e2);
     if(copy[0]) unlink(copy);
     *n = 0;
+    c->renewed = 0;
     return -1;
   }
-  if(*n && savedb_check(dbp, e2, sizeof(e2)) != 0) {
+#ifdef SV_TEST_AFTER_CHANGE
+  { void SV_TEST_AFTER_CHANGE(const char *); SV_TEST_AFTER_CHANGE(dbp); }   /* the host test takes the database away here, as the console may */
+#endif
+  int after = *n || c->renewed ? savedb_check(dbp, e2, sizeof(e2)) : 0;
+  if(after == SAVEDB_UNKNOWN) { usleep(500 * 1000); after = savedb_check(dbp, e2, sizeof(e2)); }     /* once more: the console is seldom at it for long */
+  if(after == SAVEDB_UNKNOWN) {
+    PS5TM_WARN("saves_db_unchecked", "Spielstände: Die Spielstand-Datenbank ließ sich nach der Änderung für %s nicht prüfen (%.200s). Die Änderung bleibt; "
+               "die Kopie von vorher liegt unter %.200s.", c->id, e2, copy[0] ? copy : "(keine)");
+    return 0;
+  }
+  if(after != 0) {
     char e3[400];
+    int rc = -1;
     if(copy[0] && savedb_put_back(dbp, copy, e3, sizeof(e3)) == 0) {
       snprintf(note, nl, "Die Spielstand-Datenbank war danach nicht in Ordnung (%.200s) und ist wieder wie vorher.", e2);
       unlink(copy);
     } else if(copy[0]) {
       snprintf(note, nl, "Die Spielstand-Datenbank war danach nicht in Ordnung (%.150s) und ließ sich nicht zurücksetzen (%.150s). Die Kopie liegt unter %.200s.", e2, e3, copy);
+      PS5TM_ERROR("saves_db_not_restored", "Spielstände: %s", note);
+      rc = -2;
     } else {
       snprintf(note, nl, "Die neu angelegte Spielstand-Datenbank war nicht in Ordnung (%.200s) und wurde wieder entfernt.", e2);
       unlink(dbp);
     }
     *n = 0;
-    return -1;
+    c->renewed = 0;
+    return rc;
   }
   if(copy[0]) unlink(copy);
   return 0;
 }
 
+/* Cuts s to at most max bytes without leaving half a UTF-8 character at its end (a "%.250s" in the middle of an umlaut made the page show a
+   broken sign, and the full-screen app drop the line). */
+static void
+utf8_cut(char *s, size_t max) {
+  size_t n = strlen(s);
+  if(n <= max) return;
+  n = max;
+  while(n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;       /* s[n] is the first byte that goes: not a continuation byte */
+  s[n] = 0;
+}
+
+/* " · " between two notes: both are looked up on their own (the page and the full-screen app split there) */
 static void
 job_note_add(const char *text) {
   pthread_mutex_lock(&g_lock);
   const size_t on = strlen(g_job.note);
-  snprintf(g_job.note + on, sizeof(g_job.note) - on, "%s%s", on ? " " : "", text);
+  snprintf(g_job.note + on, sizeof(g_job.note) - on, "%s%s", on ? " · " : "", text);
+  /* a note that did not fit whole: no half character at the end */
+  if(on + (on ? strlen(" · ") : 0) + strlen(text) >= sizeof(g_job.note)) {
+    size_t n = strlen(g_job.note);
+    while(n > 0 && ((unsigned char)g_job.note[n - 1] & 0xC0) == 0x80) n--;
+    if(n > 0 && ((unsigned char)g_job.note[n - 1] & 0x80)) g_job.note[n - 1] = 0;
+  }
   pthread_mutex_unlock(&g_lock);
+}
+
+/* The rows of a title's saves whose image is no longer on the console go: after a delete that left a rest, and after the file manager deleted
+   something in the title's folder (19.12.2026). Left standing, the console says at the game's next start that data was removed
+   because it was damaged. Nothing while that very game runs (it may be making a save: the row first, then the image). 0 and *rows, or -1 with
+   the reason in note. */
+static int
+rows_follow_title(const char *uid, int area, const char *id, int *rows, char *note, size_t nl) {
+  char dbp[PATH_MAX], meta[PATH_MAX], home[PATH_MAX], gid[16];
+  struct stat st;
+  db_change_t c;
+  *rows = 0;
+  note[0] = 0;
+  memset(&c, 0, sizeof(c));
+  c.mode = DB_DEL_MISSING;
+  c.id = id;
+  if(area < 0 || area > 1 || !uid_ok(uid) || !tid_ok(id)) return 0;
+  title_dirs(uid, area, id, c.slots.data, sizeof(c.slots.data), meta, sizeof(meta));
+  /* the user's folder must be there: with the whole of it out of reach every image would count as gone */
+  if(snprintf(home, sizeof(home), "%s/%s", PS5TM_SAVE_HOME, uid) >= (int)sizeof(home) || stat(home, &st) != 0 || !S_ISDIR(st.st_mode)) return 0;
+  if(db_path_of(uid, area, dbp, sizeof(dbp)) != 0 || stat(dbp, &st) != 0) return 0;
+  if(game_running(gid, sizeof(gid)) && !strcmp(gid, id)) {
+    snprintf(note, nl, "Das Spiel läuft gerade.");
+    return -1;
+  }
+  return db_rows_change(dbp, uid, &c, rows, note, nl);
+}
+
+/* path = /user/home/<user>/savedata[_prospero]/<title>[/...]: 1 with the user, the area (0 PS4, 1 PS5) and the title; else 0 */
+static int
+save_path_parts(const char *path, char uid[9], int *area, char id[10]) {
+  const size_t hl = strlen(PS5TM_SAVE_HOME);
+  if(!path || strncmp(path, PS5TM_SAVE_HOME, hl) || path[hl] != '/') return 0;
+  const char *p = path + hl + 1;
+  if(strlen(p) < 9 || p[8] != '/') return 0;
+  memcpy(uid, p, 8);
+  uid[8] = 0;
+  p += 9;
+  for(int ar = 0; ar < 2; ar++) {
+    const size_t al = strlen(k_area[ar].data);
+    if(strncmp(p, k_area[ar].data, al) || p[al] != '/') continue;
+    const char *t = p + al + 1;
+    if(strlen(t) < 9 || (t[9] && t[9] != '/')) return 0;
+    memcpy(id, t, 9);
+    id[9] = 0;
+    if(!uid_ok(uid) || !tid_ok(id)) return 0;
+    *area = ar;
+    return 1;
+  }
+  return 0;
+}
+
+int
+ps5tm_saves_title_of(const char *path, char *key, size_t n) {
+  char uid[9], id[10];
+  int ar = 0;
+  if(!save_path_parts(path, uid, &ar, id)) return 0;
+  if(key && n) snprintf(key, n, "%s/%d/%s", uid, ar, id);
+  return 1;
+}
+
+int
+ps5tm_saves_rows_follow(const char *path, char *note, size_t nl) {
+  char uid[9], id[10], why[800];
+  int ar = 0;
+  if(note && nl) note[0] = 0;
+  if(!save_path_parts(path, uid, &ar, id)) return 0;
+  {
+    int rows = 0;
+    int cr;
+    /* Not beside a job of the tab "Spielstände": a restore stages an image under another name before it gets its own, and its row would go here
+       as "file gone"; the job brings the list in line itself (second review of 19.12.2026). */
+    if(ps5tm_saves_busy()) {
+      snprintf(why, sizeof(why), "Im Reiter Spielstände läuft gerade ein Auftrag.");
+      cr = -1;
+    } else cr = rows_follow_title(uid, ar, id, &rows, why, sizeof(why));
+    if(cr == -2) {
+      if(note && nl) snprintf(note, nl, "%s", why);
+      return -1;
+    }
+    if(cr != 0) {
+      PS5TM_WARN("saves_rows_kept", "Spielstände: Einträge von %s in der Spielstand-Datenbank blieben stehen: %s", id, why);
+      utf8_cut(why, 250);
+      if(note && nl)
+        snprintf(note, nl, "Im Ordner der Spielstände von %s fehlen jetzt Dateien, aber ihr Eintrag in der Liste der Konsole blieb stehen: %.250s Beim nächsten "
+                 "Start des Spiels meldet die Konsole deshalb vermutlich, Daten seien wegen einer Beschädigung entfernt worden; das ist harmlos.", id, why);
+      return -1;
+    }
+    if(rows) PS5TM_INFO("saves_rows_followed", "Spielstände: %d Eintrag/Einträge von %s aus der Spielstand-Datenbank genommen, weil ihre Dateien nicht mehr da sind.", rows, id);
+    return rows;
+  }
+  return 0;
 }
 
 static void *
@@ -2141,7 +2318,8 @@ restore_main(void *arg) {
       }
       snprintf(undo.users[0], 9, "%s", a->uid);
       undo.nusers  = 1;
-      undo.with_db = 0;                          /* the database is not part of an undo copy */
+      undo.with_db = 1;                          /* the database goes along: a restore of this copy takes the rows of saves this restore removes from it (19.12.2026) */
+      undo.db_optional = 1;                      /* ... and when it cannot be read now, the copy is made without it, as until then */
       snprintf(undo.base, sizeof(undo.base), "%s", dr.base);
       snprintf(undo.kind, sizeof(undo.kind), "undo");
       char tag[40];
@@ -2386,7 +2564,7 @@ restore_main(void *arg) {
         backup's snapshot of the database; rows that are there stay as they are. A backup without a snapshot adds nothing. */
   for(int ar = 0; ar < 2; ar++) {
     if(!(areas & (1u << ar))) continue;
-    char dbp[PATH_MAX], snap[PATH_MAX], meta[PATH_MAX], note[600];
+    char dbp[PATH_MAX], snap[PATH_MAX], meta[PATH_MAX], note[800];   /* 800: the longest note of db_rows_change ends with the path of the copy */
     db_change_t c;
     memset(&c, 0, sizeof(c));
     c.id = a->id;
@@ -2396,12 +2574,29 @@ restore_main(void *arg) {
     char rel[SV_REL_MAX];
     if(db_path_of(a->uid, ar, dbp, sizeof(dbp)) != 0 || db_snapshot_rel(a->uid, ar, rel, sizeof(rel)) != 0 ||
        snprintf(snap, sizeof(snap), "%s/%s", dir, rel) >= (int)sizeof(snap)) continue;
+    /* the slots this restore put back: <data folder>/sdimg_<slot> among the backup's files */
+    slot_list_t put = { 0 };
+    {
+      char rd[SV_REL_MAX];
+      const int rdl = snprintf(rd, sizeof(rd), "home/%s/%s/%s/sdimg_", a->uid, k_area[ar].data, a->id);
+      for(size_t i = 0; i < nfiles && rdl > 0 && rdl < (int)sizeof(rd); i++)
+        if(!strncmp(files[i].rel, rd, (size_t)rdl) && files[i].rel[rdl] && !strchr(files[i].rel + rdl, '/')) slot_list_add(&put, files[i].rel + rdl);
+    }
+    if(gone[ar].dropped) {                                         /* said, not passed over (review 19.12.2026) */
+      PS5TM_WARN("saves_restore_rows_kept", "Spielstände: %u entfernte Spielstände von %s behalten ihren Eintrag in der Spielstand-Datenbank (Name zu lang oder kein Speicher).",
+                 gone[ar].dropped, a->id);
+      job_note_add("Spielstände, die es in der Sicherung nicht gab, sind entfernt, aber nicht für alle ließ sich der Eintrag in der Liste der Konsole entfernen. "
+                   "Beim nächsten Start des Spiels meldet die Konsole deshalb vermutlich, Daten seien wegen einer Beschädigung entfernt worden; das ist harmlos.");
+    }
     if(gone[ar].n) {
       int dropped = 0;
       c.mode = DB_DEL_GONE;
-      if(db_rows_change(dbp, a->uid, &c, &dropped, note, sizeof(note)) != 0) {
+      const int cr = db_rows_change(dbp, a->uid, &c, &dropped, note, sizeof(note));
+      if(cr == -2) job_note_add(note);
+      else if(cr != 0) {
         PS5TM_WARN("saves_restore_rows_kept", "Spielstände: Einträge entfernter Spielstände von %s blieben in der Spielstand-Datenbank: %s", a->id, note);
         char text[900];
+        utf8_cut(note, 250);
         snprintf(text, sizeof(text), "Spielstände, die es in der Sicherung nicht gab, sind entfernt, aber ihr Eintrag in der Liste der Konsole blieb stehen: %.250s "
                  "Beim nächsten Start des Spiels meldet die Konsole deshalb vermutlich, Daten seien wegen einer Beschädigung entfernt worden; das ist harmlos.", note);
         job_note_add(text);
@@ -2410,30 +2605,60 @@ restore_main(void *arg) {
       }
     }
     c.mode = DB_ADD;
-    /* only a snapshot the manifest lists, unchanged since (a backup without one, an undo copy before a restore, changes nothing) */
+    c.put = &put;                 /* a slot that was put back and has its row gets the snapshot's: the row told of the image that was there before */
+    /* only a snapshot the manifest lists, unchanged since (a backup without one changes nothing) */
     const cJSON *sf, *want = NULL;
     cJSON_ArrayForEach(sf, cJSON_GetObjectItem(m, "system")) {
       const cJSON *p = cJSON_GetObjectItem(sf, "p");
       if(cJSON_IsString(p) && !strcmp(p->valuestring, rel)) { want = sf; break; }
     }
-    if(!want) continue;
-    const cJSON *wh = cJSON_GetObjectItem(want, "h");
-    uint64_t wsize = 0;
-    char e2[400] = "Eintrag ohne Prüfsumme";
-    if(!cJSON_IsString(wh) || json_size(cJSON_GetObjectItem(want, "s"), &wsize) != 0 || check_backup_file(dir, rel, wsize, wh->valuestring, e2, sizeof(e2)) != 0) {
-      PS5TM_WARN("saves_restore_rows_skipped", "Spielstände: Kopie der Spielstand-Datenbank in der Sicherung nicht verwendet: %s", e2);
-      job_note_add("Die Kopie der Spielstand-Datenbank in der Sicherung ist nicht mehr in Ordnung; fehlende Einträge in der Liste der Konsole wurden deshalb nicht angelegt.");
-      continue;
+    int tried = 0;                /* 1: the snapshot was used or said to be unusable; the note below is then not needed twice */
+    if(want) {
+      const cJSON *wh = cJSON_GetObjectItem(want, "h");
+      uint64_t wsize = 0;
+      char e2[400] = "Eintrag ohne Prüfsumme";
+      int added = 0;
+      tried = 1;
+      if(!cJSON_IsString(wh) || json_size(cJSON_GetObjectItem(want, "s"), &wsize) != 0 || check_backup_file(dir, rel, wsize, wh->valuestring, e2, sizeof(e2)) != 0) {
+        PS5TM_WARN("saves_restore_rows_skipped", "Spielstände: Kopie der Spielstand-Datenbank in der Sicherung nicht verwendet: %s", e2);
+        job_note_add("Die Kopie der Spielstand-Datenbank in der Sicherung ist nicht mehr in Ordnung; fehlende Einträge in der Liste der Konsole wurden deshalb nicht angelegt.");
+      } else {
+        const int cr = db_rows_change(dbp, a->uid, &c, &added, note, sizeof(note));
+        if(cr == -2) job_note_add(note);
+        else if(cr != 0) {
+          PS5TM_WARN("saves_restore_rows_failed", "Spielstände: Einträge von %s ließen sich nicht in die Spielstand-Datenbank übernehmen: %s", a->id, note);
+          char text[800];
+          utf8_cut(note, 250);
+          snprintf(text, sizeof(text), "Die Spielstände sind zurückgespielt, aber ihr Eintrag in der Liste der Konsole ließ sich nicht anlegen: %.250s", note);
+          job_note_add(text);
+        } else {
+          tried = 0;              /* done: whether every slot has its row now is looked at below */
+          if(added || c.renewed)
+            PS5TM_INFO("saves_restore_rows", "Spielstände: %d Eintrag/Einträge von %s aus der Sicherung in die Spielstand-Datenbank übernommen, %d angeglichen.", added,
+                       a->id, c.renewed);
+        }
+      }
     }
-    int added = 0;
-    if(db_rows_change(dbp, a->uid, &c, &added, note, sizeof(note)) != 0) {
-      PS5TM_WARN("saves_restore_rows_failed", "Spielstände: Einträge von %s ließen sich nicht in die Spielstand-Datenbank übernehmen: %s", a->id, note);
-      char text[800];
-      snprintf(text, sizeof(text), "Die Spielstände sind zurückgespielt, aber ihr Eintrag in der Liste der Konsole ließ sich nicht anlegen: %.250s", note);
-      job_note_add(text);
-    } else if(added) {
-      PS5TM_INFO("saves_restore_rows", "Spielstände: %d Eintrag/Einträge von %s aus der Sicherung in die Spielstand-Datenbank übernommen.", added, a->id);
+    /* A slot that lies on the console now and has no row: a backup without a snapshot (every automatic one until 19.12.2026), or one whose snapshot
+       does not know the slot. Said, not passed over - the job ended "done" with the save unknown to the console's list (review 19.12.2026). */
+    if(!tried) {
+      struct stat dst;
+      unsigned bare = 0;
+      char e2[200];
+      if(stat(dbp, &dst) != 0) bare = (unsigned)put.n;
+      else
+        for(size_t i = 0; i < put.n; i++)
+          if(slot_present(put.v[i], &c.slots) && savedb_has_slot(dbp, a->id, put.v[i], e2, sizeof(e2)) == 0) bare++;
+      if(bare) {
+        PS5TM_WARN("saves_restore_rows_missing", "Spielstände: %u zurückgespielte Spielstände von %s haben keinen Eintrag in der Spielstand-Datenbank%s.", bare, a->id,
+                   want ? "" : "; die Sicherung enthält keine Kopie der Datenbank");
+        char text[500];
+        snprintf(text, sizeof(text), "%u zurückgespielte Spielstände haben keinen Eintrag in der Liste der Konsole, und die Sicherung enthält keinen dafür. "
+                 "Die Konsole und das Spiel zeigen sie deshalb möglicherweise nicht an; die Dateien sind vollständig zurückgespielt.", bare);
+        job_note_add(text);
+      }
     }
+    free(put.v);
   }
 
   pthread_mutex_lock(&g_lock);
@@ -2524,6 +2749,13 @@ delete_main(void *arg) {
   struct stat st;
   if(stat(data, &st) == 0 || stat(meta, &st) == 0) {
     PS5TM_WARN("saves_delete_failed", "Spielstände: Löschen von %s unvollständig.", a->id);
+    /* what did go has no image any more: its rows go too, the rest keeps its own (review 19.12.2026) */
+    int part = 0;
+    char pn[800];
+    if(rows_follow_title(a->uid, area, a->id, &part, pn, sizeof(pn)) != 0)
+      PS5TM_WARN("saves_delete_rows_kept", "Spielstände: Einträge der schon gelöschten Spielstände von %s blieben in der Spielstand-Datenbank: %s", a->id, pn);
+    else if(part)
+      PS5TM_INFO("saves_delete_rows", "Spielstände: %d Eintrag/Einträge der schon gelöschten Spielstände von %s aus der Spielstand-Datenbank genommen.", part, a->id);
     job_fail("Die Spielstände ließen sich nicht ganz löschen (Reste liegen noch auf der Konsole).%s",
              undo.dir[0] ? " Der Stand davor ist gesichert." : "");
     goto out;
@@ -2531,14 +2763,17 @@ delete_main(void *arg) {
   /* the title's rows in the console's save database go too */
   int rows = 0;
   {
-    char dbp[PATH_MAX], note[600];
+    char dbp[PATH_MAX], note[800];
     db_change_t c;
     memset(&c, 0, sizeof(c));
     c.mode = DB_DEL_ALL;
     c.id = a->id;
-    if(db_path_of(a->uid, area, dbp, sizeof(dbp)) == 0 && db_rows_change(dbp, a->uid, &c, &rows, note, sizeof(note)) != 0) {
+    const int cr = db_path_of(a->uid, area, dbp, sizeof(dbp)) == 0 ? db_rows_change(dbp, a->uid, &c, &rows, note, sizeof(note)) : 0;
+    if(cr == -2) job_note_add(note);
+    else if(cr != 0) {
       PS5TM_WARN("saves_delete_rows_kept", "Spielstände: Einträge von %s in der Spielstand-Datenbank blieben stehen: %s", a->id, note);
       char text[900];
+      utf8_cut(note, 250);
       snprintf(text, sizeof(text), "Die Spielstände sind gelöscht, aber ihr Eintrag in der Liste der Konsole blieb stehen: %.250s Beim nächsten Start des Spiels "
                "meldet die Konsole deshalb vermutlich, die Daten seien wegen einer Beschädigung entfernt worden; das ist harmlos.", note);
       job_note_add(text);
@@ -4493,7 +4728,8 @@ auto_main(void *arg) {
   snprintf(b.kind, sizeof(b.kind), "auto");
   b.sel = a->sel; b.nsel = a->nsel;
   b.users = a->users; b.nusers = a->nusers;
-  b.with_db = 0;
+  b.with_db = 1;                 /* since 19.12.2026: "Löschen" takes the rows of the save database along, and a restore gets them back only from a backup that has them */
+  b.db_optional = 1;
   char tag[24], err[640];
   snprintf(tag, sizeof(tag), "auto_%s", a->auto_id);
   PS5TM_INFO("saves_auto_start", "Spielstände: automatische Sicherung von %s nach dem Spielende beginnt.", a->auto_id);

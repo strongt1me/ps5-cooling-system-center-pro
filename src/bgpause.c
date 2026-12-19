@@ -91,6 +91,8 @@ static uint64_t g_ig_try_ms;                 /* the last time the list was asked
 static char     g_ig_asked[16];              /* the title the list was read afresh for: once per title (an app in front for hours must not make the list be read again and again) */
 #define BGP_NO_KEEP_MS 60000u
 #define BGP_LOST_MAX 2u
+#define BGP_LOST_REST_MS (15u * 60u * 1000u)    /* after that many lost helpers the pausing rests this long, then it is tried again */
+static uint64_t g_lost_at_ms;                /* when the rest began */
 
 void
 ps5tm_bgpause_test_reset(void) {
@@ -196,9 +198,12 @@ collect_answer(uint64_t now) {
                g_started_title, g_started_app);
     g_started_ms = 0;
     /* A service that hangs hangs the helper too (it ends itself after seconds, but it never answered): after two in a row nothing more is
-       started in this run of the app, and the person is told. */
-    if(++g_lost_in_row == BGP_LOST_MAX)
-      PS5TM_WARN("bg_pause_off", "Das Hilfsprogramm hat zweimal nicht geantwortet: Das Pausieren im Hintergrund ruht, bis die App neu startet.");
+       started for a quarter of an hour, and the person is told. Until 19.12.2026 it rested until the app started anew: a service that hung
+       once (around rest mode, say) switched the function off for days. */
+    if(++g_lost_in_row == BGP_LOST_MAX) {
+      g_lost_at_ms = now;
+      PS5TM_WARN("bg_pause_off", "Das Hilfsprogramm hat zweimal nicht geantwortet: Das Pausieren im Hintergrund ruht für 15 Minuten.");
+    }
   }
 }
 
@@ -291,7 +296,10 @@ ps5tm_bgpause_tick(void) {
     g_first_look_done = 1;
     if(in.title_id[0] && !in.foreground && in.home_scene && app_id) { g_state.done_app = app_id; return; }
   }
-  if(g_lost_in_row >= BGP_LOST_MAX) return;                                          /* the service hangs: no more helpers in this run */
+  if(g_lost_in_row >= BGP_LOST_MAX) {                                                /* the service hangs: no helpers for a while */
+    if(now - g_lost_at_ms < BGP_LOST_REST_MS) return;
+    g_lost_in_row = BGP_LOST_MAX - 1;                                                /* one try: lost again, and the rest begins anew */
+  }
   /* A game, not an app such as YouTube (17.11.2026): looked at only when everything else says "pause" (after the first look above). */
   in.is_game = in.smp_up ? title_is_game(in.title_id, 0, now) == 1 : 0;
   if(!ps5tm_bgpause_decide(&g_state, &in, now)) return;

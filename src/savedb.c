@@ -23,22 +23,25 @@ set_err(char *err, size_t n, const char *what, sqlite3 *db) {
   if(n) snprintf(err, n, "%s: %s", what, db ? sqlite3_errmsg(db) : "kein Speicher");
 }
 
-/* The columns an upsert uses must all be there. */
+/* The columns a change uses must all be there: an upsert and the taking over of rows need those that describe a save, the removal of a row only the
+   three it goes by (rows_only). So a database with fewer columns - another firmware - still loses the row of a save that was deleted (review 19.12.2026). */
 static int
-schema_ok(sqlite3 *db, char *err, size_t err_len) {
-  static const char *const need[] = { "title_id", "dir_name", "main_title", "sub_title", "detail", "is_broken", "user_param", "blocks", "free_blocks", "size_kib",
+schema_ok(sqlite3 *db, int rows_only, char *err, size_t err_len) {
+  static const char *const need[] = { "id", "title_id", "dir_name",
+                                      "main_title", "sub_title", "detail", "is_broken", "user_param", "blocks", "free_blocks", "size_kib",
                                       "mtime", "account_id", "user_id", "faked_owner", "game_title_id", "system_blocks" };
+  const unsigned count = rows_only ? 3 : (unsigned)(sizeof(need) / sizeof(need[0]));
   sqlite3_stmt *st = NULL;
   if(sqlite3_prepare_v2(db, "PRAGMA table_info(savedata)", -1, &st, NULL) != SQLITE_OK) { set_err(err, err_len, "Spielstand-Datenbank", db); return -1; }
   unsigned have = 0, rows = 0;
   while(sqlite3_step(st) == SQLITE_ROW) {
     const char *name = (const char *)sqlite3_column_text(st, 1);
     rows++;
-    for(unsigned i = 0; name && i < sizeof(need) / sizeof(need[0]); i++)
+    for(unsigned i = 0; name && i < count; i++)
       if(!strcmp(name, need[i])) have |= 1u << i;
   }
   sqlite3_finalize(st);
-  if(!rows || have != (1u << (sizeof(need) / sizeof(need[0]))) - 1) {
+  if(!rows || have != (1u << count) - 1) {
     if(err_len) snprintf(err, err_len, "Die Spielstand-Datenbank hat einen anderen Aufbau als erwartet; sie wurde nicht verändert.");
     return -1;
   }
@@ -80,7 +83,7 @@ savedb_upsert(const char *db_path, const savedb_row_t *row, int *inserted, char 
       unlink(db_path);
       return -1;
     }
-  } else if(schema_ok(db, err, err_len) != 0) {
+  } else if(schema_ok(db, 0, err, err_len) != 0) {
     sqlite3_close(db);
     return -1;
   }
@@ -187,32 +190,49 @@ savedb_backup(const char *db_path, const char *dest_path, char *err, size_t err_
   return ok ? 0 : -1;
 }
 
+/* what SQLite calls a file that is no database, or one whose inside is wrong */
+static int
+is_damage(int rc) {
+  rc &= 0xff;
+  return rc == SQLITE_CORRUPT || rc == SQLITE_NOTADB;
+}
+
 int
 savedb_check(const char *db_path, char *err, size_t err_len) {
   if(err_len) err[0] = 0;
   sqlite3 *db = NULL;
   int rc = sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL);
-  if(rc != SQLITE_OK) { set_err(err, err_len, "Die Spielstand-Datenbank ließ sich nicht öffnen", db); sqlite3_close(db); return -1; }
+  if(rc != SQLITE_OK) {
+    set_err(err, err_len, "Die Spielstand-Datenbank ließ sich nicht öffnen", db);
+    sqlite3_close(db);
+    return is_damage(rc) ? SAVEDB_BAD : SAVEDB_UNKNOWN;
+  }
   sqlite3_busy_timeout(db, 5000);
   sqlite3_stmt *st = NULL;
-  int ok = 0;
-  if(sqlite3_prepare_v2(db, "PRAGMA quick_check", -1, &st, NULL) == SQLITE_OK) {
-    if(sqlite3_step(st) == SQLITE_ROW) {
+  int res = SAVEDB_UNKNOWN;
+  if((rc = sqlite3_prepare_v2(db, "PRAGMA quick_check", -1, &st, NULL)) == SQLITE_OK) {
+    if((rc = sqlite3_step(st)) == SQLITE_ROW) {
       const char *t = (const char *)sqlite3_column_text(st, 0);
-      ok = t && !strcmp(t, "ok");
-      if(!ok && err_len) snprintf(err, err_len, "Die Prüfung der Spielstand-Datenbank meldet: %.200s", t ? t : "?");
+      res = t && !strcmp(t, "ok") ? 0 : SAVEDB_BAD;
+      if(res && err_len) snprintf(err, err_len, "Die Prüfung der Spielstand-Datenbank meldet: %.200s", t ? t : "?");
     } else {
-      set_err(err, err_len, "Die Spielstand-Datenbank ließ sich nicht prüfen", db);     /* busy (the console is writing), an I/O error: said, not called damage */
+      /* busy (the console is writing), an I/O error, no memory: said, and not called damage - whoever puts a copy back for it would take the
+         console's own writes away (review 19.12.2026) */
+      set_err(err, err_len, "Die Spielstand-Datenbank ließ sich nicht prüfen", db);
+      if(is_damage(rc)) res = SAVEDB_BAD;
     }
     sqlite3_finalize(st);
-  } else set_err(err, err_len, "Die Spielstand-Datenbank ließ sich nicht prüfen", db);
+  } else {
+    set_err(err, err_len, "Die Spielstand-Datenbank ließ sich nicht prüfen", db);
+    if(is_damage(rc)) res = SAVEDB_BAD;
+  }
   sqlite3_close(db);
-  return ok ? 0 : -1;
+  return res;
 }
 
 /* Opens an existing database for writing and checks its columns. NULL when it cannot (err says why). */
 static sqlite3 *
-open_rw(const char *db_path, char *err, size_t err_len) {
+open_rw(const char *db_path, int rows_only, char *err, size_t err_len) {
   sqlite3 *db = NULL;
   if(sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK) {
     set_err(err, err_len, "Die Spielstand-Datenbank ließ sich nicht öffnen", db);
@@ -220,7 +240,7 @@ open_rw(const char *db_path, char *err, size_t err_len) {
     return NULL;
   }
   sqlite3_busy_timeout(db, 5000);
-  if(schema_ok(db, err, err_len) != 0) { sqlite3_close(db); return NULL; }
+  if(schema_ok(db, rows_only, err, err_len) != 0) { sqlite3_close(db); return NULL; }
   return db;
 }
 
@@ -250,7 +270,7 @@ savedb_delete_rows(const char *db_path, const char *title_id, int (*drop)(const 
   if(removed) *removed = 0;
   struct stat st;
   if(stat(db_path, &st) != 0) return 0;                          /* no database, no row */
-  sqlite3 *db = open_rw(db_path, err, err_len);
+  sqlite3 *db = open_rw(db_path, 1, err, err_len);
   if(!db) return -1;
   if(begin(db, err, err_len) != 0) { sqlite3_close(db); return -1; }
   sqlite3_stmt *sel = NULL, *del = NULL;
@@ -295,8 +315,15 @@ savedb_delete_title(const char *db_path, const char *title_id, int *removed, cha
 int
 savedb_add_missing_rows(const char *db_path, const char *copy_path, const char *title_id, int (*slot_ok)(const char *dir_name, void *ctx), void *ctx,
                         int *added, char *err, size_t err_len) {
+  return savedb_take_rows(db_path, copy_path, title_id, slot_ok, ctx, NULL, NULL, added, NULL, err, err_len);
+}
+
+int
+savedb_take_rows(const char *db_path, const char *copy_path, const char *title_id, int (*slot_ok)(const char *dir_name, void *ctx), void *ctx,
+                 int (*renew)(const char *dir_name, void *rctx), void *rctx, int *added, int *renewed, char *err, size_t err_len) {
   if(err_len) err[0] = 0;
   if(added) *added = 0;
+  if(renewed) *renewed = 0;
   struct stat st;
   if(stat(copy_path, &st) != 0) return 0;                        /* the backup has no snapshot: nothing to take over */
   sqlite3 *src = NULL;
@@ -305,6 +332,8 @@ savedb_add_missing_rows(const char *db_path, const char *copy_path, const char *
     sqlite3_close(src);
     return -1;
   }
+  (void)sqlite3_db_config(src, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, NULL);     /* a file from a drive: its views and triggers run nothing of ours */
+  (void)sqlite3_db_config(src, SQLITE_DBCONFIG_DEFENSIVE, 1, NULL);
   sqlite3_stmt *rows = NULL;
   if(sqlite3_prepare_v2(src, "SELECT " SAVEDB_COLS " FROM savedata WHERE title_id=?1 ORDER BY id", -1, &rows, NULL) != SQLITE_OK) {
     set_err(err, err_len, "Die Kopie der Spielstand-Datenbank ließ sich nicht lesen", src);
@@ -314,14 +343,14 @@ savedb_add_missing_rows(const char *db_path, const char *copy_path, const char *
   sqlite3_bind_text(rows, 1, title_id, -1, SQLITE_STATIC);
 
   sqlite3 *db = NULL;
-  sqlite3_stmt *has = NULL, *ins = NULL;
-  int rc = 0, n = 0, step, made = 0;                             /* made: the database was created here (it goes again on a failure) */
+  sqlite3_stmt *has = NULL, *ins = NULL, *upd = NULL;
+  int rc = 0, n = 0, nr = 0, step, made = 0;                     /* made: the database was created here (it goes again on a failure) */
   while((step = sqlite3_step(rows)) == SQLITE_ROW) {
     const char *slot = (const char *)sqlite3_column_text(rows, 1);
     if(!slot || (slot_ok && !slot_ok(slot, ctx))) continue;
     if(!db) {                                                    /* opened only once there is a row to add */
       const int exists = stat(db_path, &st) == 0;
-      if(exists) db = open_rw(db_path, err, err_len);
+      if(exists) db = open_rw(db_path, 0, err, err_len);
       else if(!parent_exists(db_path)) snprintf(err, err_len, "Der Ordner der Spielstand-Datenbank fehlt; es wurde nichts angelegt.");
       else if(sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL) != SQLITE_OK ||
               sqlite3_exec(db, k_schema, NULL, NULL, NULL) != SQLITE_OK) {
@@ -337,7 +366,11 @@ savedb_add_missing_rows(const char *db_path, const char *copy_path, const char *
       if(begin(db, err, err_len) != 0) { rc = -1; break; }
       if(sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM savedata WHERE title_id=?1 AND dir_name=?2", -1, &has, NULL) != SQLITE_OK ||
          sqlite3_prepare_v2(db, "INSERT INTO savedata (" SAVEDB_COLS ") VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)", -1,
-                            &ins, NULL) != SQLITE_OK) {
+                            &ins, NULL) != SQLITE_OK ||
+         sqlite3_prepare_v2(db, "UPDATE savedata SET main_title=?3, sub_title=?4, detail=?5, tmp_dir_name=?6, is_broken=?7, user_param=?8, blocks=?9, free_blocks=?10, "
+                                "size_kib=?11, mtime=?12, fake_broken=?13, account_id=?14, user_id=?15, faked_owner=?16, cloud_icon_url=?17, cloud_revision=?18, "
+                                "game_title_id=?19, system_blocks=?20, convert_performance=?21, account_id_in_usb_path=?22 WHERE title_id=?1 AND dir_name=?2", -1,
+                            &upd, NULL) != SQLITE_OK) {
         set_err(err, err_len, "Die Spielstand-Datenbank ließ sich nicht beschreiben", db);
         rc = -1;
         break;
@@ -347,7 +380,16 @@ savedb_add_missing_rows(const char *db_path, const char *copy_path, const char *
     sqlite3_bind_text(has, 1, title_id, -1, SQLITE_STATIC);
     sqlite3_bind_text(has, 2, slot, -1, SQLITE_TRANSIENT);
     if(sqlite3_step(has) != SQLITE_ROW) { set_err(err, err_len, "Die Spielstand-Datenbank ließ sich nicht lesen", db); rc = -1; break; }
-    if(sqlite3_column_int(has, 0) > 0) continue;                 /* the slot has its row: it stays as it is */
+    if(sqlite3_column_int(has, 0) > 0) {
+      /* the slot has its row. It stays as it is, unless the caller put this slot's image back from the very backup the snapshot belongs to: then
+         the row tells of another image (its date, its size, a "damaged" mark the console set), and it is made the snapshot's (19.12.2026) */
+      if(!renew || !renew(slot, rctx)) continue;
+      sqlite3_reset(upd);
+      for(int c = 0; c < SAVEDB_NCOLS; c++) sqlite3_bind_value(upd, c + 1, sqlite3_column_value(rows, c));
+      if(sqlite3_step(upd) != SQLITE_DONE) { set_err(err, err_len, "Der Eintrag in der Spielstand-Datenbank ließ sich nicht ändern", db); rc = -1; break; }
+      nr++;
+      continue;
+    }
     sqlite3_reset(ins);
     for(int c = 0; c < SAVEDB_NCOLS; c++) sqlite3_bind_value(ins, c + 1, sqlite3_column_value(rows, c));
     if(sqlite3_step(ins) != SQLITE_DONE) { set_err(err, err_len, "Der Eintrag in der Spielstand-Datenbank ließ sich nicht anlegen", db); rc = -1; break; }
@@ -357,6 +399,7 @@ savedb_add_missing_rows(const char *db_path, const char *copy_path, const char *
   sqlite3_finalize(rows);
   sqlite3_finalize(has);
   sqlite3_finalize(ins);
+  sqlite3_finalize(upd);
   sqlite3_close(src);
   if(db) {
     if(rc == 0) rc = commit(db, err, err_len);
@@ -365,6 +408,7 @@ savedb_add_missing_rows(const char *db_path, const char *copy_path, const char *
     if(rc != 0 && made) unlink(db_path);
   }
   if(rc == 0 && added) *added = n;
+  if(rc == 0 && renewed) *renewed = nr;
   return rc;
 }
 

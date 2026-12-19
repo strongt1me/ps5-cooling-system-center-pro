@@ -45,13 +45,19 @@ is_file(const char *path) {
   return lstat(path, &st) == 0 && S_ISREG(st.st_mode);
 }
 
-/* What lies beside the image: 2 its .undo; 1 only a .undo.neu. That one is a journal that broke off while it was written, before the image was
-   touched; or, on a drive that lost the rename with the power, a complete one (imgedit.c looks and tells them apart). 0 nothing. */
+/* What lies beside the image: 2 its .undo, or a .undo.neu that is complete - on a drive that lost the rename with the power the image may be half
+   written all the same - or cannot be read now; 1 only a .undo.neu that broke off while it was written, before the image was touched. 0 nothing.
+   Until 19.12.2026 every .undo.neu alone counted as 1, and a start, a copy or a conversion went ahead on such an image while it was mounted or a job
+   ran. */
 static int
 left_over(const char *path) {
   char u[IU_PATH];
   if(!is_editable(path) || snprintf(u, sizeof(u), "%s.undo.neu", path) >= (int)sizeof(u)) return 0;
-  if(is_file(u)) { u[strlen(u) - 4] = 0; return is_file(u) ? 2 : 1; }
+  if(is_file(u)) {
+    u[strlen(u) - 4] = 0;
+    if(is_file(u)) return 2;
+    return imged_part_state(path) != 0 ? 2 : 1;
+  }
   u[strlen(u) - 4] = 0;
   return is_file(u) ? 2 : 0;
 }
@@ -67,7 +73,9 @@ mounted(const char *path) {
   const char *const names[2] = { path, other };
   int rc = 0;
   for(int i = 0; i < 2 && names[i][0]; i++) {
-    if(ps5tm_kraken_image_held(names[i])) return 1;
+    const int k = ps5tm_kraken_image_state(names[i]);
+    if(k > 0) return 1;
+    if(k < 0) rc = -1;
     const int s = ps5tm_smp_image_mounted(names[i]);
     if(s > 0) return 1;
     if(s < 0) rc = -1;
@@ -117,6 +125,13 @@ settle(const char *path, int self, char *why, size_t n, int *what) {
         char jw[400] = "";
         const int r = imged_recover(path, jw, sizeof(jw));
         *what = r < 0 ? PS5TM_IMG_DEFECT : r == 1 ? PS5TM_IMG_BACK : PS5TM_IMG_WHOLE;
+        /* r == 2: the journal does not fit the image and was set aside. Mostly it is another copy's; but it is also what a change looks like that
+           the power cut in the middle of a sector. The image is used as it is, and the person is told once, whoever came by first - a job, a start
+           or the search (until 19.12.2026 only the log knew). */
+        if(r == 2) {
+          const char *nm = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+          ps5tm_notify_plain("Abbild „%s“: Ein Undo-Journal daneben passte nicht dazu und wurde beiseitegelegt. Läuft das Spiel nicht, bitte das Abbild prüfen.", nm);
+        }
         if(r < 0) {
           snprintf(why, n, "%s", jw[0] ? jw : "Das Undo-Journal neben dem Abbild ist nicht lesbar.");
           rc = -1;

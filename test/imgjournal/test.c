@@ -20,7 +20,8 @@ static const char *g_smp_only;          /* ShadowMountPlus knows the image under
 static int g_looks;                     /* how often something went through the drive gate */
 int  ps5tm_drive_enter(const char *path) { (void)path; g_looks++; if(g_gate > 0) g_gate_in++; return g_gate; }
 void ps5tm_drive_leave(int token) { if(token > 0) g_gate_in--; }
-int  ps5tm_kraken_image_held(const char *path) { (void)path; return g_kraken; }
+int  ps5tm_kraken_image_held(const char *path) { (void)path; return g_kraken > 0; }
+int  ps5tm_kraken_image_state(const char *path) { (void)path; return g_kraken; }
 int  ps5tm_smp_image_mounted(const char *path) { return g_smp_only ? !strcmp(path, g_smp_only) : g_smp; }
 int  ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)flags; if(g_job && g_job != self) { snprintf(why, n, "Es läuft eine Kopie"); return 1; } return 0; }
 void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (void)level; (void)code; (void)fmt; }
@@ -236,6 +237,8 @@ settle_cases(void) {
     CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == -1 && strstr(why, "nicht feststellen"), "not to be known: %s", why);
     g_smp = 0; g_kraken = 1;
     CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == -1 && strstr(why, "eingehängt"), "mounted by Kraken Mount: %s", why);
+    g_kraken = -1;                                               /* Kraken Mount has something mounted and its record cannot be read: it could be this image */
+    CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == -1 && strstr(why, "nicht feststellen"), "Kraken Mount, not to be known: %s", why);
     g_kraken = 0; g_gate = 0;
     CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == -1 && strstr(why, "ausgeworfen"), "drive being ejected: %s", why);
     g_gate = 1;
@@ -270,7 +273,16 @@ settle_cases(void) {
   g_job = 0;
   CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == 0 && !exists_path(PUNDO ".neu") && pfs_same(PIMG, g_pimg, sizeof(g_pimg)), "unfinished journal: %s", why);
   CHECK(pfs_crash_at("data") == 9 && rename(PUNDO, PUNDO ".neu") == 0, "the rename that was lost");
+  /* such a complete journal means a half-written image: while it is mounted or a job runs, nobody goes ahead on it (19.12.2026: a .undo.neu alone
+     stopped nothing, whatever was in it) */
+  CHECK(imged_part_state(PIMG) == 1 && ps5tm_image_undo_there(PIMG), "a complete .undo.neu is seen as one");
+  g_smp = 1;
+  CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == -1 && strstr(why, "eingehängt") && exists_path(PUNDO ".neu"), "complete .undo.neu, mounted: %s", why);
+  g_smp = 0; g_job = 5;
+  CHECK(ps5tm_image_settle_idle(PIMG, -1, why, sizeof(why)) == -1 && exists_path(PUNDO ".neu"), "complete .undo.neu, a job: %s", why);
+  g_job = 0;
   CHECK(ps5tm_image_settle(PIMG, why, sizeof(why)) == 0 && !exists_path(PUNDO ".neu") && pfs_same(PIMG, g_pimg, sizeof(g_pimg)), "complete .undo.neu: %s", why);
+  CHECK(imged_part_state(PIMG) == 0 && imged_part_state(IJ_ROOT "/nothing.ffpfs") == 0, "no .undo.neu: none");
 
   /* an image changed just now: the start waits until ShadowMountPlus takes it (here 1 s instead of 10) */
   pfs_put();
@@ -521,6 +533,56 @@ main(void) {
   }
   CHECK(imged_recover(IMG, why, sizeof(why)) == 2, "foreign: %s", why);
   CHECK(image_is(want, IMG_SZ) && !exists_path(UNDO) && exists_path(UNDO ".fremd"), "foreign: image or journal");
+
+  /* a place outside the image (no sums, so nothing else would notice): the old bytes were read from the image, so this is not its journal. Set
+     aside, and the image neither written to nor made longer (19.12.2026) */
+  clean(); image_put(g_old, IMG_SZ);
+  {
+    uint8_t far_old[64];
+    memset(far_old, 0x77, sizeof(far_old));
+    jw_t w = { .off = IMG_SZ + 8192, .old = far_old, .len = sizeof(far_old), .neu = NULL, .neu_len = 0 };
+    CHECK(jr_write(IMG, &w, 1, -1, why, sizeof(why)) == 0, "journal with a place outside: %s", why);
+    g_said[0] = 0;
+    CHECK(imged_recover(IMG, why, sizeof(why)) == 2, "a place outside the image: %s", why);
+    CHECK(image_is(g_old, IMG_SZ) && !exists_path(UNDO) && exists_path(UNDO ".fremd"), "a place outside: image or journal");
+  }
+  /* the same with sums of the new bytes, as every journal of a PFS image has them: the comparison with the image reads each such place, a place
+     behind the end is a read error to it, and the journal of another image stayed lying as "could not be read" for good. The place is looked
+     at first now (second review of 19.12.2026) */
+  clean(); image_put(g_old, IMG_SZ);
+  {
+    uint8_t far_old[64], far_new[64];
+    memset(far_old, 0x77, sizeof(far_old));
+    memset(far_new, 0x55, sizeof(far_new));
+    jw_t w = { .off = IMG_SZ + 8192, .old = far_old, .len = sizeof(far_old), .neu = far_new, .neu_len = sizeof(far_new) };
+    CHECK(jr_write(IMG, &w, 1, -1, why, sizeof(why)) == 0, "journal with sums and a place outside: %s", why);
+    CHECK(imged_recover(IMG, why, sizeof(why)) == 2, "a place outside the image, with sums: %s", why);
+    CHECK(image_is(g_old, IMG_SZ) && !exists_path(UNDO) && exists_path(UNDO ".fremd"), "a place outside, with sums: image or journal");
+  }
+  /* the same for the length to go back to: longer than the image is now */
+  clean(); image_put(g_old, IMG_SZ);
+  {
+    jw_t w = { .off = OFF, .old = g_old + OFF, .len = LEN, .neu = NULL, .neu_len = 0 };
+    CHECK(jr_write(IMG, &w, 1, (int64_t)IMG_SZ * 4, why, sizeof(why)) == 0, "journal with a length above the image: %s", why);
+    CHECK(imged_recover(IMG, why, sizeof(why)) == 2 && image_is(g_old, IMG_SZ), "a length above the image: %s", why);
+  }
+  /* a journal of the first format (no sums of the new bytes; the app never wrote it): nothing ties it to this image, it is not played back */
+  clean(); image_put(g_old, IMG_SZ);
+  {
+    uint8_t j[sizeof(JR_MAGIC1) - 1 + 8 + 16 + 32 + sizeof(JR_END) - 1], oldb[32];
+    size_t pos = sizeof(JR_MAGIC1) - 1;
+    memset(oldb, 0x33, sizeof(oldb));
+    memcpy(j, JR_MAGIC1, pos);
+    wr64(j + pos, 1); pos += 8;
+    wr64(j + pos, OFF); wr32(j + pos + 8, sizeof(oldb)); wr32(j + pos + 12, crc32_of(oldb, sizeof(oldb))); pos += 16;
+    memcpy(j + pos, oldb, sizeof(oldb)); pos += sizeof(oldb);
+    memcpy(j + pos, JR_END, sizeof(JR_END) - 1); pos += sizeof(JR_END) - 1;
+    int fd = open(UNDO, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    CHECK(fd >= 0 && write(fd, j, pos) == (ssize_t)pos, "format 1: written");
+    if(fd >= 0) close(fd);
+    CHECK(imged_recover(IMG, why, sizeof(why)) == 2, "format 1: %s", why);
+    CHECK(image_is(g_old, IMG_SZ) && !exists_path(UNDO) && exists_path(UNDO ".fremd"), "format 1: image or journal");
+  }
 
   /* a journal without its end mark: set aside as damaged */
   clean(); image_put(g_old, IMG_SZ);

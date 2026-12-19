@@ -182,10 +182,11 @@ typedef struct {
 } jr_t;
 
 /* The records of a complete journal (format 1 or 2); *buf holds them (the caller frees). -1 when it is missing, cut off or wrong;
-   -2 when it could not be read (no memory, a read error): then nothing is known about it, and it must stay as it is. */
+   -2 when it could not be read (no memory, a read error): then nothing is known about it, and it must stay as it is. *fmt (may be NULL): 1 or 2. */
 static int
-jr_parse(const char *path, uint8_t **buf, jr_t **recs, size_t *n) {
+jr_parse(const char *path, uint8_t **buf, jr_t **recs, size_t *n, int *fmt) {
   *buf = NULL; *recs = NULL; *n = 0;
+  if(fmt) *fmt = 0;
   int fd = open(path, O_RDONLY);
   if(fd < 0) return errno == ENOENT ? -1 : -2;
   struct stat st;
@@ -200,6 +201,7 @@ jr_parse(const char *path, uint8_t **buf, jr_t **recs, size_t *n) {
   if(sz >= sizeof(JR_MAGIC2) - 1 && !memcmp(b, JR_MAGIC2, sizeof(JR_MAGIC2) - 1)) { f2 = 1; pos = sizeof(JR_MAGIC2) - 1; }
   else if(sz >= sizeof(JR_MAGIC1) - 1 && !memcmp(b, JR_MAGIC1, sizeof(JR_MAGIC1) - 1)) { f2 = 0; pos = sizeof(JR_MAGIC1) - 1; }
   else { free(b); return -1; }
+  if(fmt) *fmt = f2 ? 2 : 1;
   if(pos + 8 > sz) { free(b); return -1; }
   uint64_t count = rd64(b + pos);
   pos += 8;
@@ -280,7 +282,8 @@ jr_replay(const char *image, int own, char *why, size_t wn) {
   uint8_t *buf;
   jr_t *r;
   size_t n;
-  int pr = jr_parse(src, &buf, &r, &n);
+  int fmt = 0;
+  int pr = jr_parse(src, &buf, &r, &n, &fmt);
   if(pr == -2) {
     say(why, wn, "Das Undo-Journal neben dem Abbild ließ sich gerade nicht lesen; es bleibt liegen, das Abbild kann halb geschrieben sein.");
     return JR_DEFECT;
@@ -288,20 +291,42 @@ jr_replay(const char *image, int own, char *why, size_t wn) {
   if(pr == 0) {
     int fd = open(image, O_RDWR);
     if(fd < 0) { int er = errno; free(r); free(buf); say(why, wn, "Das Abbild ließ sich zum Zurückspielen nicht öffnen: %s", strerror(er)); return JR_DEFECT; }
-    int done = own ? 0 : jr_matches(fd, r, n, 1);
-    int fits = own ? 1 : jr_matches(fd, r, n, 0);
-    if(done < 0 || fits < 0) {
-      close(fd); free(r); free(buf);
-      say(why, wn, "Das Abbild ließ sich zum Prüfen des Undo-Journals nicht lesen; das Journal bleibt liegen.");
-      return JR_DEFECT;
+    int foreign = 0;
+    if(!own) {
+      /* A journal this run did not write is evidence only as far as it can be checked against the image (review 19.12.2026):
+         - format 1 has no sums of the new bytes, so nothing ties it to this image, and the app never wrote it: it is not played back;
+         - the old bytes were read from the image, so every place lies inside it as it is now (it never shrinks during a change), and the
+           length to go back to is not above it. A place outside is another image's journal, or a made-up one.
+         Before the comparison with the image, not after it: that one reads every place with sums, a place behind the end of the image is
+         a read error to it, and the journal of another image stayed lying as "could not be read" for good (second review of 19.12.2026). */
+      struct stat ist;
+      if(fstat(fd, &ist) != 0) {
+        close(fd); free(r); free(buf);
+        say(why, wn, "Das Abbild ließ sich zum Prüfen des Undo-Journals nicht lesen; das Journal bleibt liegen.");
+        return JR_DEFECT;
+      }
+      if(fmt != 2) foreign = 1;
+      for(size_t i = 0; !foreign && i < n; i++) {
+        if(r[i].off == JR_LEN_REC) { if(r[i].len == 8 && rd64(r[i].old) > (uint64_t)ist.st_size) foreign = 1; continue; }
+        if(r[i].off > (uint64_t)ist.st_size || r[i].len > (uint64_t)ist.st_size - r[i].off) foreign = 1;
+      }
     }
-    if(done == 1) {
-      close(fd); free(r); free(buf);
-      unlink(jp);
-      unlink(part);
-      return JR_NONE;
+    if(!own && !foreign) {
+      int done = jr_matches(fd, r, n, 1);
+      int fits = jr_matches(fd, r, n, 0);
+      if(done < 0 || fits < 0) {
+        close(fd); free(r); free(buf);
+        say(why, wn, "Das Abbild ließ sich zum Prüfen des Undo-Journals nicht lesen; das Journal bleibt liegen.");
+        return JR_DEFECT;
+      }
+      if(done == 1) {
+        close(fd); free(r); free(buf);
+        unlink(jp);
+        unlink(part);
+        return JR_NONE;
+      }
+      foreign = !fits;
     }
-    int foreign = !fits;
     int rc = 0;
     if(!foreign) {
       int64_t len = -1;
@@ -356,7 +381,7 @@ jr_write(const char *image, const jw_t *w, size_t n, int64_t len_before, char *w
     jr_t *r;
     size_t rn;
     int done = 0;
-    if(jr_parse(jp, &buf, &r, &rn) == 0) {
+    if(jr_parse(jp, &buf, &r, &rn, NULL) == 0) {
       int fd = open(image, O_RDONLY);
       if(fd >= 0) { done = jr_matches(fd, r, rn, 1); close(fd); }
       free(r);
@@ -2481,6 +2506,26 @@ imged_close(imged_t *e) {
   u_free(e->u);
   p_free(e->p);
   free(e);
+}
+
+/* The .undo.neu beside an image, without touching anything: 1 it ends with the end mark (a complete journal whose rename was lost: the image may be
+   half written), 0 it does not (the run broke off before it wrote into the image) or there is none, -1 it could not be read. Only the end of the file
+   is read: this is asked for every image of a list. */
+int
+imged_part_state(const char *path) {
+  char part[1110];
+  uint8_t tail[sizeof(JR_END) - 1];
+  struct stat st;
+  if(!path || snprintf(part, sizeof(part), "%s" JR_SUFFIX ".neu", path) >= (int)sizeof(part)) return 0;
+  const int fd = open(part, O_RDONLY);
+  if(fd < 0) return errno == ENOENT ? 0 : -1;
+  int rc = -1;
+  if(fstat(fd, &st) == 0) {
+    if((uint64_t)st.st_size < sizeof(JR_MAGIC2) - 1 + 8 + sizeof(tail)) rc = 0;
+    else if(pread_full(fd, tail, sizeof(tail), (uint64_t)st.st_size - sizeof(tail)) == 0) rc = !memcmp(tail, JR_END, sizeof(tail));
+  }
+  close(fd);
+  return rc;
 }
 
 int

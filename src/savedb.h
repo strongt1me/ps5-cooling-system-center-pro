@@ -35,7 +35,10 @@ int savedb_upsert(const char *db_path, const savedb_row_t *row, int *inserted, c
 /* A consistent copy of the database into dest_path (a new file; SQLite's own backup, so a database that is open elsewhere is copied whole). 0 or -1. */
 int savedb_backup(const char *db_path, const char *dest_path, char *err, size_t err_len);
 
-/* PRAGMA quick_check: 0 when it says "ok". */
+/* PRAGMA quick_check: 0 when it says "ok". SAVEDB_BAD when it names a fault or SQLite calls the file damaged; SAVEDB_UNKNOWN when the check could not
+   run now (the console holds the database, a read error): then nothing is known, and a database must never be put back from a copy for it. */
+#define SAVEDB_BAD     (-1)
+#define SAVEDB_UNKNOWN 1
 int savedb_check(const char *db_path, char *err, size_t err_len);
 
 /* All rows of a title (every slot of it) are DELETEd, in one transaction: what "Spielstände löschen" does after the title's folders are gone, so that the
@@ -52,6 +55,11 @@ int savedb_delete_rows(const char *db_path, const char *title_id, int (*drop)(co
    with the console's schema when it does not exist. *added tells how many. 0 or -1. */
 int savedb_add_missing_rows(const char *db_path, const char *copy_path, const char *title_id, int (*slot_ok)(const char *dir_name, void *ctx), void *ctx,
                             int *added, char *err, size_t err_len);
+
+/* The same, and more: a slot that has its row and that renew says yes to gets every column of the snapshot's row (the id stays). For the slots whose image
+   a restore has just put back from the backup the snapshot is part of: their row told of the image that was there before. renew NULL: as above. */
+int savedb_take_rows(const char *db_path, const char *copy_path, const char *title_id, int (*slot_ok)(const char *dir_name, void *ctx), void *ctx,
+                     int (*renew)(const char *dir_name, void *rctx), void *rctx, int *added, int *renewed, char *err, size_t err_len);
 
 /* The database is put back from copy_path (SQLite's own backup into the file, so a reader elsewhere sees the old or the whole copy). 0 or -1. */
 int savedb_put_back(const char *db_path, const char *copy_path, char *err, size_t err_len);

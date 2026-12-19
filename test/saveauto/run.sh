@@ -29,7 +29,7 @@ D5="-DPS5TM_INTERNAL_BASE=\"$WORK/int\""
 D6="-DPS5TM_PE_BASE=\"$WORK/pe\""
 D7="-DPS5TM_SAVE_SYS=\"$WORK/sysave\""
 CF="-std=gnu11 -D_GNU_SOURCE -DPS5TM_HOST_TEST -O1 -g -fsanitize=address,undefined -Isrc -Isrc/third_party -Isrc/third_party/libdeflate"
-gcc $CF -w "$D1" "$D2" "$D3" "$D4" "$D5" "$D6" "$D7" -c -o "$OUT/savebackup.o" src/savebackup.c
+gcc $CF -w "$D1" "$D2" "$D3" "$D4" "$D5" "$D6" "$D7" -DSV_TEST_AFTER_CHANGE=sv_test_after_change -c -o "$OUT/savebackup.o" src/savebackup.c
 gcc $CF -Wall -Wextra -Werror -o "$OUT/test" test/saveauto/test.c "$OUT/savebackup.o" src/saveimport.c src/savexport.c src/savedb.c src/savemnt.c \
   src/chives.c src/savesfo.c src/savezip.c src/checkfile.c src/sha256.c $LIBS "$SQ" -lm -lpthread
 "$OUT/test" "$WORK"

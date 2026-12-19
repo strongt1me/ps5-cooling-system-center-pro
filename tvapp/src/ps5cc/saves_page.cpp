@@ -329,10 +329,23 @@ class SavesPage final : public Page
                                      : j.state == "cancelled" ? " abgebrochen"
                                                               : " fehlgeschlagen"),
                      card.x + 30.0f, y + 46.0f, 24.0f, ok ? kGood : kWarning);
-            std::string text = !j.error.empty() ? j.error : !j.note.empty() ? j.note : j.path;
+            const std::string text = !j.error.empty()  ? j.error
+                                     : !j.note.empty() ? j.note
+                                                       : j.path;
+            // The folder of the state before comes first and on its own: joined behind a long
+            // note it fell out of the lines that were drawn, and nobody saw where the copy lies
+            // (review of 19.12.2026). The card has room for nine lines below the heading.
+            float py = y + 84.0f;
+            int room = 9;
             if (!j.undo.empty())
-                text += " Der Stand davor liegt in " + j.undo + ".";
-            paragraph(canvas, text, card.x + 30.0f, y + 84.0f, card.w - 60.0f, kMuted, 5);
+            {
+                const float after =
+                    paragraph(canvas, "Der Stand davor liegt in " + j.undo + ".", card.x + 30.0f,
+                              py, card.w - 60.0f, kInk, 3);
+                room -= static_cast<int>((after - py) / 29.0f + 0.5f);
+                py = after + 6.0f;
+            }
+            paragraph(canvas, text, card.x + 30.0f, py, card.w - 60.0f, kMuted, room);
         }
         else if (au)
         {

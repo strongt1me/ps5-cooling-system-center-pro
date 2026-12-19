@@ -673,7 +673,12 @@ remove_tree(char *path, size_t len, int depth) {
 static int
 remove_dump_folder(const char *dest, const char *folder) {
   char path[PATH_MAX];
+  struct stat st;
+  /* only ever one name below dest, and never through a link: remove_tree opens its first folder by name, which would follow one
+     (review 19.12.2026: a name read from the drive reached this with "..") */
+  if(!folder || !folder[0] || !strcmp(folder, ".") || !strcmp(folder, "..") || strchr(folder, '/')) return EINVAL;
   if(snprintf(path, sizeof(path), "%s/%s", dest, folder) >= (int)sizeof(path)) return ENAMETOOLONG;
+  if(lstat(path, &st) == 0 && !S_ISDIR(st.st_mode)) return ENOTDIR;
   const int rc = remove_tree(path, strlen(path), 0);
   if(rc) return rc;
   info_path(dest, folder, path, sizeof(path));
@@ -705,6 +710,25 @@ rename_dump(const char *dest, const char *from, const char *to) {
    whole; then it goes, else it comes back (audit 30.11.2026, D4: the old dump was deleted before the new one was written). */
 #define DJ_ASIDE_PREFIX ".ps5cc-old-"
 
+/* A folder itself, not a link to one (is_dir follows links). */
+static int
+is_real_dir(const char *p) {
+  struct stat st;
+  return lstat(p, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* The name a dump laid aside had before: one of this app's dump folders, "<title id>" and what follows it (find_existing_each). The name
+   comes from the drive, and what stands under it is removed below: anything else - "..", a path - is never taken for one (review 19.12.2026). */
+static int
+aside_name_ok(const char *orig) {
+  char tid[10];
+  const size_t n = strlen(orig);
+  if(n < 9 || n >= DJ_NAME_MAX || strchr(orig, '/')) return 0;
+  memcpy(tid, orig, 9);
+  tid[9] = 0;
+  return is_tid(tid);
+}
+
 /* A dump laid aside by a replace whose job did not reach its end (the app or the console went down during it): put back when its place is
    free or holds only that try, unfinished; removed when a finished dump stands there (the replace got through, only its last step was
    missed). Looked at before every dump into the same place, so that a dump laid aside is never left hidden for good (second review 30.11.2026). */
@@ -717,15 +741,17 @@ aside_recover(const char *dest) {
   const size_t pl = strlen(DJ_ASIDE_PREFIX);
   struct dirent *e;
   while((e = readdir(d)) != NULL && n < 8) {
-    if(strncmp(e->d_name, DJ_ASIDE_PREFIX, pl) || !e->d_name[pl] || strlen(e->d_name) >= sizeof(names[0])) continue;
+    if(strncmp(e->d_name, DJ_ASIDE_PREFIX, pl) || !aside_name_ok(e->d_name + pl) || strlen(e->d_name) >= sizeof(names[0])) continue;
     snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
   }
   closedir(d);
   for(int i = 0; i < n; i++) {
     const char *orig = names[i] + pl;
     char full[PATH_MAX], op[PATH_MAX], st[16] = "";
-    if(snprintf(full, sizeof(full), "%s/%s", dest, names[i]) >= (int)sizeof(full) || !is_dir(full)) continue;   /* an info file alone: its folder decides */
+    if(snprintf(full, sizeof(full), "%s/%s", dest, names[i]) >= (int)sizeof(full) || !is_real_dir(full)) continue;   /* an info file alone: its folder decides */
     if(snprintf(op, sizeof(op), "%s/%s", dest, orig) >= (int)sizeof(op)) continue;
+    struct stat ost;
+    if(lstat(op, &ost) == 0 && !S_ISDIR(ost.st_mode)) continue;   /* a file or a link of that name: neither is touched */
     if(info_present(dest, orig)) info_state(dest, orig, st, sizeof(st));
     if(is_dir(op) && !strcmp(st, "done")) {
       const int rr = remove_dump_folder(dest, names[i]);
@@ -1605,13 +1631,17 @@ ps4_update_version(const char *sce, const char *ver) {
   struct stat st;
   snprintf(path, sizeof(path), "%s/param.sfo" DJ_PART, sce);
   const int fd = open(path, O_RDWR | O_NOFOLLOW);
-  if(fd < 0) return;
+  if(fd < 0) {
+    /* said on every way out (review 19.12.2026): the dump ended "fertig" with the game's old version in it, and the log knew nothing */
+    dlog("Hinweis: Die Version des Updates (%s) ließ sich nicht in die param.sfo schreiben.", ver);
+    return;
+  }
   uint8_t *b = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= 256 * 1024 ? malloc((size_t)st.st_size) : NULL;
   if(b && pread(fd, b, (size_t)st.st_size, 0) == (ssize_t)st.st_size) {
     const int r = dimg_sfo_set_text(b, (size_t)st.st_size, "APP_VER", ver);
     if(r == 0 && pwrite(fd, b, (size_t)st.st_size, 0) == (ssize_t)st.st_size && fsync(fd) == 0) dlog("param.sfo nennt jetzt die Version des Updates: %s", ver);
     else if(r != 1) dlog("Hinweis: Die Version des Updates (%s) ließ sich nicht in die param.sfo schreiben.", ver);
-  }
+  } else dlog("Hinweis: Die Version des Updates (%s) ließ sich nicht in die param.sfo schreiben.", ver);
   free(b);
   close(fd);
 }

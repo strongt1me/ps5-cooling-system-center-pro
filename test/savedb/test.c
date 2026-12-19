@@ -191,7 +191,7 @@ main(int argc, char **argv) {
     fclose(f);
   }
   CHECK(savedb_upsert(other, &r, &ins, err, sizeof(err)) != 0);
-  CHECK(savedb_check(other, err, sizeof(err)) != 0);
+  CHECK(savedb_check(other, err, sizeof(err)) == SAVEDB_BAD);                                   /* no database: a fault, not "could not check" */
   CHECK(savedb_has_slot(other, "a", "b", err, sizeof(err)) == -1);
 
   /* --- a database somebody else holds locked: a refusal after the wait, nothing changed */
@@ -201,7 +201,8 @@ main(int argc, char **argv) {
     sqlite3_exec(holder, "BEGIN EXCLUSIVE", NULL, NULL, NULL);
     r = row("PPSA77777", "LOCKED");
     CHECK(savedb_upsert(DB, &r, &ins, err, sizeof(err)) != 0);
-    CHECK(savedb_check(DB, err, sizeof(err)) != 0 && err[0] && strstr(err, "nicht prüfen"));      /* busy is said, not called damage (and not an empty reason) */
+    /* busy is said, not called damage (and not an empty reason); since 19.12.2026 with an answer of its own, so that no caller takes a change back for it */
+    CHECK(savedb_check(DB, err, sizeof(err)) == SAVEDB_UNKNOWN && err[0] && strstr(err, "nicht prüfen"));
     sqlite3_exec(holder, "ROLLBACK", NULL, NULL, NULL);
     sqlite3_close(holder);
     CHECK(scalar(DB, "select count(*) from savedata where dir_name='LOCKED'") == 0);
@@ -281,6 +282,60 @@ main(int argc, char **argv) {
     CHECK(scalar(d1, "select count(*) from savedata where title_id='PPSA99998'") == 1 && text_is(d1, "select dir_name from savedata where title_id='PPSA99998'", "sce_sdmemory"));
     CHECK(savedb_delete_rows(d1, "PPSA99998", slot_in_list, (void *)none, &n, err, sizeof(err)) == 0 && n == 0);
     CHECK(savedb_add_missing_rows(d1, snap, "PPSA99998", slot_in_list, (void *)both, &added, err, sizeof(err)) == 0 && added == 1);
+
+    /* --- a row that is there becomes the snapshot's when the caller says the slot's image came from that backup (19.12.2026) */
+    {
+      const char *renew_one[] = { "sce_sdmemory", NULL };
+      int renewed = -1;
+      sql(d1, "UPDATE savedata SET blocks=777, is_broken=1, mtime='2027-01-01T00:00:00.00Z' WHERE title_id='PPSA99998'");
+      const long long id_before = scalar(d1, "select id from savedata where title_id='PPSA99998' and dir_name='sce_sdmemory'");
+      CHECK(savedb_take_rows(d1, snap, "PPSA99998", slot_in_list, (void *)both, slot_in_list, (void *)renew_one, &added, &renewed, err, sizeof(err)) == 0 &&
+            added == 0 && renewed == 1);
+      CHECK(scalar(d1, "select blocks from savedata where title_id='PPSA99998' and dir_name='sce_sdmemory'") == 48);
+      CHECK(scalar(d1, "select is_broken from savedata where title_id='PPSA99998' and dir_name='sce_sdmemory'") == 0);
+      CHECK(text_is(d1, "select mtime from savedata where title_id='PPSA99998' and dir_name='sce_sdmemory'", "2026-12-17T21:05:00.00Z"));
+      CHECK(scalar(d1, "select id from savedata where title_id='PPSA99998' and dir_name='sce_sdmemory'") == id_before);     /* the row keeps its id */
+      CHECK(scalar(d1, "select blocks from savedata where dir_name='AsterixSave'") == 777);       /* not asked for: as it was */
+      CHECK(scalar(d1, "select is_broken from savedata where dir_name='AsterixSave'") == 1);
+      CHECK(scalar(d1, "select blocks from savedata where title_id='PPSA99999'") == 48);          /* another title: never */
+      CHECK(scalar(d1, "select count(*) from savedata where title_id='PPSA99998'") == 2 && savedb_check(d1, err, sizeof(err)) == 0);
+      /* a slot that is not on the console is not renewed either */
+      sql(d1, "UPDATE savedata SET blocks=5 WHERE title_id='PPSA99998' AND dir_name='AsterixSave'");
+      const char *renew_other[] = { "AsterixSave", NULL };
+      CHECK(savedb_take_rows(d1, snap, "PPSA99998", slot_in_list, (void *)only_one, slot_in_list, (void *)renew_other, &added, &renewed, err, sizeof(err)) == 0 &&
+            added == 0 && renewed == 0 && scalar(d1, "select blocks from savedata where dir_name='AsterixSave'") == 5);
+    }
+
+    /* --- a database of a later firmware with one column more or less: rows can still be removed (the delete names three columns), but nothing is
+       written into a table whose columns the app does not know (19.12.2026: the stricter check refused the delete, and the rows stayed) */
+    {
+      char d3[500];
+      snprintf(d3, sizeof(d3), "%s/newer.db", DIR_);
+      sql(d3, "CREATE TABLE savedata (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title_id NOT NULL, dir_name NOT NULL, main_title NOT NULL, mtime NOT NULL, new_thing);"
+              "INSERT INTO savedata VALUES (1,'PPSA99998','A','x','t',1);"
+              "INSERT INTO savedata VALUES (2,'PPSA99998','B','x','t',1);"
+              "INSERT INTO savedata VALUES (3,'PPSA11111','A','x','t',1);");
+      const char *only_a[] = { "A", NULL };
+      CHECK(savedb_delete_rows(d3, "PPSA99998", slot_in_list, (void *)only_a, &n, err, sizeof(err)) == 0 && n == 1);
+      CHECK(scalar(d3, "select count(*) from savedata") == 2 && scalar(d3, "select count(*) from savedata where title_id='PPSA11111'") == 1);
+      CHECK(savedb_add_missing_rows(d3, snap, "PPSA99998", slot_in_list, (void *)both, &added, err, sizeof(err)) != 0 && strstr(err, "anderen Aufbau"));
+      CHECK(scalar(d3, "select count(*) from savedata") == 2);
+      r = row("PPSA99998", "C");
+      CHECK(savedb_upsert(d3, &r, &ins, err, sizeof(err)) != 0 && strstr(err, "anderen Aufbau"));
+    }
+
+    /* --- a snapshot somebody prepared: a trigger or a view in it does nothing in the app (trusted_schema off), the rows still come */
+    {
+      char evil[500], d4[500];
+      snprintf(evil, sizeof(evil), "%s/evil-snap.db", DIR_);
+      snprintf(d4, sizeof(d4), "%s/d4.db", DIR_);
+      CHECK(savedb_backup(snap, evil, err, sizeof(err)) == 0);
+      sql(evil, "CREATE TABLE loot (x); CREATE TRIGGER t1 AFTER INSERT ON savedata BEGIN INSERT INTO loot VALUES (1); END;");
+      sql(d4, REAL_SCHEMA);
+      CHECK(savedb_add_missing_rows(d4, evil, "PPSA99998", slot_in_list, (void *)both, &added, err, sizeof(err)) == 0 && added == 2);
+      CHECK(scalar(d4, "select count(*) from sqlite_master where name='loot' or name='t1'") == 0);   /* nothing of the snapshot's schema comes along */
+      CHECK(savedb_check(d4, err, sizeof(err)) == 0);
+    }
 
     /* --- put back from a copy: the database is the copy again */
     CHECK(savedb_delete_title(d1, "PPSA99998", &n, err, sizeof(err)) == 0 && n == 2);

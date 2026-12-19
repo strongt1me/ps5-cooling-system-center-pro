@@ -971,7 +971,7 @@ saveimport_recover(const char *path, char *report, size_t report_len) {
     char e2[300] = "";
     int inserted = 0;
     rc = savedb_upsert(j->dbp, &j->row, &inserted, e2, sizeof(e2));
-    if(rc == 0) rc = savedb_check(j->dbp, e2, sizeof(e2));
+    if(rc == 0 && savedb_check(j->dbp, e2, sizeof(e2)) == SAVEDB_BAD) rc = -1;     /* a check that could not run now (the console holds the database) is no fault */
     if(rc != 0) {
       snprintf(report, report_len, "Ein unterbrochenes Einspielen von %.15s (%.60s) ist fast zu Ende: Nur der Eintrag in der Spielstand-Datenbank fehlt noch (%.200s). Das nächste Einspielen versucht es noch einmal.",
                j->row.title_id, j->row.dir_name, e2);
@@ -1270,8 +1270,13 @@ saveimport_run(const saveimport_args_t *a, const saveimport_hooks_t *h, saveimpo
       goto done;
     }
     /* a database that is not in order now is found out now, not after the images were exchanged (where the only way back would be a copy of a damaged file) */
-    if(stat(dbp0, &st) == 0 && savedb_check(dbp0, e2, sizeof(e2)) != 0) {
+    const int before = stat(dbp0, &st) == 0 ? savedb_check(dbp0, e2, sizeof(e2)) : 0;
+    if(before == SAVEDB_BAD) {
       fail(r, "Die Spielstand-Datenbank dieses Benutzers ist nicht in Ordnung. %s Es wurde nichts verändert.", e2);
+      goto done;
+    }
+    if(before != 0) {                               /* not to be checked now (the console holds it): not called damaged, and nothing is begun */
+      fail(r, "Die Spielstand-Datenbank dieses Benutzers lässt sich nicht lesen. %s Es wurde nichts verändert.", e2);
       goto done;
     }
   }
@@ -1459,7 +1464,14 @@ saveimport_run(const saveimport_args_t *a, const saveimport_hooks_t *h, saveimpo
     if(dbr == 0) {
       int inserted = 0;
       dbr = savedb_upsert(dbp, &row, &inserted, e2, sizeof(e2));
-      if(dbr == 0) { db_written = 1; dbr = savedb_check(dbp, e2, sizeof(e2)); }
+      if(dbr == 0) {
+        db_written = 1;
+        dbr = savedb_check(dbp, e2, sizeof(e2));
+        if(dbr == SAVEDB_UNKNOWN) { usleep(500 * 1000); dbr = savedb_check(dbp, e2, sizeof(e2)); }
+        /* The check could not run (the console holds the database): SQLite has committed the row, and that is no fault. Taking everything back for it laid
+           the copy over what the console had written since (review 19.12.2026). */
+        if(dbr == SAVEDB_UNKNOWN) dbr = 0;
+      }
       res->db_inserted = inserted;
     }
     if(dbr != 0) {
@@ -1468,8 +1480,11 @@ saveimport_run(const saveimport_args_t *a, const saveimport_hooks_t *h, saveimpo
       int db_back = 1;
       if(jw) (void)journal_write(a->journal_path, jrec, "rollback");   /* a cut-off from here on takes the files back, it does not finish the exchange */
       if(db_written && db_existed && dbb_mine) {
-        char dneu[PATH_MAX];
-        db_back = snprintf(dneu, sizeof(dneu), "%s.ps5cc-neu", dbp) < (int)sizeof(dneu) && copy_new(dbb, dneu, 0644) == 0 && rename(dneu, dbp) == 0;
+        /* through SQLite into the file itself first: a file laid over the name leaves the console writing into the old, removed one, should it
+           hold the database open (review 19.12.2026). Only when that does not work - the file is no database any more - the copy takes its place. */
+        char dneu[PATH_MAX], e3[300];
+        db_back = savedb_put_back(dbp, dbb, e3, sizeof(e3)) == 0 ||
+                  (snprintf(dneu, sizeof(dneu), "%s.ps5cc-neu", dbp) < (int)sizeof(dneu) && copy_new(dbb, dneu, 0644) == 0 && rename(dneu, dbp) == 0);
       } else if(!db_existed) {
         unlink(dbp);
       }

@@ -8,6 +8,8 @@
 #
 # The build needs what the Docker image of ps5/Dockerfile has: the PS5 payload SDK 0.43 (/opt/ps5-payload-sdk-0.43 or $PS5_PAYLOAD_SDK), LLVM 19
 # (llvm-config-19), Rust 1.100.0 with rust-src (ps5/prepare-rust-std.py is applied to it, it does nothing a second time), node and npm.
+# npm: a Linux one; without it (Ubuntu's nodejs package has none) node's corepack brings npm $FORGE_NPM (default 10.9.4). The npm of
+# Windows, which WSL also finds under /mnt/c, cannot work in a Linux folder (19.12.2026: "UNC-Pfade werden nicht unterstützt").
 set -euo pipefail
 
 fail() { echo "dumpforge-own: $*" >&2; exit 2; }
@@ -22,7 +24,17 @@ build)
   export PS5_PAYLOAD_SDK=${PS5_PAYLOAD_SDK:-/opt/ps5-payload-sdk-0.43}
   export LLVM_CONFIG=${LLVM_CONFIG:-/usr/bin/llvm-config-19}
   export PATH=/usr/lib/llvm-19/bin:$PATH RUSTUP_TOOLCHAIN=1.100.0 RUSTUP_AUTO_INSTALL=0 FORGE_REQUIRE_WEB=1
-  for tool in git node npm cargo python3; do command -v "$tool" >/dev/null || fail "$tool is missing"; done
+  for tool in git node cargo python3; do command -v "$tool" >/dev/null || fail "$tool is missing"; done
+  npm_cmd=(npm)
+  case "$(command -v npm || true)" in
+    ""|/mnt/*)
+      case "$(command -v corepack || true)" in
+        ""|/mnt/*) fail "no Linux npm (apt install npm) and no Linux corepack to bring one" ;;
+      esac
+      export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+      npm_cmd=(corepack "npm@${FORGE_NPM:-10.9.4}")
+      ;;
+  esac
   [[ -x $PS5_PAYLOAD_SDK/bin/prospero-clang ]] || fail "no PS5 payload SDK in $PS5_PAYLOAD_SDK"
   [[ -x $LLVM_CONFIG ]] || fail "no LLVM 19 ($LLVM_CONFIG)"
   rustup component list --installed 2>/dev/null | grep -q '^rust-src' || fail "Rust 1.100.0 has no rust-src (rustup component add rust-src --toolchain 1.100.0)"
@@ -45,7 +57,7 @@ build)
 
   python3 ps5/prepare-rust-std.py
   echo "==> web UI (npm ci, npm run build:http)" >&2
-  (cd app && npm ci --no-audit --no-fund --loglevel=error >/dev/null && npm run --silent build:http >/dev/null)
+  (cd app && "${npm_cmd[@]}" ci --no-audit --no-fund --loglevel=error >/dev/null && "${npm_cmd[@]}" run --silent build:http >/dev/null)
   # ps5/build.sh --inside as in Docker, with this tree in place of /work (linker.sh and the linker path name /work)
   sed "s#/work#$work#g" ps5/linker.sh > ps5/linker-native.sh
   chmod +x ps5/linker-native.sh

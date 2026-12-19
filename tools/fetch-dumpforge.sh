@@ -6,8 +6,8 @@
 # sha256 here, run tools/pack-dumpforge.sh, change DF_ZST in the Makefile, third_party/dump_forge/ORIGIN.md and tools/upstream.json.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version=0.6.4
-sha256=033ae5e174f536ca416ab74c3bd0142d80bcc275fe9f128eaaf5c0a166795883
+version=0.7.0
+sha256=f7d33b34ae368b5b9b5d4ab778d300d9230d6e62fcf9ae53e2c76bac6f547824
 name="ps5-dump-forge-$version-ps5.elf"
 url="https://github.com/quer3q/ps5-dump-forge/releases/download/v$version/$name"
 cache="$root/gen/dumpforge"

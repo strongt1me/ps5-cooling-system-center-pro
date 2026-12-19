@@ -1277,7 +1277,8 @@ df_result_ok(const cv_args_t *a, char *why, size_t why_len) {
 #define CV_NG_FAIL  "Die neueste AMPR EMU NG ließ sich nicht ins Abbild setzen; es behält die Fassung von Dump Forge."
 #define CV_NG_KEEP  "Die neueste AMPR EMU NG ließ sich nicht ins Abbild setzen, und ob das Abbild heil ist, ist nicht sicher: Das Original bleibt liegen."
 
-/* An image with packs that Dump Forge wrote carries the AMPR EMU NG Dump Forge brings (0.6.4: 0.5.1); the app has a newer one (wish of the user,
+/* An image with packs that Dump Forge wrote carries the AMPR EMU NG Dump Forge brings (releases 0.6.3 to 0.7.0: 0.5.1; the app's own build of 0.7.0 since 19.12.2026: 0.5.4, then
+   there is nothing to do); the app may have a newer one (wish of the user,
    12.12.2026: "NG 0.5.3 wie von mir gewünscht"). It goes into the image afterwards, by Dump Forge's own edit job (ps5tm_dumpforge_job_start_put: undo
    journal, check through the image's reader, rollback on a failure), and is read back through the image's file system. Dump Forge keeps a newer NG
    it finds in a game, so nothing puts the old one back. 1 when it was put in, 0 when there was nothing to do, -1 when it failed (the image keeps
@@ -1426,7 +1427,7 @@ cv_run_dumpforge(const cv_args_t *a) {
   else
     PS5TM_INFO("game_convert_fpkg", "Debug-FPKG von %s: Dump Forge, Auftrag %d, Stufe %s%s.", a->title_id, job, fpkg_level(a->op),
                a->unpack == 2 ? ", zstd-Packs werden ausgepackt" : a->unpack == 1 ? ", LZ4-Packs werden ausgepackt" : "");
-  int cancel_sent = 0, lost = 0, final = -1, lost_out = 0, hung = 0, too_big = 0, list_big = 0;
+  int cancel_sent = 0, lost = 0, final = -1, lost_out = 0, hung = 0, too_big = 0, list_big = 0, p4_split = 0, held_shown = 0;
   uint64_t last_ms = ps5tm_mono_ms(), last_done = 0, cancel_first_ms = 0, cancel_last_ms = 0, vlast_ms = 0, vlast_done = 0, mlast_ms = 0, mlast_done = 0;
   ps5tm_fpkgprog_t prog;                                   /* Dump Forge counts the whole job in one bar; the page has one for writing and one for reading back */
   memset(&prog, 0, sizeof(prog));
@@ -1459,7 +1460,12 @@ cv_run_dumpforge(const cv_args_t *a) {
     int verifying = !strcmp(jb.stage, "verify") || !strcmp(jb.stage, "finalize");
     int measuring = packing && !strcmp(jb.stage, "measure");
     uint64_t p4_done = 0, p4_total = 0;                     /* the PS4 writer's write stage: the files (1), then the image read for its digests (2), which is checking */
-    const int p4 = ps4pkg && !strcmp(jb.stage, "write") ? ps5tm_fpkgprog_ps4write(jb.stage_done, jb.stage_total, &p4_done, &p4_total) : 0;
+    /* Dump Forge 0.7.0: the files in "compress", the digests in "write" (fpkgprogress.h). Known from the job's list of stages, so a "compress" shorter than
+       one poll still counts (review 19.12.2026) */
+    if(ps4pkg && (jb.has_compress || !strcmp(jb.stage, "compress"))) p4_split = 1;
+    const int p4 = !ps4pkg ? 0
+                 : p4_split ? ps5tm_fpkgprog_ps4stage(jb.stage, jb.stage_done, jb.stage_total, &p4_done, &p4_total)
+                 : !strcmp(jb.stage, "write") ? ps5tm_fpkgprog_ps4write(jb.stage_done, jb.stage_total, &p4_done, &p4_total) : 0;
     if(p4 == 2) verifying = 1;
     if(g_job.state == CV_SCANNING && measuring && jb.total) {
       /* the measure pass of an image with packs: the page shows a bar and a time to go for it (it took nearly three minutes on a 6 GB game with only a text) */
@@ -1520,6 +1526,8 @@ cv_run_dumpforge(const cv_args_t *a) {
       }
     }
     if(jb.log[0]) snprintf(g_job.note, sizeof(g_job.note), "%s", jb.log);
+    else if(held_shown) g_job.note[0] = 0;                 /* the queue was released: the sentence about it goes until Dump Forge writes a line (review 19.12.2026) */
+    held_shown = jb.held_note;
     pthread_mutex_unlock(&g_lock);
     if(st == 1) { final = CV_DONE; break; }
     if(st == 2) { final = CV_FAILED; break; }
@@ -1568,9 +1576,9 @@ cv_run_dumpforge(const cv_args_t *a) {
     else if(ps4pkg && strstr(jb.error, "param.json is missing"))      /* a Dump Forge without the PS4 writer took the job for a PS5 one */
       cv_fail("Dump Forge baut noch keine PS4-Pakete (es suchte eine param.json). Die in der App eingebaute Fassung kann es: die Datei aus dem Ordner %s entfernen.",
               PS5TM_DATA_DIR "/dumpforge");
-    else if(ps4pkg && strstr(jb.error, "CATEGORY gp"))                 /* a PS4 update: only the game itself becomes a PS4 package */
-      cv_fail(PS4PKG_UPDATE_WHY);
-    else if(ps4pkg && strstr(jb.error, "CATEGORY ac"))                 /* a PS4 add-on: the same */
+    else if(ps4pkg && (strstr(jb.error, "CATEGORY gp") || strstr(jb.error, "a PS4 update holds only")))   /* a PS4 update: only the game itself becomes a PS4 package */
+      cv_fail(PS4PKG_UPDATE_WHY);                                      /* (the second text: Dump Forge 0.7.0's own refusal, ps4.rs UPDATE_ALONE) */
+    else if(ps4pkg && (strstr(jb.error, "CATEGORY ac") || strstr(jb.error, "only a PS4 game becomes") || strstr(jb.error, "PS4 add-on")))   /* a PS4 add-on: the same */
       cv_fail(PS4PKG_ADDON_WHY);
     else if(jb.error[0]) cv_fail("Dump Forge: %s", jb.error);
     else cv_fail("Dump Forge hat den Auftrag ohne Angabe eines Grundes beendet.");          /* an empty text must not leave the job "running" for ever (audit 18.11.2026) */
@@ -3203,7 +3211,7 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
       chk_add(arr, "engine", "ok", NULL, packing ? "Dump Forge %s schreibt das Abbild" : "Dump Forge %s schreibt das Paket", dv[0] ? dv : "?");
       if(is_ps4pkg_op(op) && !ps5tm_dumpforge_builds_ps4pkg(0, dv, sizeof(dv))) {
         chk_add(arr, "ps4pkg_engine", "error", "Die in der App eingebaute Fassung kann es: die eigene Datei von Dump Forge aus dem Ordner dumpforge der App entfernen.",
-                "Dump Forge %s baut noch keine PS4-Pakete.", dv);
+                "Dump Forge %s baut keine PS4-Pakete mit Trophäen.", dv);   /* 0.7.0 official: without them; older: none */
         errors++;
       }
       if(packing && ps5tm_dumpforge_lacks_image_pack(0, dv, sizeof(dv))) {
@@ -3538,7 +3546,7 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
   if(want_ps4pkg) {
     char dv[40] = "";
     if(!ps5tm_dumpforge_builds_ps4pkg(1, dv, sizeof(dv))) {      /* the one that runs too: a Dump Forge of the person's own may lack it */
-      snprintf(err, err_len, "Dump Forge %s baut noch keine PS4-Pakete. Die in der App eingebaute Fassung kann es: die Datei aus dem Ordner %s entfernen.",
+      snprintf(err, err_len, "Dump Forge %s baut keine PS4-Pakete mit Trophäen. Die in der App eingebaute Fassung kann es: die Datei aus dem Ordner %s entfernen.",
                dv, PS5TM_DATA_DIR "/dumpforge");
       return 409;
     }

@@ -291,8 +291,10 @@ handle_status(int fd) {
         cJSON_AddNumberToObject(k, "fabric_mhz", ck.fabric_mhz);
         cJSON_AddBoolToObject  (k, "bapm",       ck.bapm_on);
         if(ck.pcie_gen[0]) cJSON_AddStringToObject(k, "pcie", ck.pcie_gen);
+        /* the wall clock may have been set back since (network time): no age of 584 million years then */
+        const uint64_t wall_now = ps5tm_now_ms();
         cJSON_AddNumberToObject(k, "age_s",
-          ck.seen_ms ? (double)((ps5tm_now_ms() - ck.seen_ms) / 1000) : -1);
+          ck.seen_ms ? (double)((wall_now > ck.seen_ms ? wall_now - ck.seen_ms : 0) / 1000) : -1);
       }
     }
 

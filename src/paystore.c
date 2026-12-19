@@ -778,10 +778,20 @@ avatar_thread(void *arg) {
       mkdir(PS_AV_DIR, 0777);
       if(write_atomic(path, buf, len) != 0)
         PS5TM_WARN("paystore_avatar", "Entwicklerbild von %s ließ sich nicht speichern (%s).", owner, strerror(errno));
-    } else if(rc != 0 && !res.status && !g_av_net_logged) {
-      g_av_net_logged = 1;                         /* no answer at all: offline, said once */
-      PS5TM_INFO("paystore_avatar", "Entwicklerbilder: keine Verbindung zu GitHub (%s), es bleibt bei den Kacheln.",
-                 res.step[0] ? res.step : "Netz");
+    } else if(rc != 0 && !res.status) {
+      if(!g_av_net_logged) {
+        g_av_net_logged = 1;                       /* no answer at all: offline, said once */
+        PS5TM_INFO("paystore_avatar", "Entwicklerbilder: keine Verbindung zu GitHub (%s), es bleibt bei den Kacheln.",
+                   res.step[0] ? res.step : "Netz");
+      }
+      /* No network is no answer about this picture: the owner is not kept as "tried" (it stayed so until the app started anew, and the
+         picture never came), and the rest of the list is not asked one by one into the same silence. The next list tries again. */
+      free(buf);
+      pthread_mutex_lock(&g_lock);
+      if(g_av_ntried > 0 && !strcmp(g_av_tried[g_av_ntried - 1], owner)) g_av_ntried--;
+      g_av_running = 0;
+      pthread_mutex_unlock(&g_lock);
+      return NULL;
     }
     free(buf);
     usleep(400 * 1000);                            /* a background nicety, never a burst */

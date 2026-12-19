@@ -100,6 +100,7 @@ ps5tm_thread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start
 #define DEADMAN_S          20      /* a pass normally takes about a second */
 #define RESUME_BEATS_S      3      /* the loop beats again for this long before the guard lets go */
 #define PAUSE_GAP_MS     5000ull   /* the guard itself stood still: rest mode, nothing to judge */
+#define WALL_GAP_MS      20000ull  /* the same, seen on the wall clock: the only one that goes on in rest mode (fan.c, RESUME_GAP_MS) */
 #define HOT_MARGIN_C        6      /* above the loop's safety limit */
 #define HOT_MIN_LIMIT_C    84      /* never fires below this, whatever the safety limit is */
 #define HOT_DEFAULT_LIMIT_C 90     /* before the loop has published its limit */
@@ -475,6 +476,7 @@ guard_worker(void *arg) {
   memset(&oh, 0, sizeof(oh));
   oh.last_hot = -1;
   uint64_t prev        = ps5tm_mono_ms();
+  uint64_t prev_wall   = ps5tm_now_ms();
   uint64_t last_change = prev;     /* when the beat last moved */
   uint64_t beat_since  = 0;        /* first beat after a dead spell */
   uint64_t hold_since  = 0;
@@ -487,7 +489,13 @@ guard_worker(void *arg) {
   for(;;) {
     sleep(1);
     uint64_t now = ps5tm_mono_ms();
-    if(now - prev > PAUSE_GAP_MS) {
+    uint64_t wall = ps5tm_now_ms();
+    /* The monotonic clock stands still in rest mode, as the threads do: a pause seen on it alone was never seen after a rest, and the counters of the
+       overheat protection went on from where they stood before it. The wall clock goes on, so it is asked too (review 19.12.2026). A jump of the
+       wall clock forward (network time, soon after a start) resets them once, which costs a few seconds of counting anew. */
+    const int slept = wall > prev_wall && wall - prev_wall >= WALL_GAP_MS;
+    prev_wall = wall;
+    if(now - prev > PAUSE_GAP_MS || slept) {
       /* Woken from rest mode: every thread stood still, the fan loop's silence says nothing. */
       last_change = now;
       hot_s = 0;

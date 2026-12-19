@@ -94,8 +94,8 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
   pgo_stub 0.6 von drakmor (dlc_emu GPL-3.0-or-later, pgo_stub GPL-3.0; Quelltext: <https://github.com/drakmor/dlc_emu/tree/0.3>, <https://github.com/drakmor/pgo_stub/tree/0.6>)
   sowie die Fremdbausteine, die Kraken Mount in seiner Datei `THIRD_PARTY_NOTICES` nennt (unter anderem SQLite, gemeinfrei, und ab v0.4.2 die Abbild-Leser aus Dump Forge). Eine neuere Veröffentlichung lädt die
   App nur auf Knopfdruck von dort (HTTPS, Prüfsumme aus `SHA256SUMS`).
-- **Dump Forge** (quer3q, GPL-3.0-or-later, Version 0.6.4, <https://github.com/quer3q/ps5-dump-forge>, Tag `v0.6.4`): Motor des
-  Konvertierformats „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren in exFAT/ffpkg. Das PS5-Programm `ps5-dump-forge-0.6.4-ps5.elf` (20 581 568 Bytes, SHA-256
+- **Dump Forge** (quer3q, GPL-3.0-or-later, Version 0.7.0 als eigener Bau, siehe unten; <https://github.com/quer3q/ps5-dump-forge>, Tag `v0.7.0`): Motor des
+  Konvertierformats „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren in exFAT/ffpkg. Die zuletzt eingebettete Veröffentlichung, das PS5-Programm `ps5-dump-forge-0.6.4-ps5.elf` (20 581 568 Bytes, SHA-256
   `033ae5e174f536ca416ab74c3bd0142d80bcc275fe9f128eaaf5c0a166795883`, gleich der `SHA256SUMS` der Veröffentlichung) ist seit dem 21.11.2026 in der App
   eingebettet, seit dem 03.12.2026 **mit geänderten Texten** (der Name des Konsolenherstellers steht in keinem Text der Weboberfläche und der Kommandozeile mehr, gleiche Länge,
   `tools/patch_dumpforge.py`; SHA-256 der geänderten Datei `028f5f9a5a4ddda02cbdbb3c823b14a3f8b0c702a81575249fe3f1f9c0e08c68`), als zstd-Rahmen (Stufe 19, 8 839 126 Bytes: `third_party/dump_forge/ps5-dump-forge-0.6.4-ps5.elf.zst`, `tools/gen_zstd_blob.py`,
@@ -103,9 +103,10 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
   Aufträge über seine Schnittstelle (Port 8095; `src/dumpforge.c`, `src/gameconvert.c`); eine neuere Datei im Ordner `/data/PS5-Cooling-Center/dumpforge/` (auf
   Knopfdruck von der Veröffentlichung auf GitHub geladen, HTTPS, Prüfsumme aus `SHA256SUMS`) hat Vorrang. Aus seinem Quelltext (Rust) ist nichts übernommen:
   Es bleibt ein eigenes Programm (die geänderte Kopie ist ein Werk unter derselben Lizenz, GPL-3.0-or-later), das mit der App nur zusammen ausgeliefert wird; der Quelltext der Fassung steht unter der genannten Adresse (GPL-3.0-or-later).
-  **Seit dem 14.12.2026 ist eingebettet ein eigener Bau** von v0.6.4 mit der Weiche für PS4-Pakete mit Trophäen (Zweig `ps4-pkg-trophies` von
-  <https://github.com/strongt1me/ps5-dump-forge>, ab Tag `v0.6.4`; 21 155 016 Bytes, nach `tools/patch_dumpforge.py` SHA-256
-  `f6a36a6f891075e75070235274fd49a3ede2f0911c7e97ee2230ae695a6bcb7d`, zstd-Rahmen 9 093 073 Bytes); sein Quelltext steht in diesem Zweig (GPL-3.0-or-later).
+  **Seit dem 14.12.2026 ist eingebettet ein eigener Bau**, seit dem 19.12.2026 von v0.7.0 mit den Trophäen-Einträgen für PS4-Pakete (Zweig `ps4-pkg-trophies-070` von
+  <https://github.com/strongt1me/ps5-dump-forge>, ab Tag `v0.7.0`, Commits `e9ecfdf` und `81f5de3`, mit AMPR EMU NG 0.5.4 statt 0.5.1 der Veröffentlichung, GPL-3.0-or-later, Quellarchiv im Zweig unter `vendor/ampr-emu-ng/`; 21 581 000 Bytes, nach `tools/patch_dumpforge.py` SHA-256
+  `e2692b754c43ef686a0a2b2ad86684d1601a73b14779318e0cfead86eeeb150f`, zstd-Rahmen 9 284 776 Bytes); sein Quelltext steht in diesem Zweig (GPL-3.0-or-later).
+  Vorher v0.6.4 mit der Weiche für PS4-Pakete (Zweig `ps4-pkg-trophies`).
   Herkunft: `third_party/dump_forge/ORIGIN.md`.
 - **PatchDL** (Knutwurst, GPL-3.0) – <https://github.com/knutwurst/ps5-patchdl>. Aus 0.3.0 stammen die eigene Namensauflösung
   (`src/upd_dns.c`, aus `patchdl_dns.c`), der HTTPS-Abruf (`src/upd_http.c`) und die Stammzertifikate (`src/upd_ca.h`); der

@@ -1149,6 +1149,7 @@ int ps5tm_kraken_source_of(const char *title_id, char *out, size_t n);
 /* After the app deleted the game at source: Kraken Mount's stamp for the title that names that source goes too (11.12.2026). */
 void ps5tm_kraken_forget_source(const char *title_id, const char *source);
 int ps5tm_kraken_image_held(const char *path);
+int ps5tm_kraken_image_state(const char *path);   /* 1 held, 0 not, -1 not to be known now (for whoever is about to write into the image) */
 /* 1 while ShadowMountPlus's folders go back from Kraken Mount to ShadowMountPlus (it runs and the list still has them, or they were taken out less
    than a minute ago): one and the same source at both is the hand-over then, not two mounters fighting (mounters.c). */
 int ps5tm_kraken_smp_handover(void);
@@ -1197,7 +1198,10 @@ typedef struct {
   unsigned files;
   char     output[320];
   char     error[400];
-  char     log[200];          /* its last line */
+  char     log[200];          /* its last line; while the job waits in a held queue, a sentence that says so */
+  int      held;              /* Dump Forge 0.7.0: its queue is held (POST /api/queue_hold, set in its own page), new jobs wait */
+  int      held_note;         /* log is the sentence about the held queue, not a line of Dump Forge */
+  int      has_compress;      /* the job's stages name "compress" (Dump Forge 0.7.0 PS4 package: files, then digests in "write") */
 } ps5tm_dumpforge_job_t;
 struct cJSON *ps5tm_dumpforge_state(void);
 int           ps5tm_dumpforge_installed(char *version, size_t n);
@@ -1771,6 +1775,11 @@ int  ps5tm_saves_export_path(const char *name, char *out, size_t out_len);
 int  ps5tm_saves_export_delete(const char *name, const char *mount, char *err, size_t err_len);
 void ps5tm_saves_cancel(void);
 int  ps5tm_saves_busy(void);                    /* 1 while a job with the saved games is under way */
+/* The file manager deleted path: when it lies in a title's save folder (/user/home/<user>/savedata[_prospero]/<title>[/...]), the rows of that
+   title's saves whose image is gone leave the console's save database. The rows removed, 0 when the path is no such one, -1 with the reason in note. */
+int  ps5tm_saves_rows_follow(const char *path, char *note, size_t note_len);
+/* 1 when path lies in a title's save folder; key then names that title's saves ("<user>/<area>/<title>"), the same for every path of them. */
+int  ps5tm_saves_title_of(const char *path, char *key, size_t key_len);
 /* Automatic backup after a game ended (savebackup.c, 07.12.2026): the watcher thread, its setting and state. set: enabled/keep < 0 and
    target NULL leave a value as it is; 200, else 400/500 with the reason in err. */
 void ps5tm_saves_auto_init(void);

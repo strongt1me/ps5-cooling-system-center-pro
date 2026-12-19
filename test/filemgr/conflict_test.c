@@ -93,6 +93,23 @@ int ps5tm_imgjob_busy(void) { return 0; }
 int ps5tm_pkginst_busy(void) { return 0; }
 int ps5tm_pkgsplit_busy(void) { return 0; }
 int ps5tm_saves_busy(void) { return 0; }
+/* the console's save list after a delete (savebackup.c): the test counts the calls and can let one fail */
+static int g_follow_calls, g_follow_fail;
+static char g_follow_last[1200];
+/* every entry below .../sv/ counts as one title's saves, .../svb/ as another's */
+int ps5tm_saves_title_of(const char *path, char *key, size_t n) {
+  const char *a = strstr(path, "/data/sv/"), *b = strstr(path, "/data/svb/");
+  if(!a && !b) return 0;
+  snprintf(key, n, "%s", a ? "A" : "B");
+  return 1;
+}
+int ps5tm_saves_rows_follow(const char *path, char *note, size_t n) {
+  g_follow_calls++;
+  snprintf(g_follow_last, sizeof(g_follow_last), "%s", path);
+  if(n) note[0] = 0;
+  if(g_follow_fail) { snprintf(note, n, "Eintrag blieb stehen (Test)."); return -1; }
+  return 0;
+}
 unsigned ps5tm_pkg_drives(ps5tm_pkgdrive_t *out, unsigned max) { (void)out; (void)max; return 0; }
 void ps5tm_powerguard_hold(void) {}
 void ps5tm_powerguard_release(void) {}
@@ -1236,6 +1253,66 @@ main(void) {
   g_settle_no = 0;
   call("POST", "/api/v1/files/rename", "{\"path\":\"/data/a/g.ffpfs\",\"name\":\"h.ffpfs\"}");
   CHECK(g_status == 200 && is("/data/a/h.ffpfs", "WHOLE") && !has("/data/a/g.ffpfs.undo"), "renamed after taking back: %d %s", g_status, g_body);
+
+  /* A delete tells the console's save list what went (19.12.2026): once per chosen entry, with the real path; when the list could not follow, the
+     job still ends "done" and its note says so. A rename and a move do not call it (the files still exist). */
+  {
+    fresh();
+    char body[256], word[40];
+    put("/data/sv/sdimg_A", "x"); put("/data/sv/sdimg_B", "y"); put("/data/sv2/f", "z");
+    g_follow_calls = 0; g_follow_fail = 0; g_follow_last[0] = 0;
+    call("POST", "/api/v1/files/rename", "{\"path\":\"/data/sv2/f\",\"name\":\"g\"}");
+    CHECK(g_status == 200 && g_follow_calls == 0, "a rename leaves the save list alone: %d, %d calls", g_status, g_follow_calls);
+    CHECK(transfer("/api/v1/files/move", "/data/sv2/g", "/data/sv", NULL) == 200 && g_follow_calls == 0, "a move leaves the save list alone: %d, %d calls",
+          g_status, g_follow_calls);
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/data/sv/sdimg_A\",\"/data/sv/sdimg_B\"]}");
+    plan_word(word, sizeof(word));
+    snprintf(body, sizeof(body), "{\"paths\":[\"/data/sv/sdimg_A\",\"/data/sv/sdimg_B\"],\"confirm\":\"%s\"}", word);
+    call("POST", "/api/v1/files/delete", body);
+    CHECK(g_status == 200, "the delete starts: %d %s", g_status, g_body);
+    for(int i = 0; i < 6000 && ps5tm_filemgr_busy(); i++) usleep(5000);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"state\":\"done\"") && !has("/data/sv/sdimg_A") && !has("/data/sv/sdimg_B"), "both deleted: %s", g_body);
+    CHECK(g_follow_calls == 1 && strstr(g_follow_last, "/data/sv/sdimg_B") && !strncmp(g_follow_last, ROOT, strlen(ROOT)),
+          "the save list was told once for the title, after its last entry, with the real path: %d, %s", g_follow_calls, g_follow_last);
+    /* entries of two titles: once each; an entry that is no save: not at all */
+    put("/data/sv/sdimg_D", "x"); put("/data/svb/sdimg_E", "x"); put("/data/other/f", "x");
+    g_follow_calls = 0;
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/data/sv/sdimg_D\",\"/data/svb/sdimg_E\",\"/data/other/f\"]}");
+    plan_word(word, sizeof(word));
+    snprintf(body, sizeof(body), "{\"paths\":[\"/data/sv/sdimg_D\",\"/data/svb/sdimg_E\",\"/data/other/f\"],\"confirm\":\"%s\"}", word);
+    call("POST", "/api/v1/files/delete", body);
+    for(int i = 0; i < 6000 && ps5tm_filemgr_busy(); i++) usleep(5000);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"state\":\"done\"") && g_follow_calls == 2 && !has("/data/other/f"), "two titles, one call each: %d %s", g_follow_calls, g_body);
+    CHECK(strstr(g_body, "Eintrag blieb stehen") == NULL, "no note when the list followed: %s", g_body);
+    put("/data/sv/sdimg_C", "x");
+    g_follow_fail = 1;
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/data/sv/sdimg_C\"]}");
+    plan_word(word, sizeof(word));
+    snprintf(body, sizeof(body), "{\"paths\":[\"/data/sv/sdimg_C\"],\"confirm\":\"%s\"}", word);
+    call("POST", "/api/v1/files/delete", body);
+    for(int i = 0; i < 6000 && ps5tm_filemgr_busy(); i++) usleep(5000);
+    call("GET", "/api/v1/files/job", NULL);
+    CHECK(strstr(g_body, "\"state\":\"done\"") && strstr(g_body, "Eintrag blieb stehen (Test).") && !has("/data/sv/sdimg_C"),
+          "the list could not follow: done, and said: %s", g_body);
+    g_follow_fail = 0;
+    /* An entry of the selection that is gone when its turn comes ends that turn early ("gone already"). run_delete therefore keeps the
+       title that still waits and settles it on every way out, instead of waiting for "the next entry of the same title" (second review of
+       19.12.2026). From outside the case needs the entry to vanish while the job runs: a selection that changed after the plan is refused,
+       and so is a folder together with a file of its own. Both refusals are what keeps the case that rare, so they are checked here. */
+    put("/data/sv/sdimg_F", "x"); put("/data/sv/sdimg_G", "x");
+    g_follow_calls = 0;
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/data/sv/sdimg_F\",\"/data/sv/sdimg_G\"]}");
+    plan_word(word, sizeof(word));
+    { char gone[512]; snprintf(gone, sizeof(gone), "%s/data/sv/sdimg_G", ROOT); unlink(gone); }
+    snprintf(body, sizeof(body), "{\"paths\":[\"/data/sv/sdimg_F\",\"/data/sv/sdimg_G\"],\"confirm\":\"%s\"}", word);
+    call("POST", "/api/v1/files/delete", body);
+    CHECK(g_status == 409 && has("/data/sv/sdimg_F") && g_follow_calls == 0, "a selection that changed after the plan is refused: %d %s", g_status, g_body);
+    put("/data/sv/sub/f", "x");
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/data/sv/sub\",\"/data/sv/sub/f\"]}");
+    CHECK(g_status == 400 && has("/data/sv/sub/f"), "a folder with a file of its own is no selection: %d %s", g_status, g_body);
+  }
 
   printf("%d checks passed, %d failed\n", g_ok, g_fail);
   return g_fail ? 1 : 0;

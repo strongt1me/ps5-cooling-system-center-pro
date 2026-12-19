@@ -191,6 +191,17 @@ main(void) {
     CHECK(ps5tm_fpkgprog_ps4check(P, P, &d, &t) == 1 && d == t && t == 2 * P, "ps4 check: end");
     CHECK(ps5tm_fpkgprog_ps4check(P + 9, P, &d, &t) == 1 && d == t, "ps4 check: never past the end");
   }
+  /* Dump Forge 0.7.0 writes the PS4 package with its own stages: the image in "compress", its digests in "write", then "verify" */
+  {
+    const uint64_t I = 5012000768ull;
+    uint64_t d = 7, t = 7;
+    CHECK(ps5tm_fpkgprog_ps4stage("compress", 0, 0, &d, &t) == 0 && d == 7 && t == 7, "ps4 0.7: nothing told, nothing changed");
+    CHECK(ps5tm_fpkgprog_ps4stage("plan", 1, 1, &d, &t) == 0 && d == 7, "ps4 0.7: another stage is no bar");
+    CHECK(ps5tm_fpkgprog_ps4stage("compress", I / 4, I, &d, &t) == 1 && d == I / 4 && t == I, "ps4 0.7: the writing bar is the image");
+    CHECK(ps5tm_fpkgprog_ps4stage("compress", I + 5, I, &d, &t) == 1 && d == I, "ps4 0.7: never past the end");
+    CHECK(ps5tm_fpkgprog_ps4stage("write", I / 2, I, &d, &t) == 2 && d == I / 2 && t == 2 * I, "ps4 0.7: the digests are the check's first half");
+    CHECK(ps5tm_fpkgprog_ps4stage("write", I, I, &d, &t) == 2 && d * 2 == t, "ps4 0.7: the digests end at the half");
+  }
 
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;

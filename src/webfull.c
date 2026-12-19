@@ -361,14 +361,16 @@ menu_change(int pid, const ps5tm_webfull_edit_t *list, int count, int back) {
       int held = 0, still = wait_stopped(pid, &held, STOP_WAIT_MS);
       rc = still ? still : change_stopped(pid, list, count);
       if(still == -ETIMEDOUT) still = wait_stopped(pid, &held, STOP_LATE_MS);
+      int let_go = still != 0;                                               /* a menu that never stopped is said below */
       for(int t = 0; still == 0 && t < STOP_LATE_MS; t += 10) {
-        still = webfull_trace_detach(pid);
-        if(still == 0 || still == -ESRCH) break;
-        still = 0;
+        const int d = webfull_trace_detach(pid);
+        if(d == 0 || d == -ESRCH) { let_go = 1; break; }
         usleep(10 * 1000);
       }
       if(still == -ETIMEDOUT)
         PS5TM_ERROR("webfull_stuck", "Vollbild im Browser: Das Menü der Konsole hat nicht geantwortet. Reagiert es nicht mehr, starte die Konsole neu.");
+      else if(!let_go)                                                       /* until 19.12.2026 this went by without a line */
+        PS5TM_ERROR("webfull_held", "Vollbild im Browser: Das Menü der Konsole ließ sich nicht wieder freigeben. Reagiert es nicht mehr, starte die Konsole neu.");
     }
     __atomic_store_n(&g_attached, 0, __ATOMIC_SEQ_CST);
   }
@@ -421,6 +423,9 @@ search_script(int pid, uint64_t script, uint32_t size, uint8_t *buf, hits_t *h) 
   for(int s = 0; s < PATTERNS; s++) first[g_pattern[s].code[0]] = 1;
   first[g_toggle_was[0]] = 1;
   for(uint32_t done = 0; done < size;) {
+    /* the app ends: the search (seconds of reading the menu's memory) stops at once, so that the identity it reads with is free for what the end
+       still has to do - handing the fan back (review 19.12.2026) */
+    if(__atomic_load_n(&g_closing, __ATOMIC_ACQUIRE)) return -ECANCELED;
     const uint32_t want = size - done < READ_BYTES ? size - done : READ_BYTES;
     int rc = webfull_menu_read(pid, script + done, buf, want);
     if(rc) return rc;
@@ -579,6 +584,7 @@ find_places(int pid) {
   uint64_t step = (start + BUNDLE_STEP - 1) & ~(uint64_t)(BUNDLE_STEP - 1);
   for(; step + BUNDLE_STEP <= end && empty < EMPTY_STEPS && scripts < BUNDLES_MAX; step += BUNDLE_STEP) {
     uint8_t head[64];
+    if(__atomic_load_n(&g_closing, __ATOMIC_ACQUIRE)) { rc = -ECANCELED; break; }
     if((rc = webfull_menu_read(pid, step + BUNDLE_OFFSET, head, sizeof(head))) != 0) break;
     int blank = 1;
     for(unsigned i = 0; i < sizeof(head); i++) blank &= head[i] == 0;

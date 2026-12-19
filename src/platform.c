@@ -240,6 +240,7 @@ ps5tm_platform_escalate(void) {
  * there before keeps its reference for good, which does no harm. Another root than the console's (a loader that leaves the process in its sandbox) is put
  * back before the app ends (ps5tm_platform_root_back). */
 static intptr_t g_root_before;                  /* 0 = the process had the console's root already */
+static int      g_root_given_back;              /* ps5tm_platform_root_back has run: the root is not written again. Both only under ps5tm_kernel_lock. */
 
 static int
 unjail(pid_t pid) {
@@ -247,7 +248,10 @@ unjail(pid_t pid) {
   if(!root) return 0;
   int rc = kernel_set_proc_jaildir(pid, 0) != 0 ? -1 : 0;
   const intptr_t cur = kernel_get_proc_rootdir(pid);
-  if(cur != root) {
+  /* After the root was given back the app is ending. A thread that raises its rights once more in those last moments (the fan's hand-back does) must
+     not write the console's root again: the process would end with it, and the kernel would give back a reference that was never taken - the fault
+     that kept the console dark after a restart (17.12.2026; this last gap closed on 19.12.2026). */
+  if(cur != root && !g_root_given_back) {
     if(kernel_set_proc_rootdir(pid, root) != 0) rc = -1;
     else if(!g_root_before) g_root_before = cur;
   }
@@ -256,9 +260,11 @@ unjail(pid_t pid) {
 
 void
 ps5tm_platform_root_back(void) {
-  if(!g_root_before) return;
   ps5tm_kernel_lock();
-  (void)kernel_set_proc_rootdir(getpid(), g_root_before);
+  if(g_root_before) {
+    g_root_given_back = 1;
+    (void)kernel_set_proc_rootdir(getpid(), g_root_before);
+  }
   ps5tm_kernel_unlock();
 }
 

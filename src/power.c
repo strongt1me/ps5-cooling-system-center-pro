@@ -196,11 +196,18 @@ ps5tm_power_off_emergency(int *rest) {
    with the console and wakes with it, and the wait would end after the waking as if nothing had happened.
    Whole sentences, not a word filled in: the interfaces translate a log line by its text, and a filled-in German word
    would stay German. */
+static unsigned g_safemode_asks;            /* counts the requests for safe mode: a watcher takes the flag back only for its own */
+
 static void *
 not_done_thread(void *arg) {
+  const int what = (int)((intptr_t)arg & 0xff);
+  const unsigned mine = (unsigned)((intptr_t)arg >> 8);
   sleep(120);
   ps5tm_log_file_resume();
-  if((intptr_t)arg == NOT_DONE_SAFEMODE) {
+  if(what == NOT_DONE_SAFEMODE) {
+    /* Asked for again meanwhile: that request set the flag anew and has its own watcher. This one would take the flag away under it, and the restart
+       that follows a moment later would be an ordinary one (review 19.12.2026). */
+    if(mine != (__atomic_load_n(&g_safemode_asks, __ATOMIC_ACQUIRE) & 0xffffffu)) return NULL;
     /* the flag is still set: the next ordinary restart would land in safe mode without anyone asking (review 16.12.2026) */
     ps5tm_sony_api_lock();
     const int rc = p_safemode ? p_safemode(0) : -1;
@@ -209,22 +216,31 @@ not_done_thread(void *arg) {
       PS5TM_WARN("safemode_not_done", "Abgesicherter Modus: Der Neustart wurde angenommen, die Konsole lief aber zwei Minuten später noch. Das Kennzeichen ist zurückgenommen, der nächste Neustart ist ein normaler.");
     else
       PS5TM_WARN("safemode_not_done", "Abgesicherter Modus: Der Neustart wurde angenommen, die Konsole lief aber zwei Minuten später noch. Das Kennzeichen ließ sich nicht zurücknehmen: Der nächste Neustart führt in den abgesicherten Modus.");
-  } else if(arg)
+  } else if(what)
     PS5TM_WARN("power_not_done", "Neustart: Die Systemoberfläche hat den Befehl angenommen, die Konsole lief aber zwei Minuten später noch.");
   else
     PS5TM_WARN("power_not_done", "Ausschalten: Die Systemoberfläche hat den Befehl angenommen, die Konsole lief aber zwei Minuten später noch.");
   return NULL;
 }
 
+/* mine: the number of the request for safe mode this watcher belongs to, as the request itself counted it. Read here from the counter
+   instead, two requests in a row gave both watchers the newer number, and the older one took the newer request's flag back
+   (second review of 19.12.2026). */
 static void
-watch_not_done(int what) {
+watch_not_done_of(int what, unsigned mine) {
   pthread_t t;
   pthread_attr_t at;
   pthread_attr_init(&at);
   pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-  if(pthread_create(&t, &at, not_done_thread, (void *)(intptr_t)what) != 0)
+  const intptr_t arg = (intptr_t)what | ((intptr_t)(mine & 0xffffffu) << 8);
+  if(pthread_create(&t, &at, not_done_thread, (void *)arg) != 0)
     PS5TM_WARN("power_watch_failed", "Kein Faden für die Nachkontrolle von Ausschalten oder Neustart frei.");
   pthread_attr_destroy(&at);
+}
+
+static void
+watch_not_done(int what) {
+  watch_not_done_of(what, 0);
 }
 
 
@@ -328,6 +344,7 @@ ps5tm_power_safemode(void) {
     return rc;
   }
 
+  const unsigned mine = __atomic_add_fetch(&g_safemode_asks, 1, __ATOMIC_ACQ_REL);
   ps5tm_log_file_end("Konsole startet in den abgesicherten Modus neu");
   rc = p_reboot();
   ps5tm_sony_api_unlock();
@@ -340,7 +357,7 @@ ps5tm_power_safemode(void) {
                 "zurückgenommen.", (unsigned)rc);
     p_safemode(0);
   } else {
-    watch_not_done(NOT_DONE_SAFEMODE);      /* this call always answers 0 (see ps5tm_power_reboot): whether it restarts is seen only afterwards */
+    watch_not_done_of(NOT_DONE_SAFEMODE, mine);      /* this call always answers 0 (see ps5tm_power_reboot): whether it restarts is seen only afterwards */
   }
   return rc;
 }

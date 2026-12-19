@@ -3,6 +3,7 @@
    started: the test calls ps5tm_saves_auto_tick with times of its own. */
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -296,11 +297,13 @@ delete_with_rows(void) {
   wait_job(state, sizeof(state), NULL, 0);
   CHECK(!strcmp(state, "done") && db_count(db, T) == 2);
 
-  /* the database cannot be changed (another shape): the saves are deleted all the same, the rows stay, the note says it */
+  /* the database cannot be changed (another shape: since 19.12.2026 only the three columns the delete names count, so one of those is renamed):
+     the saves are deleted all the same, the rows stay, the note says it */
   {
     sqlite3 *h = NULL;
     sqlite3_open(db, &h);
-    sqlite3_exec(h, "ALTER TABLE savedata RENAME COLUMN detail TO detail_x", NULL, NULL, NULL);
+    sqlite3_exec(h, "DROP INDEX savedata_index", NULL, NULL, NULL);
+    sqlite3_exec(h, "ALTER TABLE savedata RENAME COLUMN dir_name TO dir_name_x", NULL, NULL, NULL);
     sqlite3_close(h);
   }
   CHECK(ps5tm_saves_delete_start(UID, T, NULL, 1, err, sizeof(err)) == 200);
@@ -312,7 +315,8 @@ delete_with_rows(void) {
   {
     sqlite3 *h = NULL;
     sqlite3_open(db, &h);
-    sqlite3_exec(h, "ALTER TABLE savedata RENAME COLUMN detail_x TO detail", NULL, NULL, NULL);
+    sqlite3_exec(h, "ALTER TABLE savedata RENAME COLUMN dir_name_x TO dir_name", NULL, NULL, NULL);
+    sqlite3_exec(h, "CREATE INDEX savedata_index on savedata(title_id, dir_name, user_param, size_kib, mtime, game_title_id)", NULL, NULL, NULL);
     sqlite3_close(h);
   }
   /* a PS4 title: its rows are in the other database (/system_data/savedata/<user>/db/user/savedata.db); the backup takes it through SQLite's own
@@ -358,6 +362,218 @@ delete_with_rows(void) {
   CHECK(ps5tm_saves_delete_start(UID, T, NULL, 1, err, sizeof(err)) == 200);
   wait_job(state, sizeof(state), NULL, 0);
   CHECK(!strcmp(state, "done") && db_count(db, T) == 0 && db_count(db, "PPSA04242") == 1);
+}
+
+/* what db_rows_change calls between its change and its check (run.sh): the test can take the database away for the check, as the console does */
+static sqlite3 *g_holder;
+static int g_hold_next;
+void
+sv_test_after_change(const char *dbp) {
+  if(!g_hold_next) return;
+  g_hold_next = 0;
+  if(sqlite3_open(dbp, &g_holder) == SQLITE_OK) sqlite3_exec(g_holder, "BEGIN EXCLUSIVE", NULL, NULL, NULL);
+}
+
+static long long
+db_num(const char *db, const char *q) {
+  sqlite3 *h = NULL;
+  sqlite3_stmt *st = NULL;
+  long long v = -1;
+  if(sqlite3_open_v2(db, &h, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK && sqlite3_prepare_v2(h, q, -1, &st, NULL) == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW)
+    v = sqlite3_column_int64(st, 0);
+  if(st) sqlite3_finalize(st);
+  sqlite3_close(h);
+  return v;
+}
+
+static void
+db_exec(const char *db, const char *q) {
+  sqlite3 *h = NULL;
+  sqlite3_open(db, &h);
+  if(sqlite3_exec(h, q, NULL, NULL, NULL) != SQLITE_OK) printf("  test sql error: %s\n", sqlite3_errmsg(h));
+  sqlite3_close(h);
+}
+
+/* What the review of 19.12.2026 changed around the rows of the console's save database: the file manager's delete, a database the console holds,
+   a database at fault before the change, a backup without a snapshot, and the rows of saves a restore put back. */
+static void
+rows_after_review(void) {
+  char p[1000], err[800], state[24], note[1400], db[1000], undo[700], bk[700];
+  const char *T = "PPSA06666";
+  char g[600], gm[600], dbb[700];
+  snprintf(g, sizeof(g), "%s/%s/savedata_prospero/%s", HOME_, UID, T);
+  snprintf(gm, sizeof(gm), "%s/%s/savedata_prospero_meta/user/%s", HOME_, UID, T);
+  snprintf(db, sizeof(db), "%s/system/savedata_prospero/%s/db/user/savedata.db", ROOT, UID);
+  snprintf(dbb, sizeof(dbb), "%s/data/savexport/db-backup", ROOT);
+  snprintf(p, sizeof(p), "%s/sdimg_A", g); wfile(p, "a");
+  snprintf(p, sizeof(p), "%s/sdimg_B", g); wfile(p, "b");
+  snprintf(p, sizeof(p), "%s/A/param.sfo", gm); wfile(p, "sfoa");
+  db_exec(db, "INSERT INTO savedata (title_id, dir_name, main_title, mtime, game_title_id, blocks) VALUES ('PPSA06666','A','Stand A','2026-12-19T08:00:00.00Z','PPSA06666',10);"
+              "INSERT INTO savedata (title_id, dir_name, main_title, mtime, game_title_id, blocks) VALUES ('PPSA06666','B','Stand B','2026-12-19T08:01:00.00Z','PPSA06666',20);");
+  const long long others = db_count(db, "PPSA04242");
+
+  /* ---- the file manager deleted one save's image: its row goes, the other save's and the other title's stay */
+  snprintf(p, sizeof(p), "%s/sdimg_B", g);
+  CHECK(unlink(p) == 0);
+  CHECK(ps5tm_saves_rows_follow(p, note, sizeof(note)) == 1 && !note[0]);
+  CHECK(savedb_has_slot(db, T, "A", err, sizeof(err)) == 1 && savedb_has_slot(db, T, "B", err, sizeof(err)) == 0 && db_count(db, "PPSA04242") == others);
+  CHECK(count_entries(dbb) == 0 && savedb_check(db, err, sizeof(err)) == 0);
+  CHECK(ps5tm_saves_rows_follow(p, note, sizeof(note)) == 0);                      /* again: nothing more */
+  /* paths that are no save folder of a title: nothing is looked at */
+  snprintf(p, sizeof(p), "%s/%s/savedata_prospero", HOME_, UID);
+  CHECK(ps5tm_saves_rows_follow(p, note, sizeof(note)) == 0);
+  snprintf(p, sizeof(p), "%s/%s/savedata_prospero/%sX/sdimg_A", HOME_, UID, T);
+  CHECK(ps5tm_saves_rows_follow(p, note, sizeof(note)) == 0);
+  snprintf(p, sizeof(p), "%s/%s/screenshots/%s/sdimg_A", HOME_, UID, T);
+  CHECK(ps5tm_saves_rows_follow(p, note, sizeof(note)) == 0);
+  CHECK(ps5tm_saves_rows_follow("/mnt/usb0/PPSA06666", note, sizeof(note)) == 0 && ps5tm_saves_rows_follow(NULL, note, sizeof(note)) == 0);
+  CHECK(savedb_has_slot(db, T, "A", err, sizeof(err)) == 1);
+  /* the game itself runs: nothing is taken out (it may be making a save: the row first, then the image), and that is said */
+  db_exec(db, "INSERT INTO savedata (title_id, dir_name, main_title, mtime, game_title_id) VALUES ('PPSA06666','NEU','im Entstehen','2026-12-19T08:02:00.00Z','PPSA06666');");
+  snprintf(g_game_id, sizeof(g_game_id), "%s", T);
+  g_game = 1;
+  snprintf(p, sizeof(p), "%s/sdimg_B", g);
+  CHECK(ps5tm_saves_rows_follow(p, note, sizeof(note)) == -1 && strstr(note, "läuft gerade") && strstr(note, "Liste der Konsole blieb stehen"));
+  CHECK(savedb_has_slot(db, T, "NEU", err, sizeof(err)) == 1);
+  g_game = 0;
+  snprintf(g_game_id, sizeof(g_game_id), "PPSA04242");
+  /* the folder of a user that cannot be read (here: is not there) says nothing about its saves: the rows stay */
+  {
+    char db9[1000], d9[900];
+    snprintf(d9, sizeof(d9), "%s/system/savedata_prospero/19999999/db/user", ROOT); mkdirs(d9);
+    snprintf(db9, sizeof(db9), "%s/savedata.db", d9);
+    CHECK(savedb_backup(db, db9, err, sizeof(err)) == 0);
+    snprintf(p, sizeof(p), "%s/19999999/savedata_prospero/%s", HOME_, T);
+    CHECK(ps5tm_saves_rows_follow(p, note, sizeof(note)) == 0 && db_count(db9, T) == 2);
+  }
+  /* the whole folder of the title deleted: every row of it goes */
+  snprintf(p, sizeof(p), "rm -rf '%s'", g);
+  if(system(p)) {}
+  CHECK(ps5tm_saves_rows_follow(g, note, sizeof(note)) == 2 && db_count(db, T) == 0 && db_count(db, "PPSA04242") == others);
+
+  /* ---- the console holds the database when the change is to be checked: the committed change stays, nothing is laid over the database, the job
+     says nothing of damage, and the copy from before stays for the user (until 19.12.2026: everything put back, and "war danach nicht in Ordnung") */
+  snprintf(p, sizeof(p), "%s/sdimg_A", g); wfile(p, "a");
+  db_exec(db, "INSERT INTO savedata (title_id, dir_name, main_title, mtime, game_title_id, blocks) VALUES ('PPSA06666','A','Stand A','2026-12-19T08:00:00.00Z','PPSA06666',10);");
+  g_hold_next = 1;
+  CHECK(ps5tm_saves_delete_start(UID, T, "/user", 0, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(g_holder != NULL);
+  if(g_holder) { sqlite3_exec(g_holder, "ROLLBACK", NULL, NULL, NULL); sqlite3_close(g_holder); g_holder = NULL; }
+  job_str("note", note, sizeof(note));
+  job_str("undo", undo, sizeof(undo));
+  CHECK(!strcmp(state, "done") && !strstr(note, "nicht in Ordnung") && !exists(g));
+  CHECK(db_count(db, T) == 0 && db_count(db, "PPSA04242") == others && savedb_check(db, err, sizeof(err)) == 0);
+  CHECK(count_entries(dbb) == 1);                                                  /* the copy from before the change is kept */
+  snprintf(p, sizeof(p), "rm -rf '%s'", dbb);
+  if(system(p)) {}
+
+  /* ---- the restore's own copy of the state before ("vor-Zurueckspielen") has the database since 19.12.2026: taking a restore back brings the row of a
+     save that restore removed. Before: the image came back without its row, and the job said nothing. */
+  CHECK(ps5tm_saves_restore_start(undo, UID, T, err, sizeof(err)) == 200);         /* A is back, with its row */
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done") && savedb_has_slot(db, T, "A", err, sizeof(err)) == 1);
+  snprintf(p, sizeof(p), "%s/sdimg_C", g); wfile(p, "c neu");                      /* a newer save the backup does not know */
+  db_exec(db, "INSERT INTO savedata (title_id, dir_name, main_title, mtime, game_title_id, blocks) VALUES ('PPSA06666','C','Stand C','2026-12-19T09:00:00.00Z','PPSA06666',30);");
+  CHECK(ps5tm_saves_restore_start(undo, UID, T, err, sizeof(err)) == 200);         /* removes C and its row */
+  wait_job(state, sizeof(state), NULL, 0);
+  job_str("undo", bk, sizeof(bk));
+  CHECK(!strcmp(state, "done") && bk[0] && strstr(bk, "vor-Zurueckspielen") && savedb_has_slot(db, T, "C", err, sizeof(err)) == 0);
+  snprintf(p, sizeof(p), "%s/sdimg_C", g);
+  CHECK(!exists(p));
+  snprintf(p, sizeof(p), "%s/system/%s/prospero/db/user/savedata.db", bk, UID);
+  CHECK(exists(p) && db_count(p, T) == 2);                                         /* the copy of the state before carries the database */
+  CHECK(ps5tm_saves_restore_start(bk, UID, T, err, sizeof(err)) == 200);           /* taken back: C and its row return */
+  wait_job(state, sizeof(state), NULL, 0);
+  job_str("note", note, sizeof(note));
+  snprintf(p, sizeof(p), "%s/sdimg_C", g);
+  CHECK(!strcmp(state, "done") && rfile_is(p, "c neu") && savedb_has_slot(db, T, "C", err, sizeof(err)) == 1 && !strstr(note, "keinen Eintrag"));
+  CHECK(db_num(db, "select blocks from savedata where title_id='PPSA06666' and dir_name='C'") == 30);
+
+  /* ---- the row of a save that was put back becomes the backup's: the console had marked it damaged and counted another size */
+  db_exec(db, "UPDATE savedata SET is_broken=1, blocks=999 WHERE title_id='PPSA06666' AND dir_name='A'");
+  const long long id_a = db_num(db, "select id from savedata where title_id='PPSA06666' and dir_name='A'");
+  CHECK(ps5tm_saves_restore_start(bk, UID, T, err, sizeof(err)) == 200);
+  wait_job(state, sizeof(state), NULL, 0);
+  CHECK(!strcmp(state, "done"));
+  CHECK(db_num(db, "select is_broken from savedata where title_id='PPSA06666' and dir_name='A'") == 0);
+  CHECK(db_num(db, "select blocks from savedata where title_id='PPSA06666' and dir_name='A'") == 10);
+  CHECK(db_num(db, "select id from savedata where title_id='PPSA06666' and dir_name='A'") == id_a && db_count(db, T) == 2);
+  CHECK(db_count(db, "PPSA04242") == others && savedb_check(db, err, sizeof(err)) == 0);
+
+  /* ---- a backup without a snapshot of the database (every automatic one until 19.12.2026): the files come back, and the job says that the
+     console's list has no entry for them, instead of ending "done" without a word */
+  snprintf(p, sizeof(p), "%s/system", bk);
+  {
+    char old[1200], cmd[2600];
+    snprintf(old, sizeof(old), "%s/manifest.json", bk);
+    /* the manifest of such a backup lists no database: taken out of this one's with the app's own reader in mind (an entry less in "system") */
+    FILE *f = fopen(old, "rb");
+    CHECK(f != NULL);
+    if(f) {
+      static char buf[200000];
+      const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+      fclose(f);
+      buf[n] = 0;
+      cJSON *m = cJSON_Parse(buf);
+      CHECK(m != NULL);
+      if(m) {
+        cJSON_DeleteItemFromObject(m, "system");
+        cJSON_AddItemToObject(m, "system", cJSON_CreateArray());
+        char *out = cJSON_PrintUnformatted(m);
+        f = fopen(old, "wb");
+        if(f && out) { fwrite(out, 1, strlen(out), f); fclose(f); }
+        free(out);
+        cJSON_Delete(m);
+      }
+    }
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", p);
+    if(system(cmd)) {}
+  }
+  db_exec(db, "DELETE FROM savedata WHERE title_id='PPSA06666' AND dir_name='C'");
+  {
+    const int rc = ps5tm_saves_restore_start(bk, UID, T, err, sizeof(err));
+    if(rc != 200) printf("  restore of a backup without a snapshot: %d %s\n", rc, err);
+    CHECK(rc == 200);
+    wait_job(state, sizeof(state), NULL, 0);
+    job_str("note", note, sizeof(note));
+    if(strcmp(state, "done")) { char e[900]; job_str("error", e, sizeof(e)); printf("  state %s: %s\n", state, e); }
+    CHECK(!strcmp(state, "done") && strstr(note, "1 zurückgespielte Spielstände haben keinen Eintrag in der Liste der Konsole"));
+    snprintf(p, sizeof(p), "%s/sdimg_C", g);
+    CHECK(rfile_is(p, "c neu") && savedb_has_slot(db, T, "C", err, sizeof(err)) == 0 && savedb_has_slot(db, T, "A", err, sizeof(err)) == 1);
+  }
+
+  /* ---- a database that is at fault before the change is not changed, and the change is not blamed for it */
+  {
+    char cmd[5200], dbsave[1100];
+    snprintf(dbsave, sizeof(dbsave), "%s.gut", db);
+    snprintf(cmd, sizeof(cmd), "cp '%s' '%s'", db, dbsave);
+    if(system(cmd)) {}
+    struct stat st;
+    CHECK(stat(db, &st) == 0 && st.st_size >= 3 * 4096);
+    const int fd = open(db, O_WRONLY);
+    CHECK(fd >= 0);
+    if(fd >= 0) {
+      char junk[4096];
+      memset(junk, 0x5a, sizeof(junk));
+      CHECK(pwrite(fd, junk, sizeof(junk), 4096) == (ssize_t)sizeof(junk));          /* the second page: the table's own */
+      close(fd);
+    }
+    CHECK(savedb_check(db, err, sizeof(err)) == SAVEDB_BAD);
+    snprintf(cmd, sizeof(cmd), "cp '%s' '%s.kaputt'", db, db);
+    if(system(cmd)) {}
+    CHECK(ps5tm_saves_delete_start(UID, T, NULL, 1, err, sizeof(err)) == 200);
+    wait_job(state, sizeof(state), NULL, 0);
+    job_str("note", note, sizeof(note));
+    CHECK(!strcmp(state, "done") && !exists(g) && strstr(note, "schon vorher nicht in Ordnung") && !strstr(note, "war danach"));
+    snprintf(cmd, sizeof(cmd), "cmp -s '%s' '%s.kaputt'", db, db);
+    CHECK(system(cmd) == 0);                                                       /* not a byte of it changed */
+    CHECK(count_entries(dbb) == 0);
+    snprintf(cmd, sizeof(cmd), "cp '%s' '%s' && rm -f '%s' '%s.kaputt'", dbsave, db, dbsave, db);
+    if(system(cmd)) {}
+    CHECK(savedb_check(db, err, sizeof(err)) == 0);
+    db_exec(db, "DELETE FROM savedata WHERE title_id='PPSA06666'");
+  }
 }
 
 /* last.result of the automatic backup ("" when there is none) */
@@ -754,6 +970,7 @@ main(int argc, char **argv) {
   }
 
   delete_with_rows();
+  rows_after_review();
 
   /* ---- off again: no watching */
   CHECK(ps5tm_saves_auto_set(0, NULL, -1, err, sizeof(err)) == 200);

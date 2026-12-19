@@ -68,7 +68,8 @@ RULES = {
            ("Auf dem Server von Sony", "Auf dem offiziellen Server"),
            ("Lädt die sce_sys-Dateien von Sony für", "Lädt die offiziellen sce_sys-Dateien für"),
            ("stimmen mit denen von Sony überein", "stimmen mit den offiziellen überein"),
-           ("Mit den Dateien von Sony vergleichen", "Mit den offiziellen Dateien vergleichen")],
+           ("Mit den Dateien von Sony vergleichen", "Mit den offiziellen Dateien vergleichen"),
+           ("Die Metadaten von Sony", "Die offiziellen Metadaten")],                           # 0.7.0: ps4Note
     "es": [("servidor de actualizaciones de Sony", "servidor oficial de actualizaciones"),
            ("metadatos de Sony", "metadatos oficiales"),
            ("nivel 7 de Sony", "nivel 7 oficial"),
@@ -129,7 +130,8 @@ RULES = {
            ("Sony ", "官方")],
     # the page calls ${a(`Sony`)} (a helper that sets the name): "the update server of Sony" -> "the official update server",
     # "the metadata from Sony" -> "the official metadata"
-    "ar": [("خادم تحديثات ${a(`Sony`)}", "خادم التحديثات الرسمي"),
+    "ar": [("بيانات Sony الوصفية", "البيانات الوصفية الرسمية"),                             # 0.7.0: ps4Note ("Sony's metadata is for PS5 games only")
+           ("خادم تحديثات ${a(`Sony`)}", "خادم التحديثات الرسمي"),
            ("من ${a(`Sony`)}", "الرسمية"),
            ("المستوى 7 في ${a(`Sony`)}", "المستوى الرسمي 7"),
            ("خادم Sony", "الخادم الرسمي"),
@@ -157,6 +159,9 @@ PLAIN = [
     ("metadata: Sony's copy differs in ", "metadata: online copy differs in "),
     ("closest to Sony's level 7", "closest to retail level 7"),
     ("\x00sony\x00", "\x00srvr\x00"),       # the name of the field of a metadata file in the JSON for the page (serde, a pooled string)
+    # 0.7.0: a PS4 source refuses the metadata (core's metadata.rs), the help of the command line on a DLC's licence
+    ("Sony's metadata is for PS5 games only", "online metadata is for PS5 games only"),
+    ("licence as Sony's additional content", "licence as retail additional content"),
 ]
 
 GZ_MAGIC = re.compile(rb"\x1f\x8b\x08[\x00\x08]\x00\x00\x00\x00\x02\xff")   # as Dump Forge writes it (and as this tool writes it back)
@@ -303,6 +308,20 @@ def leftovers(buf):
     return left
 
 
+# The page names the maker through a helper of its minified code, ${a(`Sony`)} in 0.6.x; 0.7.0 calls it ${o(`Sony`)}. A rule written with
+# ${a(`Sony`)} matches the call of any helper name.
+HELPER = "${a(`Sony`)}"
+HELPER_RX = r"\$\{[A-Za-z_$][\w$]*\(`Sony`\)\}"
+
+
+def rule_sub(old, new, text):
+    """`text` with every `old` replaced by `new`; in `old`, ${a(`Sony`)} stands for the call of any helper."""
+    if HELPER not in old:
+        return text.replace(old, new)
+    rx = HELPER_RX.join(re.escape(part) for part in old.split(HELPER))
+    return re.sub(rx, lambda m: new, text)
+
+
 def patch_image(data, skip=()):
     """The program `data` (not its compressed copies, the `skip` ranges) with the word out of its dictionaries and strings: (bytes, n_gz, n_plain)."""
     d = bytearray(data)
@@ -320,7 +339,7 @@ def patch_image(data, skip=()):
             for pat, new in IDENTS:
                 text = pat.sub(new, text)
             for old, new in RULES[lang]:
-                text = text.replace(old, new)
+                text = rule_sub(old, new, text)
             if re.search("(?i)sony", text):
                 k = re.search("(?i)sony", text).start()
                 sys.exit("patch_dumpforge: %s dictionary at %d: a place of the word is left: %r" % (lang, off, text[max(0, k - 60):k + 60]))

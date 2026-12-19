@@ -42,6 +42,9 @@ int ps5tm_image_undo_there(const char *path) {
   snprintf(u, sizeof(u), "%s.undo", path);
   return n > 6 && !strcmp(path + n - 6, ".ffpfs") && lstat(u, &st) == 0;
 }
+/* the console's save list after a delete (savebackup.c): no saves on an NTFS drive */
+int ps5tm_saves_title_of(const char *path, char *key, size_t n) { (void)path; (void)key; (void)n; return 0; }
+int ps5tm_saves_rows_follow(const char *path, char *note, size_t n) { (void)path; if(n) note[0] = 0; return 0; }
 int ps5tm_image_settle(const char *path, char *why, size_t n) {
   char u[1200];
   if(n) why[0] = 0;

@@ -214,6 +214,51 @@ main(void) {
     CHECK(tree_room(&t, 0) == t.bytes, "room unknown cluster: %llu", (unsigned long long)tree_room(&t, 0));
   }
 
+  /* a dump laid aside comes back; a name from the drive that is no dump folder is never followed (review 19.12.2026) */
+  {
+#define AR DD_ROOT "/aside/in"
+    put(DD_ROOT "/aside/neighbour.txt", "bleibt", 0);
+    put(AR "/keep.txt", "bleibt", 0);
+    /* the honest case: the old dump aside, the new try unfinished */
+    put(AR "/" DJ_ASIDE_PREFIX "PPSA00003-app0/eboot.bin", "alt", 0);
+    put(AR "/" DJ_ASIDE_PREFIX "PPSA00003-app0" DJ_INFO_SUFFIX, "{\"state\":\"done\"}", 0);
+    put(AR "/PPSA00003-app0/eboot.bin", "halb", 0);
+    put(AR "/PPSA00003-app0" DJ_INFO_SUFFIX, "{\"state\":\"failed\"}", 0);
+    /* hostile: ".." and "." as the former name, each with an info file that calls it an unfinished try */
+    mkdir_p(AR "/" DJ_ASIDE_PREFIX "..");
+    put(AR "/.." DJ_INFO_SUFFIX, "{\"state\":\"failed\"}", 0);
+    mkdir_p(AR "/" DJ_ASIDE_PREFIX ".");
+    put(AR "/." DJ_INFO_SUFFIX, "{\"state\":\"failed\"}", 0);
+    /* hostile: a name that is no title's */
+    mkdir_p(AR "/" DJ_ASIDE_PREFIX "Fotos");
+    put(AR "/Fotos/bild.jpg", "bleibt", 0);
+    put(AR "/Fotos" DJ_INFO_SUFFIX, "{\"state\":\"failed\"}", 0);
+    /* hostile: the former name is a link out of the folder */
+    put(DD_ROOT "/aside/outside/wichtig.txt", "bleibt", 0);
+    mkdir_p(AR "/" DJ_ASIDE_PREFIX "PPSA00004-app0");
+    CHECK(symlink(DD_ROOT "/aside/outside", AR "/PPSA00004-app0") == 0, "aside: the link could not be made");
+    put(AR "/PPSA00004-app0" DJ_INFO_SUFFIX, "{\"state\":\"failed\"}", 0);
+    /* hostile: the dump aside is itself a link, its successor finished */
+    put(DD_ROOT "/aside/outside2/wichtig.txt", "bleibt", 0);
+    CHECK(symlink(DD_ROOT "/aside/outside2", AR "/" DJ_ASIDE_PREFIX "PPSA00005-app0") == 0, "aside: the second link could not be made");
+    put(AR "/PPSA00005-app0/eboot.bin", "neu", 0);
+    put(AR "/PPSA00005-app0" DJ_INFO_SUFFIX, "{\"state\":\"done\"}", 0);
+    aside_recover(AR);
+    char *got = read_small(AR "/PPSA00003-app0/eboot.bin", 64);
+    CHECK(got && !strcmp(got, "alt"), "aside: the old dump is not back (\"%s\")", got ? got : "(nichts)");
+    free(got);
+    CHECK(!exists(AR "/" DJ_ASIDE_PREFIX "PPSA00003-app0"), "aside: the folder aside is still there");
+    CHECK(exists(AR "/keep.txt") && exists(DD_ROOT "/aside/neighbour.txt"), "aside: \"..\" or \".\" was followed, files beside the dumps are gone");
+    CHECK(exists(AR "/Fotos/bild.jpg"), "aside: a folder that is no dump was removed");
+    CHECK(exists(DD_ROOT "/aside/outside/wichtig.txt"), "aside: a link was followed out of the folder");
+    CHECK(exists(DD_ROOT "/aside/outside2/wichtig.txt"), "aside: a link aside was followed out of the folder");
+    CHECK(remove_dump_folder(AR, "..") == EINVAL && remove_dump_folder(AR, ".") == EINVAL && remove_dump_folder(AR, "a/b") == EINVAL &&
+          remove_dump_folder(AR, "") == EINVAL, "aside: remove_dump_folder takes a name that is no single folder");
+    CHECK(remove_dump_folder(AR, DJ_ASIDE_PREFIX "PPSA00005-app0") == ENOTDIR && exists(DD_ROOT "/aside/outside2/wichtig.txt"),
+          "aside: remove_dump_folder went through a link");
+#undef AR
+  }
+
   if(g_fail) { printf("%d of %d failed\n", g_fail, g_checks); return 1; }
   printf("dumpdest: %d checks passed\n", g_checks);
   return 0;

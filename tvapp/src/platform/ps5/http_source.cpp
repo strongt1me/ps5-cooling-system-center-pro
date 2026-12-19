@@ -2060,8 +2060,11 @@ void HttpSource::handle(const Request &request)
         if (!own_title_id().empty())
             cJSON_AddStringToObject(root, "after_exit", own_title_id().c_str());
         char *text = cJSON_PrintUnformatted(root);
+        // 30 s as the page in the browser waits: a start that first waits for an image to settle or
+        // asks ShadowMountPlus again answers after more than the 8 s this had, and the app said
+        // "hat nicht geantwortet" about a game that was starting (review of 19.12.2026).
         const Net net = exchange("POST", "/api/v1/library/launch", text != nullptr ? text : "{}",
-                                 &status, &body, 8);
+                                 &status, &body, 30);
         cJSON_free(text);
         cJSON_Delete(root);
         if (net != Net::ok)

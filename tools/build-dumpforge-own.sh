@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds the app's own Dump Forge from the fork and packs it into third_party/dump_forge (15.12.2026).
 #
-# Since 14.12.2026 the app embeds its own build of Dump Forge, not the release: v0.6.4 plus the PS4 writer with trophies, branch
-# ps4-pkg-trophies of github.com/strongt1me/ps5-dump-forge (third_party/dump_forge/ORIGIN.md). tools/pack-dumpforge.sh would put the release
-# back and lose that format. This script makes the frame from the fork instead, in one go and repeatably:
+# Since 14.12.2026 the app embeds its own build of Dump Forge, not the release: since 19.12.2026 v0.7.0 plus the trophy entries of the PS4 writer,
+# branch ps4-pkg-trophies-070 of github.com/strongt1me/ps5-dump-forge (before: v0.6.4 and branch ps4-pkg-trophies; third_party/dump_forge/ORIGIN.md).
+# A folder of its own in WSL: FORGE_OWN_DIR=/home/<name>/<folder> WSLENV=FORGE_OWN_DIR bash tools/build-dumpforge-own.sh ...
+# tools/pack-dumpforge.sh would put the release back and lose that format. This script makes the frame from the fork instead, in one go and repeatably:
 #
 #   tools/build-dumpforge-own.sh [--commit <sha>] [--branch <name>] [--repo <url>] [--distro <WSL distribution>] [--no-pack]
 #
@@ -22,7 +23,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo=https://github.com/strongt1me/ps5-dump-forge.git
-branch=ps4-pkg-trophies
+branch=ps4-pkg-trophies-070
 commit=HEAD
 distro=Ubuntu-26.04
 pack=1
@@ -35,7 +36,7 @@ while [[ $# -gt 0 ]]; do
     --repo)   repo=${2:?--repo needs a URL}; shift 2 ;;
     --distro) distro=${2:?--distro needs a name}; shift 2 ;;
     --no-pack) pack=0; shift ;;
-    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "build-dumpforge-own: unknown argument $1 (--help)" >&2; exit 2 ;;
   esac
 done

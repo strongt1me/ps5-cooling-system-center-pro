@@ -15,6 +15,7 @@
 #define PS5TM_FPKGPROGRESS_H
 
 #include <stdint.h>
+#include <string.h>
 
 typedef struct {
   uint64_t game;      /* the game's bytes as Dump Forge counts them; 0 until the first pass is seen */
@@ -124,6 +125,18 @@ ps5tm_fpkgprog_ps4write(uint64_t sdone, uint64_t stotal, uint64_t *done, uint64_
   *done = sdone - files < files ? sdone - files : files;
   *total = files * 2;
   return 2;
+}
+
+/* Dump Forge 0.7.0 writes the PS4 package itself (core's ps4.rs, the app's own build adds only the trophy entries): the files go into the image in the
+ * stage "compress" (bytes of the image), the image is hashed for the container's digests in "write", then the package is compared in "verify". The same
+ * two bars: "compress" is the writing bar as it is; "write" is the first half of the check bar. 0: nothing yet; 1: the writing bar; 2: the check bar. */
+static inline int
+ps5tm_fpkgprog_ps4stage(const char *stage, uint64_t sdone, uint64_t stotal, uint64_t *done, uint64_t *total) {
+  if(!stotal) return 0;
+  const uint64_t d = sdone < stotal ? sdone : stotal;
+  if(!strcmp(stage, "compress")) { *done = d; *total = stotal; return 1; }
+  if(!strcmp(stage, "write"))    { *done = d; *total = stotal * 2; return 2; }
+  return 0;
 }
 
 /* ... and the check bar while the package is compared (stage "verify", counted in the package's bytes): its second half. */

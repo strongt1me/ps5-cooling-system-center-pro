@@ -55,4 +55,8 @@ void        imged_close(imged_t *e);
    reading failed; the image may be half written). why says which. */
 int imged_recover(const char *path, char *why, size_t why_len);
 
+/* The .undo.neu beside an image, read only: 1 complete (its rename to .undo was lost with the power; the image may be half written), 0 unfinished or
+   none, -1 not to be read now. */
+int imged_part_state(const char *path);
+
 #endif
