@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Makes Kraken Mount v0.2.0 and later not wait for ShadowMountPlus, v0.3.2 and later not offer its own update, v0.4.1 and later keep
-off ShadowMountPlus's API port, v0.4.3 and later leave the fan to this app and keep their settings apart from a copy sent by hand (PS5 Cooling & System Center - Pro).
+off ShadowMountPlus's API port, v0.4.3 and later leave the fan to this app and keep their settings apart from a copy sent by hand, v0.6.0 and later
+leave NTFS drives to the app's file manager (PS5 Cooling & System Center - Pro).
 
 usage: patch_kraken.py <kraken-mount.elf> <out.elf>
 
@@ -37,6 +38,14 @@ usage: patch_kraken.py <kraken-mount.elf> <out.elf>
    ("config.toml" -> "appcfg.toml", same length): the app's copy keeps its settings in a file of its own, a copy sent by hand keeps
    config.toml, which the app gives the full list (src/kraken.c split_config). A version without that text stops the build: it would share
    the file again.
+6. Since v0.6.0 Kraken Mount looks every 5 s for NTFS drives on /dev/da* that back no mounted file system and mounts them writable with its
+   own driver (NTFS-3G, src/netfs/ntfs.rs). This app's file manager does the same with its own driver (src/ntfsvol.c). Two drivers writing
+   one volume, each with its own picture of it in memory, can break the file system on the stick (user, 19.12.2026: Kraken Mount's NTFS off,
+   the app's stays). Kraken Mount knows an NTFS boot sector by the 8 bytes "NTFS    " at offset 3 (vendor/ntfs-browser part.c part_is_ntfs
+   and its MBR check, NTFS-3G ntfs_boot_sector_is_ntfs); the compiler puts them into the program as the immediate of a movabs (48 B8 "NTFS    "),
+   three times per stage. The last byte is changed ("NTFS    " -> "NTFS   X"): no boot sector matches, Kraken Mount finds no NTFS volume and
+   never opens one for writing (it reads the partition table of an unmounted disk once, as before). Its network storages stay. A version
+   with NTFS support ("ntfs://") where that text is not found stops the build.
 
 Nothing else of the program changes (same length, same layout). The program carries itself twice (stage 2 with stage 1 inside, for its
 self copy), so each text is found twice. Kraken Mount is GPL-3.0-or-later (quer3q); this is a modified copy: see
@@ -51,6 +60,7 @@ CHANGES = [
      b"xttps://api.github.com/repos/quer3q/kraken-mount/releases/latest", "own update check (no update offered)"),
     (b"/dev/icc_fan", b"/dev/icc_faX", "fan device (its fan control off: the app regulates the fan)"),
     (b"/data/krakenmount/config.toml", b"/data/krakenmount/appcfg.toml", "settings file (the app's copy: appcfg.toml, a copy sent by hand: config.toml)"),
+    (b"NTFS    ", b"NTFS   X", "NTFS detection (NTFS drives stay with the app's file manager)"),
 ]
 
 
@@ -86,6 +96,9 @@ def main():
     # the app's copy must not read config.toml: a Kraken Mount sent by hand would lose homebrew and with it the app's tiles (12.12.2026)
     if b"/data/krakenmount/appcfg.toml" not in data:
         sys.exit("patch_kraken: %s has no /data/krakenmount/config.toml to rename: look at where this version keeps its settings" % src)
+    # two NTFS drivers on one stick can break its file system: a Kraken Mount with NTFS support must not go out with it working (19.12.2026)
+    if b"ntfs://" in data and b"NTFS   X" not in data:
+        sys.exit("patch_kraken: %s mounts NTFS drives (ntfs://) but its NTFS boot sector check was not found: look at how this version knows NTFS" % src)
     open(dst, "wb").write(data)
 
 

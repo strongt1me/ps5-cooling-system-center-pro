@@ -1,14 +1,14 @@
 # Kraken Mount
 
-**Version:** v0.5.1 (14.12.2026)
+**Version:** v0.6.0 (19.12.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.5.1`)
+**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.6.0`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext und Hinweise zu Fremdbausteinen im Quellprojekt: `LICENSE`, `THIRD_PARTY_NOTICES`)
-**Datei der Veröffentlichung:** `kraken-mount_v0.5.1.elf` (PS5-ELF, 6 439 880 Bytes), unverändert
-**SHA-256:** `7afb715058e9dbf4c82b1d5523bac1a7a2d624812a85339c3375677ae79de642` (gleich `SHA256SUMS` der Veröffentlichung; am 14.12.2026 mit `gh release download v0.5.1` geladen, ELF-Kopf und Kennung `kraken-mount/0.5.1` geprüft)
+**Datei der Veröffentlichung:** `kraken-mount_v0.6.0.elf` (PS5-ELF, 7 947 952 Bytes), unverändert
+**SHA-256:** `a537692f940034c70371f72fada42314cddecc1500140fe1cf9df60b4f77bf83` (gleich `SHA256SUMS` der Veröffentlichung; am 19.12.2026 von der Veröffentlichung v0.6.0 geladen, Kennung `kraken-mount/0.6.0` geprüft)
 
-`tools/patch_kraken.py` greift an allen fünf Stellen (2/2/2/4/2), und `src/kraken.c` (`patch_*`, für eine von GitHub geladene Fassung) ändert an
-dieser ELF genau dieselben Bytes (am 14.12.2026 verglichen).
+`tools/patch_kraken.py` greift an allen sechs Stellen (2/2/2/4/2/6), und `src/kraken.c` (`patch_*`, für eine von GitHub geladene Fassung) ändert an
+dieser ELF genau dieselben Bytes (am 19.12.2026 verglichen).
 
 ## Eigener Bau vom 13. bis 14.12.2026 (beendet)
 
@@ -39,7 +39,26 @@ Datei, und es entsteht keine Kachel (nur eine Zeile „not registered“ im Prot
 löscht die Markierung (`keep_tile_away` in `src/kraken.c`, `src/tilekeep.c`).
 
 Aus dem Quellcode von Kraken Mount ist nichts in diese App übernommen; die ELF wird nur weitergegeben. Den Quellcode zu dieser Fassung
-gibt es unter der oben genannten Adresse (Tag `v0.5.1`).
+gibt es unter der oben genannten Adresse (Tag `v0.6.0`).
+
+## Neu in v0.6.0 (19.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.5.1…v0.6.0)
+
+- **Netzwerk-Speicher** (`src/netfs`): SMB-, FTP- und NFS-Freigaben und ein gekoppeltes Dump Forge (FLINK, Kopplung mit sechsstelliger Zahl) im
+  Reiter „Storage“ → „Network“ seiner Seite; ihre Dateien in „Files“, die Pakete eines gewählten Ordners in „Install“. Die Liste samt Kennwörtern
+  liegt in `/data/krakenmount/network.json` (0600). `main.rs` startet dafür nur `netfs::store::start()` nach dem Webserver; die App nutzt das nicht.
+- **NTFS-USB-Laufwerke** (`src/netfs/ntfs.rs`, `ps5/ntfs3g.c`, `vendor/ntfs-browser`): NTFS-3G liest und beschreibt sie; alle 5 s sucht es unter den
+  nicht eingehängten `/dev/da*`, ein sauber geschlossenes Laufwerk hängt es beschreibbar ein. Eine Einstellung zum Abschalten gibt es nicht. Die App
+  hat einen eigenen NTFS-Treiber im Dateimanager (`src/ntfsvol.c`); zwei Treiber auf einem Laufwerk können sein Dateisystem beschädigen. Deshalb
+  schaltet die App das in ihrer Fassung ab (Änderung 6 unten), und neben einem selbst gesendeten Kraken Mount ab 0.6.0 gibt sie ihre NTFS-Laufwerke
+  frei (`ntfs_foreign_look` in `src/kraken.c`, `ps5tm_ntfs_yield` in `src/ntfsvol.c`).
+- Fast Start hängt auch PS4-Fake-Installationen sofort ein; ein offizielles Update zeigt in „Install“ eine Warnung (die Konsole lehnt es über einem
+  fake-signierten Spiel ab, 0x80F00633). Ein Titel mit leerem fakelib bekommt jetzt `/data`, die Laufwerks-Aliasse, die Schriften und (nicht
+  installiert) ein beschreibbares `/app0`. Nach dem Ende eines Titels räumt es den Rest seiner Sandbox weg (quer3q/kraken-mount#179, von strongt1me;
+  die App räumt mit `src/sandboxrest.c` weiter selbst auf). `docs/ps4.md` erklärt PS4-Basis, Update und DLC.
+- `install_bundled_ampr` und die Ablage des AMPR EMU NG der App (`/data/krakenmount/ampr/`) sind unverändert; mitgebracht wird weiter ampr-emu-ng
+  0.5.3. Schnittstelle und Zustandsfelder, die die App liest, sind unverändert; `/api/state` hat bei `drives` neue Arten `net` und `ntfs` (Einhängepunkt
+  `net://…` bzw. `ntfs://…`), die die App nur zum Benennen nach Pfad liest und nie findet.
+- Die fünf bisherigen Stellen der App-Änderungen sind unverändert vorhanden (2/2/2/4/2).
 
 ## Neu in v0.5.1 (14.12.2026, laut Veröffentlichung und Vergleich v0.5.0…v0.5.1)
 
@@ -300,7 +319,7 @@ es nicht mehr auf kstuff (es prüft nur noch, ob es antwortet, und schreibt das 
 **Änderung durch diese App (modifizierte Kopie, GPL-3.0):** Die App betreibt Kraken Mount absichtlich neben ShadowMountPlus (getrennte Suchordner, wie
 mit v0.0.1-beta). Deshalb ändert sie in der eingebetteten ELF beim Bau (`tools/patch_kraken.py`, `Makefile`) und in einer von GitHub geladenen
 Fassung beim Speichern (`patch_smp_wait`, `patch_self_update`, `patch_smp_port`, `patch_fan` und `patch_config`, `src/kraken.c`) zwei Zeichenketten, jede an einem Byte, ab v0.4.1
-eine Portnummer, ab v0.4.3 den Namen eines Geräts (ein Byte) und seit 12.12.2026 den Namen seiner Einstellungsdatei, jede Änderung an zwei Stellen (das Programm trägt sich für seine Selbstkopie zweimal in der Datei):
+eine Portnummer, ab v0.4.3 den Namen eines Geräts (ein Byte), seit 12.12.2026 den Namen seiner Einstellungsdatei und ab v0.6.0 die Kennung von NTFS (ein Byte), jede Änderung an zwei Stellen (das Programm trägt sich für seine Selbstkopie zweimal in der Datei):
 
 1. `shadowmountplus.elf` (die Konstante `SMP_PROCESS` in `src/main.rs`) wird zu `shadowmountplus.elX`: Kein Prozess hat diesen Namen, das Warten auf
    ShadowMountPlus endet sofort. Das Warten auf kstuff bleibt (bis v0.4.3; ab v0.4.4 wartet Kraken Mount selbst nicht mehr darauf).
@@ -326,11 +345,17 @@ eine Portnummer, ab v0.4.3 den Namen eines Geräts (ein Byte) und seit 12.12.202
    Fassung der App liest ihre Einstellungen (Suchordner Kraken-Games) damit aus einer eigenen Datei; ein einzeln gesendetes Kraken Mount liest weiter
    `config.toml`, das die App mit Kraken-Games, `homebrew` und `etaHEN/games` füllt (`split_config`), und hängt so auch die Kacheln der App ein. Vorher
    las es die Liste der App und durchsuchte `homebrew` nicht. Eine Fassung ohne diesen Text bricht den Bau ab; eine so von GitHub geladene verwirft die App.
+6. Ab v0.6.0: Die Kennung `NTFS    ` (8 Bytes, als Zahl in einem Befehl `movabs`) wird zu `NTFS   X` (`patch_ntfs` in `src/kraken.c`), an drei Stellen
+   je Stufe: `part_is_ntfs` und die Prüfung des ersten Sektors in `scan_mbr` (`vendor/ntfs-browser/part.c`) und `ntfs_boot_sector_is_ntfs` in NTFS-3G.
+   Kraken Mount erkennt dann kein NTFS-Laufwerk, öffnet keines mit NTFS-3G und liest je Einstecken nur einmal die Partitionstabelle; NTFS-Sticks
+   bleiben beim Dateimanager der App. Mount-Pfade `ntfs://` und der Rest seines Speicher-Reiters bleiben. Hat eine Fassung NTFS (`ntfs://`), aber diese
+   Kennung nicht, bricht der Bau ab; eine so von GitHub geladene verwirft die App, und ein so gestartetes Programm ersetzt sie durch die eingebaute.
 
-Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.5.1.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
+Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.6.0.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
 oben, wird eingebettet); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
-`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.5.1`,
-dazu der Pfad der Einstellungsdatei (`config.toml`, siehe DESIGN.md des Quellprojekts).
+`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.6.0`,
+dazu der Pfad der Einstellungsdatei (`config.toml`, siehe DESIGN.md des Quellprojekts) und die NTFS-Kennung in `vendor/ntfs-browser/part.c` und in
+NTFS-3G (`bootsect.c`, siehe `THIRD_PARTY_NOTICES` des Quellprojekts).
 
 ## Hinweise des Autors
 

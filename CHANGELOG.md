@@ -2,6 +2,16 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Fremdbaustein: Kraken Mount v0.6.0 (quer3q, 19.12.2026)
+
+- **Eingebettet ist jetzt 0.6.0** statt 0.5.1 (Veröffentlichung unverändert abgelegt, SHA-256 geprüft). Die bisherigen fünf Änderungen der App-Fassung greifen unverändert.
+- **Neu in 0.6.0 laut Veröffentlichung:** Netzwerk-Speicher (SMB-, FTP- und NFS-Freigaben und ein gekoppeltes Dump Forge) auf seiner eigenen Seite, ein eigener NTFS-Treiber für USB-Laufwerke, eine Warnung bei offiziellen Updates über fake-signierten Spielen, `/data` und Laufwerke auch für installierte FPKG ohne AMPR EMU NG, das Aufräumen der Sandbox nach Spielende und ein schnellerer Start mit PS4-Fake-Installationen.
+- **NTFS bleibt beim Dateimanager der App:** Der Dateimanager hat seinen eigenen NTFS-Treiber; schreiben zwei Programme auf einen Stick, kann sein Dateisystem kaputtgehen. Die Fassung der App bekommt deshalb eine sechste Änderung: Sie erkennt kein NTFS mehr (die Kennung `NTFS    ` wird an sechs Stellen zu `NTFS   X`). Das gilt auch für eine mit „Neue Fassung von GitHub laden“ geholte Fassung; erkennt eine spätere Fassung NTFS anders, bricht der Bau ab, und eine geladene Datei wird verworfen.
+- **Selbst gesendetes Kraken Mount ab 0.6.0:** Läuft eines, das nicht von der App stammt, gibt die App ihre NTFS-Laufwerke frei, sobald sie nicht mehr darauf arbeitet (vorher schreibt sie aus, was offen ist), und zeigt so lange keine an. Browser und Vollbild-App sagen das unter den Orten des Dateimanagers. Ist es beendet, erscheinen die Laufwerke nach wenigen Sekunden wieder.
+- Handbuch und FAQ in allen sieben Sprachen ergänzt, Herkunft und Lizenzhinweise (neu: NTFS-3G, PS5-NTFS-BROWSER, Netzwerk-Bausteine von Dump Forge) nachgezogen.
+
 ## v2.15.1 – 19.12.2026
 
 ### Spiele löschen: echte Installationen (19.12.2026)

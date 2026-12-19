@@ -1571,6 +1571,9 @@ struct Snapshot
     std::vector<KlogFile> klog_files;
     bool klog_files_loaded = false;
     std::vector<FsPlace> fs_places;
+    // a Kraken Mount sent by hand mounts NTFS sticks itself: the app shows none meanwhile, and the
+    // places say why (/api/v1/files/places ntfs_kraken, src/kraken.c ntfs_foreign_look, 19.12.2026)
+    bool fs_ntfs_kraken = false;
     FsList fs_list;
     FsJob fs_job;
     FsConflict fs_conflict;

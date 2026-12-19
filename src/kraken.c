@@ -38,6 +38,7 @@
 #include "krakenmig.h"
 #include "krakensmp.h"
 #include "lhttp.h"
+#include "ntfsvol.h"
 #include "titleid.h"
 #include "ps5tm.h"
 #include "sha256.h"
@@ -46,9 +47,10 @@
 #include "upd_http.h"
 
 #define KR_PORT              8097
-/* The release v0.5.1 (14.12.2026), unchanged apart from tools/patch_kraken.py. From 13. to 14.12.2026 the app embedded its own build of v0.5.0 with the
-   M.2 fix and three more (PRs quer3q/kraken-mount#163, #165, #166, #168); v0.5.1 contains all of them (third_party/kraken_mount/ORIGIN.md). */
-#define KR_EMBEDDED_VERSION  "0.5.1"
+/* The release v0.6.0 (19.12.2026), unchanged apart from tools/patch_kraken.py (since 0.6.0 also: its NTFS detection off, patch_ntfs). From 13. to
+   14.12.2026 the app embedded its own build of v0.5.0 with the M.2 fix and three more (PRs quer3q/kraken-mount#163, #165, #166, #168); v0.5.1 and
+   later contain all of them (third_party/kraken_mount/ORIGIN.md). */
+#define KR_EMBEDDED_VERSION  "0.6.0"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"
@@ -301,6 +303,28 @@ patch_config(unsigned char *d, size_t n) {
   for(size_t i = 0; i + l <= n; i++)
     if(d[i] == '/' && !memcmp(d + i, from, l)) { memcpy(d + i, to, l); changed++; i += l - 1; }
   return changed;
+}
+
+/* Kraken Mount 0.6.0 and later look every 5 s for NTFS drives on /dev/da* that back no mounted file system and mount them writable with their
+   own driver (NTFS-3G). The app's file manager does the same with its own (ntfsvol.c): two drivers writing one volume, each with its own picture
+   of it in memory, can break the file system on the stick (user, 19.12.2026: Kraken Mount's NTFS off, the app's stays). Kraken Mount knows an
+   NTFS boot sector by the 8 bytes "NTFS    " at offset 3; the compiler puts them into the program as the immediate of a movabs, three times per
+   stage. The last byte is changed ("NTFS    " -> "NTFS   X"), as tools/patch_kraken.py does for the embedded copy: Kraken Mount finds no NTFS
+   volume and never opens one for writing. Number of places changed. */
+static int
+patch_ntfs(unsigned char *d, size_t n) {
+  static const char sig[] = "NTFS    ";
+  const size_t l = sizeof sig - 1;
+  int changed = 0;
+  for(size_t i = 0; i + l <= n; i++)
+    if(d[i] == 'N' && !memcmp(d + i, sig, l)) { d[i + l - 1] = 'X'; changed++; i += l - 1; }
+  return changed;
+}
+
+/* a version that mounts NTFS drives (its paths ntfs://) and still knows an NTFS boot sector: not taken (patch_ntfs found nothing to change) */
+static int
+ntfs_unpatched(const unsigned char *d, size_t n) {
+  return has_text(d, n, "ntfs://") && !has_text(d, n, "NTFS   X");
 }
 
 static int
@@ -1156,6 +1180,47 @@ smp_tiles_keep(void) {
   free(m.list);
 }
 
+/* "0.6.0" is at least a.b.c (a version that cannot be read is not) */
+static int
+kr_version_at_least(const char *v, int a, int b, int c) {
+  int x = 0, y = 0, z = 0;
+  if(!v || sscanf(v, "%d.%d.%d", &x, &y, &z) < 2) return 0;
+  return x != a ? x > a : y != b ? y > b : z >= c;
+}
+
+/* NTFS drives and a Kraken Mount sent by hand (19.12.2026). Kraken Mount 0.6.0 and later mount NTFS sticks with a driver of their own. The
+   app's copy has that switched off (patch_ntfs); one sent by hand (its port 8097 answers, the app's 18097 does not, kr_app_copy) has not, and
+   then the file manager leaves its NTFS drives to it (ntfsvol.c ps5tm_ntfs_yield): two drivers writing one stick can break its file system. Its
+   version is asked once per run and again every minute; in the first 20 s after the app started its own copy nothing changes (18097 may not
+   listen yet). Called by the watcher every few seconds. */
+static void
+ntfs_foreign_look(void) {
+  static int yielding;
+  static char ver[24];
+  static uint64_t ver_ms;
+  const uint64_t now = ps5tm_mono_ms();
+  pthread_mutex_lock(&g_lock);
+  const int own_start = g_started_ms && now - g_started_ms < 20000;
+  pthread_mutex_unlock(&g_lock);
+  if(own_start) return;
+  int foreign = 0;
+  if(port_state(KR_PORT) == 2 && kr_app_copy() == 0) {
+    int st = 1;
+    if(!ver[0] || now - ver_ms >= 60000u) {
+      char v[24];
+      st = ps5tm_kraken_running_version(v, sizeof v);
+      if(st == 1) { snprintf(ver, sizeof ver, "%s", v[0] ? v : "?"); ver_ms = now; }   /* no version: older than 0.5.0, no NTFS ("?") */
+      else if(st == 0) ver[0] = 0;
+    }
+    /* busy with its first scan (no answer in 2 s) and no version known yet: taken as one with NTFS (the safe side; asked again in 5 s) */
+    foreign = ver[0] ? kr_version_at_least(ver, 0, 6, 0) : st == -2;
+  } else {
+    ver[0] = 0;
+  }
+  if(foreign || yielding) ps5tm_ntfs_yield(foreign);
+  yielding = foreign;
+}
+
 static void *
 smp_watch_thread(void *arg) {
   (void)arg;
@@ -1189,6 +1254,7 @@ smp_watch_thread(void *arg) {
       tiles_ms = now;
       smp_tiles_keep();
     }
+    ntfs_foreign_look();                                 /* NTFS sticks and a Kraken Mount sent by hand (19.12.2026) */
     sleep(KR_SMP_LOOK_SEC);
   }
   return NULL;
@@ -1288,13 +1354,19 @@ start_kraken(char *msg, size_t n, int by_person) {
     /* A copy fetched by an older app lacks the changes that came later (the fan device since 0.4.3): all four are made again here, in memory
        before it is sent. Each finds nothing the second time, so a copy that has them already stays as it is (audit 30.11.2026). */
     const int p1 = patch_smp_wait(elf, elf_len), p2 = patch_self_update(elf, elf_len), p3 = patch_smp_port(elf, elf_len), p4 = patch_fan(elf, elf_len);
-    const int p5 = patch_config(elf, elf_len);
-    if(p1 || p2 || p3 || p4 || p5)
-      PS5TM_INFO("kraken_patch", "Kraken Mount %s aus dem Ordner der App: beim Start noch %d Änderung(en) nachgeholt (Prozessname %d, Update-Abfrage %d, Port %d, Lüfter %d, Einstellungsdatei %d).",
-                 fv, p1 + p2 + p3 + p4 + p5, p1, p2, p3, p4, p5);
+    const int p5 = patch_config(elf, elf_len), p6 = patch_ntfs(elf, elf_len);
+    if(p1 || p2 || p3 || p4 || p5 || p6)
+      PS5TM_INFO("kraken_patch", "Kraken Mount %s aus dem Ordner der App: beim Start noch %d Änderung(en) nachgeholt (Prozessname %d, Update-Abfrage %d, Port %d, Lüfter %d, Einstellungsdatei %d, NTFS %d).",
+                 fv, p1 + p2 + p3 + p4 + p5 + p6, p1, p2, p3, p4, p5, p6);
     /* a copy whose settings file the app cannot move would read config.toml again, and a copy sent by hand would lose homebrew (12.12.2026) */
     if(!has_text(elf, elf_len, KR_CONFIG_TEXT)) {
       PS5TM_WARN("kraken_config", "Kraken Mount %s legt seine Einstellungen anders ab, als die App es kennt: Sie startet die eingebaute Fassung %s.", fv, KR_EMBEDDED_VERSION);
+      free(elf);
+      elf = NULL;
+      which = KR_EMBEDDED_VERSION;
+    } else if(ntfs_unpatched(elf, elf_len)) {
+      /* it would write to NTFS sticks beside the app's file manager (19.12.2026) */
+      PS5TM_WARN("kraken_ntfs_unpatched", "Kraken Mount %s erkennt NTFS-Laufwerke anders, als die App es kennt: Sie startet die eingebaute Fassung %s.", fv, KR_EMBEDDED_VERSION);
       free(elf);
       elf = NULL;
       which = KR_EMBEDDED_VERSION;
@@ -1881,6 +1953,13 @@ fetch_release(char *msg, size_t n) {
   int cfg_places = patch_config((unsigned char *)elf, elf_n);
   if(cfg_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene Einstellungsdatei appcfg.toml an %d Stelle(n) (config.toml bleibt einem einzeln gesendeten Kraken Mount).", ver, cfg_places);
   else { snprintf(why, sizeof why, "Kraken Mount %s legt seine Einstellungen anders ab, als die App es kennt. Die Datei wurde verworfen; die App bleibt bei %s.", ver, KR_EMBEDDED_VERSION); goto done; }
+  int ntfs_places = patch_ntfs((unsigned char *)elf, elf_n);
+  if(ntfs_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene NTFS-Erkennung an %d Stelle(n) abgeschaltet (NTFS-Laufwerke bleiben beim Dateimanager der App).", ver, ntfs_places);
+  /* two NTFS drivers writing one stick can break its file system: a version whose NTFS check is not found is not taken (19.12.2026) */
+  if(ntfs_unpatched((const unsigned char *)elf, elf_n)) {
+    snprintf(why, sizeof why, "Kraken Mount %s erkennt NTFS-Laufwerke anders, als die App es kennt. Die Datei wurde verworfen; die App bleibt bei %s.", ver, KR_EMBEDDED_VERSION);
+    goto done;
+  }
   int e =ps5tm_put_lib_file(KR_ELF, (const unsigned char *)elf, elf_n);
   if(e) { snprintf(why, sizeof why, "Die Datei ließ sich nicht ablegen: %s", strerror(e)); goto done; }
   unlink(KR_BAD);                                  /* a newer release gets its chance */

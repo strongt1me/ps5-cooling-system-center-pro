@@ -60,7 +60,7 @@ void ps5tm_ntfs_delete_end(ps5tm_ntfsvol_t *v);
 /* 1 once the app ends (ps5tm_ntfs_shutdown_begin): an upload stops. */
 int  ps5tm_ntfs_closing(void);
 
-/* The drives there are now, for the places of the file manager. */
+/* The drives there are now, for the places of the file manager (none while they are left to a Kraken Mount, ps5tm_ntfs_yield). */
 unsigned ps5tm_ntfs_list(ps5tm_ntfsinfo_t *out, unsigned max);
 
 /* "Sicher auswerfen": writes out what is pending and lets the drive go, with every other drive of the same disk; it is not taken up
@@ -70,6 +70,14 @@ int  ps5tm_ntfs_eject(const char *name, char *msg, size_t n);
 /* The console has ejected a USB drive it had mounted from `source` ("/dev/da1s1"): its disk now has no mount, and the look for NTFS drives would open it.
    It is left alone like a disk ejected here, until it is unplugged or announces itself anew (04.12.2026). */
 void ps5tm_ntfs_console_ejected(const char *source);
+
+/* A Kraken Mount runs that mounts NTFS drives itself (0.6.0 or later, sent by hand: the app's own copy has that switched off; kraken.c, 19.12.2026).
+   Two drivers writing one stick can break its file system, so on = 1 hands every drive back that nothing uses now (written out as by "Sicher
+   auswerfen") and looks for none until on = 0; a drive in use goes at a later call with on = 1, and no new work gets one meanwhile. Called
+   every few seconds while it runs. */
+void ps5tm_ntfs_yield(int on);
+/* 1 while the drives are left to that Kraken Mount (the file manager says so). */
+int  ps5tm_ntfs_yielding(void);
 
 /* The app is asked to end: an upload stops. */
 void ps5tm_ntfs_shutdown_begin(void);

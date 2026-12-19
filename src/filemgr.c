@@ -535,6 +535,8 @@ places_json(void) {
   }
   if(!have_data) add_place(arr, "Interne SSD (/data)", "/data", 1);
   fmn_places(arr);                                    /* NTFS sticks (ntfsvol.c): looked for here, at most every 3 s */
+  /* a Kraken Mount sent by hand mounts NTFS sticks itself: the app shows none meanwhile, and the page says why (19.12.2026) */
+  if(ps5tm_ntfs_yielding()) cJSON_AddBoolToObject(o, "ntfs_kraken", 1);
   add_place(arr, "Ganzes System", "/", dir_writable("/"));
   return o;
 }

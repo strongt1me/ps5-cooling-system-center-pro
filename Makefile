@@ -385,11 +385,11 @@ gen/npfakesignin_blob.c: $(NPFSI_ELF) tools/gen_blob.py | gen
 	$(PYTHON) tools/gen_blob.py $@ $(NPFSI_ELF) ps5tm_npfakesignin
 
 # Kraken Mount (quer3q, GPL-3.0): the released ELF, started from the page KrakenMount (src/kraken.c) over the loader on 127.0.0.1:9021.
-KRAKEN_ELF := third_party/kraken_mount/kraken-mount_v0.5.1.elf   # the release (ORIGIN.md); tools/patch_kraken.py changes five things
+KRAKEN_ELF := third_party/kraken_mount/kraken-mount_v0.6.0.elf   # the release (ORIGIN.md); tools/patch_kraken.py changes six things
 # Since v0.2.0 Kraken Mount waits for ShadowMountPlus to end before it mounts anything; this app runs both side by side (as with v0.0.1-beta),
 # so one string constant of the program is changed, and since v0.4.1 the port of its listener for ShadowMountPlus's API; besides, its self-update
-# address, its fan device and its settings file (config.toml -> appcfg.toml) are changed (tools/patch_kraken.py, five changes; a downloaded newer
-# version gets the same changes in src/kraken.c).
+# address, its fan device, its settings file (config.toml -> appcfg.toml) and since v0.6.0 its NTFS detection (NTFS sticks stay with the app's
+# file manager) are changed (tools/patch_kraken.py, six changes; a downloaded newer version gets the same changes in src/kraken.c).
 # The ELF is not in Git: before it is built in, its SHA-256 is compared with third_party/kraken_mount/SHA256SUMS (audit F-273).
 KRAKEN_PATCHED := gen/kraken-mount-patched.elf
 $(KRAKEN_PATCHED): $(KRAKEN_ELF) third_party/kraken_mount/SHA256SUMS tools/patch_kraken.py | gen

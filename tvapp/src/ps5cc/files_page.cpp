@@ -360,6 +360,7 @@ class FilesPage final : public Page
     void absorb(const Snapshot &data) override
     {
         places_ = data.fs_places;
+        ntfs_kraken_ = data.fs_ntfs_kraken;
         note_eject(data.usb_eject);
         job_ = data.fs_job;
         // the clipboard after "Hier einfügen" (audit 30.11.2026 abends, as the browser): forgotten
@@ -705,6 +706,12 @@ class FilesPage final : public Page
         info_.draw(canvas);
 
         float y = card.y + 400.0f;
+        // the places, while a Kraken Mount sent by hand mounts NTFS sticks itself (19.12.2026)
+        if (folder_.path.empty() && ntfs_kraken_)
+            y = note_card(canvas, paint, card, y, "NTFS-Laufwerke bei Kraken Mount",
+                "Ein selbst geladenes Kraken Mount h\xC3\xA4ngt NTFS-Laufwerke gerade selbst ein. Damit nicht zwei "
+                "Programme auf einen Stick schreiben, zeigt die App sie erst wieder, wenn es beendet ist.",
+                kWarning);
         if (!folder_.path.empty() && !folder_.writable)
             y = !folder_.read_only_why.empty()
                     ? note_card(canvas, paint, card, y, "Nur lesbar", folder_.read_only_why,
@@ -2775,6 +2782,7 @@ class FilesPage final : public Page
     bool entered_ = false;
 
     std::vector<FsPlace> places_;
+    bool ntfs_kraken_ = false; // NTFS sticks are with a Kraken Mount sent by hand (19.12.2026)
     FsList folder_;
     std::uint64_t list_seq_ = 0;
     std::string shown_path_ = "\x01";

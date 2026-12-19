@@ -1,7 +1,7 @@
 /* What a finished title leaves behind in /mnt/sandbox is cleared away (17.12.2026, wish of the user).
  *
  * The console gives every started title a folder of its own, /mnt/sandbox/<title id>_<three digits>, mounts the title's world into it and takes it all
- * away again at the end. A title that Kraken Mount gives a fakelib keeps one thing: Kraken Mount (0.5.1, src/launch.rs) lays its own layer over
+ * away again at the end. A title that Kraken Mount gives a fakelib keeps one thing: Kraken Mount (up to 0.5.1, src/launch.rs; 0.6.0 clears it itself, quer3q/kraken-mount#179) lays its own layer over
  * <folder>/<x>/common/lib and waits at the end for the console to take it away. The console unmounts that path once and hits the upper layer; its own
  * nullfs of /system/common/lib stays underneath, and with it the folder, until the next restart. On the Slim 18 of them had gathered in one day, with no
  * title running. ShadowMountPlus takes its own layer away at once, so its titles leave nothing.

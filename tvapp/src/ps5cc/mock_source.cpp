@@ -350,6 +350,15 @@ class MockSource final : public Source
             j.bytes_total = static_cast<std::uint64_t>(21.4e9);
             j.current = "/mnt/usb0/daten";
         }
+        // For a picture of the places while a Kraken Mount sent by hand mounts NTFS sticks itself
+        // (19.12.2026): PS5CC_DEMO_NTFSKRAKEN=1 takes the NTFS places away and says why
+        if (const char *demo = std::getenv("PS5CC_DEMO_NTFSKRAKEN"); demo && std::atoi(demo) == 1)
+        {
+            data_.fs_ntfs_kraken = true;
+            data_.fs_places.erase(std::remove_if(data_.fs_places.begin(), data_.fs_places.end(),
+                                                 [](const FsPlace &p) { return p.fs == "ntfs"; }),
+                                  data_.fs_places.end());
+        }
     }
 
     // For pictures of another language: PS5CC_LANG=en and
@@ -1657,7 +1666,7 @@ class MockSource final : public Source
             k.starting = false;
             k.version = "0.5.1";
             data_.ps4handover.kraken_running = true;
-            msg = "Kraken Mount 0.5.1 wird gestartet. Das dauert einige Sekunden.";
+            msg = "Kraken Mount 0.6.0 wird gestartet. Das dauert einige Sekunden.";
         }
         else if (has("\"stop\""))
         {

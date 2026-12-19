@@ -424,6 +424,35 @@ main(int argc, char **argv) {
     CHECK(transfer("/api/v1/files/copy", "/data/src/sub", "/ntfs1", NULL) == 403, "no copy onto it");
   }
 
+  /* a Kraken Mount sent by hand that mounts NTFS sticks itself (19.12.2026, src/kraken.c ntfs_foreign_look): the drives are let go, one in use
+     at a later call; meanwhile no place, no new step and no look takes one up, and the places say why; afterwards the next look takes them up */
+  {
+    const char *rest = NULL;
+    ps5tm_ntfsvol_t *held = ps5tm_ntfs_get("/ntfs2/Partition", &rest);
+    CHECK(held != NULL, "yield: a step holds ntfs2");
+    ps5tm_ntfs_yield(1);
+    CHECK(ps5tm_ntfs_yielding(), "yield: on");
+    callq("/api/v1/files/places", "");
+    CHECK(g_status == 200 && has("\"ntfs_kraken\":true") && !has("\"path\":\"/ntfs"), "yield: no NTFS place, and the reason");
+    callq("/api/v1/files/list", "path=%2Fntfs0%2FSpiele");
+    CHECK(g_status >= 400 && has("Kraken Mount"), "yield: a new step on NTFS is refused with the reason");
+    ps5tm_ntfs_scan(1);
+    callq("/api/v1/files/places", "");
+    CHECK(!has("\"path\":\"/ntfs"), "yield: a look takes no drive up");
+    CHECK(held && ps5tm_ntfs_handle(held) != NULL, "yield: the step keeps its drive until it ends");
+    ps5tm_ntfs_put(held);
+    ps5tm_ntfs_yield(1);                               /* the next call of the watcher: now ntfs2 goes too */
+    ps5tm_ntfs_yield(0);
+    CHECK(!ps5tm_ntfs_yielding(), "yield: off");
+    ps5tm_ntfs_scan(1);
+    callq("/api/v1/files/places", "");
+    CHECK(has("\"path\":\"/ntfs0\"") && has("\"path\":\"/ntfs2\"") && !has("ntfs_kraken"), "after the yield the drives are back");
+    callq("/api/v1/files/list", "path=%2Fntfs0%2FSpiele");
+    CHECK(g_status == 200 && has("notiz.txt"), "after the yield what was written before is there");
+    callq("/api/v1/files/list", "path=%2Fntfs2%2FPartition");
+    CHECK(g_status == 200 && has("p.txt"), "after the yield the drive that was in use is back with its files");
+  }
+
   /* eject: gone from the list and the places, not taken up again */
   call("POST", "/api/v1/files/eject", "{\"path\":\"/ntfs0\"}");
   CHECK(g_status == 200 && has("kann jetzt abgezogen werden"), "eject");

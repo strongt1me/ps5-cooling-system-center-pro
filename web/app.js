@@ -11066,7 +11066,7 @@
   const fmIsNtfs = (path) => /^\/ntfs[0-7](\/|$)/.test(path || "");
 
   const fmLoadPlaces = async () => {
-    try { const r = await api("/api/v1/files/places"); fm.places = r.places || []; fm.ejectBlocked = !!r.eject_blocked; } catch { fm.places = []; }
+    try { const r = await api("/api/v1/files/places"); fm.places = r.places || []; fm.ejectBlocked = !!r.eject_blocked; fm.ntfsKraken = !!r.ntfs_kraken; } catch { fm.places = []; }
   };
 
   /* Nach dem Auswerfen (usbEjectPoll): „mount“ ist das Laufwerk, das weg ist (leer: es blieb stecken). Die Orte werden neu gelesen;
@@ -11222,7 +11222,9 @@
       if ((d.path === p.path || d.path.startsWith(p.path === "/" ? "/" : `${p.path}/`)) && p.path.length > cur.length) cur = p.path;
     });
     $("#fm-places").innerHTML = fm.places.map((p, i) => `<span class="fm-place"><button type="button" class="gm-chip${p.path === cur ? " active" : ""}" data-fm-place="${i}"${p.read_only_why ? ` title="${esc(p.read_only_why)}"` : ""}>${esc(p.label)}${p.writable && p.free_bytes > 0 ? ` <small>${esc(bytes(p.free_bytes))} frei</small>` : ""}${p.fs === "ntfs" && !p.writable ? " <small>nur lesbar</small>" : ""}</button>${p.ejectable ? `<button type="button" class="gm-chip fm-eject" data-fm-eject="${i}" ${(p.fs !== "ntfs" && usbEject.running) || fm.ejecting ? "disabled" : ""} title="${p.fs === "ntfs" ? "Sicher auswerfen: Die App schreibt alles Ausstehende auf den Stick und gibt ihn frei. Danach kann er abgezogen werden." : "Sicher auswerfen. Die App wechselt dazu auf System → Speicherplatz, wirft dort aus und liest davor nichts mehr vom Laufwerk. Läuft noch ein Auftrag der App, wird nicht ausgeworfen, und die App sagt, welcher Auftrag es ist."}">Auswerfen</button>` : ""}</span>`).join("") +
-      (fm.ejectBlocked ? ` <span class="muted fm-eject-blocked">Auswerfen ist gesperrt (die Konsole ist beim letzten Auswerfen abgestürzt).</span> <button type="button" class="gm-chip" data-fm-rearm>Wieder erlauben</button>` : "");
+      (fm.ejectBlocked ? ` <span class="muted fm-eject-blocked">Auswerfen ist gesperrt (die Konsole ist beim letzten Auswerfen abgestürzt).</span> <button type="button" class="gm-chip" data-fm-rearm>Wieder erlauben</button>` : "") +
+      /* a Kraken Mount sent by hand mounts NTFS sticks itself: the app shows none meanwhile (src/kraken.c ntfs_foreign_look, 19.12.2026) */
+      (fm.ntfsKraken ? ` <span class="muted fm-ntfs-kraken">Ein selbst geladenes Kraken Mount hängt NTFS-Laufwerke gerade selbst ein. Damit nicht zwei Programme auf einen Stick schreiben, zeigt die App sie erst wieder, wenn es beendet ist.</span>` : "");
   };
 
   /* Die Orte nachführen (21.11.2026): Ein Laufwerk, das angeschlossen oder abgezogen wird, erschien erst, wenn man den Bereich wechselte und
@@ -11237,10 +11239,11 @@
       const r = await api("/api/v1/files/places");
       const list = (r && r.places) || [];
       if (!list.length) return;
-      const blocked = !!(r && r.eject_blocked);
-      const changed = fmPlacesSig(list) !== fmPlacesSig(fm.places) || blocked !== !!fm.ejectBlocked;
+      const blocked = !!(r && r.eject_blocked), ntfsKraken = !!(r && r.ntfs_kraken);
+      const changed = fmPlacesSig(list) !== fmPlacesSig(fm.places) || blocked !== !!fm.ejectBlocked || ntfsKraken !== !!fm.ntfsKraken;
       fm.places = list;
       fm.ejectBlocked = blocked;
+      fm.ntfsKraken = ntfsKraken;
       if (changed) fmRenderPlaces();
     } catch (e) {
       /* die alte Liste bleibt */

@@ -747,10 +747,10 @@ die Liste der losen Dateien, die Rechte 0777, die Reparatur beim Prüfen und die
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren, ab 0.5.0 auch PS4-Spiele (siehe
 [PS4-Spiele mit Kraken Mount](#ps4-spiele-mit-kraken-mount)). Dafür bringt die App **Kraken Mount** von quer3q mit
-(GPL-3.0-or-later, Version 0.5.1; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+(GPL-3.0-or-later, Version 0.6.0; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
-Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.5.1: AMPR EMU NG 0.5.3). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
+Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.6.0: AMPR EMU NG 0.5.3). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
 nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte `libSceAmpr.sprx` bleibt.
 
 **Neben ShadowMountPlus:** Drei Fälle.
@@ -868,6 +868,13 @@ Spiel die Art `ps4pkg`; der Reiter KrakenMount zeigt „PS4-PKG“.
 - **Neu in 0.5.1:** PS4-Pakete auf der M.2-SSD starten (vorher Fehler 0x80b2150f), installierte PS4-Spiele auf der Erweiterung zeigen Name und Bild,
   vor dem Ruhemodus löst Kraken Mount PS4-Pakete auf USB-Laufwerken und beendet vorher ein PS4-Spiel, das davon läuft. Beim Start zeigt es sofort die Liste
   des letzten Suchlaufs. Homebrew mit einer PPSA- oder CUSA-Titel-ID darf wieder auf USB-Laufwerke und die M.2 schreiben.
+- **Neu in 0.6.0** (seine eigene Seite): Netzwerk-Speicher unter „Storage“ → „Network“ (SMB-, FTP- und NFS-Freigaben, ein gekoppeltes Dump
+  Forge; Dateien in „Files“, Pakete eines gewählten Ordners in „Install“, Zugangsdaten in `/data/krakenmount/network.json`), eine Warnung in
+  „Install“ bei offiziellen Updates über fake-signierten Spielen, `/data` und Laufwerk auch für installierte FPKG ohne AMPR EMU NG, Aufräumen der
+  Sandbox nach Spielende, schon angemeldete PS4-Fake-Installationen sofort beim Start.
+- **NTFS (ab 0.6.0):** Kraken Mount liest und beschreibt NTFS-USB-Laufwerke auch selbst. In der Fassung der App ist das ausgeschaltet (wie der
+  Reiter „Fan“), weil zwei Treiber auf einem Stick sein Dateisystem beschädigen können; NTFS-Sticks öffnet nur der Dateimanager der App
+  ([NTFS-Laufwerke](#ntfs-laufwerke)). Eine von GitHub geladene Fassung bekommt dieselbe Änderung, sonst verwirft die App sie.
 
 ### Alte PS4Mount-Spiele übergeben
 
@@ -1352,6 +1359,10 @@ Tabelle, MBR samt logischen, GPT) wird ein Ort `ntfs0` … `ntfs7` mit Pfaden `/
   Die Seite nennt den Grund und die Schritte am Windows-PC („Nur lesbar · Grund“).
 - **Auswerfen** (`POST /api/v1/files/eject`, ohne ShadowMountPlus): schreibt Offenes aus, schließt das Gerät und meldet
   „ntfs0 kann jetzt abgezogen werden.“; abgelehnt, solange die App das Laufwerk benutzt.
+- **Kraken Mount:** Ein selbst gesendetes Kraken Mount ab 0.6.0 hängt NTFS-Sticks selbst ein. Solange es läuft (Port 8097 antwortet,
+  der Port 18097 der App-Fassung nicht), schreibt die App Offenes aus, gibt jedes NTFS-Laufwerk frei, sobald sie nicht mehr darauf
+  arbeitet, sucht keine neuen und sagt das unter den Orten (`ntfs_kraken` in `/api/v1/files/places`). Ist es beendet, erscheinen die
+  Laufwerke nach wenigen Sekunden wieder. Das Kraken Mount der App lässt NTFS in Ruhe.
 
 ## Emulatoren
 

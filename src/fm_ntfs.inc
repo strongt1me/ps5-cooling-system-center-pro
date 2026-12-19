@@ -30,6 +30,9 @@ ntfs_words(int e) {
   if(e == EACCES) return "Die Datei ist verschlüsselt (EFS); ihr Inhalt lässt sich nicht lesen.";
   if(e == ENOTEMPTY) return "Der Ordner ist nicht leer.";
   if(e == EEXIST) return "Diesen Namen gibt es hier schon (NTFS unterscheidet nicht nach Groß- und Kleinschreibung).";
+  if(e == ENODEV && ps5tm_ntfs_yielding())
+    return "Ein selbst geladenes Kraken Mount hängt NTFS-Laufwerke gerade selbst ein. Damit nicht zwei Programme auf einen Stick schreiben, zeigt "
+           "die App sie erst wieder, wenn es beendet ist.";
   if(e == ENODEV) return "Das NTFS-Laufwerk ist nicht (mehr) da.";
   if(e == EIO) return "Lese- oder Schreibfehler auf dem Laufwerk (ist es noch eingesteckt?).";
   if(e == EBUSY) return "Von dem NTFS-Laufwerk wird gerade heruntergeladen oder eine Datei angesehen; danach noch einmal.";

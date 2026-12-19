@@ -85,6 +85,7 @@ static unsigned         g_nsrc;
 static uint64_t         g_scan_at;
 static int              g_closing;                           /* the app ends: no drive is handed out any more */
 static int              g_stopping;                          /* the app is asked to end: an upload stops */
+static int              g_yield;                             /* a Kraken Mount with an NTFS driver of its own runs: no drive here (ps5tm_ntfs_yield) */
 
 int
 ps5tm_ntfs_path(const char *p) {
@@ -231,10 +232,10 @@ ps5tm_ntfs_get(const char *p, const char **rest) {
   for(int round = 0; round < 2; round++) {
     ps5tm_ntfsvol_t *found = NULL;
     pthread_mutex_lock(&g_lock);
-    for(int k = 0; k < PS5TM_NTFS_MAX && !found && !g_closing; k++)
+    for(int k = 0; k < PS5TM_NTFS_MAX && !found && !g_closing && !g_yield; k++)
       if(g_vol[k] && !strncmp(p + 1, g_vol[k]->name, 5)) found = g_vol[k];
     if(found) found->refs++;
-    int closing = g_closing;
+    int closing = g_closing || g_yield;
     pthread_mutex_unlock(&g_lock);
     if(found) {
       if(rest) *rest = p[6] ? p + 6 : "/";
@@ -510,7 +511,7 @@ ps5tm_ntfs_scan(int force) {
       if(!strcmp(g_probe[i].node, cand[c])) p = &g_probe[i];
     if(p && (p->rejected || p->ejected)) skip = 1;
     if(p && p->next_ms && now < p->next_ms) skip = 1;
-    if(g_closing || g_retired_lost) skip = 1;
+    if(g_closing || g_retired_lost || g_yield) skip = 1;
     pthread_mutex_unlock(&g_lock);
     if(skip) continue;
 #ifndef PS5TM_HOST_TEST
@@ -543,7 +544,7 @@ ps5tm_ntfs_list(ps5tm_ntfsinfo_t *out, unsigned max) {
   ps5tm_ntfsvol_t *held[PS5TM_NTFS_MAX];
   unsigned n = 0;
   pthread_mutex_lock(&g_lock);
-  for(int k = 0; k < PS5TM_NTFS_MAX && n < max; k++)
+  for(int k = 0; k < PS5TM_NTFS_MAX && n < max && !g_yield; k++)    /* left to a Kraken Mount: none, also one still in use (ps5tm_ntfs_yield) */
     if(g_vol[k]) { g_vol[k]->refs++; held[n++] = g_vol[k]; }
   pthread_mutex_unlock(&g_lock);
   for(unsigned i = 0; i < n; i++) {
@@ -673,6 +674,62 @@ ps5tm_ntfs_console_ejected(const char *source) {
   pthread_mutex_unlock(&g_lock);
   pthread_mutex_unlock(&g_scan);
   if(id) PS5TM_INFO("ntfs_skip_ejected", "NTFS: %s wurde von der Konsole ausgeworfen; die Suche nach NTFS-Laufwerken öffnet es nicht, bis es abgezogen oder neu angemeldet ist.", node);
+}
+
+/* See ntfsvol.h (19.12.2026). Every drive nobody uses goes now, written out as by "Sicher auswerfen" but without its marker: once the other
+   program has ended, the next look takes the stick up again. One that is used (a copy, a listing, a download) goes at a later call, once its
+   work has ended; meanwhile no new work gets it (ps5tm_ntfs_get). Order of the locks as in ps5tm_ntfs_eject: g_scan, then g_lock. */
+static void
+release_idle(void) {
+  ps5tm_ntfsvol_t *free_now[PS5TM_NTFS_MAX];
+  unsigned nfree = 0;
+  char names[64] = "";
+  int held = 0;
+  pthread_mutex_lock(&g_scan);
+  pthread_mutex_lock(&g_lock);
+  for(int k = 0; k < PS5TM_NTFS_MAX; k++) {
+    ps5tm_ntfsvol_t *v = g_vol[k];
+    if(!v) continue;
+    if(v->refs > 1 || v->writing > 0 || v->reading > 0 || v->deleting > 0) { held = 1; continue; }
+    size_t l = strlen(names);
+    snprintf(names + l, sizeof(names) - l, "%s%s", l ? ", " : "", v->name);
+    v->refs++;                                       /* kept for the flush below */
+    free_now[nfree++] = v;
+    (void)unlist_locked(k);                          /* never the last reference: the one above is still held */
+  }
+  pthread_mutex_unlock(&g_lock);
+  for(unsigned i = 0; i < nfree; i++) {
+    (void)ntfs_sync(free_now[i]->ntfs);
+    ntfs_flush_cache(free_now[i]->ntfs);
+    ps5tm_ntfs_put(free_now[i]);                     /* the last reference: unmounted and freed */
+  }
+  pthread_mutex_unlock(&g_scan);
+  if(nfree) PS5TM_INFO("ntfs_yield_released", "NTFS: %s freigegeben, weil ein selbst geladenes Kraken Mount NTFS-Laufwerke selbst einhängt.", names);
+  static uint64_t warned_ms;
+  const uint64_t now = ps5tm_mono_ms();
+  if(held && (!warned_ms || now - warned_ms > 60000u)) {
+    warned_ms = now;
+    PS5TM_WARN("ntfs_yield_busy", "NTFS: Ein selbst geladenes Kraken Mount hängt NTFS-Laufwerke selbst ein, während der Dateimanager noch auf einem arbeitet. Die App gibt es frei, sobald die Arbeit endet.");
+  }
+}
+
+void
+ps5tm_ntfs_yield(int on) {
+  pthread_mutex_lock(&g_lock);
+  const int was = g_yield;
+  g_yield = on ? 1 : 0;
+  pthread_mutex_unlock(&g_lock);
+  if(on && !was) PS5TM_INFO("ntfs_yield", "NTFS: Ein selbst geladenes Kraken Mount hängt NTFS-Laufwerke selbst ein. Der Dateimanager zeigt sie so lange nicht, damit nicht zwei Programme auf einen Stick schreiben.");
+  if(!on && was) PS5TM_INFO("ntfs_yield_end", "NTFS: Das selbst geladene Kraken Mount läuft nicht mehr; der Dateimanager zeigt NTFS-Laufwerke wieder.");
+  if(on) release_idle();
+}
+
+int
+ps5tm_ntfs_yielding(void) {
+  pthread_mutex_lock(&g_lock);
+  const int y = g_yield;
+  pthread_mutex_unlock(&g_lock);
+  return y;
 }
 
 static void

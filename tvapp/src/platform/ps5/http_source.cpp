@@ -5008,6 +5008,7 @@ void HttpSource::poll_fs_places()
         x.read_only_why = str(p, "read_only_why");
         places.push_back(std::move(x));
     }
+    const bool ntfs_kraken = flag(root, "ntfs_kraken");
     cJSON_Delete(root);
     std::lock_guard<std::mutex> lock(mutex_);
     // The list is asked for every few seconds while the page is open (a drive that is plugged in
@@ -5022,7 +5023,9 @@ void HttpSource::poll_fs_places()
         same = a.label == b.label && a.path == b.path && a.writable == b.writable &&
                a.ejectable == b.ejectable && a.fs == b.fs && a.read_only_why == b.read_only_why;
     }
+    same = same && data_.fs_ntfs_kraken == ntfs_kraken;
     data_.fs_places = std::move(places);
+    data_.fs_ntfs_kraken = ntfs_kraken;
     if (!same)
         ++data_.serial;
 }
