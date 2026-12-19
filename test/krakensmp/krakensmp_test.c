@@ -111,6 +111,26 @@ main(void) {
   snprintf(p, sizeof p, "%s/none", g_root);
   CHECK(ps5tm_krsmp_release(p, g_app, gone, NULL, names, sizeof names) == 0 && names[0] == 0);
 
+  /* the app's own tiles: their stamps always go, the rest of their caches stays; no other title is touched (19.12.2026) */
+  title(PS5TM_TV_TITLE_ID, "folder", "/data/homebrew/FAKE86921", NULL);
+  title(PS5TM_BROWSER_TITLE_ID, "folder", "/data/homebrew/FAKE86922", NULL);
+  title("PPSA86922", "folder", "/data/homebrew/PPSA86922", NULL);
+  title("FAKE86923", "folder", "/data/homebrew/FAKE86923", NULL);
+  title("PPSA30001", "folder", "/data/homebrew/PPSA30001", NULL);
+  CHECK(ps5tm_krsmp_own_tiles(g_caches, names, sizeof names) == 3);
+  CHECK(!strcmp(names, "FAKE86921, FAKE86922, PPSA86922"));
+  CHECK(!stamped(PS5TM_TV_TITLE_ID) && !stamped(PS5TM_BROWSER_TITLE_ID) && !stamped("PPSA86922"));
+  CHECK(stamped("FAKE86923") && stamped("PPSA30001") && stamped("PPSA10002"));
+  snprintf(p, sizeof p, "%s/%s/.built", g_caches, PS5TM_TV_TITLE_ID);
+  CHECK(access(p, F_OK) == 0);
+  for(const char *const *t = (const char *const[]){ PS5TM_TV_TITLE_ID, PS5TM_BROWSER_TITLE_ID, "PPSA86921", "PPSA86922", NULL }; *t; t++)
+    CHECK(ps5tm_is_own_tile(*t));                                 /* the list in krakensmp.h is the one of titleid.h */
+  CHECK(ps5tm_krsmp_own_tiles(g_caches, names, sizeof names) == 0 && names[0] == 0);
+  title(PS5TM_TV_TITLE_ID, "folder", "/data/homebrew/FAKE86921", NULL);
+  CHECK(ps5tm_krsmp_own_tiles(g_caches, NULL, 0) == 1);
+  snprintf(p, sizeof p, "%s/none", g_root);
+  CHECK(ps5tm_krsmp_own_tiles(p, names, sizeof names) == 0 && names[0] == 0);
+
   char cmd[400];
   snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_root);
   if(system(cmd) != 0) printf("note: %s stays\n", g_root);

@@ -21,6 +21,7 @@
 #include <unistd.h>
 
 #include "third_party/cJSON.h"
+#include "titleid.h"
 
 /* Is this source gone? 1 yes, 0 no, -1 not to be said now (a drive being ejected, a read error): then the stamp stays. */
 typedef int (*ps5tm_krsmp_gone_fn)(const char *source, void *ctx);
@@ -88,6 +89,26 @@ ps5tm_krsmp_release(const char *caches, const char *user_app, ps5tm_krsmp_gone_f
     if(names && o + 12 < n) o += (size_t)snprintf(names + o, n - o, "%s%s", o ? ", " : "", e->d_name);
   }
   closedir(d);
+  return count;
+}
+
+/* The app's own tiles (titleid.h) are never Kraken Mount's games. While it has /data/homebrew (ShadowMountPlus does not run) it builds a cache with a
+ * stamp for them too, and at its start every stamp puts its title into the list of titles it watches. Started while such a tile is open, it then takes
+ * the tile's sandbox over (launch.rs adopt) together with its /app0 - the system's own mount - and unmounts that when the tile closes: the console
+ * powered off (CE-108262-9, Slim 19.12.2026, twice in a row). A tile it sees starting it leaves alone ("already writable"). So the stamps of the tiles
+ * go before the app starts it; only the stamp, as above. The number removed; names as above. */
+static inline int
+ps5tm_krsmp_own_tiles(const char *caches, char *names, size_t n) {
+  static const char *const own[] = { PS5TM_TV_TITLE_ID, PS5TM_BROWSER_TITLE_ID, "PPSA86921", "PPSA86922" };   /* ps5tm_is_own_tile */
+  if(names && n) names[0] = 0;
+  int count = 0;
+  size_t o = 0;
+  for(size_t i = 0; i < sizeof own / sizeof *own; i++) {
+    char stamp[512];
+    if(snprintf(stamp, sizeof stamp, "%s/%s/.done", caches, own[i]) >= (int)sizeof stamp || unlink(stamp) != 0) continue;
+    count++;
+    if(names && o + 12 < n) o += (size_t)snprintf(names + o, n - o, "%s%s", o ? ", " : "", own[i]);
+  }
   return count;
 }
 

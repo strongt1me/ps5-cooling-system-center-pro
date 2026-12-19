@@ -836,6 +836,13 @@ eines Laufwerks spielt es ohne Installation.
   vom Startbildschirm. Die App entfernt solche Einträge jetzt rechtzeitig, aber nur, wenn ShadowMountPlus läuft, die Quelle
   fehlt und die Kachel von ShadowMountPlus stammt. Eigene Spiele von Kraken Mount verschwinden weiterhin mit ihrer Datei.
   Protokoll `kraken_smp_tiles`.
+- **Die Kacheln der App sind nie Spiele von Kraken Mount** (19.12.2026): Solange es `homebrew` hat, legt es auch für die Kacheln
+  der App einen Eintrag an. Startete die App Kraken Mount danach, während eine ihrer Kacheln offen war (der übliche Weg: die
+  Vollbild-App startet die App, die App startet Kraken Mount), übernahm es die offene Kachel und hängte beim Schließen auch ihren
+  Programmordner `/app0` aus, den das System selbst eingehängt hatte. Die Konsole schaltete sich dabei ab (an der Slim zweimal
+  hintereinander, Fehler CE-108262-9). Eine Kachel, deren Start Kraken Mount selbst sieht, lässt es in Ruhe. Die App entfernt die
+  Einträge der Kacheln (nur die Datei `.done`, wie oben) vor jedem Start von Kraken Mount durch die App und, solange
+  ShadowMountPlus daneben läuft, einmal in der Minute (`src/krakensmp.h` `ps5tm_krsmp_own_tiles`). Protokoll `kraken_own_tiles`.
 - **Lämpchen** im Reiter (Browser und Vollbild, `smp_folders` in `GET /api/v1/kraken`): **grün pulsierend** = Kraken Mount
   hat die Ordner, **gelb blinkend** = Übernahme gleich oder Rückgabe läuft, **blau** = ShadowMountPlus hat sie, **grau** = von
   Hand geänderte Liste; bei der Grundeinstellung von Kraken Mount (leere Liste) sagt es die Zeile „Suchordner“. Protokoll

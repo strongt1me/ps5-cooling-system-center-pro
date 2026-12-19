@@ -13,6 +13,11 @@
 - **Laufender Auftrag dabei:** Ein Auftrag des Dateimanagers, der auf einen NTFS-Stick schreibt (auch Verschieben von dort und Löschen), bricht sofort ab und nennt den Grund; ein Hochladen dorthin hört beim nächsten Block auf und lässt nichts zurück. An der Konsole hatte Kraken Mount den Stick schon beschreibbar eingehängt, während die App noch darauf arbeitete. Ein Auftrag, der nur vom Stick liest, behält ihn bis zum Ende: Beim Kopieren mehrerer Einträge brach vorher der zweite mit „… ist nicht mehr da.“ ab, weil die App den Stick nach dem ersten schon freigegeben hatte.
 - Handbuch und FAQ in allen sieben Sprachen ergänzt, Herkunft und Lizenzhinweise (neu: NTFS-3G, PS5-NTFS-BROWSER, Netzwerk-Bausteine von Dump Forge) nachgezogen.
 
+### Kraken Mount: Konsole schaltete sich beim Schließen der Vollbild-App ab (19.12.2026)
+
+- **Fehler:** Solange ShadowMountPlus nicht läuft, durchsucht Kraken Mount auch `homebrew` und legt dabei auch für die Kacheln der App einen Eintrag an. Startete die App Kraken Mount danach, während eine ihrer Kacheln offen war (der übliche Weg: Die Vollbild-App startet die App, die App startet Kraken Mount), übernahm es die offene Kachel. Beim Schließen hängte es dann auch ihren Programmordner aus, den das System selbst eingehängt hatte, und die Konsole schaltete sich ab (an der Slim zweimal hintereinander). Der betroffene Teil von Kraken Mount ist seit 0.5.1 unverändert.
+- **Behebung:** Die App entfernt die Einträge ihrer Kacheln vor jedem Start von Kraken Mount und, solange ShadowMountPlus daneben läuft, einmal in der Minute. Die Spiele von Kraken Mount und ihre übrigen Einträge bleiben, wie sie sind. Eine Kachel, deren Start Kraken Mount selbst sieht, ließ es schon vorher in Ruhe.
+
 ## v2.15.1 – 19.12.2026
 
 ### Spiele löschen: echte Installationen (19.12.2026)

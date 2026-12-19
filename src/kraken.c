@@ -1163,11 +1163,22 @@ kr_source_gone(const char *source, void *ctx) {
   return gone;
 }
 
+/* The app's tiles out of Kraken Mount's list (krakensmp.h ps5tm_krsmp_own_tiles, 19.12.2026): before every start by the app, and while
+   ShadowMountPlus runs beside it (a start the app does not make then finds none either). */
+static void
+own_tiles_keep(void) {
+  char dir[sizeof(g_cache_dir)], names[64];
+  ps5tm_kraken_cache_dir(dir, sizeof dir);
+  if(ps5tm_krsmp_own_tiles(dir, names, sizeof names))
+    PS5TM_INFO("kraken_own_tiles", "Einträge von Kraken Mount für die Kacheln der App entfernt (%s). Sonst übernimmt es eine offene Kachel beim Start und hängt beim Schließen ihren Programmordner aus; die Konsole schaltete sich dabei ab.", names);
+}
+
 /* ShadowMountPlus runs beside the app's Kraken Mount: the stamps of games Kraken Mount had while ShadowMountPlus did not run go, before it takes
    those games for deleted and removes ShadowMountPlus's tiles (krakensmp.h, 17.12.2026). */
 static void
 smp_tiles_keep(void) {
   if(kr_app_copy() != 1) return;                         /* one sent on its own waits while ShadowMountPlus runs */
+  own_tiles_keep();
   kr_mounts_t m = { NULL, getfsstat(NULL, 0, MNT_NOWAIT) };
   if(m.count <= 0 || !(m.list = malloc(sizeof(*m.list) * (size_t)(m.count + 16)))) return;
   m.count = getfsstat(m.list, (long)(sizeof(*m.list) * (size_t)(m.count + 16)), MNT_NOWAIT);
@@ -1347,6 +1358,7 @@ start_kraken(char *msg, size_t n, int by_person) {
   seed_config();
   pthread_mutex_unlock(&g_cfg_mu);
   seed_ampr();                                           /* its AMPR EMU NG: the app's newest (10.12.2026) */
+  own_tiles_keep();                                      /* the app's tiles are never its games: it does not take an open one over (19.12.2026) */
   unsigned char *elf = NULL;
   size_t elf_len = 0;
   char fv[48];
