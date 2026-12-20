@@ -509,6 +509,8 @@ int  ps5tm_notify_action(const char *message, const char *sub,
 int  ps5tm_local_ip(char *out, size_t out_len);
 /* The text (up to 106 bytes) as an SVG picture of its QR code (qr.c). 0, or -1 when it is too long or out too small. */
 int  ps5tm_qr_svg(const char *text, char *out, size_t out_size);
+/* The address of the web interface, "http://<address>:<port>/" (api.c): 0, or -1 when the console has no address. */
+int  ps5tm_web_url(char *out, size_t n);
 
 
 /* -------------------------------------------------------------- platform */
@@ -957,6 +959,9 @@ void          ps5tm_filemgr_shutdown(void);                             /* the a
    result is "done", "failed" or "cancelled"; detail, error may be NULL. */
 void          ps5tm_hist_add(const char *kind, const char *title, const char *detail, const char *result,
                              const char *error, uint64_t bytes, uint64_t dur_ms);
+/* the same with fields of its own (an object, taken over and freed; NULL: none). A line too long with them is written without them. */
+void          ps5tm_hist_add_more(const char *kind, const char *title, const char *detail, const char *result,
+                                  const char *error, uint64_t bytes, uint64_t dur_ms, struct cJSON *more);
 struct cJSON *ps5tm_hist_json(void);
 int           ps5tm_hist_clear(void);
 

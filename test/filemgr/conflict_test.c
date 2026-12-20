@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "ps5tm.h"
+#include "cJSON.h"
 
 /* ---- what filemgr.c asks of the rest of the app */
 int ps5tm_ampr_busy(void) { return 0; }
@@ -116,6 +117,18 @@ void ps5tm_powerguard_release(void) {}
 void ps5tm_hist_add(const char *k, const char *t, const char *d, const char *r, const char *e, uint64_t b, uint64_t ms) {
   (void)k; (void)t; (void)d; (void)r; (void)e; (void)b; (void)ms;
 }
+/* the history line of a file manager job (jobhist.c): the last one is kept, with its own fields, for test 40 */
+static char g_hist_last[2048];
+void ps5tm_hist_add_more(const char *k, const char *t, const char *d, const char *r, const char *e, uint64_t b, uint64_t ms, struct cJSON *more) {
+  (void)b; (void)ms;
+  char *m = more ? cJSON_PrintUnformatted(more) : NULL;
+  snprintf(g_hist_last, sizeof(g_hist_last), "%s|%s|%s|%s|%s|%s", k, t, d ? d : "", r, e ? e : "", m ? m : "");
+  free(m);
+  cJSON_Delete(more);
+}
+/* the address of the web interface and its QR code (api.c, qr.c) */
+int ps5tm_web_url(char *out, size_t n) { snprintf(out, n, "http://192.0.2.7:8086/"); return 0; }
+int ps5tm_qr_svg(const char *text, char *out, size_t n) { snprintf(out, n, "<svg data-text=\"%s\"/>", text); return 0; }
 void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (void)level; (void)code; (void)fmt; }
 uint64_t ps5tm_mono_ms(void) {
   struct timespec ts;
@@ -318,6 +331,60 @@ upload_once(const char *query, const char *body, size_t body_len, size_t prefix_
   ps5tm_filemgr_receive_upload(sv[0], query, body, prefix_len, body_len);
   close(sv[0]);
   return g_status;
+}
+
+/* A GET whose answer is a download: written into `file`, the head cut off into `head`. Returns the body's length, or -1 when nothing came. */
+static long long
+download_to(const char *query, const char *file, char *head, size_t hn) {
+  char raw[600];
+  snprintf(raw, sizeof(raw), "%s.raw", file);
+  int fd = open(raw, O_RDWR | O_CREAT | O_TRUNC, 0644);
+  if(fd < 0) exit(2);
+  ps5tm_request_t req;
+  memset(&req, 0, sizeof(req));
+  snprintf(req.method, sizeof(req.method), "GET");
+  snprintf(req.path, sizeof(req.path), "/api/v1/files/download");
+  snprintf(req.query, sizeof(req.query), "%s", query);
+  g_status = 0;
+  g_body[0] = 0;
+  ps5tm_filemgr_api(fd, &req);
+  off_t len = lseek(fd, 0, SEEK_END);
+  head[0] = 0;
+  if(len <= 0) { close(fd); return -1; }
+  char *all = malloc((size_t)len + 1);
+  if(!all || pread(fd, all, (size_t)len, 0) != len) exit(2);
+  close(fd);
+  all[len] = 0;
+  char *end = memmem(all, (size_t)len, "\r\n\r\n", 4);
+  if(!end) { free(all); return -1; }
+  size_t hl = (size_t)(end - all) + 4;
+  snprintf(head, hn, "%.*s", (int)hl, all);
+  FILE *f = fopen(file, "wb");
+  if(!f) exit(2);
+  fwrite(all + hl, 1, (size_t)len - hl, f);
+  fclose(f);
+  free(all);
+  return (long long)len - (long long)hl;
+}
+
+static long long
+json_num(const char *json, const char *key) {
+  char k[64];
+  snprintf(k, sizeof(k), "\"%s\":", key);
+  const char *p = strstr(json, k);
+  return p ? atoll(p + strlen(k)) : -1;
+}
+
+static void
+json_str(const char *json, const char *key, char *out, size_t n) {
+  char k[64];
+  snprintf(k, sizeof(k), "\"%s\":\"", key);
+  const char *p = strstr(json, k);
+  out[0] = 0;
+  if(!p) return;
+  p += strlen(k);
+  const char *e = strchr(p, '"');
+  if(e) snprintf(out, n, "%.*s", (int)(e - p), p);
 }
 
 int
@@ -1398,6 +1465,170 @@ main(void) {
     CHECK(g_status == 500 && strstr(g_body, "bookmark_failed"), "not stored: %d %s", g_status, g_body);
     call("GET", "/api/v1/files/places", NULL);
     CHECK(strstr(g_body, "\"path\":\"/data/src\"") != NULL, "and still in the list: %s", g_body);
+  }
+
+  /* 25. Stufe 2 of the file manager (20.12.2026): the largest files and folders, several entries as one TAR file, the QR code of the Vollbild-App, and the
+     history line of a job with its own fields */
+  {
+    char cmd[2400];
+    /* 25a. the largest: files sorted, folders with everything below them, a link not followed, "/" refused */
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s/data/lg' && mkdir -p '%s/data/lg/a/b' '%s/data/lg/c' '%s/data/lg/leer' && "
+             "truncate -s 5000 '%s/data/lg/a/b/gross.bin' && truncate -s 3000 '%s/data/lg/a/mittel.bin' && truncate -s 100 '%s/data/lg/c/klein.txt' && "
+             "truncate -s 4000 '%s/data/lg/oben.img' && truncate -s 900000 '%s/data/aussen.bin' && ln -s '%s/data/aussen.bin' '%s/data/lg/link.bin'",
+             ROOT, ROOT, ROOT, ROOT, ROOT, ROOT, ROOT, ROOT, ROOT, ROOT, ROOT);
+    if(system(cmd) != 0) exit(2);
+    call("POST", "/api/v1/files/largest", "{\"path\":\"/data/lg\"}");
+    CHECK(g_status == 200, "largest starts: %d %s", g_status, g_body);
+    for(int k = 0; k < 300; k++) { call("GET", "/api/v1/files/largest", NULL); if(!strstr(g_body, "\"state\":\"running\"")) break; usleep(10000); }
+    CHECK(strstr(g_body, "\"state\":\"done\"") != NULL, "largest ends done: %s", g_body);
+    const char *f1 = strstr(g_body, "\"path\":\"/data/lg/a/b/gross.bin\",\"size\":5000"), *f2 = strstr(g_body, "\"path\":\"/data/lg/oben.img\",\"size\":4000"),
+               *f3 = strstr(g_body, "\"path\":\"/data/lg/a/mittel.bin\",\"size\":3000"), *f4 = strstr(g_body, "\"path\":\"/data/lg/c/klein.txt\",\"size\":100");
+    CHECK(f1 && f2 && f3 && f4 && f1 < f2 && f2 < f3 && f3 < f4, "the files, largest first: %s", g_body);
+    CHECK(!strstr(g_body, "aussen.bin") && !strstr(g_body, "link.bin"), "the link is not followed: %s", g_body);
+    const char *d1 = strstr(g_body, "{\"path\":\"/data/lg/a\",\"size\":8000,\"files\":2}"), *d2 = strstr(g_body, "{\"path\":\"/data/lg/a/b\",\"size\":5000,\"files\":1}"),
+               *d3 = strstr(g_body, "{\"path\":\"/data/lg/c\",\"size\":100,\"files\":1}");
+    CHECK(d1 && d2 && d3 && d1 < d2 && d2 < d3, "the folders count all below them, largest first: %s", g_body);
+    CHECK(strstr(g_body, "\"path\":\"/data/lg/leer\",\"size\":0") != NULL && !strstr(g_body, "{\"path\":\"/data/lg\",\"size\""), "an empty folder is there, the folder walked is not: %s", g_body);
+    CHECK(json_num(g_body, "files") == 4 && json_num(g_body, "bytes") == 12100 && json_num(g_body, "done_at") > 0, "the sums: %s", g_body);
+    CHECK(!ps5tm_filemgr_reading(), "largest: no reader count left");
+    call("POST", "/api/v1/files/largest", "{\"path\":\"/\"}");
+    CHECK(g_status == 400, "the whole system is not walked: %d", g_status);
+    call("POST", "/api/v1/files/largest/cancel", NULL);
+    CHECK(g_status == 409, "cancel with nothing running: %d", g_status);
+    g_eject_mount = "/data/lg";
+    call("POST", "/api/v1/files/largest", "{\"path\":\"/data/lg\"}");
+    CHECK(g_status == 409 && !ps5tm_filemgr_reading(), "no walk on a drive being ejected: %d", g_status);
+    g_eject_mount = NULL;
+    call("GET", "/api/v1/files/largest", NULL);
+    CHECK(strstr(g_body, "gross.bin") != NULL, "a refused start leaves the last list: %s", g_body);
+    /* an eject stops a running walk (ps5tm_filemgr_search_stop): slowed by a folder of many entries */
+    snprintf(cmd, sizeof(cmd), "mkdir -p '%s/data/lg/viele' && cd '%s/data/lg/viele' && for i in $(seq 1 300); do mkdir d$i && : > d$i/x; done", ROOT, ROOT);
+    if(system(cmd) != 0) exit(2);
+    call("POST", "/api/v1/files/largest", "{\"path\":\"/data/lg\"}");
+    char rootlg[600];
+    snprintf(rootlg, sizeof(rootlg), "%s/data/lg", ROOT);
+    g_eject_mount = "/data/lg";
+    ps5tm_filemgr_search_stop("/data/lg");
+    g_eject_mount = NULL;
+    call("GET", "/api/v1/files/largest", NULL);
+    CHECK(!strstr(g_body, "\"state\":\"running\"") && !ps5tm_filemgr_reading(), "an eject ends the walk: %s", g_body);
+    (void)rootlg;
+
+    /* 25b. a TAR file: files, a folder with an empty folder, a long name, umlauts, a link left out, two entries of the same name */
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s/data/tr' '%s/tarout' && mkdir -p '%s/data/tr/Ordner/leer' '%s/data/tr/zwei' '%s/tarout'", ROOT, ROOT, ROOT, ROOT, ROOT);
+    if(system(cmd) != 0) exit(2);
+    put("/data/tr/a.txt", "Inhalt A");
+    put("/data/tr/Ordner/b.txt", "Inhalt B im Ordner");
+    put("/data/tr/Äpfel & Birnen.txt", "Umlaute");
+    put("/data/tr/zwei/a.txt", "das zweite a");
+    char longname[200];
+    memset(longname, 'n', 150);
+    snprintf(longname + 150, sizeof(longname) - 150, ".txt");
+    char rel[300];
+    snprintf(rel, sizeof(rel), "/data/tr/Ordner/%s", longname);
+    put(rel, "langer Name");
+    snprintf(cmd, sizeof(cmd), "ln -s '%s/data/tr/a.txt' '%s/data/tr/Ordner/verweis'", ROOT, ROOT);
+    if(system(cmd) != 0) exit(2);
+    call("POST", "/api/v1/files/download/prepare", "{\"paths\":[\"/data/tr/a.txt\",\"/data/tr/Ordner\",\"/data/tr/Äpfel & Birnen.txt\",\"/data/tr/zwei/a.txt\"]}");
+    CHECK(g_status == 200, "prepare: %d %s", g_status, g_body);
+    char id[40], name[80];
+    json_str(g_body, "id", id, sizeof(id));
+    json_str(g_body, "name", name, sizeof(name));
+    const long long size = json_num(g_body, "size");
+    CHECK(strlen(id) == 16 && !strcmp(name, "Auswahl.tar"), "an id, and the name of entries from two folders: %s", g_body);
+    CHECK(json_num(g_body, "files") == 5 && json_num(g_body, "folders") == 2 && json_num(g_body, "skipped") == 1, "counted: %s", g_body);
+    CHECK(size > 0 && size % 512 == 0, "the size is whole blocks: %lld", size);
+    char q[80], head[1024], tarf[600];
+    snprintf(q, sizeof(q), "id=%s", id);
+    snprintf(tarf, sizeof(tarf), "%s/t1.tar", ROOT);
+    long long got = download_to(q, tarf, head, sizeof(head));
+    char cl[64];
+    snprintf(cl, sizeof(cl), "Content-Length: %lld\r\n", size);
+    CHECK(got == size && strstr(head, cl) != NULL, "the file is as long as counted and said: %lld of %lld, %s", got, size, head);
+    CHECK(strstr(head, "filename=\"Auswahl.tar\"") != NULL, "named: %s", head);
+    snprintf(cmd, sizeof(cmd), "tar -xf '%s' -C '%s/tarout' 2>&1", tarf, ROOT);
+    CHECK(system(cmd) == 0, "GNU tar reads it");
+    char buf[256], tpath[700];
+    struct { const char *rel, *text; } want[] = {
+      { "/tarout/a.txt", "Inhalt A" }, { "/tarout/a (2).txt", "das zweite a" }, { "/tarout/Ordner/b.txt", "Inhalt B im Ordner" },
+      { "/tarout/Äpfel & Birnen.txt", "Umlaute" },
+    };
+    for(size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) CHECK(is(want[i].rel, want[i].text), "in the TAR file: %s", want[i].rel);
+    snprintf(tpath, sizeof(tpath), "/tarout/Ordner/%s", longname);
+    CHECK(get(tpath, buf, sizeof(buf)) && !strcmp(buf, "langer Name"), "a name of 154 characters (pax)");
+    CHECK(has("/tarout/Ordner/leer") && !has("/tarout/Ordner/verweis"), "the empty folder is there, the link is not");
+    snprintf(q, sizeof(q), "id=%s", id);
+    callq("/api/v1/files/download/state", q);
+    CHECK(strstr(g_body, "\"state\":\"done\"") && json_num(g_body, "sent") == size && json_num(g_body, "files_done") == 5, "state done: %s", g_body);
+    CHECK(!ps5tm_filemgr_reading(), "tar: no reader count left");
+    /* once more: the same id sends again; a file that is shorter now is in it as it is now, and the end is filled up to the length said */
+    put("/data/tr/Ordner/b.txt", "kurz");
+    got = download_to(q, tarf, head, sizeof(head));
+    callq("/api/v1/files/download/state", q);
+    CHECK(got == size && strstr(g_body, "\"state\":\"done\""), "shorter: the length stays: %lld %s", got, g_body);
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s/tarout' && mkdir -p '%s/tarout' && tar -xf '%s' -C '%s/tarout'", ROOT, ROOT, tarf, ROOT);
+    CHECK(system(cmd) == 0 && is("/tarout/Ordner/b.txt", "kurz") && is("/tarout/a (2).txt", "das zweite a"), "and the file reads as it is now");
+    /* one that grew past the counted length: the sending ends, failed */
+    put("/data/tr/Ordner/b.txt", "jetzt deutlich länger als beim Zählen, über einen Block hinaus .......................................................................................................................................................................................................................................................................................................................................................................................................................................................................................");
+    got = download_to(q, tarf, head, sizeof(head));
+    callq("/api/v1/files/download/state", q);
+    CHECK(got < size && strstr(g_body, "\"state\":\"failed\"") && strstr(g_body, "dazugekommen oder größer"), "grown: ended: %lld %s", got, g_body);
+    CHECK(!ps5tm_filemgr_reading(), "a failed tar leaves no reader count");
+    /* one folder alone: named after it; a folder of 8 GiB and more: pax size, counted */
+    snprintf(cmd, sizeof(cmd), "mkdir -p '%s/data/tr/gross' && truncate -s 8589934593 '%s/data/tr/gross/riesig.img'", ROOT, ROOT);
+    if(system(cmd) == 0) {
+      call("POST", "/api/v1/files/download/prepare", "{\"paths\":[\"/data/tr/gross\"]}");
+      json_str(g_body, "name", name, sizeof(name));
+      /* the folder 512; the pax header 512 + its record ("19 size=8589934593\\n", 19 bytes) in one block; the file's header 512 and its data; the end 1024 */
+      const long long want_size = 512 + 512 + 512 + 512 + 8589934593LL + 511 - (8589934593LL + 511) % 512 + 1024;
+      CHECK(g_status == 200 && !strcmp(name, "gross.tar") && json_num(g_body, "size") == want_size, "8 GiB and more: %s (want %lld)", g_body, want_size);
+    }
+    call("POST", "/api/v1/files/download/prepare", "{\"paths\":[\"/data/tr/gibtsnicht\"]}");
+    CHECK(g_status == 404, "a missing entry: %d %s", g_status, g_body);
+    call("POST", "/api/v1/files/download/prepare", "{\"paths\":[\"/\"]}");
+    CHECK(g_status == 400, "not the whole system: %d", g_status);
+    call("POST", "/api/v1/files/download/prepare", "{\"paths\":[\"/data/tr/a.txt\",\"/data/tr/a.txt\"]}");
+    CHECK(g_status == 400, "not one entry twice: %d", g_status);
+    call("POST", "/api/v1/files/download/prepare", "{\"paths\":[\"/data/tr/Ordner/verweis\"]}");
+    CHECK(g_status == 400, "only a link: nothing to send: %d %s", g_status, g_body);
+    got = download_to("id=0000000000000000", tarf, head, sizeof(head));
+    CHECK(g_status == 404 && got < 0, "an unknown id: %d", g_status);
+    call("POST", "/api/v1/files/download/cancel", "{\"id\":\"0000000000000000\"}");
+    CHECK(g_status == 409, "cancel of one not running: %d", g_status);
+    g_eject_mount = "/data/tr";
+    call("POST", "/api/v1/files/download/prepare", "{\"paths\":[\"/data/tr/a.txt\"]}");
+    CHECK(g_status == 409 && !ps5tm_filemgr_reading(), "no prepare on a drive being ejected: %d", g_status);
+    got = download_to(q, tarf, head, sizeof(head));
+    CHECK(g_status == 409 && got < 0 && !ps5tm_filemgr_reading(), "nor a sending: %d", g_status);
+    g_eject_mount = NULL;
+
+    /* 25c. the QR code of the Vollbild-App: a key, the address with it, and back */
+    call("POST", "/api/v1/files/handoff", "{\"path\":\"/data/tr\",\"names\":[\"a.txt\",\"Äpfel & Birnen.txt\"]}");
+    char key[40], url[200];
+    json_str(g_body, "key", key, sizeof(key));
+    json_str(g_body, "url", url, sizeof(url));
+    char wurl[120];
+    snprintf(wurl, sizeof(wurl), "http://192.0.2.7:8086/#fm=%s", key);
+    CHECK(g_status == 200 && strlen(key) == 10 && !strcmp(url, wurl) && strstr(g_body, "\"svg\":\"<svg"), "handoff: %d %s", g_status, g_body);
+    snprintf(q, sizeof(q), "key=%s", key);
+    callq("/api/v1/files/handoff", q);
+    CHECK(g_status == 200 && strstr(g_body, "\"path\":\"/data/tr\"") && strstr(g_body, "\"names\":[\"a.txt\",\"Äpfel & Birnen.txt\"]"), "and back: %s", g_body);
+    callq("/api/v1/files/handoff", "key=abcdefghij");
+    CHECK(g_status == 404, "an unknown key: %d", g_status);
+    call("POST", "/api/v1/files/handoff", "{\"path\":\"/data/tr\",\"names\":[\"a/b\"]}");
+    CHECK(g_status == 400, "a name with a slash: %d", g_status);
+    call("POST", "/api/v1/files/handoff", "{\"path\":\"data\"}");
+    CHECK(g_status == 400, "a path that is not one: %d", g_status);
+
+    /* 25d. the history line of a copy: the first entry, where from, where to */
+    g_hist_last[0] = 0;
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s/data/hz' && mkdir -p '%s/data/hz'", ROOT, ROOT);
+    if(system(cmd) != 0) exit(2);
+    call("POST", "/api/v1/files/copy", "{\"paths\":[\"/data/tr/a.txt\",\"/data/tr/zwei\"],\"dest\":\"/data/hz\"}");
+    for(int i = 0; i < 500 && ps5tm_filemgr_busy(); i++) usleep(10000);
+    for(int i = 0; i < 100 && !g_hist_last[0]; i++) usleep(10000);
+    CHECK(strstr(g_hist_last, "files_copy|2 Einträge|nach /data/hz|done||") == g_hist_last, "the line: %s", g_hist_last);
+    CHECK(strstr(g_hist_last, "\"first\":\"a.txt\"") && strstr(g_hist_last, "\"items\":2") && strstr(g_hist_last, "\"dest\":\"/data/hz\""), "its fields: %s", g_hist_last);
   }
 
   printf("%d checks passed, %d failed\n", g_ok, g_fail);

@@ -11018,7 +11018,7 @@
                loaded: false, pick: null,
                sort: "name", desc: false, sorted: [], sizes: new Map(), sizing: false, viewSeq: 0,
                q: "", deep: false, search: null, searchSeq: 0, searchTimer: 0, flash: "",
-               bookmarks: [], pathEdit: false, loadErr: "" };
+               bookmarks: [], pathEdit: false, loadErr: "", handoff: "" };
   /* Die Sortierung merkt sich der Browser (nur eine Annehmlichkeit, nichts davon hängt daran). */
   try {
     const s = JSON.parse(localStorage.getItem("fmSort") || "null");
@@ -11647,6 +11647,7 @@
     const allW = s.length && s.every((e) => e.writable);
     $("#fm-cut").disabled = !allW;
     $("#fm-moveto").disabled = !allW;
+    $("#fm-download").hidden = onPs5;                  /* im Browser der Konsole lässt sich nichts speichern */
     $("#fm-del").disabled = !allW;
     $("#fm-cut").title = allW ? "" : "Geschützt: „/“, /dev, /proc und Verknüpfungen";
     $("#fm-moveto").title = $("#fm-cut").title;
@@ -11694,8 +11695,17 @@
       else if (b.dataset.fmd === "perm-undo") fmPermUndo(b);
       else if (b.dataset.fmd === "bm-save") fmBmSave(false);
       else if (b.dataset.fmd === "bm-del") fmBmSave(true);
+      else if (b.dataset.fmd === "dl-go") fmDlGo();
+      else if (b.dataset.fmd === "res-open" || b.dataset.fmd === "lg-open") { const p = b.dataset.path; fmClose(); fmLoad(p); }
+      else if (b.dataset.fmd === "lg-show") { const p = b.dataset.path; fmClose(); fm.flash = p; fm.flashFocus = true; fmLoad(fmParent(p)); }
+      else if (b.dataset.fmd === "lg-tab") { fmLg.tab = b.dataset.tab === "dirs" ? "dirs" : "files"; if (fmLg.last) fmLgShow(fmLg.last); }
+      else if (b.dataset.fmd === "lg-rescan") { if (fmLg.last && fmLg.last.path) fmLgStart(fmLg.last.path); }
+      else if (b.dataset.fmd === "lg-cancel") { api("/api/v1/files/largest/cancel", { method: "POST", body: "{}" }).catch(() => { /* schon zu Ende */ }); }
     });
-    o.addEventListener("change", (e) => { if (e.target.closest("#fm-perm")) fmPermSync(e.target); });
+    o.addEventListener("change", (e) => {
+      if (e.target.closest("#fm-perm")) fmPermSync(e.target);
+      else if (e.target.id === "fm-lg-area" && e.target.value) fmLgStart(e.target.value);
+    });
     o.addEventListener("input", (e) => { if (e.target.id === "fm-perm-oct") fmPermSync(e.target); });
     o.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
@@ -11712,6 +11722,9 @@
     if (fm.ask) { const r = fm.ask; fm.ask = null; r(null); }   /* das Fenster „Namen schon vorhanden“ wurde geschlossen */
     fmBmEdit = null;
     if (fm.img) { fm.img.stop(); fm.img = null; }      /* the picture's own listeners (fmView) */
+    fmLgClose();                                       /* „Größte Dateien“ fragt nicht weiter nach (das Durchsuchen selbst läuft weiter) */
+    fmDl.seq++;                                        /* ein noch laufendes Zählen für „Herunterladen …“ setzt nichts mehr ein */
+    fmWide(false);
   };
 
   /* Kopieren und Verschieben starten. Gibt es im Ziel schon Namen, fragt ein Fenster (wie im Prospero Manager):
@@ -12998,7 +13011,10 @@
     } else {
       fmPlacesRefresh();                             /* beim Wiederkommen auf die Seite: die Orte neu lesen, ohne zu warten */
     }
-    await fmLoad(fm.path, true);
+    /* aus der Vollbild-App (QR-Code); gilt der Code nicht mehr, kommt wie sonst der zuletzt offene Ordner (vorher blieb die Liste leer) */
+    const k = fm.handoff;
+    fm.handoff = "";
+    if (!k || !(await fmHandoff(k))) await fmLoad(fm.path, true);
     fmFollow();
   };
 
@@ -13009,6 +13025,304 @@
     if (e.key === "Enter") { e.preventDefault(); fmPathGo(); }
     else if (e.key === "Escape") { e.preventDefault(); fmPathClose(); const b = $("#fm-pathbtn"); if (b) b.focus(); }
   });
+
+  /* ── Stufe 2 der Übernahme aus BFpilot (20.12.2026, ItsBlurf, MIT; nur die Ideen, der Code ist neu): mehrere Einträge auf einmal
+     herunterladen, „Ergebnisse“ (die letzten Aufträge des Dateimanagers aus dem Verlauf der App) und „Größte Dateien“. Die Vollbild-App zeigt
+     statt eines Downloads einen QR-Code, der hierher führt (#fm=<Schlüssel>, fmHandoff). ── */
+  const fmMbs = (bps) => (bps >= 1048576 ? `${num(bps / 1048576, bps >= 10485760 ? 0 : 1)} MB/s` : `${Math.max(1, Math.round(bps / 1024))} KB/s`);
+  /* ein Download wie über einen Link: der Browser speichert, die Seite bleibt */
+  const fmSaveUrl = (url) => {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "";
+    a.hidden = true;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+  const fmWide = (on) => { const d = $("#fm-overlay .cp-dialog"); if (d) d.classList.toggle("fm-wide", on); };
+  /* die ersten drei Namen, Ordner als solche benannt, der Rest gezählt */
+  const fmNamesHtml = (rows) => {
+    const shown = rows.slice(0, 3).map((e) => `<b data-no-i18n>${esc(e.name)}</b>${fmIsDir(e) ? "<span> (Ordner)</span>" : ""}`).join(", ");
+    return rows.length > 3 ? `${shown}<span> und ${rows.length - 3} weitere</span>` : shown;
+  };
+
+  /* Herunterladen: eine einzelne Datei sofort; mehrere als eine TAR-Datei (die Konsole baut sie beim Senden, ungepackt) oder einzeln
+     nacheinander (nur Dateien). Im Browser der Konsole gibt es den Knopf nicht: Dort lässt sich nichts speichern. */
+  const fmDl = { id: "", name: "", from: "", poll: 0, gen: 0, asked: 0, paths: [], files: [], prep: null, seq: 0 };
+  const fmDownload = async () => {
+    const sel = fmSelected();
+    if (!sel.length || onPs5) return;
+    if (sel.length === 1 && !fmIsDir(sel[0])) { fmSaveUrl(`/api/v1/files/download?path=${encodeURIComponent(fmFull(sel[0]))}`); return; }
+    const hasDir = sel.some(fmIsDir);
+    const dirs = new Set(sel.map((e) => fmParent(fmFull(e))));
+    fmDl.paths = sel.map(fmFull);
+    fmDl.files = hasDir ? [] : sel.map(fmFull);
+    fmDl.from = dirs.size === 1 ? `${sel.length} ${sel.length === 1 ? "Eintrag" : "Einträge"} aus ${[...dirs][0]}` : `${sel.length} Einträge`;
+    fmDl.prep = null;
+    const seq = ++fmDl.seq;
+    const o = fmShell();
+    o.querySelector(".cp-dialog").classList.remove("fm-view");
+    fmWide(false);
+    txt("#fm-dlg-title", sel.length === 1 ? "Ordner herunterladen" : hasDir ? `${sel.length} Einträge herunterladen` : `${sel.length} Dateien herunterladen`);
+    $("#fm-dlg-body").innerHTML = `<p class="fm-dl-sum">${fmNamesHtml(sel)}<small id="fm-dl-count">Zähle …</small></p>
+      <div class="fm-dl-opts">
+        <label><input type="radio" name="fm-dl-how" value="tar"${hasDir ? " checked" : ""}><span>Als eine TAR-Datei: <b id="fm-dl-name" data-no-i18n>…</b>
+          <small>Alles in einer Datei, Ordner mit allem darin, ungepackt. Windows 11, macOS und 7-Zip öffnen sie.</small></span></label>
+        <label${hasDir ? ' class="off"' : ""}><input type="radio" name="fm-dl-how" value="each"${hasDir ? " disabled" : " checked"}><span>Einzeln nacheinander
+          <small>${hasDir ? "Geht nur, wenn kein Ordner ausgewählt ist." : "Jede Datei für sich. Der Browser fragt vielleicht einmal, ob die Seite mehrere Dateien speichern darf."}</small></span></label>
+      </div>
+      <p class="cp-err" id="fm-dl-err" hidden></p>
+      <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Abbrechen</button>
+        <button type="button" class="btn primary" data-fmd="dl-go" id="fm-dl-go">Herunterladen</button></div>`;
+    o.hidden = false;
+    $("#fm-dl-go").focus();
+    /* zählen (bis 15 s): Größe für die Zeile oben, und die TAR-Datei liegt danach bereit */
+    try {
+      const r = await api("/api/v1/files/download/prepare", { method: "POST", body: JSON.stringify({ paths: fmDl.paths }), timeoutMs: 40000 });
+      if (seq !== fmDl.seq) return;
+      fmDl.prep = r;
+      const parts = [`Zusammen ${bytes(r.bytes)}`];
+      if (hasDir) parts.push(`${num(r.files)} ${r.files === 1 ? "Datei" : "Dateien"} in ${num(r.folders)} ${r.folders === 1 ? "Ordner" : "Ordnern"}`);
+      if (r.skipped > 0) parts.push(`${num(r.skipped)} ausgelassen (Verknüpfungen oder ein anderes Laufwerk)`);
+      txt("#fm-dl-count", parts.join(" · "));
+      txt("#fm-dl-name", r.name);
+    } catch (er) {
+      if (seq !== fmDl.seq) return;
+      txt("#fm-dl-count", "");
+      txt("#fm-dl-name", "–");
+      const err = $("#fm-dl-err");
+      if (err) { err.hidden = false; err.textContent = er.message; }
+      const tar = $('input[name="fm-dl-how"][value="tar"]');
+      if (tar) { tar.disabled = true; tar.checked = false; tar.closest("label").classList.add("off"); }
+      if (hasDir) $("#fm-dl-go").disabled = true;
+      else { const each = $('input[name="fm-dl-how"][value="each"]'); if (each) each.checked = true; }
+    }
+  };
+  const fmDlGo = () => {
+    const how = ($('input[name="fm-dl-how"]:checked') || {}).value;
+    if (how === "each") {
+      const list = fmDl.files.slice();
+      fmClose();
+      fm.sel.clear();
+      fmRender();
+      /* nacheinander, mit etwas Abstand: Browser nehmen viele Downloads im selben Augenblick nicht an */
+      list.forEach((p, i) => setTimeout(() => fmSaveUrl(`/api/v1/files/download?path=${encodeURIComponent(p)}`), i * 900));
+      toast(`${list.length} Downloads gestartet.`);
+      return;
+    }
+    if (how !== "tar" || !fmDl.prep) { toast("Die Auswahl wird noch gezählt …"); return; }
+    fmDl.id = fmDl.prep.id;
+    fmDl.name = fmDl.prep.name;
+    fmDl.asked = Date.now();
+    fmClose();
+    fm.sel.clear();
+    fmRender();
+    fmSaveUrl(`/api/v1/files/download?id=${encodeURIComponent(fmDl.id)}`);
+    setTimeout(fmDlFollow, 600);
+  };
+  /* der Streifen über der Liste, solange die TAR-Datei lädt (wie beim Kopieren) */
+  const fmDlFollow = async () => {
+    clearTimeout(fmDl.poll);
+    const id = fmDl.id;
+    if (!id) return;
+    const my = ++fmDl.gen;
+    const box = $("#fm-dl");
+    let s = null;
+    try { s = await api(`/api/v1/files/download/state?id=${encodeURIComponent(id)}`); } catch (er) {
+      if (my !== fmDl.gen) return;
+      if (er.status === 404) { fmDl.id = ""; box.hidden = true; return; }
+      fmDl.poll = setTimeout(fmDlFollow, 2500);       /* eine verlorene Antwort beendet die Anzeige nicht */
+      return;
+    }
+    if (my !== fmDl.gen || id !== fmDl.id) return;
+    box.hidden = false;
+    const title = `<b>Herunterladen: <span data-no-i18n>${esc(s.name)}</span></b>`;
+    if (s.state === "ready") {
+      /* der Browser hat noch nicht angefangen: Speichern-Fenster offen, oder er hat den Download nicht angenommen */
+      if (Date.now() - fmDl.asked > 60000) {
+        box.innerHTML = `<p class="cp-err">Der Browser hat den Download nicht begonnen.</p>
+          <p class="muted">Vielleicht wurde das Speichern abgebrochen. Bitte noch einmal „Herunterladen …“ wählen.</p>
+          <div class="cp-actions"><button type="button" class="btn ghost" id="fm-dlhide">Ausblenden</button></div>`;
+        box.__cp = null;
+        fmDl.id = "";
+        return;
+      }
+      paintJob(box, `<p class="cp-num">${title}</p><p class="muted cp-cur">${esc(fmDl.from)}</p><p class="muted cp-cur">Wartet auf den Browser …</p>`,
+        `<button type="button" class="btn" id="fm-dlcancel">Abbrechen</button>`);
+      fmDl.poll = setTimeout(fmDlFollow, 1000);
+      return;
+    }
+    if (s.state === "running") {
+      const pc = s.size > 0 ? Math.max(0, Math.min(100, Math.floor((s.sent * 100) / s.size))) : 0;
+      const eta = s.rate_bps > 0 ? Math.round((s.size - s.sent) / s.rate_bps) : 0;
+      const pace = (s.rate_bps > 0 ? ` · ${esc(fmMbs(s.rate_bps))}` : "") + (eta > 0 ? ` · noch ca. ${esc(ptDur(eta))}` : "");
+      paintJob(box, `<p class="cp-num">${title} · ${pc} %</p>
+        <p class="muted cp-cur">${esc(fmDl.from)}</p>
+        <div class="cp-bar" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><div style="width:${pc}%"></div></div>
+        <p class="muted cp-cur">${esc(bytes(s.sent))} von ${esc(bytes(s.size))} geladen · ${num(s.files_done)} von ${num(s.files)} Dateien${pace}${s.current ? `<br><code>${esc(s.current)}</code>` : ""}</p>`,
+        `<button type="button" class="btn" id="fm-dlcancel">Abbrechen</button>`);
+      fmDl.poll = setTimeout(fmDlFollow, 1000);
+      return;
+    }
+    const msg = s.state === "done" ? `Herunterladen fertig: ${esc(s.name)}, ${esc(bytes(s.size))}.`
+      : s.state === "cancelled" ? `Herunterladen abgebrochen: ${esc(s.name)}.` : `Herunterladen gescheitert: ${esc(s.name)}.`;
+    box.innerHTML = `<p class="${s.state === "failed" ? "cp-err" : "dl-done"}">${msg}</p>
+      ${s.error && s.state !== "cancelled" ? `<p class="cp-err">${esc(s.error)}</p>` : ""}${s.note ? `<p class="muted">${esc(s.note)}</p>` : ""}
+      ${s.state === "done" ? '<p class="muted">Gespeichert hat der Browser (meist im Ordner „Downloads“).</p>' : ""}
+      <div class="cp-actions"><button type="button" class="btn ghost" id="fm-dlhide">Ausblenden</button></div>`;
+    box.__cp = null;
+    fmDl.id = "";
+  };
+
+  /* Ergebnisse: die Kopier-, Verschiebe- und Löschaufträge des Dateimanagers aus dem Verlauf der App (jobhist.c), das neueste zuerst */
+  const FM_RES_KIND = { files_copy: "Kopiert", files_move: "Verschoben", files_delete: "Gelöscht" };
+  const fmResResult = (e) => (e.result === "done" && (e.error || e.skipped > 0) ? "partial" : e.result);
+  const fmResults = async () => {
+    const o = fmShell();
+    o.querySelector(".cp-dialog").classList.remove("fm-view");
+    fmWide(true);
+    txt("#fm-dlg-title", "Ergebnisse");
+    $("#fm-dlg-body").innerHTML = `<p class="muted">wird geladen …</p>`;
+    o.hidden = false;
+    let list = [];
+    try { list = ((await api("/api/v1/jobs/history")).entries || []).filter((e) => FM_RES_KIND[e.kind]).slice(0, 60); } catch (er) {
+      $("#fm-dlg-body").innerHTML = `<p class="cp-err">${esc(er.message)}</p><div class="cp-actions"><button type="button" class="btn" data-fmd="close">Schließen</button></div>`;
+      return;
+    }
+    if (o.hidden) return;                              /* inzwischen geschlossen */
+    const rows = list.map((e) => {
+      const r = HV_RES[fmResResult(e)] || HV_RES.done;
+      /* seit 20.12.2026 nennt die Zeile den ersten Eintrag und die Ordner; ältere Zeilen haben nur „3 Einträge“ und „nach …“ */
+      const dest = e.dest || (e.detail && e.detail.startsWith("nach ") ? e.detail.slice(5) : "");
+      /* der Name ist Daten (nie übersetzt), „und 2 weitere“ und der Rest der Zeile sind Text */
+      const names = e.first ? `<span data-no-i18n>${esc(e.first)}</span>${e.items > 1 ? `<span> und ${e.items - 1} weitere</span>` : ""}` : esc(e.title);
+      const route = e.kind === "files_delete" ? (e.from ? `im Ordner ${e.from}` : "")
+        : dest ? (e.from ? `von ${e.from} nach ${dest}` : `nach ${dest}`) : "";
+      const parts = [route, e.bytes ? bytes(e.bytes) : "", hvWhen(e.t), e.ms >= 1000 ? ptDur(Math.round(e.ms / 1000)) : ""].filter(Boolean);
+      const open = e.kind === "files_delete" ? e.from : dest;
+      return `<div class="hv-row"><div class="hv-ico" aria-hidden="true">📁</div>
+        <div class="hv-main"><b>${esc(FM_RES_KIND[e.kind])}</b><small>${names}${parts.length ? ` · ${parts.map(esc).join(" · ")}` : ""}</small>
+          ${e.error ? `<small class="hv-err">${esc(e.error)}</small>` : ""}${e.note ? `<small class="fm-res-note">${esc(e.note)}</small>` : ""}</div>
+        <span class="hv-res ${r[0]}">${esc(r[1])}</span>
+        ${open ? `<button type="button" class="btn ghost" data-fmd="res-open" data-path="${esc(open)}">${e.kind === "files_delete" ? "Ordner öffnen" : "Ziel öffnen"}</button>` : "<span></span>"}</div>`;
+    }).join("");
+    $("#fm-dlg-body").innerHTML = `<p class="muted fm-dlg-note">Die letzten Aufträge des Dateimanagers, das neueste zuerst.</p>
+      <div class="fm-res">${rows || '<p class="muted">Noch keine Aufträge.</p>'}</div>
+      <p class="muted fm-dlg-note">Kommt aus dem Verlauf der App (Spiele → Verlauf, dort stehen alle Vorgänge).</p>
+      <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Schließen</button></div>`;
+  };
+
+  /* Größte Dateien: die 50 größten Dateien und Ordner eines Laufwerks oder Ordners (die Konsole durchsucht ihn einmal; das Ergebnis bleibt bis
+     „Neu durchsuchen“ oder zum Neustart der App). Den Systembereich („/“) gibt es hier nicht. */
+  const fmLg = { open: false, tab: "files", poll: 0, gen: 0, last: null };
+  const fmLgAreas = () => {
+    const out = (fm.places || []).filter((p) => p.path && p.path !== "/").map((p) => ({ path: p.path, label: p.label || p.path }));
+    if (fm.path && fm.path !== "/" && !out.some((a) => a.path === fm.path)) out.push({ path: fm.path, label: `Dieser Ordner: ${fm.path}` });
+    return out;
+  };
+  const fmLargest = async () => {
+    fmLg.open = true;
+    const o = fmShell();
+    o.querySelector(".cp-dialog").classList.remove("fm-view");
+    fmWide(true);
+    txt("#fm-dlg-title", "Größte Dateien");
+    $("#fm-dlg-body").innerHTML = `<p class="muted">wird geladen …</p>`;
+    o.hidden = false;
+    let s = null;
+    try { s = await api("/api/v1/files/largest"); } catch (er) { fmLgError(er.message); return; }
+    if (!fmLg.open) return;
+    if (s.state === "idle") {
+      /* beim ersten Öffnen: das Laufwerk des offenen Ordners */
+      const root = fmPlaceRoot(fm.path);
+      const area = root && root !== "/" ? root : (fmLgAreas()[0] || {}).path;
+      if (area) { fmLgStart(area); return; }
+    }
+    fmLgShow(s);
+    if (s.state === "running") fmLg.poll = setTimeout(fmLgPoll, 700);
+  };
+  const fmLgError = (msg) => {
+    $("#fm-dlg-body").innerHTML = `<p class="cp-err">${esc(msg)}</p><div class="cp-actions"><button type="button" class="btn" data-fmd="close">Schließen</button></div>`;
+  };
+  const fmLgStart = async (path) => {
+    clearTimeout(fmLg.poll);
+    fmLg.gen++;
+    try { await api("/api/v1/files/largest", { method: "POST", body: JSON.stringify({ path }) }); } catch (er) {
+      if (fmLg.open) fmLgShow({ ...(fmLg.last || {}), state: "failed", path, error: er.message, files_top: [], dirs_top: [] });
+      return;
+    }
+    fmLgPoll();
+  };
+  const fmLgPoll = async () => {
+    clearTimeout(fmLg.poll);
+    if (!fmLg.open) return;
+    const my = ++fmLg.gen;
+    let s = null;
+    try { s = await api("/api/v1/files/largest"); } catch {
+      if (my === fmLg.gen && fmLg.open) fmLg.poll = setTimeout(fmLgPoll, 2000);
+      return;
+    }
+    if (my !== fmLg.gen || !fmLg.open) return;
+    fmLgShow(s);
+    if (s.state === "running") fmLg.poll = setTimeout(fmLgPoll, 700);
+  };
+  const fmLgShow = (s) => {
+    fmLg.last = s;
+    const areas = fmLgAreas();
+    if (s.path && !areas.some((a) => a.path === s.path)) areas.push({ path: s.path, label: s.path });
+    const label = (areas.find((a) => a.path === s.path) || {}).label || s.path;
+    const top = `<div class="fm-lg-top"><select id="fm-lg-area" aria-label="Bereich"${s.state === "running" ? " disabled" : ""}>${areas.map((a) =>
+        `<option value="${esc(a.path)}"${a.path === s.path ? " selected" : ""}>${esc(a.label)}</option>`).join("")}</select>
+      <button type="button" class="gm-chip${fmLg.tab === "files" ? " active" : ""}" data-fmd="lg-tab" data-tab="files">Dateien</button>
+      <button type="button" class="gm-chip${fmLg.tab === "dirs" ? " active" : ""}" data-fmd="lg-tab" data-tab="dirs">Ordner</button>
+      ${s.state === "done" && s.done_at > 0 ? `<span class="fm-lg-stand muted">Stand ${esc(hvWhen(s.done_at))} · ${num(s.files)} Dateien in ${esc(ptDur(Math.max(1, s.elapsed_s)))}</span>` : ""}</div>`;
+    let body;
+    if (s.state === "running") {
+      /* ein Satz mit dem Ort: der Übersetzer schlägt den Ort selbst nach („Daten der Konsole“), ein Pfad bleibt, wie er ist */
+      body = `<p class="cp-num"><b>Durchsuche ${esc(label)} …</b></p>
+        <div class="cp-bar fm-lg-run"><div></div></div>
+        <p class="muted cp-cur">${num(s.files)} Dateien · ${num(s.folders)} Ordner · seit ${esc(ptDur(s.elapsed_s || 0))}${s.current ? `<br><code>${esc(s.current)}</code>` : ""}</p>
+        <p class="muted fm-dlg-note">Dauert auf einer vollen SSD bis zu einer Minute. Verknüpfungen und andere Laufwerke darunter zählen nicht.</p>
+        <div class="cp-actions"><button type="button" class="btn" data-fmd="lg-cancel">Abbrechen</button></div>`;
+    } else {
+      const rows = (fmLg.tab === "files" ? s.files_top : s.dirs_top) || [];
+      const max = rows.length ? Math.max(1, rows[0].size) : 1;
+      const list = rows.map((r) => {
+        const w = Math.max(1, Math.round((r.size * 100) / max));
+        const name = fmLg.tab === "files" ? r.path.slice(r.path.lastIndexOf("/") + 1) : r.path;
+        const sub = fmLg.tab === "files" ? fmParent(r.path) : `${num(r.files)} ${r.files === 1 ? "Datei" : "Dateien"}`;
+        return `<div class="fm-lg-row"><div><b data-no-i18n>${esc(name)}</b><small${fmLg.tab === "files" ? " data-no-i18n" : ""}>${esc(sub)}</small>
+            <div class="fm-lg-bar" style="width:${w}%"></div></div>
+          <span class="fm-lg-size">${esc(bytes(r.size))}</span>
+          <button type="button" class="btn ghost" data-fmd="${fmLg.tab === "files" ? "lg-show" : "lg-open"}" data-path="${esc(r.path)}">${fmLg.tab === "files" ? "Zeigen" : "Öffnen"}</button></div>`;
+      }).join("");
+      const state = s.state === "cancelled" || s.state === "failed" ? `<p class="cp-err">${esc(s.error || (s.state === "cancelled" ? "Abgebrochen." : "Das Durchsuchen ist gescheitert."))}</p>`
+        : s.error ? `<p class="muted">${esc(s.error)}</p>` : "";
+      body = `${state}<div class="fm-lg-list">${list || (s.state === "done" ? `<p class="muted">${fmLg.tab === "files" ? "Hier liegen keine Dateien." : "Hier liegen keine Ordner."}</p>` : "")}</div>
+        <p class="muted fm-dlg-note">${fmLg.tab === "files" ? "„Zeigen“ öffnet den Ordner und hebt die Datei hervor." : "Jeder Ordner zählt alles darunter mit, deshalb stehen auch Ordner und ihre Unterordner da."}
+          Das Ergebnis bleibt, bis neu durchsucht wird oder die App neu startet.</p>
+        <div class="cp-actions"><button type="button" class="btn ghost" data-fmd="lg-rescan"${s.path ? "" : " disabled"}>Neu durchsuchen</button>
+          <button type="button" class="btn" data-fmd="close">Schließen</button></div>`;
+    }
+    $("#fm-dlg-body").innerHTML = top + body;
+  };
+  const fmLgClose = () => { fmLg.open = false; clearTimeout(fmLg.poll); fmLg.gen++; };
+
+  /* Aus der Vollbild-App (QR-Code): den Ordner öffnen und die Einträge auswählen, die dort gewählt waren. false: der Code gilt nicht (mehr),
+     es ist nichts geladen */
+  const fmHandoff = async (key) => {
+    let h = null;
+    try { h = await api(`/api/v1/files/handoff?key=${encodeURIComponent(key)}`); } catch (er) { toast(er.message, "error"); return false; }
+    const names = (h.names || []).filter((n) => typeof n === "string");
+    if (names.length) { fm.flash = fmJoin(h.path, names[0]); fm.flashFocus = false; }
+    if (await fmLoad(h.path) !== true) return true;      /* gescheitert (die Liste sagt warum) oder von einem neueren Laden überholt */
+    fm.sel.clear();
+    const have = new Set(fmEntries().map((e) => e.name));
+    names.forEach((n) => { if (have.has(n)) fm.sel.add(n); });
+    fmRender();
+    if (fm.sel.size) toast(onPs5 ? `${fm.sel.size} ausgewählt.` : `${fm.sel.size} ausgewählt. Jetzt „Herunterladen …“ wählen.`);
+    return true;
+  };
 
   $("#page-files").addEventListener("click", (e) => {
     /* Schließt das ⋯ Menü bei Klick außerhalb */
@@ -13069,6 +13383,13 @@
     else if (t.id === "fm-dir") { fm.desc = !fm.desc; fmSaveSort(); fmRender(); }
     else if (t.id === "fm-up") { if (fm.list && fm.list.parent) fmLoad(fm.list.parent); }
     else if (t.id === "fm-reload") { fmLoadPlaces().then(() => fmLoad(fm.path, true)); }
+    else if (t.id === "fm-results") fmResults();
+    else if (t.id === "fm-largest") fmLargest();
+    else if (t.id === "fm-download") fmDownload();
+    else if (t.id === "fm-dlcancel") {
+      if (fmDl.id) api("/api/v1/files/download/cancel", { method: "POST", body: JSON.stringify({ id: fmDl.id }) }).catch((er) => toast(er.message, "error"));
+    }
+    else if (t.id === "fm-dlhide") { $("#fm-dl").hidden = true; }
     else if (t.id === "fm-mkdir") fmAskName("Neuer Ordner", "Name des Ordners", "Neuer Ordner", (v) => api("/api/v1/files/mkdir", { method: "POST", body: JSON.stringify({ path: fm.path, name: v }) }));
     else if (t.id === "fm-copy" || t.id === "fm-cut") {
       if (!fmSelected().length) return;
@@ -17385,6 +17706,16 @@
   /* Vollbild und Fenster auf der Konsole: die neu geöffnete Seite nennt den Reiter in der Adresse (?seite=…, webfull.c). Er gilt einmal:
      Ein späteres Neuladen soll nicht dorthin zurückspringen. */
   let asked = "";
+  /* Der QR-Code der Vollbild-App (Dateimanager, „Am Handy oder PC laden …“): #fm=<Schlüssel> öffnet den Ordner mit der Auswahl (20.12.2026). Er gilt
+     einmal und geht aus der Adresse. */
+  {
+    const m = /^#fm=([0-9a-f]{10})$/.exec(location.hash);
+    if (m) {
+      asked = "files";
+      fm.handoff = m[1];
+      try { history.replaceState(null, "", location.pathname + location.search); } catch { /* bleibt stehen */ }
+    }
+  }
   {
     const m = /[?&]seite=([a-z-]{1,24})(?=&|$)/.exec(location.search);
     if (m) {

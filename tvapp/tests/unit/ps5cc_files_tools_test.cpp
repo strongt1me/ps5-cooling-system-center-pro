@@ -228,13 +228,11 @@ TEST(FilesTools, TypedPathOfAFileAndOfNothing)
     rig.spy.hold = {"files_open", "files_post"};
     rig.open();
     rig.folder("/data/Bilder", {{"Abendhimmel.jpg", "file"}});
-    // "Pfad eingeben …" stands before "Suchen …", "Auch Unterordner" and "Aktualisieren": up from
-    // the top of the menu (it wraps), four rows
+    // "Pfad eingeben …" stands before "Ergebnisse", "Größte Dateien", "Suchen …", "Auch
+    // Unterordner" and "Aktualisieren": up from the top of the menu (it wraps), six rows
     rig.press(Action::north);
-    rig.nav(Direction::up);
-    rig.nav(Direction::up);
-    rig.nav(Direction::up);
-    rig.nav(Direction::up);
+    for (int i = 0; i < 6; ++i)
+        rig.nav(Direction::up);
     rig.press(Action::confirm);
     ASSERT_TRUE(rig.page->modal());
     // "/data/Bilder/" less seven characters: "/data/"
@@ -254,10 +252,8 @@ TEST(FilesTools, TypedPathOfAFileAndOfNothing)
     // now a path that is nothing at all
     rig.folder("/data/Bilder", {{"Abendhimmel.jpg", "file"}});
     rig.press(Action::north);
-    rig.nav(Direction::up);
-    rig.nav(Direction::up);
-    rig.nav(Direction::up);
-    rig.nav(Direction::up);
+    for (int i = 0; i < 6; ++i)
+        rig.nav(Direction::up);
     rig.press(Action::confirm);
     for (int i = 0; i < 7; ++i)
         rig.press(Action::west, 0.05f);

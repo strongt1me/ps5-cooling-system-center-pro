@@ -12,16 +12,19 @@
 
 #include "ps5cc/file_picture.hpp"
 #include "ps5cc/files_edit.hpp"
+#include "ps5cc/files_results.hpp"
 #include "ps5cc/files_search.hpp"
 #include "ps5cc/look.hpp"
 #include "ps5cc/pages.hpp"
 #include "ps5cc/playtime_rules.hpp"
+#include "ps5cc/qr_code.hpp"
 #include "core/tween.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <initializer_list>
 #include <set>
 #include <string>
@@ -278,6 +281,20 @@ enum MenuTag
     kBmRename,
     kNewFile,
     kPath,
+    // Stufe 2 (20.12.2026): the results of the file manager's jobs, the largest files and folders,
+    // a QR code that opens the browser's file manager on what is picked (to download it there)
+    kResults = 110,
+    kLargest,
+    kResOpenDest,
+    kResOpenFrom,
+    kLgDirs,
+    kLgArea,
+    kLgRescan,
+    kLgCancel,
+    kQr,
+    kResRow = 2000,  // + the row: a job of "Ergebnisse"
+    kLgRow = 3000,   // + the row: a file or folder of "Größte Dateien"
+    kAreaRow = 4000, // + the row: where "Größte Dateien" walks
 };
 
 enum Dialog
@@ -287,7 +304,24 @@ enum Dialog
     kViewer,
     kEditor,
     kPicture, // a PNG or JPEG shown whole: zoomed, moved, turned (20.12.2026)
+    kQrDlg,   // the QR code for the browser (20.12.2026)
 };
+
+// The menus built anew when the console answers (the others show what the page knew when they
+// opened).
+enum MenuMode
+{
+    kMenuPlain,
+    kMenuResults,
+    kMenuResDetail,
+    kMenuLargest,
+    kMenuArea,
+};
+
+constexpr std::size_t kLargestShown = 8; // rows of "Größte Dateien": the menu does not scroll
+constexpr float kMenuWidth = 560.0f;
+constexpr float kWideMenu = 680.0f;    // "Ergebnisse" and "Größte Dateien"
+constexpr std::size_t kMenuChars = 40; // characters of a menu row that holds a sentence
 
 constexpr float kPicturePanStep = 120.0f;     // a press of the D-pad moves the picture this far
 constexpr float kPictureStickSpeed = 1100.0f; // the left stick moves it up to this far a second
@@ -351,7 +385,7 @@ class FilesPage final : public Page
                           220.0f}); // under the sign and the line
 
         menu_.style.theme = solid_theme(theme);
-        menu_.style.width = 560.0f;
+        menu_.style.width = kMenuWidth;
         menu_.style.scrim = 0.35f;
         menu_.set_bounds({kMargin, 40.0f, 1824.0f - kMargin, 920.0f});
 
@@ -547,6 +581,7 @@ class FilesPage final : public Page
                     open_editor(data.fs_made.path);
             }
         }
+        absorb_stage2(data);
         rebuild();
         if (new_list && path_step_ != 0)
             follow_typed_path();
@@ -614,6 +649,8 @@ class FilesPage final : public Page
                 paste_wait_ = 0; // no job will come, the clipboard stays
                 source().files_conflict({});
             }
+            if (!menu_.is_open())
+                menu_mode_ = kMenuPlain; // run() set it again when it opened another
             return;
         }
         if (dialog_ == kName)
@@ -654,6 +691,15 @@ class FilesPage final : public Page
         if (dialog_ == kPicture)
         {
             handle_picture(input, feedback);
+            return;
+        }
+        if (dialog_ == kQrDlg)
+        {
+            if (input.is_pressed(Action::back) || input.is_pressed(Action::confirm))
+            {
+                dialog_ = kNone;
+                feedback.play(audio::Cue::back);
+            }
             return;
         }
         if (input.is_pressed(Action::back) && pick_mode_)
@@ -1000,6 +1046,10 @@ class FilesPage final : public Page
         else if (shown == kPicture)
         {
             draw_picture(canvas, paint, panel, layout, glyphs);
+        }
+        else if (shown == kQrDlg)
+        {
+            draw_qr(canvas, paint, panel, layout, glyphs);
         }
         else
         {
@@ -1464,6 +1514,14 @@ class FilesPage final : public Page
         source().files_view(path);
     }
 
+    // Every menu of the page opens beside the card; the ones with a time or a size at the end of
+    // their rows are wider (20.12.2026: "Kopiert: Urlaubsfoto.jpg und 2 weitere" was cut).
+    void show_menu(ui::Feedback &feedback, float width = kMenuWidth)
+    {
+        menu_.style.width = width;
+        menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+    }
+
     static ui::MenuItem item(const std::string &label, int tag, bool disabled = false,
                              bool danger = false)
     {
@@ -1537,8 +1595,13 @@ class FilesPage final : public Page
         if (e->type == "file" || e->type == "dir")
             items.push_back(item("Berechtigungen", kPerms, !e->writable || !pickable(*e) || ntfs));
         items.push_back(item("Löschen" + count, kDelete, !all_writable || job_.active, true));
+        // downloading is the browser's: a QR code opens it on these entries (20.12.2026). Last in
+        // the menu, so that the rows above keep their places (up from the top reaches it).
+        items.push_back(
+            item("Am Handy oder PC laden \xE2\x80\xA6", kQr,
+                 !std::all_of(t.begin(), t.end(), [](const FsEntry *x) { return pickable(*x); })));
         menu_.set_items(items);
-        menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+        show_menu(feedback);
     }
 
     // The access rights of one entry (11.12.2026, a user's suggestion: an app's folder that
@@ -1587,7 +1650,7 @@ class FilesPage final : public Page
         items.push_back(item("Apps, Spiele oder Spielst\xC3\xA4nde", 0, true));
         items.push_back(item("unbrauchbar machen.", 0, true));
         menu_.set_items(items);
-        menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+        show_menu(feedback);
         menu_.set_focus(menu_entry_.mode >= 0 ? 1 : 0);
     }
 
@@ -1619,7 +1682,7 @@ class FilesPage final : public Page
         items.push_back(item("Lesezeichen umbenennen", kBmRename));
         items.push_back(item("Lesezeichen l\xC3\xB6sen", kBmRemove));
         menu_.set_items(items);
-        menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+        show_menu(feedback);
     }
 
     // A USB drive in the list of places: the one action it has besides opening.
@@ -1629,7 +1692,7 @@ class FilesPage final : public Page
         std::vector<ui::MenuItem> items;
         items.push_back(item("Sicher auswerfen", kEject, !can_eject(p)));
         menu_.set_items(items);
-        menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+        show_menu(feedback);
     }
 
     // Names the target already has: as the Prospero Manager asks, replace or keep both (or leave
@@ -1656,7 +1719,7 @@ class FilesPage final : public Page
                              kConflictSkip));
         items.push_back(item("Abbrechen", kConflictCancel));
         menu_.set_items(items);
-        menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+        show_menu(feedback);
         menu_.set_focus(ntfs ? 2 : 3);
         conflict_menu_ = true;
     }
@@ -1695,6 +1758,8 @@ class FilesPage final : public Page
                                              : item("Ordner bei den Orten anheften", kBmAdd));
         }
         items.push_back(item("Pfad eingeben \xE2\x80\xA6", kPath));
+        items.push_back(item("Ergebnisse", kResults));
+        items.push_back(item("Gr\xC3\xB6\xC3\x9Fte Dateien", kLargest));
         if (job_.active)
             items.push_back(item("Auftrag abbrechen", kCancel, false, true));
         if (const FsPlace *p = drive_here())
@@ -1709,7 +1774,7 @@ class FilesPage final : public Page
             items.push_back(item("Suche beenden", kSearchEnd));
         items.push_back(item("Aktualisieren", kReload));
         menu_.set_items(items);
-        menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+        show_menu(feedback);
     }
 
     std::string paths_json(const std::vector<std::string> &paths) const
@@ -1922,11 +1987,528 @@ class FilesPage final : public Page
             if (!(eject_.running && inside(folder_.path, eject_.mount)))
                 source().files_open(folder_.path);
             break;
+        case kResults:
+            open_results_menu(feedback);
+            break;
+        case kResOpenDest:
+        case kResOpenFrom:
+        {
+            const std::string to =
+                tag == kResOpenDest ? fs_result_target(res_pick_) : res_pick_.from;
+            if (!to.empty())
+                open(to, feedback);
+            break;
+        }
+        case kLargest:
+            open_largest_menu(feedback, true);
+            break;
+        case kLgDirs:
+            lg_dirs_ = !lg_dirs_;
+            open_largest_menu(feedback, false);
+            break;
+        case kLgArea:
+            open_area_menu(feedback);
+            break;
+        case kLgRescan:
+            start_largest(lg_.path.empty() ? first_area() : lg_.path);
+            open_largest_menu(feedback, false);
+            break;
+        case kLgCancel:
+            source().files_largest_cancel();
+            open_largest_menu(feedback, false);
+            break;
+        case kQr:
+            open_qr(feedback);
+            break;
         default:
+            run_row(tag, feedback);
             break;
         }
         key_.clear();
         rebuild();
+    }
+
+    // A row of the menus that list what the console answered: the tag says which row.
+    void run_row(int tag, ui::Feedback &feedback)
+    {
+        if (tag >= kAreaRow)
+        {
+            const auto i = static_cast<std::size_t>(tag - kAreaRow);
+            if (i < area_paths_.size())
+                start_largest(area_paths_[i]);
+            open_largest_menu(feedback, false);
+        }
+        else if (tag >= kLgRow)
+        {
+            // a file: its folder with the focus on it; a folder: opened
+            const auto i = static_cast<std::size_t>(tag - kLgRow);
+            if (i >= lg_row_paths_.size())
+                return;
+            if (lg_rows_dirs_)
+                open(lg_row_paths_[i], feedback);
+            else
+                go_to(lg_row_paths_[i], feedback);
+        }
+        else if (tag >= kResRow)
+        {
+            const auto i = static_cast<std::size_t>(tag - kResRow);
+            if (i < res_.rows.size())
+            {
+                res_pick_ = res_.rows[i];
+                open_result_detail(feedback);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Stufe 2 (20.12.2026)
+
+    // The console's answers for "Ergebnisse", "Größte Dateien" and the QR code; an open menu that
+    // shows them is built anew (set_items keeps its focus).
+    void absorb_stage2(const Snapshot &data)
+    {
+        if (data.fs_results.seq != res_seq_)
+        {
+            res_seq_ = data.fs_results.seq;
+            res_ = data.fs_results;
+            const bool was_waiting = res_wait_;
+            res_wait_ = false;
+            if (menu_.is_open() && menu_mode_ == kMenuResults)
+            {
+                menu_.set_items(results_items());
+                if (was_waiting)
+                    menu_.set_focus(results_focus());
+            }
+        }
+        if (data.fs_largest.seq != lg_seq_)
+        {
+            lg_seq_ = data.fs_largest.seq;
+            lg_ = data.fs_largest;
+            // the first time after the app started: the drive of the folder open now
+            if (lg_wait_ && lg_.loaded)
+            {
+                lg_wait_ = false;
+                if (lg_.state.empty() || lg_.state == "idle")
+                    start_largest(fs_largest_area(folder_.path, places_));
+            }
+            if (menu_.is_open() && menu_mode_ == kMenuLargest)
+                show_largest_items();
+        }
+        if (data.fs_handoff.seq != qr_seq_)
+        {
+            qr_seq_ = data.fs_handoff.seq;
+            if (dialog_ == kQrDlg && qr_wait_ && data.fs_handoff.path == qr_folder_)
+            {
+                qr_wait_ = false;
+                qr_ = data.fs_handoff;
+                qr_code_ = parse_qr(qr_.svg);
+            }
+        }
+    }
+
+    static ui::MenuItem separator()
+    {
+        ui::MenuItem m;
+        m.separator = true;
+        return m;
+    }
+
+    // Lines of a sentence: translated first (the dictionary looks up each drawn row), then cut.
+    static void sentence(std::vector<ui::MenuItem> &items, const std::string &text, bool danger)
+    {
+        const std::string shown(gfx::filter_text(text));
+        for (const std::string &line : fs_cut_lines(shown, kMenuChars))
+            items.push_back(item(line, 0, true, danger));
+    }
+
+    void open_menu(std::vector<ui::MenuItem> items, int focus, ui::Feedback &feedback)
+    {
+        menu_.set_items(std::move(items));
+        show_menu(feedback, kWideMenu);
+        menu_.set_focus(focus);
+    }
+
+    // "Ergebnisse": the file manager's last jobs from the app's history, the newest first; X on one
+    // shows it whole.
+    void open_results_menu(ui::Feedback &feedback)
+    {
+        res_wait_ = true;
+        source().files_results();
+        menu_mode_ = kMenuResults;
+        open_menu(results_items(), results_focus(), feedback);
+    }
+
+    std::vector<ui::MenuItem> results_items() const
+    {
+        std::vector<ui::MenuItem> items;
+        items.push_back(item("Auftr\xC3\xA4ge des Dateimanagers", 0, true));
+        items.push_back(separator());
+        const auto now = static_cast<std::int64_t>(std::time(nullptr));
+        if (res_.seq == 0)
+            items.push_back(item("Wird geladen \xE2\x80\xA6", 0, true));
+        else if (res_.failed)
+            items.push_back(item("Der Verlauf lie\xC3\x9F sich nicht laden.", 0, true, true));
+        else if (res_.rows.empty())
+            items.push_back(item("Noch keine Auftr\xC3\xA4ge.", 0, true));
+        for (std::size_t i = 0; i < res_.rows.size() && i < kResultsShown; ++i)
+        {
+            const HistoryEntry &e = res_.rows[i];
+            ui::MenuItem m =
+                item(fs_result_label(e), kResRow + static_cast<int>(i), false, fs_result_bad(e));
+            m.shortcut = fs_when(e.t, now, tz_);
+            items.push_back(m);
+        }
+        items.push_back(separator());
+        items.push_back(item("Alle Vorg\xC3\xA4nge: Spiele, Reiter Auftr\xC3\xA4ge", 0, true));
+        return items;
+    }
+
+    int results_focus() const
+    {
+        return res_.rows.empty() ? 0 : 2;
+    }
+
+    // One job whole: what, where from and to, how much and how long, what went wrong; then its
+    // folders.
+    void open_result_detail(ui::Feedback &feedback)
+    {
+        const HistoryEntry &e = res_pick_;
+        std::vector<ui::MenuItem> items;
+        ui::MenuItem head = item(fs_result_state(e), 0, true, fs_result_bad(e));
+        head.shortcut = fs_when(e.t, static_cast<std::int64_t>(std::time(nullptr)), tz_);
+        items.push_back(head);
+        items.push_back(item(fs_result_names(e), 0, true));
+        std::string amount;
+        if (e.bytes > 0)
+            amount = format_bytes(e.bytes);
+        if (e.ms >= 1000)
+            amount +=
+                (amount.empty() ? "" : " \xC2\xB7 ") + play_duration(static_cast<int>(e.ms / 1000));
+        if (!amount.empty())
+            items.push_back(item(amount, 0, true));
+        const std::string dest = fs_result_target(e);
+        if (e.kind == "files_delete")
+        {
+            if (!e.from.empty())
+                items.push_back(item("im Ordner " + e.from, 0, true));
+        }
+        else if (!e.from.empty() && !dest.empty() && e.from.size() + dest.size() + 10 <= kMenuChars)
+            items.push_back(item("von " + e.from + " nach " + dest, 0, true));
+        else
+        {
+            if (!e.from.empty())
+                items.push_back(item("von " + e.from, 0, true));
+            if (!dest.empty())
+                items.push_back(item("nach " + dest, 0, true));
+        }
+        if (!e.error.empty() || !e.note.empty())
+            items.push_back(separator());
+        if (!e.error.empty())
+            sentence(items, e.error, true);
+        if (!e.note.empty())
+            sentence(items, e.note, false);
+        const int first = static_cast<int>(items.size()) + 1;
+        items.push_back(separator());
+        if (!dest.empty())
+            items.push_back(item(e.kind == "files_delete" ? "Ordner \xC3\xB6"
+                                                            "ffnen"
+                                                          : "Ziel \xC3\xB6"
+                                                            "ffnen",
+                                 kResOpenDest));
+        if (e.kind != "files_delete" && !e.from.empty())
+            items.push_back(item("Quelle \xC3\xB6"
+                                 "ffnen",
+                                 kResOpenFrom));
+        if (static_cast<int>(items.size()) == first)
+            items.pop_back(); // nothing to open: no line under the words
+        menu_mode_ = kMenuResDetail;
+        open_menu(items, std::min(first, static_cast<int>(items.size()) - 1), feedback);
+    }
+
+    // "Größte Dateien": the console walks a drive (or a folder) once and keeps the largest files
+    // and folders until it walks again or the app starts anew. ask: the page asks for the state
+    // (the first opening walks the drive of the folder open now).
+    void open_largest_menu(ui::Feedback &feedback, bool ask)
+    {
+        if (ask)
+        {
+            lg_wait_ = true;
+            source().files_largest({});
+        }
+        menu_mode_ = kMenuLargest;
+        lg_focus_state_.clear();
+        show_largest_items();
+        show_menu(feedback, kWideMenu);
+        menu_.set_focus(lg_focus_index_);
+    }
+
+    std::string first_area() const
+    {
+        return fs_largest_area(folder_.path, places_);
+    }
+
+    void start_largest(const std::string &path)
+    {
+        source().files_largest(path);
+        // shown at once; the console's answer follows
+        lg_.state = "running";
+        lg_.path = path;
+        lg_.files = 0;
+        lg_.folders = 0;
+        lg_.elapsed_s = 0;
+        lg_.current.clear();
+        lg_.error.clear();
+        lg_.files_top.clear();
+        lg_.dirs_top.clear();
+        lg_wait_ = false;
+    }
+
+    // The menu's rows from lg_: the focus goes to the first that can be chosen whenever the state
+    // changes (running -> done), else it stays where it is.
+    void show_largest_items()
+    {
+        std::vector<ui::MenuItem> items;
+        int focus = 0;
+        lg_row_paths_.clear();
+        lg_rows_dirs_ = lg_dirs_;
+        const std::string area =
+            lg_.path.empty() ? std::string() : fs_area_label(lg_.path, places_);
+        if (!lg_.loaded && lg_.state.empty())
+        {
+            items.push_back(item("Gr\xC3\xB6\xC3\x9Fte Dateien", 0, true));
+            items.push_back(separator());
+            items.push_back(item("Wird geladen \xE2\x80\xA6", 0, true));
+        }
+        else if (lg_.state == "running")
+        {
+            items.push_back(item("Gr\xC3\xB6\xC3\x9Fte Dateien: " + area, 0, true));
+            items.push_back(separator());
+            items.push_back(
+                item("Durchsuche \xE2\x80\xA6 " + std::to_string(lg_.files) + " Dateien", 0, true));
+            items.push_back(item(std::to_string(lg_.folders) + " Ordner \xC2\xB7 seit " +
+                                     play_duration(std::max(lg_.elapsed_s, 1)),
+                                 0, true));
+            if (!lg_.current.empty())
+                items.push_back(item(lg_.current, 0, true));
+            items.push_back(item("Dauert auf einer vollen SSD", 0, true));
+            items.push_back(item("bis zu einer Minute.", 0, true));
+            items.push_back(separator());
+            focus = static_cast<int>(items.size());
+            items.push_back(item("Abbrechen", kLgCancel));
+        }
+        else
+        {
+            const bool done = lg_.state == "done";
+            std::string head = area.empty() ? std::string("Gr\xC3\xB6\xC3\x9Fte Dateien") : area;
+            if (done && lg_dirs_)
+                head += " \xC2\xB7 Ordner";
+            if (done && lg_.done_at > 0)
+                head += " \xC2\xB7 Stand " +
+                        fs_when(lg_.done_at, static_cast<std::int64_t>(std::time(nullptr)), tz_);
+            items.push_back(item(head, 0, true));
+            items.push_back(separator());
+            if (lg_.state == "cancelled" || lg_.state == "failed")
+                sentence(items,
+                         !lg_.error.empty() ? lg_.error
+                         : lg_.state == "cancelled"
+                             ? std::string("Abgebrochen.")
+                             : std::string("Das Durchsuchen ist gescheitert."),
+                         lg_.state == "failed");
+            const std::vector<FsLargestRow> &rows = lg_dirs_ ? lg_.dirs_top : lg_.files_top;
+            for (std::size_t i = 0; done && i < rows.size() && i < kLargestShown; ++i)
+            {
+                if (lg_row_paths_.empty())
+                    focus = static_cast<int>(items.size());
+                ui::MenuItem m = item(lg_dirs_ ? rows[i].path : base_of(rows[i].path),
+                                      kLgRow + static_cast<int>(i));
+                m.shortcut = format_bytes(rows[i].size);
+                items.push_back(m);
+                lg_row_paths_.push_back(rows[i].path);
+            }
+            if (done && rows.empty())
+                items.push_back(
+                    item(lg_dirs_ ? "Hier liegen keine Ordner." : "Hier liegen keine Dateien.", 0,
+                         true));
+            if (done && !lg_.error.empty())
+                sentence(items, lg_.error, false);
+            items.push_back(separator());
+            if (lg_row_paths_.empty())
+                focus = static_cast<int>(items.size());
+            if (done)
+                items.push_back(item(lg_dirs_ ? "Dateien zeigen" : "Ordner zeigen", kLgDirs));
+            ui::MenuItem where =
+                item("Bereich: " + (area.empty() ? fs_area_label(first_area(), places_) : area),
+                     kLgArea);
+            where.shortcut = "wechseln";
+            items.push_back(where);
+            items.push_back(item("Neu durchsuchen", kLgRescan));
+        }
+        const bool moved = lg_.state != lg_focus_state_ || lg_dirs_ != lg_focus_dirs_;
+        lg_focus_state_ = lg_.state;
+        lg_focus_dirs_ = lg_dirs_;
+        // the row the focus is on, by what it does: a line more or less above it (the folder the
+        // walk is in comes and goes) must not move it onto another one
+        int keep = -1;
+        const std::vector<ui::MenuItem> &was = menu_.items();
+        if (!moved && menu_.focus() >= 0 && menu_.focus() < static_cast<int>(was.size()))
+        {
+            const int tag = was[static_cast<std::size_t>(menu_.focus())].tag;
+            for (std::size_t i = 0; tag != 0 && i < items.size(); ++i)
+                if (items[i].tag == tag)
+                    keep = static_cast<int>(i);
+        }
+        menu_.set_items(std::move(items));
+        if (moved || keep < 0)
+        {
+            lg_focus_index_ = focus;
+            menu_.set_focus(focus);
+        }
+        else
+            menu_.set_focus(keep);
+    }
+
+    // Where "Größte Dateien" walks: the drives and places but "/" (the whole system is not walked),
+    // and the folder open now.
+    void open_area_menu(ui::Feedback &feedback)
+    {
+        area_paths_.clear();
+        std::vector<ui::MenuItem> items;
+        items.push_back(item("Wo suchen?", 0, true));
+        items.push_back(separator());
+        int focus = 2;
+        bool here_listed = false;
+        for (const FsPlace &p : places_)
+        {
+            if (p.path.empty() || p.path == "/")
+                continue;
+            if (p.path == lg_.path)
+                focus = static_cast<int>(items.size());
+            here_listed = here_listed || p.path == folder_.path;
+            ui::MenuItem m = item(p.label.empty() ? p.path : p.label,
+                                  kAreaRow + static_cast<int>(area_paths_.size()));
+            items.push_back(m);
+            area_paths_.push_back(p.path);
+        }
+        if (!folder_.path.empty() && folder_.path != "/" && !here_listed)
+        {
+            if (folder_.path == lg_.path)
+                focus = static_cast<int>(items.size());
+            items.push_back(item("Dieser Ordner: " + folder_.path,
+                                 kAreaRow + static_cast<int>(area_paths_.size())));
+            area_paths_.push_back(folder_.path);
+        }
+        menu_mode_ = kMenuArea;
+        open_menu(items, focus, feedback);
+    }
+
+    // "Am Handy oder PC laden …": the console keeps the folder and the names under a short key; the
+    // QR code opens the browser's file manager there with them picked. Entries of several folders
+    // (hits of the search below folders) cannot be picked together: then only the one the menu
+    // was opened for.
+    void open_qr(ui::Feedback &feedback)
+    {
+        const std::string folder = fs_common_folder(menu_paths_);
+        qr_names_.clear();
+        if (!folder.empty())
+        {
+            qr_folder_ = folder;
+            for (const std::string &p : menu_paths_)
+                qr_names_.push_back(base_of(p));
+            qr_one_dir_ = menu_targets_.size() == 1 && menu_targets_[0].type == "dir";
+        }
+        else
+        {
+            qr_folder_ = fs_parent_of(path_of(menu_entry_));
+            qr_names_.push_back(base_of(path_of(menu_entry_)));
+            qr_one_dir_ = menu_entry_.type == "dir";
+        }
+        qr_ = FsHandoff{};
+        qr_code_ = QrCode{};
+        qr_wait_ = true;
+        dialog_ = kQrDlg;
+        feedback.play(audio::Cue::select);
+        source().files_handoff(qr_folder_, qr_names_);
+    }
+
+    void draw_qr(ui::Canvas &canvas, ui::Painter &paint, const Rect &panel,
+                 const ui::HintLayout &layout, const ui::GlyphStyle &glyphs) const
+    {
+        gfx::DrawList &list = canvas.list;
+        const ui::Fonts &fonts = canvas.fonts;
+        const std::size_t n = qr_names_.size();
+        ui::text(list, fonts.display, "Am Handy oder PC herunterladen", panel.x + 40.0f,
+                 panel.y + 66.0f, 36.0f, kInk);
+        const std::string what = n == 1 ? qr_names_[0] : std::to_string(n) + " Eintr\xC3\xA4ge";
+        ui::text(list, fonts.regular,
+                 ui::fit_label(paint, what + " \xC2\xB7 aus " + qr_folder_, 21.0f, panel.w - 80.0f),
+                 panel.x + 40.0f, panel.y + 104.0f, 21.0f, kMuted);
+        const float side = 600.0f;
+        const Rect box{panel.x + 70.0f, panel.y + 160.0f, side, side};
+        const float tx = box.x + side + 80.0f;
+        const float tw = panel.x + panel.w - 40.0f - tx;
+        if (!qr_.error.empty())
+        {
+            list.rounded_rect(box, 18.0f, Color::rgb(0x3880ff, 0.10f));
+            paragraph(canvas, qr_.error, box.x + 40.0f, box.cy() - 20.0f, side - 80.0f, kCritical,
+                      4);
+        }
+        else if (qr_code_.empty())
+        {
+            list.rounded_rect(box, 18.0f, Color::rgb(0x3880ff, 0.10f));
+            ui::text(list, fonts.regular, "Wird vorbereitet \xE2\x80\xA6", box.cx(),
+                     box.cy() + 8.0f, 24.0f, kMuted, gfx::Align::center);
+        }
+        else
+        {
+            // dark on white, as a camera expects it; its quiet zone is part of the viewBox
+            list.rounded_rect(box, 18.0f, Color::rgb(0xffffff));
+            const float cell = side / static_cast<float>(qr_code_.size);
+            for (const QrCode::Run &r : qr_code_.runs)
+                list.rounded_rect({box.x + static_cast<float>(r.x) * cell,
+                                   box.y + static_cast<float>(r.y) * cell,
+                                   static_cast<float>(r.w) * cell + 0.5f, cell + 0.5f},
+                                  0.0f, Color::rgb(0x0b1430));
+        }
+        // each line on its own: the dictionary looks up every drawn line
+        const std::string picked = n > 1         ? "die Eintr\xC3\xA4ge ausgew\xC3\xA4hlt."
+                                   : qr_one_dir_ ? "der Ordner ausgew\xC3\xA4hlt."
+                                                 : "die Datei ausgew\xC3\xA4hlt.";
+        // the numbers apart from the sentences: each sentence is looked up on its own
+        const std::pair<const char *, std::string> steps[] = {
+            {"1", "Den Code mit der Kamera scannen."},
+            {"2", "Der Dateimanager \xC3\xB6"
+                  "ffnet sich im Browser"},
+            {"", "bei " + qr_folder_ + ", " + picked},
+            {"3", "\xE2\x80\x9EHerunterladen \xE2\x80\xA6\xE2\x80\x9C w\xC3\xA4hlen."}};
+        float ty = box.y + 60.0f;
+        for (const auto &[number, line] : steps)
+        {
+            ui::text(list, fonts.regular, number, tx, ty, 29.0f, kInk);
+            ui::text(list, fonts.regular, ui::fit_label(paint, line, 29.0f, tw - 36.0f), tx + 36.0f,
+                     ty, 29.0f, kInk);
+            ty += 58.0f;
+        }
+        ty += 60.0f;
+        if (!qr_.url.empty())
+        {
+            ui::text(list, fonts.regular, "Ohne Kamera: am PC eingeben", tx, ty, 22.0f, kMuted);
+            ty += 40.0f;
+            ui::text(list, fonts.semibold, ui::fit_label(paint, qr_.url, 26.0f, tw), tx, ty, 26.0f,
+                     kInk);
+        }
+        ty = box.y + side - 104.0f;
+        const char *const notes[] = {
+            "Handy oder PC m\xC3\xBCssen im selben Netz sein wie die Konsole.",
+            "Mehrere Eintr\xC3\xA4ge: vorher ausw\xC3\xA4hlen, dann hier.",
+            "Der Code gilt 30 Minuten."};
+        for (const char *line : notes)
+        {
+            ui::text(list, fonts.regular, ui::fit_label(paint, line, 22.0f, tw), tx, ty, 22.0f,
+                     kMuted);
+            ty += 36.0f;
+        }
+        const ui::Hint hints[] = {{ui::Button::circle, "Schlie\xC3\x9F"
+                                                       "en"}};
+        ui::draw_hints(list, fonts, glyphs, hints, 1, panel.x + 40.0f, false, layout);
     }
 
     // Delete asks first (user, 06.11.2026; it used to fire at once): the question names what goes -
@@ -2594,7 +3176,7 @@ class FilesPage final : public Page
         items.push_back(item("Zeile danach einfügen", kLineAfter));
         items.push_back(item("Zeile löschen", kLineDelete, edit_text_.lines.size() <= 1));
         menu_.set_items(items);
-        menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+        show_menu(feedback);
     }
 
     // O with unsaved changes: the focus is on "Weiter bearbeiten".
@@ -2608,7 +3190,7 @@ class FilesPage final : public Page
         items.push_back(item("Weiter bearbeiten", kKeepEditing));
         items.push_back(item("Verwerfen", kDiscard, false, true));
         menu_.set_items(items);
-        menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+        show_menu(feedback);
         menu_.set_focus(2);
     }
 
@@ -3422,6 +4004,30 @@ class FilesPage final : public Page
     std::string typed_path_; // made plain
     std::string path_from_;  // the folder open when it was typed ("" = Orte)
     std::string path_error_; // the console's words about the typed path
+
+    // Stufe 2 (20.12.2026)
+    MenuMode menu_mode_ = kMenuPlain;
+    FsResults res_;
+    std::uint64_t res_seq_ = 0;
+    bool res_wait_ = false; // "Ergebnisse" asked the console and has no answer yet
+    HistoryEntry res_pick_; // the job shown whole
+    FsLargest lg_;
+    std::uint64_t lg_seq_ = 0;
+    bool lg_wait_ = false; // the state was asked for: when it is "idle", the page starts a walk
+    bool lg_dirs_ = false; // the folders, not the files
+    bool lg_rows_dirs_ = false;
+    std::vector<std::string> lg_row_paths_; // what the menu's rows stand for
+    std::vector<std::string> area_paths_;   // ... and the rows of "Wo suchen?"
+    std::string lg_focus_state_;            // the state the focus was put for
+    int lg_focus_index_ = 0;
+    bool lg_focus_dirs_ = false;
+    FsHandoff qr_;
+    QrCode qr_code_;
+    std::uint64_t qr_seq_ = 0;
+    bool qr_wait_ = false;
+    bool qr_one_dir_ = false;
+    std::string qr_folder_;
+    std::vector<std::string> qr_names_;
 
     // The picture (kPicture)
     std::string picture_path_;

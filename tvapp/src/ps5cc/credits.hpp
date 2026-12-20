@@ -119,7 +119,8 @@ inline constexpr Credit kCredits[] = {
     {"Zusammenspiel, Wissen und Vorbilder", "", "ItsBlurf", "@ItsBlurf",
      "BFpilot: das Vorbild für das Vollbild im Browser der Konsole – wie sich die Größe einer "
      "Karte im Menü finden und ändern lässt – und für Lesezeichen, „Pfad eingeben“, „Neue "
-     "Textdatei“ und die Bildansicht im Dateimanager. Danke!"},
+     "Textdatei“, die Bildansicht, das Herunterladen einer Auswahl, „Ergebnisse“ und „Größte "
+     "Dateien“ im Dateimanager. Danke!"},
     {"Zusammenspiel, Wissen und Vorbilder", "", "Linux-Kernel", "",
      "Die Dokumentation des DualSense-Statusbytes für den Akkustand."},
     {"Zusammenspiel, Wissen und Vorbilder", "", "Xbox 360 DashLaunch", "",

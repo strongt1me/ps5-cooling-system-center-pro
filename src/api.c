@@ -42,6 +42,19 @@ ps5tm_api_tile_refresh(void) {
 }
 
 
+/* The address of this web interface, as the QR codes carry it (/api/v1/qr, the file manager's /api/v1/files/handoff). */
+int
+ps5tm_web_url(char *out, size_t n) {
+  char ip[32];
+  if(ps5tm_local_ip(ip, sizeof(ip)) != 0) return -1;
+  ps5tm_config_lock();
+  unsigned port = g_config.http_port;
+  ps5tm_config_unlock();
+  int k = snprintf(out, n, "http://%s:%u/", ip, port);
+  return k > 0 && (size_t)k < n ? 0 : -1;
+}
+
+
 /* ------------------------------------------------------------------ helpers */
 
 static void
@@ -6339,18 +6352,15 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     return;
   }
 
-  /* The address of this web interface as a QR code, for a phone (qr.c). Only this address: the route takes no text. */
+  /* The address of this web interface as a QR code, for a phone (qr.c). Only this address: the route takes no text. (The file manager's QR code of a folder,
+     for the Vollbild-App, is /api/v1/files/handoff: filemgr.c.) */
   if(!strcmp(req->path, "/api/v1/qr")) {
     if(!is_get) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur GET erlaubt."); return; }
-    char ip[32], url[64];
-    if(ps5tm_local_ip(ip, sizeof(ip)) != 0) {
+    char url[64];
+    if(ps5tm_web_url(url, sizeof(url)) != 0) {
       ps5tm_http_send_error(fd, 404, "no_address", "Die Konsole hat gerade keine Netzwerkadresse.");
       return;
     }
-    ps5tm_config_lock();
-    unsigned port = g_config.http_port;
-    ps5tm_config_unlock();
-    snprintf(url, sizeof(url), "http://%s:%u/", ip, port);
     char *svg = malloc(8192);
     if(!svg || ps5tm_qr_svg(url, svg, 8192) != 0) {
       free(svg);

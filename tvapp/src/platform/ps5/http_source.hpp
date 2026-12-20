@@ -96,6 +96,10 @@ class HttpSource final : public Source
     void files_write(const std::string &path, const std::string &text) override;
     void files_search(const std::string &path, const std::string &term) override;
     void files_picture(const std::string &path, int quarters) override;
+    void files_results() override;
+    void files_largest(const std::string &path) override;
+    void files_largest_cancel() override;
+    void files_handoff(const std::string &path, const std::vector<std::string> &names) override;
     void quit_app() override;
     void selfupdate_action(const std::string &action) override;
     std::uint64_t request_plan(Tool tool, const std::string &id) override;
@@ -166,8 +170,12 @@ class HttpSource final : public Source
             fs_write,
             fs_search,
             fs_picture, // id: the path; value: quarter turns
-            orig_plan,  // id: the title; value: the ticket
-            orig_check, // id: the title; text: the folder; value: the ticket
+            fs_results,
+            fs_largest,        // id: the path to walk, "" to ask for the state
+            fs_largest_cancel, //
+            fs_handoff,        // id: the folder; text: the names as a JSON array
+            orig_plan,         // id: the title; value: the ticket
+            orig_check,        // id: the title; text: the folder; value: the ticket
         } kind;
         int value = 0;
         std::string id;
@@ -265,6 +273,8 @@ class HttpSource final : public Source
     void poll_fs_list(const std::string &path);
     void poll_fs_job();
     void poll_fs_search();
+    void poll_fs_largest();
+    void poll_fs_results();
     void poll_disc();
     void poll_dump();
     void poll_dumps(bool scan);

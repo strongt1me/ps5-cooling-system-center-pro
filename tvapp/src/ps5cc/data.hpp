@@ -210,6 +210,8 @@ struct OrigReply
 
 // How many of the newest entries of the jobs' history the snapshot carries (the app keeps more).
 constexpr std::size_t kHistoryShown = 20;
+// How many of the file manager's jobs "Ergebnisse" shows (the menu has room for about this many).
+constexpr std::size_t kResultsShown = 8;
 
 struct HistoryEntry
 {
@@ -221,6 +223,16 @@ struct HistoryEntry
     std::string
         error; // what went wrong; with "done" a part did not (a DLC package): shown as "teilweise"
     std::uint64_t bytes = 0;
+    std::int64_t ms = 0; // how long it took
+    // The file manager's jobs since 20.12.2026 (src/filemgr.c job_thread): the first entry's name,
+    // how many there were, the folders, what was left out and the job's note. Older lines have
+    // none of it ("3 Einträge", "nach …").
+    std::string first;
+    int items = 0;
+    std::string from;
+    std::string dest;
+    int skipped = 0;
+    std::string note;
 };
 
 // The cooling settings of GET /api/v1/config that the Settings page edits.
@@ -994,6 +1006,55 @@ struct FsSize
     bool failed = false;
 };
 
+// "Ergebnisse" of Dateien (20.12.2026): the file manager's copy, move and delete jobs from the
+// app's history (GET /api/v1/jobs/history, kind files_*), newest first.
+struct FsResults
+{
+    std::uint64_t seq = 0; // goes up with every answer
+    bool failed = false;   // the app did not answer
+    std::vector<HistoryEntry> rows;
+};
+
+// One line of "Größte Dateien": a file (files = 0) or a folder with everything below it.
+struct FsLargestRow
+{
+    std::string path;
+    std::uint64_t size = 0;
+    int files = 0;
+};
+
+// "Größte Dateien" (GET /api/v1/files/largest, 20.12.2026): the console walks one drive or folder
+// once and keeps the 50 largest files and folders until it walks again or the app restarts.
+struct FsLargest
+{
+    std::uint64_t seq = 0;
+    bool loaded = false; // the console has answered at least once
+    std::string state;   // idle, running, done, cancelled, failed
+    std::string path;    // what was walked
+    std::uint64_t files = 0;
+    std::uint64_t folders = 0;
+    std::string current; // the folder it is in now
+    int elapsed_s = 0;
+    std::int64_t done_at = 0; // seconds since 1970, when it ended
+    bool truncated = false;
+    std::string error; // why it failed, or a note with "done"
+    std::vector<FsLargestRow> files_top;
+    std::vector<FsLargestRow> dirs_top;
+};
+
+// "Am Handy oder PC laden …" (POST /api/v1/files/handoff, 20.12.2026): the console keeps the folder
+// and the names for 30 min under a short key; the QR code opens the browser's file manager there,
+// with the names picked, where they can be downloaded.
+struct FsHandoff
+{
+    std::uint64_t seq = 0;
+    std::string path; // the folder asked for
+    std::vector<std::string> names;
+    std::string url; // with #fm=<key>
+    std::string svg; // the QR code of url
+    std::string error;
+};
+
 // A drive of the console (GET /api/v1/system, "volumes"); USB drives can be ejected (29.10.2026).
 struct Volume
 {
@@ -1615,6 +1676,9 @@ struct Snapshot
     FsMade fs_made;
     FsPicture fs_picture;
     FsSearch fs_search;
+    FsResults fs_results;
+    FsLargest fs_largest;
+    FsHandoff fs_handoff;
     std::map<std::string, FsSize> fs_sizes; // by path
     Playtime playtime;
     FanCurve fan_curve;
@@ -1806,6 +1870,14 @@ class Source
     // The search below a folder (POST /api/v1/files/search, then asked again while it runs; the
     // answer is Snapshot::fs_search); an empty term stops a search that runs.
     virtual void files_search(const std::string &path, const std::string &term) = 0;
+    // "Ergebnisse": the history read again (Snapshot::fs_results).
+    virtual void files_results() = 0;
+    // "Größte Dateien": an empty path asks for the state; a path starts walking it (the old list
+    // goes); asked again every 0.7 s while it runs (Snapshot::fs_largest).
+    virtual void files_largest(const std::string &path) = 0;
+    virtual void files_largest_cancel() = 0;
+    // The QR code for the browser: the folder and the entries picked (Snapshot::fs_handoff).
+    virtual void files_handoff(const std::string &path, const std::vector<std::string> &names) = 0;
     // POST /api/v1/backdrops: which picture an area shows. "custom" needs the user's picture
     // (uploaded in the browser).
     virtual void set_backdrop(const std::string &area, BackdropMode mode) = 0;

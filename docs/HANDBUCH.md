@@ -1364,6 +1364,31 @@ Verschieben auf demselben Laufwerk ist ein Umbenennen, sonst Kopie und danach L�
 `POST /api/v1/files/delete/plan`, Kennwort einmal gültig, zehn Minuten, genau für diese Liste). Während Kopieren, Verschieben
 oder Löschen läuft, startet kein zweiter solcher Auftrag, und der Dateimanager startet nicht neben anderen Vorgängen der App.
 
+**Herunterladen.** **Herunterladen …** in der Leiste der Auswahl (Browser am Handy oder PC; im Browser der Konsole fehlt der Knopf,
+dort lässt sich nichts speichern): eine einzelne Datei lädt sofort. Mehrere Einträge kommen als eine **TAR-Datei** (ustar mit
+pax-Einträgen, ungepackt, Ordner mit allem darin; Windows 11, macOS und 7-Zip öffnen sie) oder **einzeln nacheinander** (nur ohne
+Ordner). Die Konsole zählt die Auswahl zuerst (`POST /api/v1/files/download/prepare`, höchstens 100 Einträge, 15 s) und baut die
+TAR-Datei dann beim Senden (`GET /api/v1/files/download?id=`), ohne sie irgendwo abzulegen; ein Streifen über der Liste zeigt den
+Fortschritt mit **Abbrechen** (`…/download/state`, `…/download/cancel`). Solange es lädt, wirft die App das Laufwerk nicht aus.
+Verknüpfungen, Gerätedateien und andere Laufwerke darunter fehlen in der Datei (das Fenster nennt sie „ausgelassen“).
+
+**Am Handy oder PC laden** (Vollbild-App, Quadrat-Taste auf einem Eintrag): Der Fernseher kann nichts speichern; die Vollbild-App zeigt
+einen QR-Code (`POST /api/v1/files/handoff`, gilt 30 Minuten). Er öffnet den Dateimanager im Browser bei diesem Ordner, die Einträge sind
+schon ausgewählt (`#fm=<Schlüssel>`), dann **Herunterladen …**. Mehrere Einträge vorher auswählen. Handy oder PC müssen im selben Netz
+sein wie die Konsole; ohne Kamera steht die Adresse zum Eintippen darunter.
+
+**Ergebnisse** (über der Liste; Vollbild-App: Dreieck-Taste → „Ergebnisse“): die letzten Kopier-, Verschiebe- und Löschaufträge des
+Dateimanagers aus dem Verlauf der App (`GET /api/v1/jobs/history`, die Einträge `files_*`), mit Namen, Weg, Größe, Dauer, „übersprungen“
+und dem Grund eines Fehlers. **Ziel öffnen** springt in den Zielordner, beim Löschen **Ordner öffnen** in den Ordner, aus dem gelöscht
+wurde; in der Vollbild-App zeigt die X-Taste die Einzelheiten, dort auch **Quelle öffnen**.
+
+**Größte Dateien** (über der Liste; Vollbild-App: Dreieck-Taste → „Größte Dateien“): die 50 größten Dateien und die 50 größten Ordner
+eines Laufwerks oder des offenen Ordners (`/api/v1/files/largest`); ein Ordner zählt alles darunter mit. Beim ersten Öffnen das
+Laufwerk des offenen Ordners, der **Bereich** lässt sich wechseln, nie aber auf `/`. Durchsucht wird wie bei der Suche (ohne
+Verknüpfungen und andere Laufwerke); auf einer vollen SSD bis zu einer Minute, **Abbrechen** beendet es. Eine Datei öffnet ihren Ordner
+und hebt sie hervor, ein Ordner öffnet sich selbst. Das Ergebnis bleibt bis **Neu durchsuchen** oder bis die App neu startet.
+Vorbild für alle vier: der Dateimanager von BFpilot (ItsBlurf, MIT), neu geschrieben.
+
 **USB-Laufwerk sicher auswerfen.** Neben jedem USB-Laufwerk (`/mnt/usb0`–`usb7`, `/mnt/ext0`) steht **Auswerfen**; im Browser
 wechselt die Seite dafür auf System → Speicherplatz und wirft dort aus (Regeln siehe [System](#system)). Vollbild-App:
 Quadrat-Taste auf dem Laufwerk unter „Orte“ oder Dreieck-Taste → Mehr → **Sicher auswerfen**.

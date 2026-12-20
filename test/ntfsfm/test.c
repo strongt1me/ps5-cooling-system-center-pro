@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "cJSON.h"
 #include "ntfsvol.h"
 #include "ps5tm.h"
 
@@ -63,6 +64,13 @@ void ps5tm_powerguard_release(void) {}
 void ps5tm_hist_add(const char *k, const char *t, const char *d, const char *r, const char *e, uint64_t b, uint64_t ms) {
   (void)k; (void)t; (void)d; (void)r; (void)e; (void)b; (void)ms;
 }
+/* the history line with the fields of the file manager's "Ergebnisse", its QR code for the browser (20.12.2026): not looked at here */
+void ps5tm_hist_add_more(const char *k, const char *t, const char *d, const char *r, const char *e, uint64_t b, uint64_t ms, struct cJSON *more) {
+  (void)k; (void)t; (void)d; (void)r; (void)e; (void)b; (void)ms;
+  cJSON_Delete(more);
+}
+int ps5tm_web_url(char *out, size_t n) { snprintf(out, n, "http://192.0.2.7:8086/"); return 0; }
+int ps5tm_qr_svg(const char *text, char *out, size_t n) { snprintf(out, n, "<svg data-text=\"%s\"/>", text); return 0; }
 static int g_verbose;
 void ps5tm_log(const char *level, const char *code, const char *fmt, ...) {
   if(!g_verbose) return;

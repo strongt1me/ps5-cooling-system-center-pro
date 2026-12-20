@@ -2086,6 +2086,8 @@
               <label class="btn ghost fm-upload" id="fm-updir-lbl" tabindex="0" role="button">Ordner hochladen
                 <input type="file" id="fm-updir" webkitdirectory multiple hidden></label>
               <button class="btn ghost" id="fm-reload" type="button">Aktualisieren</button>
+              <button class="btn ghost" id="fm-results" type="button" title="Die letzten Kopier-, Verschiebe- und Löschaufträge">Ergebnisse</button>
+              <button class="btn ghost" id="fm-largest" type="button" title="Die größten Dateien und Ordner eines Laufwerks">Größte Dateien</button>
               <span class="fm-ro" id="fm-ro" hidden>Nur ansehen – hier darf nichts geändert werden</span>
               <span class="fm-free muted" id="fm-free"></span>
             </div>
@@ -2121,6 +2123,7 @@
               <button class="btn ghost" id="fm-cut" type="button">Ausschneiden</button>
               <button class="btn ghost" id="fm-copyto" type="button">Kopieren nach</button>
               <button class="btn ghost" id="fm-moveto" type="button">Verschieben nach</button>
+              <button class="btn ghost" id="fm-download" type="button">Herunterladen …</button>
               <button class="btn danger" id="fm-del" type="button">Löschen</button>
               <button class="btn ghost" id="fm-selnone" type="button">Auswahl aufheben</button>
             </div>
@@ -2130,6 +2133,7 @@
               <button class="btn ghost" id="fm-clipclear" type="button">Vergessen</button>
             </div>
             <div class="fm-job" id="fm-job" hidden></div>
+            <div class="fm-job" id="fm-dl" hidden></div>
             <div class="fm-job" id="fm-uploads" hidden></div>
             <div class="fm-searchjob" id="fm-searchjob" hidden></div>
             <div class="fm-list" id="fm-list" role="list"></div>
@@ -2445,7 +2449,7 @@
               <span class="cr-pic cr-initials" aria-hidden="true">BF</span>
               <div class="cr-text">
                 <b>ItsBlurf</b> <a class="cr-login" href="https://github.com/ItsBlurf" target="_blank" rel="noopener noreferrer">@ItsBlurf</a>
-                <p>BFpilot: das Vorbild für das Vollbild im Browser der Konsole – wie sich die Größe einer Karte im Menü finden und ändern lässt – und für Lesezeichen, „Pfad eingeben“, „Neue Textdatei“ und die Bildansicht im Dateimanager. Danke!</p>
+                <p>BFpilot: das Vorbild für das Vollbild im Browser der Konsole – wie sich die Größe einer Karte im Menü finden und ändern lässt – und für Lesezeichen, „Pfad eingeben“, „Neue Textdatei“, die Bildansicht, das Herunterladen einer Auswahl, „Ergebnisse“ und „Größte Dateien“ im Dateimanager. Danke!</p>
                 <div class="cr-links">
                   <a href="https://github.com/ItsBlurf/BFpilot" target="_blank" rel="noopener noreferrer">BFpilot</a>
                 </div>

@@ -95,8 +95,14 @@ trim_locked(void) {
 void
 ps5tm_hist_add(const char *kind, const char *title, const char *detail, const char *result, const char *error,
                uint64_t bytes, uint64_t dur_ms) {
+  ps5tm_hist_add_more(kind, title, detail, result, error, bytes, dur_ms, NULL);
+}
+
+void
+ps5tm_hist_add_more(const char *kind, const char *title, const char *detail, const char *result, const char *error,
+                    uint64_t bytes, uint64_t dur_ms, cJSON *more) {
   cJSON *o = cJSON_CreateObject();
-  if(!o) return;
+  if(!o) { cJSON_Delete(more); return; }
   cJSON_AddNumberToObject(o, "t", (double)time(NULL));
   cJSON_AddStringToObject(o, "kind", kind ? kind : "");
   cJSON_AddStringToObject(o, "title", title ? title : "");
@@ -115,10 +121,30 @@ ps5tm_hist_add(const char *kind, const char *title, const char *detail, const ch
   }
   if(bytes) cJSON_AddNumberToObject(o, "bytes", (double)bytes);
   cJSON_AddNumberToObject(o, "ms", (double)dur_ms);
+  /* the fields only some jobs have (20.12.2026: the file manager's "Ergebnisse" name the first entry, the folders and what was left out) */
+  const int nbase = cJSON_GetArraySize(o);
+  if(more) {
+    cJSON *it = more->child;
+    while(it) {
+      cJSON *next = it->next;
+      cJSON *own = cJSON_DetachItemViaPointer(more, it);
+      if(own && own->string && !cJSON_GetObjectItemCaseSensitive(o, own->string)) cJSON_AddItemToObject(o, own->string, own);
+      else cJSON_Delete(own);
+      it = next;
+    }
+    cJSON_Delete(more);
+  }
   char *txt = cJSON_PrintUnformatted(o);
+  size_t n = txt ? strlen(txt) : 0;
+  if(txt && n >= HIST_LINE && cJSON_GetArraySize(o) > nbase) {
+    /* too long with them (long paths): the entry without them, rather than no entry at all */
+    free(txt);
+    while(cJSON_GetArraySize(o) > nbase) cJSON_DeleteItemFromArray(o, nbase);
+    txt = cJSON_PrintUnformatted(o);
+    n = txt ? strlen(txt) : 0;
+  }
   cJSON_Delete(o);
   if(!txt) return;
-  size_t n = strlen(txt);
   if(n >= HIST_LINE) { free(txt); return; }
   char line[HIST_LINE + 1];
   memcpy(line, txt, n);

@@ -2605,6 +2605,12 @@ static int names_alike(const char *x, const char *y);
 #include "fm_ntfs.inc"                           /* NTFS drives: listing, looking, uploading, and the jobs with them */
 #include "fm_search.inc"                         /* the search: names in a folder and below it (25.11.2026) */
 #include "fm_bookmarks.inc"                      /* the user's own folders beside the places (20.12.2026) */
+static void make_token(char out[33]);             /* defined further down, used by the parts below */
+static void cut_utf8(char *s);
+static int  body_paths_settling(const ps5tm_request_t *req);
+#include "fm_largest.inc"                        /* the largest files and folders below a folder (20.12.2026) */
+#include "fm_tar.inc"                            /* several entries downloaded as one TAR file (20.12.2026) */
+#include "fm_handoff.inc"                        /* a folder and its selection handed to a phone by a QR code (20.12.2026) */
 
 /* What was deleted may have been a save: then the console's save database follows (savebackup.c, 19.12.2026). Deleted here and left in that
    list, the console said at the game's next start that data was removed because it was damaged - the very message the tab "Spielstände" avoids
@@ -3062,6 +3068,18 @@ job_count(fm_args_t *a, int ntfs, int move) {
   return 0;
 }
 
+/* A text cut by snprintf may end in half a character: that half goes. */
+static void
+cut_utf8(char *s) {
+  size_t n = strlen(s), k = 0;
+  while(k < 3 && k < n && ((unsigned char)s[n - 1 - k] & 0xC0) == 0x80) k++;
+  if(k == n) return;
+  const unsigned char lead = (unsigned char)s[n - 1 - k];
+  if(lead < 0xC0) { if(k) s[n - k] = 0; return; }   /* stray bytes after a plain one */
+  const size_t want = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2;
+  if(want != k + 1) s[n - 1 - k] = 0;
+}
+
 static void *
 job_thread(void *arg) {
   fm_args_t *a = arg;
@@ -3079,20 +3097,39 @@ job_thread(void *arg) {
   else run_copy(a, !strcmp(a->kind, "move"));
   ps5tm_ntfs_unpin_all();
   ps5tm_powerguard_release();
-  /* one line in the history (jobhist.c) */
+  /* one line in the history (jobhist.c); since 20.12.2026 with the fields the file manager's "Ergebnisse" show: the first entry, where from, where to,
+     what was left out (the note of the job, shortened) */
   {
     pthread_mutex_lock(&g_lock);
     int st = g_job.state;
-    char title[64], detail[FM_PATH + 16], error[800];
+    char title[64], detail[FM_PATH + 16], error[800], from[FM_PATH], dest[FM_PATH], note[400];
     snprintf(title, sizeof(title), "%u %s", g_job.items, g_job.items == 1 ? "Eintrag" : "Einträge");
     snprintf(detail, sizeof(detail), "%s%s", g_job.dest[0] ? "nach " : "", g_job.dest);
     snprintf(error, sizeof(error), "%s", g_job.error);
+    snprintf(from, sizeof(from), "%s", g_job.from);
+    snprintf(dest, sizeof(dest), "%s", g_job.dest);
+    snprintf(note, sizeof(note), "%s", g_job.note);
+    unsigned items = g_job.items, skipped = g_job.skipped;
     uint64_t bytes = g_job.bytes_done, dur = g_job.finished_ms > g_job.started_ms ? g_job.finished_ms - g_job.started_ms : 0;
     char kind[24];
     snprintf(kind, sizeof(kind), "files_%s", g_job.kind);
     pthread_mutex_unlock(&g_lock);
-    if(st == FM_DONE || st == FM_FAILED || st == FM_CANCELLED)
-      ps5tm_hist_add(kind, title, detail, st == FM_DONE ? "done" : st == FM_FAILED ? "failed" : "cancelled", error, bytes, dur);
+    cut_utf8(note);
+    if(st == FM_DONE || st == FM_FAILED || st == FM_CANCELLED) {
+      cJSON *more = cJSON_CreateObject();
+      if(more) {
+        char first[FM_NAME * 2];
+        name_for_json(first, sizeof(first), a->n ? base_name(a->src[0]) : "");
+        cJSON_AddStringToObject(more, "first", first);
+        cJSON_AddNumberToObject(more, "items", items);
+        char pj[FM_PATH * 2];
+        if(from[0]) { name_for_json(pj, sizeof(pj), from); cJSON_AddStringToObject(more, "from", pj); }
+        if(dest[0]) { name_for_json(pj, sizeof(pj), dest); cJSON_AddStringToObject(more, "dest", pj); }
+        if(skipped) cJSON_AddNumberToObject(more, "skipped", skipped);
+        if(note[0]) cJSON_AddStringToObject(more, "note", note);
+      }
+      ps5tm_hist_add_more(kind, title, detail, st == FM_DONE ? "done" : st == FM_FAILED ? "failed" : "cancelled", error, bytes, dur, more);
+    }
   }
   pthread_mutex_lock(&g_lock);
   if(g_buf == a->buf) g_buf = NULL;                 /* a job started after this one finished owns g_buf now: leave it */
@@ -3567,7 +3604,8 @@ ps5tm_filemgr_shutdown(void) {
   pthread_mutex_lock(&g_lock);
   if(g_job.state == FM_COUNTING || g_job.state == FM_COPYING || g_job.state == FM_DELETING) __atomic_store_n(&g_cancel, 1, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&g_lock);
-  ps5tm_filemgr_search_stop(NULL);                /* and a search */
+  ps5tm_filemgr_search_stop(NULL);                /* and a search, and a walk for the largest files */
+  ft_stop_all();                                  /* and the TAR files being sent */
 }
 
 int
@@ -3717,6 +3755,9 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
     { "/api/v1/files/upload/ready", 0 }, { "/api/v1/files/chmod", 1 },
     { "/api/v1/files/chmod/undo", 2 }, { "/api/v1/files/newfile", 1 },
     { "/api/v1/files/bookmark", 1 },
+    { "/api/v1/files/largest", 2 }, { "/api/v1/files/largest/cancel", 1 },
+    { "/api/v1/files/download/prepare", 1 }, { "/api/v1/files/download/state", 0 },
+    { "/api/v1/files/download/cancel", 1 }, { "/api/v1/files/handoff", 2 },
   };
   for(size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
     if(strcmp(p, routes[i].path)) continue;
@@ -3727,7 +3768,12 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
     switch(i) {
       case 0: send_obj(fd, 200, places_json()); break;
       case 1: with_read(fd, req, handle_list); break;
-      case 2: with_read(fd, req, handle_download); break;
+      case 2: {
+        char id[24];
+        if(query_value(req->query, "id", id, sizeof(id)) == 0) ft_send(fd, id);   /* a TAR file prepared before (fm_tar.inc) */
+        else with_read(fd, req, handle_download);
+        break;
+      }
       case 3: send_obj(fd, 200, job_json()); break;
       case 4: with_count(fd, req, handle_mkdir); break;
       case 5: with_count(fd, req, handle_rename); break;
@@ -3756,6 +3802,17 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
       case 19: if(get) send_obj(fd, 200, undo_json()); else with_count(fd, req, handle_chmod_undo); break;
       case 20: with_count(fd, req, handle_newfile); break;
       case 21: handle_bookmark(fd, req); break;           /* the app's own file only: no drive is asked */
+      case 22: if(get) send_obj(fd, 200, fl_json()); else fl_start(fd, req); break;   /* the largest files (fm_largest.inc) */
+      case 23: fl_cancel(fd); break;
+      case 24: ft_prepare(fd, req); break;                /* a TAR file (fm_tar.inc) */
+      case 25: {
+        char id[24];
+        if(query_value(req->query, "id", id, sizeof(id)) != 0) ps5tm_http_send_error(fd, 400, "bad_id", "Welcher Download?");
+        else ft_state(fd, id);
+        break;
+      }
+      case 26: ft_cancel(fd, req); break;
+      case 27: if(get) fh_get(fd, req); else fh_put(fd, req); break;   /* the QR code of the Vollbild-App (fm_handoff.inc) */
     }
     return 1;
   }

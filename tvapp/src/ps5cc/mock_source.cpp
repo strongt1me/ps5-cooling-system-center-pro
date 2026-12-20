@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <memory>
 #include <string>
 #include <deque>
@@ -115,6 +116,44 @@ constexpr MockGame kGames[] = {
     {"FAKE86921", "PS5 Cooling & System Center", "PS5", "01.000.010", "folder", 0.06, 0.0},
     {"FAKE86922", "PS5 Cooling & System Center (Browser)", "PS5", "01.00", "folder", 0.01, 0.0},
 };
+
+// A pattern of a QR code's shape as the app's SVG has it (one path of runs): three finder squares
+// and invented modules. `escaped` puts \" for the quotes, as inside a JSON string.
+std::string invented_qr(unsigned seed, bool escaped)
+{
+    const int n = 29;
+    std::string path;
+    for (int y = 0; y < n; ++y)
+    {
+        for (int x = 0; x < n; ++x)
+        {
+            const auto finder = [&](int fx, int fy)
+            {
+                const int dx = x - fx, dy = y - fy;
+                if (dx < 0 || dy < 0 || dx > 6 || dy > 6)
+                    return -1;
+                return (dx == 0 || dy == 0 || dx == 6 || dy == 6 ||
+                        (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4))
+                           ? 1
+                           : 0;
+            };
+            int on = finder(0, 0);
+            if (on < 0)
+                on = finder(n - 7, 0);
+            if (on < 0)
+                on = finder(0, n - 7);
+            if (on < 0)
+            {
+                seed = seed * 1103515245u + 12345u;
+                on = ((seed >> 16) & 3) == 0 || ((seed >> 18) & 1) == 0 ? 1 : 0;
+            }
+            if (on == 1)
+                path += "M" + std::to_string(x + 4) + " " + std::to_string(y + 4) + "h1v1h-1z";
+        }
+    }
+    const std::string q = escaped ? "\\\"" : "\"";
+    return "<svg viewBox=" + q + "0 0 37 37" + q + "><path d=" + q + path + q + "/></svg>";
+}
 
 class MockSource final : public Source
 {
@@ -220,17 +259,32 @@ class MockSource final : public Source
         move.detail = "Verschieben → /mnt/ext0/homebrew";
         move.total = 22.0e9;
         move.done = move.total * 0.42;
+        // filled field by field: HistoryEntry has more members since 20.12.2026
+        const auto hist = [](std::int64_t t, const char *kind, const char *title,
+                             const char *detail, const char *result, const char *error,
+                             std::uint64_t bytes)
+        {
+            HistoryEntry e;
+            e.t = t;
+            e.kind = kind;
+            e.title = title;
+            e.detail = detail;
+            e.result = result;
+            e.error = error;
+            e.bytes = bytes;
+            return e;
+        };
         data_.history = {
-            {1793098000, "convert", "Maneater", "ffpfs → /mnt/usb0/exfat", "done", "",
-             22000000000ull},
-            {1793095000, "convert", "Lantern Pass", "zu fpkg · USB-Laufwerk", "done",
-             "DLC-Pakete: 1 von 2 gebaut.", 31000000000ull},
-            {1793091000, "copy", "Double Dragon Revive", "→ USB-Laufwerk", "done", "",
-             9700000000ull},
-            {1793080000, "image", "Lantern Pass", "Abbild geprüft", "done", "", 18500000000ull},
-            {1793070000, "convert", "Iron Tide", "exFAT → ffpkg", "cancelled", "", 0},
-            {1793060000, "copy", "Sky Drifters", "→ Interne SSD", "failed", "Das Ziel ist voll.",
-             0},
+            hist(1793098000, "convert", "Maneater", "ffpfs → /mnt/usb0/exfat", "done", "",
+                 22000000000ull),
+            hist(1793095000, "convert", "Lantern Pass", "zu fpkg · USB-Laufwerk", "done",
+                 "DLC-Pakete: 1 von 2 gebaut.", 31000000000ull),
+            hist(1793091000, "copy", "Double Dragon Revive", "→ USB-Laufwerk", "done", "",
+                 9700000000ull),
+            hist(1793080000, "image", "Lantern Pass", "Abbild geprüft", "done", "", 18500000000ull),
+            hist(1793070000, "convert", "Iron Tide", "exFAT → ffpkg", "cancelled", "", 0),
+            hist(1793060000, "copy", "Sky Drifters", "→ Interne SSD", "failed",
+                 "Das Ziel ist voll.", 0),
         };
         // A queue of conversions with something in it: one finished, one that stopped because the
         // source changed, one waiting (the queue is stopped; the tour starts it).
@@ -423,6 +477,11 @@ class MockSource final : public Source
             notice(Notice::Kind::success, text);
             pending_target_ = 0;
             changed();
+        }
+        if (largest_at_ > 0.0f && clock_ >= largest_at_)
+        {
+            largest_at_ = 0.0f;
+            finish_largest();
         }
         if (data_.usb_eject.running && clock_ >= eject_at_)
         {
@@ -2407,6 +2466,146 @@ class MockSource final : public Source
         changed();
     }
 
+    // "Ergebnisse" (20.12.2026): the file manager's jobs as the app's history keeps them, the
+    // newest a few minutes old
+    void files_results() override
+    {
+        const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
+        const auto job = [](std::int64_t t, const char *kind, const char *result, const char *first,
+                            int items, const char *from, const char *dest, double gb,
+                            std::int64_t ms)
+        {
+            HistoryEntry e;
+            e.t = t;
+            e.kind = kind;
+            e.result = result;
+            e.first = first;
+            e.items = items;
+            e.title = std::to_string(items) + (items == 1 ? " Eintrag" : " Eintr\xC3\xA4ge");
+            e.from = from;
+            e.dest = dest;
+            e.bytes = static_cast<std::uint64_t>(gb * 1073741824.0);
+            e.ms = ms;
+            return e;
+        };
+        FsResults r;
+        r.seq = data_.fs_results.seq + 1;
+        r.rows.push_back(job(now - 600, "files_copy", "done", "Urlaubsfoto.jpg", 3, "/data/Bilder",
+                             "/mnt/usb0/Sicherung", 2.4, 72000));
+        HistoryEntry moved = job(now - 1900, "files_move", "done", "etaHEN-2.5C", 12,
+                                 "/mnt/usb0/homebrew", "/data/homebrew", 0.86, 4000);
+        moved.skipped = 2;
+        moved.note = "2 Eintr\xC3\xA4ge gab es im Ziel schon; sie blieben unver\xC3\xA4ndert.";
+        r.rows.push_back(moved);
+        HistoryEntry failed = job(now - 7300, "files_copy", "failed", "Sammlung.zip", 1,
+                                  "/mnt/usb0", "/ntfs0", 0.0, 1000);
+        failed.error = "Im Ziel ist nicht genug Platz: gebraucht 244 MB, frei 120 MB.";
+        r.rows.push_back(failed);
+        r.rows.push_back(job(now - 86400 - 3000, "files_delete", "done", "alt-1.log", 5,
+                             "/mnt/usb0/logs", "", 0.31, 800));
+        r.rows.push_back(job(now - 86400 - 4000, "files_copy", "cancelled", "Werkzeuge.7z", 1,
+                             "/mnt/usb0", "/ntfs0/Programme", 0.0, 9000));
+        r.rows.push_back(job(now - 86400 - 8000, "files_move", "done", "Spielstand-Kopien", 1,
+                             "/data", "/mnt/usb0/Archiv", 0.82, 22000));
+        data_.fs_results = std::move(r);
+        changed();
+    }
+
+    // "Größte Dateien": walking takes two seconds here; the lists are made up for /data and for
+    // anything else
+    void files_largest(const std::string &path) override
+    {
+        if (!path.empty())
+        {
+            FsLargest l;
+            l.loaded = true;
+            l.state = "running";
+            l.path = path;
+            l.files = 96512;
+            l.folders = 8904;
+            l.elapsed_s = 21;
+            l.current = path + "/homebrew/PPSA00001-app/sce_sys";
+            largest_at_ = clock_ + 2.0f;
+            set_largest(std::move(l));
+            return;
+        }
+        // asked for the state: what the console has (idle before the first walk)
+        FsLargest l = data_.fs_largest;
+        if (!l.loaded)
+        {
+            l.loaded = true;
+            l.state = "idle";
+        }
+        set_largest(std::move(l));
+    }
+
+    void files_largest_cancel() override
+    {
+        if (data_.fs_largest.state != "running")
+            return;
+        FsLargest l;
+        l.loaded = true;
+        l.state = "cancelled";
+        l.path = data_.fs_largest.path;
+        l.error = "Abgebrochen.";
+        largest_at_ = 0.0f;
+        set_largest(std::move(l));
+    }
+
+    void files_handoff(const std::string &path, const std::vector<std::string> &names) override
+    {
+        FsHandoff h;
+        h.seq = data_.fs_handoff.seq + 1;
+        h.path = path;
+        h.names = names;
+        h.url = "http://192.168.1.20:8086/#fm=3f9c2a71d0";
+        h.svg = invented_qr(11, false);
+        data_.fs_handoff = std::move(h);
+        changed();
+    }
+
+    void set_largest(FsLargest l)
+    {
+        l.seq = data_.fs_largest.seq + 1;
+        data_.fs_largest = std::move(l);
+        changed();
+    }
+
+    void finish_largest()
+    {
+        const std::string path = data_.fs_largest.path;
+        const bool data = path == "/data";
+        FsLargest l;
+        l.loaded = true;
+        l.state = "done";
+        l.path = path;
+        l.files = data ? 182340 : 4210;
+        l.folders = data ? 8904 : 312;
+        l.elapsed_s = data ? 38 : 3;
+        l.done_at = static_cast<std::int64_t>(std::time(nullptr));
+        const auto row = [&](const char *rel, double gb, int files)
+        {
+            FsLargestRow r;
+            r.path = path + rel;
+            r.size = static_cast<std::uint64_t>(gb * 1073741824.0); // as format_bytes counts
+            r.files = files;
+            return r;
+        };
+        l.files_top = {row("/Downloads/backup-ntfs.img", 30.0, 0),
+                       row("/homebrew/PPSA00001-app.ffpkg", 21.4, 0),
+                       row("/Downloads/Beispielspiel.pkg", 6.8, 0),
+                       row("/Bilder/aufnahme-01.mp4", 3.9, 0),
+                       row("/Kraken-Games/PPSA00002-app.exfat", 3.1, 0),
+                       row("/PS5-Sicherung/Sicherung-12-12.tar", 1.8, 0),
+                       row("/Bilder/aufnahme-02.mp4", 1.2, 0),
+                       row("/Downloads/Sammlung.zip", 0.24, 0)};
+        l.dirs_top = {row("/Downloads", 39.8, 1204), row("/homebrew", 28.9, 3120),
+                      row("/Bilder", 5.6, 412),      row("/homebrew/PPSA00003", 5.1, 2870),
+                      row("/Kraken-Games", 3.1, 1),  row("/homebrew/etaHEN", 2.2, 96),
+                      row("/PS5-Sicherung", 1.8, 1), row("/Downloads/Treiber", 0.9, 41)};
+        set_largest(std::move(l));
+    }
+
     void files_write(const std::string &path, const std::string &text) override
     {
         FsWrite w;
@@ -4187,9 +4386,17 @@ class MockSource final : public Source
         fs_tree_["/ntfs0/Spiele-Backup"][0].title = "ASTRO BOT";
         fs_tree_["/ntfs1"] = {entry("Fotos", "dir", 0, 60, false),
                               entry("Urlaub 2026.zip", "file", 2140, 61, false)};
-        fs_tree_["/data"] = {entry("Bilder", "dir", 0, 1, true),
-                             entry("homebrew", "dir", 0, 1, true),
-                             entry("PS5-Cooling-Center", "dir", 0, 0, false)};
+        // what was downloaded (20.12.2026: "Größte Dateien" and the QR code for the browser)
+        fs_tree_["/data/Downloads"] = {entry("backup-ntfs.img", "file", 32212, 9, true),
+                                       entry("beispiel-payload.elf", "file", 0.81, 1, true),
+                                       entry("Beispielspiel.pkg", "file", 7340, 1, true),
+                                       entry("notizen.txt", "file", 0.002, 3, true),
+                                       entry("Sammlung.zip", "file", 256, 4, true),
+                                       entry("Urlaubsfoto.jpg", "file", 3.3, 0, true),
+                                       entry("Werkzeuge.7z", "file", 48, 5, true)};
+        fs_tree_["/data"] = {
+            entry("Bilder", "dir", 0, 1, true), entry("Downloads", "dir", 0, 0, true),
+            entry("homebrew", "dir", 0, 1, true), entry("PS5-Cooling-Center", "dir", 0, 0, false)};
         // pictures to look at (20.12.2026), and two folders pinned among the places
         fs_tree_["/data/Bilder"] = {entry("Abendhimmel.jpg", "file", 3.4, 1, true),
                                     entry("Bildschirmfoto.png", "file", 1.2, 2, true),
@@ -4492,41 +4699,8 @@ class MockSource final : public Source
             R"("reset_lightbar":true,"set_process_privilege":true},"hid":{"resolved":true,"dev_hid_present":true,)"
             R"("dev_bluetooth_hid_present":true,"hidcontrol_get_battery_state":true,"hidcontrol_init":true,"bluetoothhid_init":false}})";
         d.drives = demo_drives_ ? demo_drives_json() : std::string();
-        // a pattern of the QR code's shape: three finder squares and invented modules
-        const int n = 29;
-        std::string path;
-        unsigned seed = 7;
-        for (int y = 0; y < n; ++y)
-        {
-            for (int x = 0; x < n; ++x)
-            {
-                const auto finder = [&](int fx, int fy)
-                {
-                    const int dx = x - fx, dy = y - fy;
-                    if (dx < 0 || dy < 0 || dx > 6 || dy > 6)
-                        return -1;
-                    return (dx == 0 || dy == 0 || dx == 6 || dy == 6 ||
-                            (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4))
-                               ? 1
-                               : 0;
-                };
-                int on = finder(0, 0);
-                if (on < 0)
-                    on = finder(n - 7, 0);
-                if (on < 0)
-                    on = finder(0, n - 7);
-                if (on < 0)
-                {
-                    seed = seed * 1103515245u + 12345u;
-                    on = ((seed >> 16) & 3) == 0 || ((seed >> 18) & 1) == 0 ? 1 : 0;
-                }
-                if (on == 1)
-                    path += "M" + std::to_string(x + 4) + " " + std::to_string(y + 4) + "h1v1h-1z";
-            }
-        }
-        d.qr =
-            R"({"ok":true,"url":"http://192.168.1.20:8086/","svg":"<svg viewBox=\"0 0 37 37\"><path d=\")" +
-            path + R"(\"/></svg>"})";
+        d.qr = R"({"ok":true,"url":"http://192.168.1.20:8086/","svg":")" + invented_qr(7, true) +
+               R"("})";
         ++d.seq;
     }
 
@@ -4852,6 +5026,7 @@ class MockSource final : public Source
     float close_at_ = 0.0f;
     float eject_at_ = 0.0f;
     std::map<std::string, std::vector<FsEntry>> fs_tree_;
+    float largest_at_ = 0.0f; // when "Größte Dateien" is done walking (0: it is not walking)
     std::uint64_t fs_seq_ = 0;
     std::string mock_text_;  // the text a save put in (the next view shows it)
     std::string mock_empty_; // a text file just made: its view is empty

@@ -10,6 +10,7 @@
 
 #include "ps5cc/look.hpp"
 #include "ps5cc/pages.hpp"
+#include "ps5cc/qr_code.hpp"
 #include "third_party/cjson/cJSON.h"
 
 #include <algorithm>
@@ -218,49 +219,6 @@ ui::ListItem action(const std::string &title, const std::string &subtitle, int t
     i.disabled = disabled;
     i.chevron = !disabled;
     return i;
-}
-
-// The QR code as filled squares: the console app's SVG is one path of "Mx yhWv1h-Wz" runs in a
-// square viewBox.
-struct QrCode
-{
-    int size = 0;
-    struct Run
-    {
-        int x, y, w;
-    };
-    std::vector<Run> runs;
-};
-
-QrCode parse_qr(const std::string &svg)
-{
-    QrCode q;
-    const std::size_t vb = svg.find("viewBox=");
-    if (vb != std::string::npos)
-    {
-        // viewBox="0 0 N N" (or with escaped quotes): the third number is the side
-        char *end = nullptr;
-        const char *p = svg.c_str() + vb + 8;
-        while (*p != '\0' && (*p < '0' || *p > '9'))
-            ++p;
-        std::strtol(p, &end, 10);
-        std::strtol(end, &end, 10);
-        q.size = static_cast<int>(std::strtol(end, &end, 10));
-    }
-    std::size_t at = svg.find(" d=");
-    while (at != std::string::npos && (at = svg.find('M', at)) != std::string::npos)
-    {
-        const char *p = svg.c_str() + at + 1;
-        char *end = nullptr;
-        const long x = std::strtol(p, &end, 10);
-        const long y = std::strtol(end, &end, 10);
-        if (end == nullptr || *end != 'h')
-            break;
-        const long w = std::strtol(end + 1, &end, 10);
-        q.runs.push_back({static_cast<int>(x), static_cast<int>(y), static_cast<int>(w)});
-        at = static_cast<std::size_t>(end - svg.c_str());
-    }
-    return q;
 }
 
 class SystemPage final : public Page

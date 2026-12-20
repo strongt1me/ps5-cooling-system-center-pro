@@ -313,7 +313,10 @@ fs_wait_idle(unsigned ms) {
   }
 }
 
-/* A search on the drive of `mount` (a page path such as /mnt/usb0 or /ntfs0; NULL: any) is stopped, and waited for a little (eject, end of the app). */
+static void fl_stop(const char *mount);         /* fm_largest.inc */
+
+/* A search on the drive of `mount` (a page path such as /mnt/usb0 or /ntfs0; NULL: any) is stopped, and waited for a little (eject, end of the app).
+   The walk for the largest files there, too (fm_largest.inc, 20.12.2026). */
 void
 ps5tm_filemgr_search_stop(const char *mount) {
   pthread_mutex_lock(&g_lock);
@@ -327,6 +330,7 @@ ps5tm_filemgr_search_stop(const char *mount) {
   if(hit) __atomic_store_n(&g_search_cancel, mount ? 2 : 1, __ATOMIC_RELEASE);   /* 2: the drive goes (fs_walk says so in the search's last word) */
   pthread_mutex_unlock(&g_lock);
   if(hit) fs_wait_idle(3000);
+  fl_stop(mount);
 }
 
 static void fs_start_entered(int fd, const char *root, const char *term);

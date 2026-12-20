@@ -245,6 +245,27 @@ std::string message_of(const std::string &body, const char *fallback)
     return text.empty() ? fallback : text;
 }
 
+// A line of GET /api/v1/jobs/history; the file manager's lines carry more since 20.12.2026.
+HistoryEntry history_entry(const cJSON *item)
+{
+    HistoryEntry e;
+    e.t = static_cast<std::int64_t>(num(item, "t"));
+    e.kind = str(item, "kind");
+    e.title = str(item, "title");
+    e.detail = str(item, "detail");
+    e.result = str(item, "result");
+    e.error = str(item, "error");
+    e.bytes = static_cast<std::uint64_t>(num(item, "bytes"));
+    e.ms = static_cast<std::int64_t>(num(item, "ms"));
+    e.first = str(item, "first");
+    e.items = static_cast<int>(num(item, "items"));
+    e.from = str(item, "from");
+    e.dest = str(item, "dest");
+    e.skipped = static_cast<int>(num(item, "skipped"));
+    e.note = str(item, "note");
+    return e;
+}
+
 // An answer that did not come, for a window that shows the raw answer: "" reads as "still loading"
 // there, and that stood for good after an error (review of 16.12.2026).
 std::string error_json(const std::string &why)
@@ -716,6 +737,29 @@ void HttpSource::files_search(const std::string &path, const std::string &term)
 void HttpSource::files_picture(const std::string &path, int quarters)
 {
     push({Request::Kind::fs_picture, quarters, path, {}});
+}
+void HttpSource::files_results()
+{
+    push({Request::Kind::fs_results, 0, {}, {}});
+}
+void HttpSource::files_largest(const std::string &path)
+{
+    push({Request::Kind::fs_largest, 0, path, {}});
+}
+void HttpSource::files_largest_cancel()
+{
+    push({Request::Kind::fs_largest_cancel, 0, {}, {}});
+}
+void HttpSource::files_handoff(const std::string &path, const std::vector<std::string> &names)
+{
+    cJSON *a = cJSON_CreateArray();
+    for (const std::string &n : names)
+        cJSON_AddItemToArray(a, cJSON_CreateString(n.c_str()));
+    char *text = cJSON_PrintUnformatted(a);
+    const std::string list = text != nullptr ? text : "[]";
+    cJSON_free(text);
+    cJSON_Delete(a);
+    push({Request::Kind::fs_handoff, 0, path, list});
 }
 void HttpSource::watch(Watch page)
 {
@@ -1395,7 +1439,7 @@ void HttpSource::run()
     bool curve_open = false, long_open = false;
     bool playtime_open = false, saves_open = false, backups_open = false, backup_deleting = false;
     std::int64_t last_backups = 0;
-    std::int64_t last_fs_job = 0, last_fs_search = 0;
+    std::int64_t last_fs_job = 0, last_fs_search = 0, last_fs_largest = 0;
     bool files_open_ = false;
     std::int64_t last_extras = 0, last_record = 0, last_klog_files = 0, last_profile = 0;
     std::string extras_polled_;
@@ -1975,6 +2019,17 @@ void HttpSource::run()
             {
                 last_fs_search = now;
                 poll_fs_search();
+            }
+            // "Größte Dateien": the same while the console walks a drive (20.12.2026)
+            bool walking = false;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                walking = data_.fs_largest.state == "running";
+            }
+            if (walking && now - last_fs_largest >= 700000)
+            {
+                last_fs_largest = now;
+                poll_fs_largest();
             }
         }
         else
@@ -3164,6 +3219,97 @@ void HttpSource::handle(const Request &request)
     case Request::Kind::fs_picture:
         fetch_picture(request.id, request.value);
         break;
+    case Request::Kind::fs_results:
+        poll_fs_results();
+        break;
+    case Request::Kind::fs_largest_cancel:
+        exchange("POST", "/api/v1/files/largest/cancel", "{}", &status, &body, 10);
+        poll_fs_largest();
+        break;
+    case Request::Kind::fs_largest:
+    {
+        if (request.id.empty())
+        {
+            poll_fs_largest();
+            break;
+        }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "path", request.id.c_str());
+        char *text = cJSON_PrintUnformatted(o);
+        const std::string payload = text != nullptr ? text : "{}";
+        cJSON_free(text);
+        cJSON_Delete(o);
+        const Net net = exchange("POST", "/api/v1/files/largest", payload, &status, &body, 15);
+        if (net != Net::ok || status >= 300)
+        {
+            // refused (the whole system, a drive being ejected, a walk that is still ending): said
+            // as the state, the last list stays as the console keeps it
+            poll_fs_largest();
+            std::lock_guard<std::mutex> lock(mutex_);
+            FsLargest l = data_.fs_largest;
+            l.seq = data_.fs_largest.seq + 1;
+            l.loaded = true;
+            if (l.state != "running")
+                l.state = "failed";
+            l.error = message_of(body, "Die App hat nicht geantwortet.");
+            data_.fs_largest = std::move(l);
+            ++data_.serial;
+            break;
+        }
+        {
+            // accepted: "running" at once, so that the polling every 0.7 s starts even when the
+            // first question for the state fails (as the search)
+            std::lock_guard<std::mutex> lock(mutex_);
+            FsLargest l;
+            l.seq = data_.fs_largest.seq + 1;
+            l.loaded = true;
+            l.state = "running";
+            l.path = request.id;
+            data_.fs_largest = std::move(l);
+            ++data_.serial;
+        }
+        poll_fs_largest();
+        break;
+    }
+    case Request::Kind::fs_handoff:
+    {
+        FsHandoff h;
+        h.path = request.id;
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "path", request.id.c_str());
+        cJSON *names = cJSON_Parse(request.text.c_str());
+        if (!cJSON_IsArray(names))
+        {
+            cJSON_Delete(names);
+            names = cJSON_CreateArray();
+        }
+        const cJSON *n = nullptr;
+        cJSON_ArrayForEach(n, names)
+        {
+            if (cJSON_IsString(n) && n->valuestring != nullptr)
+                h.names.emplace_back(n->valuestring);
+        }
+        cJSON_AddItemToObject(o, "names", names);
+        char *text = cJSON_PrintUnformatted(o);
+        const std::string payload = text != nullptr ? text : "{}";
+        cJSON_free(text);
+        cJSON_Delete(o);
+        const Net net = exchange("POST", "/api/v1/files/handoff", payload, &status, &body, 10);
+        cJSON *root = net == Net::ok && status < 300 ? cJSON_Parse(body.c_str()) : nullptr;
+        if (root != nullptr)
+        {
+            h.url = str(root, "url");
+            h.svg = str(root, "svg");
+            cJSON_Delete(root);
+        }
+        if (h.svg.empty())
+            h.error = message_of(body, "Die App hat nicht geantwortet.");
+        std::lock_guard<std::mutex> lock(mutex_);
+        h.seq = data_.fs_handoff.seq + 1;
+        data_.fs_handoff = std::move(h);
+        ++data_.serial;
+        break;
+    }
     case Request::Kind::fs_search:
     {
         if (request.text.empty())
@@ -5267,6 +5413,77 @@ void HttpSource::poll_fs_search()
     ++data_.serial;
 }
 
+void HttpSource::poll_fs_largest()
+{
+    int status = 0;
+    std::string body;
+    if (exchange("GET", "/api/v1/files/largest", {}, &status, &body, 15) != Net::ok ||
+        status != 200)
+        return;
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (root == nullptr)
+        return;
+    FsLargest l;
+    l.loaded = true;
+    l.state = str(root, "state");
+    l.path = str(root, "path");
+    l.files = static_cast<std::uint64_t>(num(root, "files"));
+    l.folders = static_cast<std::uint64_t>(num(root, "folders"));
+    l.current = str(root, "current");
+    l.elapsed_s = static_cast<int>(num(root, "elapsed_s"));
+    l.done_at = static_cast<std::int64_t>(num(root, "done_at"));
+    l.truncated = flag(root, "truncated");
+    l.error = str(root, "error");
+    const cJSON *r = nullptr;
+    cJSON_ArrayForEach(r, cJSON_GetObjectItemCaseSensitive(root, "files_top"))
+    {
+        FsLargestRow row;
+        row.path = str(r, "path");
+        row.size = static_cast<std::uint64_t>(num(r, "size"));
+        l.files_top.push_back(std::move(row));
+    }
+    cJSON_ArrayForEach(r, cJSON_GetObjectItemCaseSensitive(root, "dirs_top"))
+    {
+        FsLargestRow row;
+        row.path = str(r, "path");
+        row.size = static_cast<std::uint64_t>(num(r, "size"));
+        row.files = static_cast<int>(num(r, "files"));
+        l.dirs_top.push_back(std::move(row));
+    }
+    cJSON_Delete(root);
+    std::lock_guard<std::mutex> lock(mutex_);
+    l.seq = data_.fs_largest.seq + 1;
+    data_.fs_largest = std::move(l);
+    ++data_.serial;
+}
+
+// The file manager's jobs of the history, with the fields its lines have since 20.12.2026.
+void HttpSource::poll_fs_results()
+{
+    int status = 0;
+    std::string body;
+    FsResults r;
+    cJSON *root = nullptr;
+    if (exchange("GET", "/api/v1/jobs/history", {}, &status, &body, 6) == Net::ok && status == 200)
+        root = cJSON_Parse(body.c_str());
+    r.failed = root == nullptr;
+    const cJSON *item = nullptr;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "entries"))
+    {
+        const std::string kind = str(item, "kind");
+        if (kind.rfind("files_", 0) != 0)
+            continue;
+        if (r.rows.size() >= kResultsShown)
+            break;
+        r.rows.push_back(history_entry(item));
+    }
+    cJSON_Delete(root);
+    std::lock_guard<std::mutex> lock(mutex_);
+    r.seq = data_.fs_results.seq + 1;
+    data_.fs_results = std::move(r);
+    ++data_.serial;
+}
+
 void HttpSource::poll_fs_job()
 {
     int status = 0;
@@ -6637,15 +6854,7 @@ void HttpSource::poll_history()
     {
         if (history.size() >= kHistoryShown)
             break;
-        HistoryEntry e;
-        e.t = static_cast<std::int64_t>(num(item, "t"));
-        e.kind = str(item, "kind");
-        e.title = str(item, "title");
-        e.detail = str(item, "detail");
-        e.result = str(item, "result");
-        e.error = str(item, "error");
-        e.bytes = static_cast<std::uint64_t>(num(item, "bytes"));
-        history.push_back(std::move(e));
+        history.push_back(history_entry(item));
     }
     cJSON_Delete(root);
     std::lock_guard<std::mutex> lock(mutex_);

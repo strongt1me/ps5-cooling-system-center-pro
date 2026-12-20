@@ -582,6 +582,34 @@ class SpySource final : public Source
             return;
         inner_.files_search(path, term);
     }
+    void files_results() override
+    {
+        calls.push_back(std::string("files_results"));
+        if (held("files_results"))
+            return;
+        inner_.files_results();
+    }
+    void files_largest(const std::string &path) override
+    {
+        calls.push_back(std::string("files_largest") + "|" + note(path));
+        if (held("files_largest"))
+            return;
+        inner_.files_largest(path);
+    }
+    void files_largest_cancel() override
+    {
+        calls.push_back(std::string("files_largest_cancel"));
+        if (held("files_largest_cancel"))
+            return;
+        inner_.files_largest_cancel();
+    }
+    void files_handoff(const std::string &path, const std::vector<std::string> &names) override
+    {
+        calls.push_back(std::string("files_handoff") + "|" + note(path) + "|" + note(names));
+        if (held("files_handoff"))
+            return;
+        inner_.files_handoff(path, names);
+    }
     void set_backdrop(const std::string &area, BackdropMode mode) override
     {
         calls.push_back(std::string("set_backdrop") + "|" + note(area) + "|" + note(mode));

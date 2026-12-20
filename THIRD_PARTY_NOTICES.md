@@ -188,8 +188,9 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
 - **BFpilot** 0.5.2 (ItsBlurf und Mitwirkende, MIT): Vorbild für das Vollbild im Browser der Konsole (`src/webfull.c`) – wie die Skripte
   des Menüs im Speicher gefunden werden und die Muster für Breite, Höhe und Höchstmaße einer Karte; der Code ist neu geschrieben, die Muster
   stammen von dort. Die Quadrat-Taste, die in derselben Seite umschaltet, und das Zurückstellen nach dem Öffnen sind eigene Arbeit.
-  Außerdem Vorbild für Lesezeichen bei den Orten, „Pfad eingeben“, „Neue Textdatei“ und die Bildansicht mit Zoom und Drehen im
-  Dateimanager (20.12.2026; nur die Funktionen, der Code ist neu geschrieben).
+  Außerdem Vorbild für Lesezeichen bei den Orten, „Pfad eingeben“, „Neue Textdatei“, die Bildansicht mit Zoom und Drehen, das
+  Herunterladen einer Auswahl, „Ergebnisse“ und „Größte Dateien“ im Dateimanager (20.12.2026; nur die Funktionen, der Code ist neu
+  geschrieben).
   <https://github.com/ItsBlurf/BFpilot>. Die Idee eines Browsers im Vollbild stammt von owendswang
   (<https://github.com/owendswang/ps5-web-browser-fullscreen>). Lizenztext von BFpilot:
 
