@@ -11418,7 +11418,9 @@
     fmRenderCrumbs();
     const n = d.entries.length;
     txt("#fm-sub", `${d.path} · ${n} ${n === 1 ? "Eintrag" : "Einträge"}${d.truncated ? ` (die ersten ${n} von ${d.total})` : ""}`);
-    txt("#fm-free", d.free_bytes > 0 ? `${bytes(d.free_bytes)} frei` : "");
+    /* im Systembereich steht kein freier Platz: er gilt dort nur für dieses Stück der Konsole, bei „/“ selbst ein kleiner, fast voller Bereich
+       (20.12.2026: „804 KB frei“ las ein User als „die ganze PS5 ist voll“); der Platz der SSD steht bei „Interne SSD (/data)“ */
+    txt("#fm-free", d.free_bytes > 0 && !d.system ? `${bytes(d.free_bytes)} frei` : "");
     $("#fm-ro").hidden = !!d.writable;
     $("#fm-syswarn").hidden = !d.system;
     txt("#fm-ro", d.read_only_why ? `Nur lesbar · ${d.read_only_why}` : "Nur ansehen – hier darf nichts geändert werden");
@@ -11836,7 +11838,7 @@
         .join("");
       /* die Laufwerke und Orte der Konsole: von jedem Ordner aus ein Sprung dorthin */
       const inPlace = (pl) => d.path === pl.path || d.path.startsWith(pl.path === "/" ? "/" : `${pl.path}/`);
-      /* nur der genaueste Ort leuchtet: „Ganzes System“ (/) umfasst jeden Pfad, soll aber nicht neben der SSD blau sein */
+      /* nur der genaueste Ort leuchtet: „Systembereich“ (/) umfasst jeden Pfad, soll aber nicht neben der SSD blau sein */
       const best = (fm.places || []).filter(inPlace).reduce((a, b) => (!a || b.path.length > a.path.length ? b : a), null);
       const places = (fm.places || []).map((pl) => {
         const here = pl === best;

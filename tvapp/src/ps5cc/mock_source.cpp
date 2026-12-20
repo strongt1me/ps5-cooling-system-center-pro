@@ -2208,7 +2208,8 @@ class MockSource final : public Source
             // closed; the system area is marked, the page warns there
             l.writable = path.rfind("/ntfs1", 0) != 0;
             l.system = fs_system_path(path);
-            l.free_bytes = static_cast<std::int64_t>(247e9);
+            // "/" itself lies on a small, nearly full system area (804 KB free on a user's console)
+            l.free_bytes = path == "/" ? 823296 : static_cast<std::int64_t>(247e9);
             const std::size_t slash = path.find_last_of('/');
             l.parent = path == "/" ? "" : slash == 0 ? "/" : path.substr(0, slash);
             if (is_ntfs_path(path))
@@ -4146,7 +4147,7 @@ class MockSource final : public Source
         ntfs1.read_only_why = kNtfsNotRemoved;
         data_.fs_places = {place("usb0", "/mnt/usb0", 247.1, true),
                            place("Daten der Konsole", "/data", 612.4, true), ntfs0, ntfs1,
-                           place("Ganzes System", "/", -1, true)};
+                           place("Systembereich", "/", -1, true)};
         const auto entry =
             [](const char *name, const char *type, double mb, int days, bool writable)
         {

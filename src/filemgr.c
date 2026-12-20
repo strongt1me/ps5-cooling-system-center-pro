@@ -519,11 +519,18 @@ add_place(cJSON *arr, const char *label, const char *path, int writable_here) {
   cJSON_AddStringToObject(o, "label", label);
   cJSON_AddStringToObject(o, "path", path);
   uint64_t fr = 0;
-  /* The drive that is being ejected, or settles, is not asked for its free space; one that is asked is counted by the gate (drivegate.c), so that an eject waits
-     for this statvfs, too: the page asks the places every 4 s while it is open (and the Vollbild-App every 3 s), and that was an access the eject did not know. */
-  int gate = ps5tm_drive_enter(path);
-  cJSON_AddNumberToObject(o, "free_bytes", gate != 0 && space_free(path, &fr) == 0 ? (double)fr : -1);
-  ps5tm_drive_leave(gate);
+  /* "Systembereich" (/, called "Ganzes System" until 20.12.2026) has no free space of its own to show: statvfs of / answers for the small system
+     area the top folder lies on (804 KB on a user's console, about 760 KB on the Slim), not for the drives hung below it, and a user read it as
+     "the whole console is full". */
+  if(!strcmp(path, "/")) {
+    cJSON_AddNumberToObject(o, "free_bytes", -1);
+  } else {
+    /* The drive that is being ejected, or settles, is not asked for its free space; one that is asked is counted by the gate (drivegate.c), so that an eject waits
+       for this statvfs, too: the page asks the places every 4 s while it is open (and the Vollbild-App every 3 s), and that was an access the eject did not know. */
+    int gate = ps5tm_drive_enter(path);
+    cJSON_AddNumberToObject(o, "free_bytes", gate != 0 && space_free(path, &fr) == 0 ? (double)fr : -1);
+    ps5tm_drive_leave(gate);
+  }
   cJSON_AddBoolToObject(o, "writable", writable_here);
   cJSON_AddBoolToObject(o, "ejectable", ps5tm_usbeject_path_ok(path));  /* a USB drive: the file manager offers "eject safely" (usbeject.c) */
   cJSON_AddItemToArray(arr, o);
@@ -549,7 +556,7 @@ places_json(void) {
   fmn_places(arr);                                    /* NTFS sticks (ntfsvol.c): looked for here, at most every 3 s */
   /* a Kraken Mount sent by hand mounts NTFS sticks itself: the app shows none meanwhile, and the page says why (19.12.2026) */
   if(ps5tm_ntfs_yielding()) cJSON_AddBoolToObject(o, "ntfs_kraken", 1);
-  add_place(arr, "Ganzes System", "/", dir_writable("/"));
+  add_place(arr, "Systembereich", "/", dir_writable("/"));   /* "Ganzes System" until 20.12.2026 (wish of the owner) */
   bm_json(o);                                         /* the user's own folders (20.12.2026), without asking any drive */
   return o;
 }

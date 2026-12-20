@@ -1309,6 +1309,11 @@ Im Browser der Konsole wirkt die Kreis-Taste wie „↑ Hoch“: eine Ebene nach
   eingehängte Laufwerke als Ganzes (`/user`, `/data`, `/mnt/usb0` …) lassen sich ändern. Überall außer `/data`, USB, M.2 und
   NTFS steht dann der **Warnhinweis** „Systembereich der Konsole“ über der Liste (Vollbild-App: Hinweiskarte rechts) und als
   Zusatzzeile in der Rückfrage beim Löschen (`system` in `files/list`).
+- **Freier Platz im Systembereich** (seit 20.12.2026, nach der Frage eines Users „nur 804 KB frei im ganzen System“): `statvfs`
+  nennt dort den Platz des Stücks, auf dem der Ordner liegt; `/` selbst liegt auf einem kleinen, fast vollen Bereich (an der Slim
+  rund 760 KB frei). Der Ort `/` heißt deshalb **„Systembereich“** (vorher „Ganzes System“, Wunsch des Users), die Orte-Abfrage
+  fragt ihn nicht mehr nach freiem Platz (`free_bytes` −1, keine Zahl neben dem Ort), und in einem Ordner des Systembereichs steht
+  gar kein freier Platz (Wunsch des Users; Browser: rechts über der Liste nichts, Vollbild-App: keine Zeile „Frei“).
 - **Gesperrt** („Nur ansehen“): `/` selbst (umbenennen, löschen), `/dev`, `/proc` und alles auf Gerätedateisystemen;
   Verknüpfungen (nie verfolgt, liegt eine auf dem Weg, ist der ganze Pfad gesperrt); der Ordner eines nicht eingesteckten USB-
   oder M.2-Laufwerks (was dort landet, füllt die Systempartition). Kopieren und Löschen gehen nie auf ein anderes Laufwerk über:

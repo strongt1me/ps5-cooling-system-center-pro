@@ -268,7 +268,7 @@ def hand(name):
             {"label": "usb1", "path": "/mnt/usb1", "free_bytes": 50104696832, "writable": True, "ejectable": True},
             {"label": "ntfs0 (NTFS · BACKUP)", "path": "/ntfs0", "free_bytes": 412316860416, "total_bytes": 1000202273280, "writable": True,
              "ejectable": True, "fs": "ntfs"},
-            {"label": "Ganzes System", "path": "/", "free_bytes": 778240, "writable": False, "ejectable": False}]}
+            {"label": "Systembereich", "path": "/", "free_bytes": -1, "writable": False, "ejectable": False}]}   # / is not asked (20.12.2026)
     if name == "files_list":
         ents = [("FPKG-Games", "dir", 0), ("PS5-Cooling-Center", "dir", 0), ("PS5-Sicherung", "dir", 0), ("homebrew", "dir", 0), ("etaHEN", "dir", 0),
                 ("pkg", "dir", 0), ("ShadowMountPlus", "dir", 0), ("config.ini", "file", 1480), ("notizen.txt", "file", 612), ("startliste.txt", "file", 2048)]

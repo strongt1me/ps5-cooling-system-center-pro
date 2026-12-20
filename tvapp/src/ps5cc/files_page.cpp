@@ -3029,7 +3029,10 @@ class FilesPage final : public Page
         else if (!folder_.path.empty())
         {
             rows.push_back({"Einträge", std::to_string(folder_.entries.size())});
-            if (folder_.free_bytes >= 0)
+            // no free space in the system area: there it is that of this part of the console only,
+            // for "/" itself a small, nearly full area (20.12.2026: a user read "804 KB" as "the
+            // PS5 is full"); the SSD's room is at "Interne SSD (/data)"
+            if (folder_.free_bytes >= 0 && !folder_.system)
                 rows.push_back(
                     {"Frei", format_bytes(static_cast<std::uint64_t>(folder_.free_bytes))});
             rows.push_back({"Ändern", folder_.writable             ? "erlaubt"

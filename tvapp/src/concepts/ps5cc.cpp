@@ -1764,7 +1764,7 @@ class Ps5cc final : public app::Concept
             {0.6f},
             {0.3f, action_bit(Action::back)},
             {0.6f},
-            // the system area (11.12.2026): "Ganzes System" (the fifth place) opened, the warning
+            // the system area (11.12.2026): "Systembereich" (the fifth place) opened, the warning
             // beside the list; O back to Orte, the focus up again on usb0
             {0.15f, 0, Direction::down},
             {0.15f, 0, Direction::down},

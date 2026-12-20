@@ -4,6 +4,15 @@
 
 ## Unveröffentlicht
 
+### Dateimanager: „Ganzes System“ heißt jetzt „Systembereich“ (20.12.2026)
+
+Frage eines Users (FW 13.40): Der Dateimanager zeigte bei „Ganzes System“ nur 804 KB frei, bei „Interne SSD (/data)“ 72 GB. Das war kein Fehler der Konsole: `/` liegt auf einem kleinen, fast vollen Systembereich, und die Zahl daneben galt nur für ihn, nicht für die Laufwerke darunter.
+
+- **Der Ort `/` heißt jetzt „Systembereich“** statt „Ganzes System“ (Wunsch des Users), im Browser und in der Vollbild-App.
+- **Er nennt keinen freien Platz mehr.** Die App fragt ihn dort gar nicht mehr ab (`files/places`: `free_bytes` −1 für `/`).
+- **In Ordnern des Systembereichs steht gar kein freier Platz mehr** (Wunsch des Users), im Browser nichts rechts über der Liste, in der Vollbild-App keine Zeile „Frei“.
+- Der neue Name in allen sechs Übersetzungen; Handbuch (Abschnitt „Systembereich“) und FAQ („Warum zeigt der Systembereich keinen freien Platz?“) in sieben Sprachen, `docs/HANDBUCH.md`, `docs/API.md`.
+
 ### Dateimanager: Lesezeichen, Pfad eingeben, neue Textdatei, Bilder zoomen und drehen (20.12.2026)
 
 Wunsch des Users: Funktionen aus dem Dateimanager von BFpilot (ItsBlurf, MIT) übernehmen. Übernommen sind nur die Funktionen, der Code ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.
