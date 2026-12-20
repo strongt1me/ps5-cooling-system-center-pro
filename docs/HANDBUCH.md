@@ -1317,6 +1317,26 @@ Im Browser der Konsole wirkt die Kreis-Taste wie „↑ Hoch“: eine Ebene nach
 > **Vorsicht:** Unter `/system_data` und `/user` liegen Datenbanken und Einstellungen der Konsole. Wer dort das Falsche löscht
 > oder verschiebt, riskiert eine Konsole, die nicht mehr startet.
 
+**Bilder.** Im Fenster von „Ansehen“ lassen sich Bilder vergrößern (bis 800 %), verschieben und in Vierteln drehen: **−**, **+**,
+**Einpassen** und **↻ Drehen**, am PC auch mit dem Mausrad und durch Ziehen. Die Vollbild-App zeigt PNG- und JPEG-Bilder bis 16 MB und
+16 Megapixel (die übrigen zeigt der Browser; `GET /api/v1/files/view`): R2-Taste größer, L2-Taste kleiner, Steuerkreuz oder linker
+Stick verschieben, Dreieck-Taste dreht, Quadrat-Taste passt ein, Kreis-Taste schließt.
+
+**Neue Textdatei** (neben „Neuer Ordner“; Vollbild-App: Dreieck-Taste → „Neue Textdatei“) legt eine leere Datei an
+(`POST /api/v1/files/newfile`, nie über eine vorhandene) und öffnet sie gleich im Editor. Auf NTFS-Laufwerken geht das nicht.
+
+**Lesezeichen.** Oft gebrauchte Ordner lassen sich bei den Orten anheften: **Anheften** rechts neben dem Pfad oder Menü **⋯** eines
+Ordners → **Als Lesezeichen anheften** (Vollbild-App: Dreieck-Taste → „Ordner bei den Orten anheften“ oder das Menü des Ordners). Sie
+stehen mit ★ hinter den Laufwerken, bis 32, Namen bis 40 Zeichen (`POST /api/v1/files/bookmark`, gespeichert in
+`/data/PS5-Cooling-Center/files-bookmarks.json`; Browser und Vollbild-App teilen sie). Im angehefteten Ordner stehen **Umbenennen**
+und **Lösen** daneben (Vollbild-App: Quadrat-Taste auf dem Lesezeichen). Lösen nimmt nur das Lesezeichen weg, nie den Ordner, und
+fragt deshalb nicht. Ein Lesezeichen auf ein abgezogenes Laufwerk bleibt stehen und zeigt beim Öffnen, dass der Ordner fehlt.
+
+**Pfad eingeben.** **✎ Pfad eingeben** rechts neben dem Pfad öffnet ein Feld; Enter oder **Los** springt hin, Escape schließt es. Ein
+Pfad zu einer Datei öffnet ihren Ordner und hebt die Datei hervor; gibt es den Pfad nicht, bleibt der Ordner offen und das Feld nennt
+den Grund. Vollbild-App: Dreieck-Taste → „Pfad eingeben …“; die Tastatur beginnt mit Kleinbuchstaben, den Schrägstrich hat ihre
+Zeichenseite (einmal R2-Taste).
+
 **Ordnen und auswählen.** Sortieren nach Name, Größe oder Datum (der Browser merkt es sich); „Alle auswählen“ (ohne
 Verknüpfungen und Sonderdateien); „Größe berechnen“ im Menü „⋯“ eines Ordners bzw. „Ordnergrößen“ für alle (höchstens etwa 8 s
 je Ordner, sonst „mindestens“).

@@ -30,4 +30,13 @@ bool fs_system_path(std::string_view path);
 // Access bits as text and number ("rwxr-xr-x (755)"; 11.12.2026, the rights of an entry).
 std::string fs_mode_text(int mode);
 
+// A typed path made plain, as the web page's "Pfad eingeben" (20.12.2026): spaces around it go,
+// "//" is one "/", "." goes and ".." takes the folder before it; "" when it does not start with
+// "/". "  /data//homebrew/./x/ " -> "/data/homebrew/x", "/a/.." -> "/".
+std::string fs_typed_path(std::string_view typed);
+
+// A name for a pinned folder, as src/fm_bookmarks.inc takes it: spaces around it go; it must have
+// 1 to 40 characters and no control characters. "" when it is not such a name.
+std::string fs_bookmark_label(std::string_view typed);
+
 } // namespace hui::ps5cc

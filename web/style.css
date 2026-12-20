@@ -1595,6 +1595,15 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 .fm-crumb:hover { background: var(--surface-2); }
 .fm-crumb:focus-visible { background: var(--surface-2); }
 .fm-sep { color: var(--ink-muted); }
+/* rechts in der Pfadleiste: „Anheften“ und „Pfad eingeben“; das Feld steht an Stelle der Leiste (20.12.2026) */
+.fm-pathtools { margin-left: auto; display: flex; gap: 6px; }
+.fm-pathtools .btn, .fm-crumbs .fm-pathbtn { padding: 4px 10px; font-size: 13px; }
+.fm-crumbs:has(.fm-pathin) { gap: 8px; }
+.fm-pathin { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(59,130,246,.75);
+  background: var(--surface-1); color: var(--ink); font: inherit; font-size: 14px; }
+.fm-path-err { flex-basis: 100%; margin: 4px 2px 0; font-size: 13px; }
+.fm-places .fm-bm .gm-chip:first-child { max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-dlg-note { font-size: 12.5px; margin: 0 0 8px; overflow-wrap: anywhere; }
 .fm-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .fm-upload { cursor: pointer; }
 .fm-upload.disabled { opacity: .5; pointer-events: none; }
@@ -1823,6 +1832,16 @@ a.tab { text-decoration: none; color: inherit; }
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; color: var(--ink);
   background: var(--inset); border: 1px solid var(--hairline); border-radius: 10px; }
 .fm-view-note { font-size: 12px; margin: 0 0 6px; }
+/* Bildansicht mit Zoom, Drehen und Verschieben (20.12.2026) */
+.fm-imgtools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }
+.fm-imgtools .btn { padding: 5px 12px; }
+.fm-zoom { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; }
+.fm-imghint { font-size: 12.5px; margin-left: auto; }
+.fm-imgwrap { position: relative; overflow: hidden; height: 60vh; margin: 0 0 8px; border-radius: 10px; background: var(--inset);
+  border: 1px solid var(--hairline); touch-action: none; user-select: none; }
+.fm-imgwrap.fm-imgmove { cursor: grab; }
+.fm-imgwrap.fm-imgmove:active { cursor: grabbing; }
+.fm-imgpic { position: absolute; left: 50%; top: 50%; max-width: none; transform-origin: 50% 50%; pointer-events: none; }
 /* Sprachwahl und Wartezustand, bis das Wörterbuch geladen ist (i18n-boot.js, i18n.js) */
 html.i18n-wait body { visibility: hidden; }
 .lang-switch select { padding: 8px 10px; border-radius: 999px; border: 1px solid var(--hairline); background: var(--surface-1);

@@ -5,6 +5,7 @@
 #include "core/save_file.hpp"
 #include "ps5cc/covers.hpp"
 #include "ps5cc/data.hpp"
+#include "ps5cc/file_picture.hpp"
 #include "ps5cc/files_edit.hpp"
 #include "ps5cc/files_search.hpp"
 #include "ps5cc/i18n.hpp"
@@ -2292,6 +2293,31 @@ class MockSource final : public Source
         }
         else if (route == "mkdir")
             notice(Notice::Kind::success, "Dateien", "Der Ordner ist angelegt.");
+        else if (route == "bookmark" || route == "newfile")
+        {
+            // {"action":"add|rename|remove","path":…,"label":…} and {"path":folder,"name":…}, as
+            // src/fm_bookmarks.inc and handle_newfile answer them
+            std::string action, path, label, name;
+            if (cJSON *req = cJSON_Parse(json.c_str()))
+            {
+                const auto text = [&](const char *key)
+                {
+                    const cJSON *v = cJSON_GetObjectItemCaseSensitive(req, key);
+                    return cJSON_IsString(v) && v->valuestring != nullptr
+                               ? std::string(v->valuestring)
+                               : std::string();
+                };
+                action = text("action");
+                path = text("path");
+                label = text("label");
+                name = text("name");
+                cJSON_Delete(req);
+            }
+            if (route == "newfile")
+                mock_newfile(path, name);
+            else
+                mock_bookmark(action, path, label);
+        }
         else if (route == "eject")
         {
             // {"path":"/ntfs0"}: written out and let go at once
@@ -2319,10 +2345,11 @@ class MockSource final : public Source
         v = FsView{};
         v.seq = ++fs_seq_;
         v.path = path;
-        v.text = !mock_text_.empty() ? mock_text_
-                                     : "[general]\nautomount = 1\nscan_interval = 30\nbackport = "
-                                       "auto\n\n[paths]\n/mnt/usb0/homebrew\n"
-                                       "/mnt/ext1/homebrew\n/data/homebrew\n";
+        v.text = path == mock_empty_   ? std::string()
+                 : !mock_text_.empty() ? mock_text_
+                                       : "[general]\nautomount = 1\nscan_interval = 30\nbackport = "
+                                         "auto\n\n[paths]\n/mnt/usb0/homebrew\n"
+                                         "/mnt/ext1/homebrew\n/data/homebrew\n";
         v.size = v.text.size();
         changed();
     }
@@ -2387,7 +2414,167 @@ class MockSource final : public Source
         w.ok = true;
         data_.fs_write = std::move(w);
         mock_text_ = text; // what the next view shows
+        if (path == mock_empty_)
+            mock_empty_.clear();
         changed();
+    }
+
+    // The pictures of /data/Bilder, painted here: a sunset, a screen of the app, both made up.
+    void files_picture(const std::string &path, int quarters) override
+    {
+        FsPicture info;
+        info.path = path;
+        std::shared_ptr<const PictureRgba> base = file_picture().original(path);
+        if (!is_picture_name(path))
+            info.error = "Die Datei ist kein lesbares PNG- oder JPEG-Bild.";
+        else if (base == nullptr)
+        {
+            auto made = std::make_shared<PictureRgba>(mock_picture(path));
+            base = made;
+            file_picture().keep(path, base);
+        }
+        if (base != nullptr)
+        {
+            info.width = base->width;
+            info.height = base->height;
+            const std::string folder = fs_parent_of(path);
+            for (const FsEntry &e : fs_tree_[folder])
+                if (folder + "/" + e.name == path)
+                    info.size = e.size;
+            if (file_picture().wanted(path, quarters))
+                file_picture().deliver(path, quarters, rotate_rgba(*base, quarters));
+        }
+        info.seq = data_.fs_picture.seq + 1;
+        data_.fs_picture = std::move(info);
+        changed();
+    }
+
+    static PictureRgba mock_picture(const std::string &path)
+    {
+        const bool screen = path.find(".png") != std::string::npos;
+        PictureRgba p;
+        p.width = screen ? 1280 : 1600;
+        p.height = screen ? 720 : 1000;
+        p.rgba.resize(static_cast<std::size_t>(p.width) * p.height * 4u);
+        const auto mix = [](float a, float b, float t) { return a + (b - a) * t; };
+        for (int y = 0; y < p.height; ++y)
+        {
+            const float v = static_cast<float>(y) / static_cast<float>(p.height);
+            for (int x = 0; x < p.width; ++x)
+            {
+                const float u = static_cast<float>(x) / static_cast<float>(p.width);
+                float r = 0.0f;
+                float g = 0.0f;
+                float b = 0.0f;
+                if (screen)
+                {
+                    // a dark page with a bar on the left and three cards
+                    r = 0.03f;
+                    g = 0.05f;
+                    b = 0.12f + 0.08f * v;
+                    if (u < 0.18f)
+                    {
+                        r = 0.05f;
+                        g = 0.08f;
+                        b = 0.18f;
+                    }
+                    for (int c = 0; c < 3; ++c)
+                    {
+                        const float cx = 0.24f + 0.25f * static_cast<float>(c);
+                        if (u > cx && u < cx + 0.22f && v > 0.2f && v < 0.62f)
+                        {
+                            r = 0.11f;
+                            g = 0.2f;
+                            b = 0.42f + 0.1f * static_cast<float>(c);
+                        }
+                    }
+                    if (v > 0.07f && v < 0.1f && u > 0.24f && u < 0.6f)
+                        r = g = b = 0.9f;
+                }
+                else
+                {
+                    // sky from blue to orange, a sun, hills in front
+                    const float t = std::min(1.0f, v * 1.4f);
+                    r = mix(0.16f, 0.98f, t);
+                    g = mix(0.22f, 0.55f, t);
+                    b = mix(0.52f, 0.28f, t);
+                    const float dx = (u - 0.62f) * 1.6f;
+                    const float dy = v - 0.55f;
+                    if (dx * dx + dy * dy < 0.012f)
+                    {
+                        r = 1.0f;
+                        g = 0.86f;
+                        b = 0.5f;
+                    }
+                    const float hill =
+                        0.62f + 0.08f * std::sin(u * 7.0f) + 0.04f * std::sin(u * 19.0f);
+                    if (v > hill)
+                    {
+                        r = 0.08f;
+                        g = 0.1f + 0.06f * (1.0f - v);
+                        b = 0.16f;
+                    }
+                }
+                std::uint8_t *px = p.rgba.data() + (static_cast<std::size_t>(y) * p.width + x) * 4u;
+                px[0] = static_cast<std::uint8_t>(std::clamp(r, 0.0f, 1.0f) * 255.0f);
+                px[1] = static_cast<std::uint8_t>(std::clamp(g, 0.0f, 1.0f) * 255.0f);
+                px[2] = static_cast<std::uint8_t>(std::clamp(b, 0.0f, 1.0f) * 255.0f);
+                px[3] = 255;
+            }
+        }
+        return p;
+    }
+
+    // POST /api/v1/files/newfile: an empty file, or the name is taken.
+    void mock_newfile(const std::string &folder, const std::string &name)
+    {
+        FsMade m;
+        m.folder = folder;
+        m.name = name;
+        std::vector<FsEntry> &list = fs_tree_[folder];
+        const auto taken = std::find_if(list.begin(), list.end(),
+                                        [&](const FsEntry &e) { return e.name == name; });
+        if (taken != list.end())
+            m.error = taken->type == "dir" ? "Einen Ordner dieses Namens gibt es hier schon."
+                                           : "Eine Datei dieses Namens gibt es hier schon.";
+        else
+        {
+            FsEntry e;
+            e.name = name;
+            e.type = "file";
+            e.mtime = 1793275200;
+            e.mode = 0644;
+            e.writable = true;
+            list.push_back(e);
+            m.path = folder == "/" ? "/" + name : folder + "/" + name;
+            mock_text_.clear();
+            mock_empty_ = m.path; // the editor opens it empty
+        }
+        m.seq = data_.fs_made.seq + 1;
+        data_.fs_made = std::move(m);
+        if (data_.fs_made.error.empty() && data_.fs_list.path == folder)
+            files_open(folder);
+    }
+
+    // POST /api/v1/files/bookmark: the whole list back, as the app answers.
+    void mock_bookmark(const std::string &action, const std::string &path, const std::string &label)
+    {
+        std::vector<FsBookmark> &list = data_.fs_bookmarks;
+        const auto at = std::find_if(list.begin(), list.end(),
+                                     [&](const FsBookmark &b) { return b.path == path; });
+        if (action == "add" && at == list.end())
+        {
+            FsBookmark b;
+            b.path = path;
+            b.label = !label.empty() ? label
+                      : path == "/"  ? "/"
+                                     : path.substr(path.find_last_of('/') + 1);
+            list.push_back(b);
+        }
+        else if (action == "rename" && at != list.end())
+            at->label = label;
+        else if (action == "remove" && at != list.end())
+            list.erase(at);
     }
 
     void fan_trace_save() override
@@ -3999,8 +4186,20 @@ class MockSource final : public Source
         fs_tree_["/ntfs0/Spiele-Backup"][0].title = "ASTRO BOT";
         fs_tree_["/ntfs1"] = {entry("Fotos", "dir", 0, 60, false),
                               entry("Urlaub 2026.zip", "file", 2140, 61, false)};
-        fs_tree_["/data"] = {entry("homebrew", "dir", 0, 1, true),
+        fs_tree_["/data"] = {entry("Bilder", "dir", 0, 1, true),
+                             entry("homebrew", "dir", 0, 1, true),
                              entry("PS5-Cooling-Center", "dir", 0, 0, false)};
+        // pictures to look at (20.12.2026), and two folders pinned among the places
+        fs_tree_["/data/Bilder"] = {entry("Abendhimmel.jpg", "file", 3.4, 1, true),
+                                    entry("Bildschirmfoto.png", "file", 1.2, 2, true),
+                                    entry("Animation.gif", "file", 0.8, 3, true)};
+        FsBookmark pictures;
+        pictures.label = "Bilder";
+        pictures.path = "/data/Bilder";
+        FsBookmark backup;
+        backup.label = "Spiele-Backup";
+        backup.path = "/ntfs0/Spiele-Backup";
+        data_.fs_bookmarks = {pictures, backup};
         fs_tree_["/"] = {entry("data", "dir", 0, 0, true), entry("mnt", "dir", 0, 0, true),
                          entry("system", "dir", 0, 30, true), entry("user", "dir", 0, 0, true)};
     }
@@ -4653,7 +4852,8 @@ class MockSource final : public Source
     float eject_at_ = 0.0f;
     std::map<std::string, std::vector<FsEntry>> fs_tree_;
     std::uint64_t fs_seq_ = 0;
-    std::string mock_text_; // the text a save put in (the next view shows it)
+    std::string mock_text_;  // the text a save put in (the next view shows it)
+    std::string mock_empty_; // a text file just made: its view is empty
     std::int64_t klog_n_ = 51400;
     std::uint64_t plan_ticket_ = 0;
     Tool plan_tool_ = Tool::copy;

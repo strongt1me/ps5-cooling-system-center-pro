@@ -11017,7 +11017,8 @@
                upJobs: [], upBusy: false, upCur: null, upRate: [],
                loaded: false, pick: null,
                sort: "name", desc: false, sorted: [], sizes: new Map(), sizing: false, viewSeq: 0,
-               q: "", deep: false, search: null, searchSeq: 0, searchTimer: 0, flash: "" };
+               q: "", deep: false, search: null, searchSeq: 0, searchTimer: 0, flash: "",
+               bookmarks: [], pathEdit: false, loadErr: "" };
   /* Die Sortierung merkt sich der Browser (nur eine Annehmlichkeit, nichts davon hängt daran). */
   try {
     const s = JSON.parse(localStorage.getItem("fmSort") || "null");
@@ -11066,7 +11067,11 @@
   const fmIsNtfs = (path) => /^\/ntfs[0-7](\/|$)/.test(path || "");
 
   const fmLoadPlaces = async () => {
-    try { const r = await api("/api/v1/files/places"); fm.places = r.places || []; fm.ejectBlocked = !!r.eject_blocked; fm.ntfsKraken = !!r.ntfs_kraken; } catch { fm.places = []; }
+    try {
+      const r = await api("/api/v1/files/places");
+      fm.places = r.places || []; fm.ejectBlocked = !!r.eject_blocked; fm.ntfsKraken = !!r.ntfs_kraken;
+      fm.bookmarks = Array.isArray(r.bookmarks) ? r.bookmarks : [];
+    } catch { fm.places = []; }
   };
 
   /* Nach dem Auswerfen (usbEjectPoll): „mount“ ist das Laufwerk, das weg ist (leer: es blieb stecken). Die Orte werden neu gelesen;
@@ -11153,7 +11158,7 @@
     try {
       const d = await api(`/api/v1/files/list?path=${encodeURIComponent(path)}`, { timeoutMs: 30000 });
       if (seq !== fmSeq) return;
-      if (fm.path !== d.path) fm.sel.clear();
+      if (fm.path !== d.path) { fm.sel.clear(); fm.pathEdit = false; }   /* another folder: the typed path is done (fmPathGo) */
       /* Ein anderer Ordner: die Suche endet, das Feld wird leer – aber erst jetzt, wo der Ordner da ist (ließ er sich nicht lesen, bleiben die Treffer,
          wie sie sind; Prüfung 26.11.2026). Dasselbe Verzeichnis neu gelesen (nach Umbenennen, Löschen, Hochladen, „Aktualisieren“) behält die Suche. */
       const same = !!keepSearch && d.path === fm.path;
@@ -11172,6 +11177,7 @@
     } catch (e) {
       if (seq !== fmSeq) return;
       fm.want = fm.path;                                /* der Ordner, der stehen bleibt, ist der gezeigte (Prüfung 30.11.2026) */
+      fm.loadErr = e.message;
       txt("#fm-sub", `Nicht lesbar: ${e.message}`);
       if (!fm.list) $("#fm-list").innerHTML = "";
       return false;
@@ -11224,13 +11230,18 @@
     $("#fm-places").innerHTML = fm.places.map((p, i) => `<span class="fm-place"><button type="button" class="gm-chip${p.path === cur ? " active" : ""}" data-fm-place="${i}"${p.read_only_why ? ` title="${esc(p.read_only_why)}"` : ""}>${esc(p.label)}${p.writable && p.free_bytes > 0 ? ` <small>${esc(bytes(p.free_bytes))} frei</small>` : ""}${p.fs === "ntfs" && !p.writable ? " <small>nur lesbar</small>" : ""}</button>${p.ejectable ? `<button type="button" class="gm-chip fm-eject" data-fm-eject="${i}" ${(p.fs !== "ntfs" && usbEject.running) || fm.ejecting ? "disabled" : ""} title="${p.fs === "ntfs" ? "Sicher auswerfen: Die App schreibt alles Ausstehende auf den Stick und gibt ihn frei. Danach kann er abgezogen werden." : "Sicher auswerfen. Die App wechselt dazu auf System → Speicherplatz, wirft dort aus und liest davor nichts mehr vom Laufwerk. Läuft noch ein Auftrag der App, wird nicht ausgeworfen, und die App sagt, welcher Auftrag es ist."}">Auswerfen</button>` : ""}</span>`).join("") +
       (fm.ejectBlocked ? ` <span class="muted fm-eject-blocked">Auswerfen ist gesperrt (die Konsole ist beim letzten Auswerfen abgestürzt).</span> <button type="button" class="gm-chip" data-fm-rearm>Wieder erlauben</button>` : "") +
       /* a Kraken Mount sent by hand mounts NTFS sticks itself: the app shows none meanwhile (src/kraken.c ntfs_foreign_look, 19.12.2026) */
-      (fm.ntfsKraken ? ` <span class="muted fm-ntfs-kraken">Ein selbst geladenes Kraken Mount hängt NTFS-Laufwerke gerade selbst ein. Damit nicht zwei Programme auf einen Stick schreiben, zeigt die App sie erst wieder, wenn es beendet ist.</span>` : "");
+      (fm.ntfsKraken ? ` <span class="muted fm-ntfs-kraken">Ein selbst geladenes Kraken Mount hängt NTFS-Laufwerke gerade selbst ein. Damit nicht zwei Programme auf einen Stick schreiben, zeigt die App sie erst wieder, wenn es beendet ist.</span>` : "") +
+      /* the user's own bookmarks (20.12.2026, taken over from BFpilot): the one of the open folder has "Umbenennen" and "Lösen" beside it; names and
+         paths are the user's own words, not translated */
+      (fm.bookmarks || []).map((b, i) => `<span class="fm-place fm-bm"><button type="button" class="gm-chip${b.path === d.path ? " active" : ""}" data-fm-bm="${i}" data-no-i18n title="${esc(b.path)}">★ ${esc(b.label)}</button>${b.path === d.path
+        ? `<button type="button" class="gm-chip fm-eject" data-fm-bm-ren="${i}">Umbenennen</button><button type="button" class="gm-chip fm-eject" data-fm-bm-del="${i}">Lösen</button>` : ""}</span>`).join("");
   };
 
   /* Die Orte nachführen (21.11.2026): Ein Laufwerk, das angeschlossen oder abgezogen wird, erschien erst, wenn man den Bereich wechselte und
      zurückkam. Solange die Seite offen ist, fragt sie alle paar Sekunden nach; gezeichnet wird nur, wenn sich die Liste (nicht nur der freie Platz)
      geändert hat, und ein Fehler lässt die alte Liste stehen. Nicht während des Auswerfens (die Konsole liest dann nichts vom Laufwerk). */
   const fmPlacesSig = (list) => (list || []).map((p) => `${p.path}|${p.label}|${p.ejectable ? 1 : 0}|${p.writable ? 1 : 0}`).join(";");
+  const fmBmSig = (list) => (list || []).map((b) => `${b.path}|${b.label}`).join(";");
   let fmPlacesBusy = false;
   const fmPlacesRefresh = async () => {
     if (fmPlacesBusy || !fm.loaded || state.page !== "files" || document.hidden || usbEject.running || fm.ejecting) return;
@@ -11240,11 +11251,15 @@
       const list = (r && r.places) || [];
       if (!list.length) return;
       const blocked = !!(r && r.eject_blocked), ntfsKraken = !!(r && r.ntfs_kraken);
-      const changed = fmPlacesSig(list) !== fmPlacesSig(fm.places) || blocked !== !!fm.ejectBlocked || ntfsKraken !== !!fm.ntfsKraken;
+      const bms = Array.isArray(r.bookmarks) ? r.bookmarks : [];
+      const bmChanged = fmBmSig(bms) !== fmBmSig(fm.bookmarks);   /* pinned or loosened on another device */
+      const changed = bmChanged || fmPlacesSig(list) !== fmPlacesSig(fm.places) || blocked !== !!fm.ejectBlocked || ntfsKraken !== !!fm.ntfsKraken;
       fm.places = list;
       fm.ejectBlocked = blocked;
       fm.ntfsKraken = ntfsKraken;
+      fm.bookmarks = bms;
       if (changed) fmRenderPlaces();
+      if (bmChanged) fmRenderCrumbs();
     } catch (e) {
       /* die alte Liste bleibt */
     } finally {
@@ -11253,20 +11268,154 @@
   };
   setInterval(fmPlacesRefresh, 4000);
 
+  /* Der Pfad zum Anklicken, rechts „Anheften“ (solange der Ordner kein Lesezeichen ist) und „✎ Pfad eingeben“. Ist das Feld offen, steht es an
+     Stelle der Leiste; es wird dann nicht neu gezeichnet (das Getippte und der Fokus bleiben, auch wenn die Seite sonst neu zeichnet). */
+  const fmRenderCrumbs = () => {
+    const d = fm.list, nav = $("#fm-crumbs");
+    if (!d || !nav) return;
+    if (fm.pathEdit) {
+      if ($("#fm-pathin")) return;
+      nav.innerHTML = `<input type="text" class="fm-pathin" id="fm-pathin" data-no-i18n autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="960"
+          aria-label="Pfad" value="${esc(fm.pathEdit === true ? d.path : fm.pathEdit)}">
+        <button type="button" class="btn primary fm-pathbtn" id="fm-pathgo">Los</button><button type="button" class="btn ghost fm-pathbtn" id="fm-pathx">Abbrechen</button>
+        <p class="cp-err fm-path-err" id="fm-path-err" hidden></p>`;
+      const inp = $("#fm-pathin");
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+      return;
+    }
+    const parts = d.path === "/" ? [] : d.path.slice(1).split("/");
+    let acc = "";
+    /* ein NTFS-Stick (/ntfs0 …) liegt nicht unter „/“ der Konsole: die Leiste beginnt bei ihm */
+    const ntfsHere = fmIsNtfs(d.path);
+    const pinned = (fm.bookmarks || []).some((b) => b.path === d.path);
+    nav.innerHTML = (ntfsHere ? "" : `<button type="button" class="fm-crumb" data-fm-crumb="/">/</button>`) + parts.map((p, i) => {
+      acc += `/${p}`;
+      return `${ntfsHere && i === 0 ? "" : `<span class="fm-sep">›</span>`}<button type="button" class="fm-crumb" data-fm-crumb="${esc(acc)}">${esc(p)}</button>`;
+    }).join("") + `<span class="fm-pathtools">${pinned ? "" : `<button type="button" class="btn ghost" id="fm-pin" title="Diesen Ordner bei den Orten als Lesezeichen anheften">Anheften</button>`}<button type="button" class="btn ghost" id="fm-pathbtn">✎ Pfad eingeben</button></span>`;
+  };
+
+  /* Pfad eingeben (20.12.2026): ein Ordner öffnet sich; steht dort eine Datei, öffnet sich ihr Ordner und ihre Zeile blinkt. Gibt es beides
+     nicht, bleibt das Feld offen und sagt es. „.“ und „..“ werden hier aufgelöst, doppelte / und eines am Ende fallen weg. */
+  const fmPathNorm = (raw) => {
+    const t = String(raw || "").trim();
+    if (!t.startsWith("/")) return "";
+    const out = [];
+    t.split("/").forEach((part) => {
+      if (!part || part === ".") return;
+      if (part === "..") out.pop(); else out.push(part);
+    });
+    return `/${out.join("/")}`;
+  };
+  const fmPathOpen = () => {
+    if (!fm.list) return;
+    fm.pathEdit = true;
+    fmRenderCrumbs();
+    oPush(() => !!fm.pathEdit, fmPathClose, () => $("#fm-pathbtn"));
+  };
+  const fmPathClose = () => {
+    if (!fm.pathEdit) return;
+    fm.pathEdit = false;
+    fmRenderCrumbs();
+  };
+  const fmPathErr = (msg) => {
+    const err = $("#fm-path-err");
+    if (!err) return;
+    err.textContent = msg;
+    err.hidden = !msg;
+  };
+  let fmPathBusy = false;
+  const fmPathGo = async () => {
+    const inp = $("#fm-pathin");
+    if (!inp || fmPathBusy) return;
+    const raw = inp.value;
+    const p = fmPathNorm(raw);
+    if (!p) { fmPathErr("Der Pfad muss mit / beginnen."); return; }
+    fmPathBusy = true;
+    fmPathErr("");
+    fm.pathEdit = raw;                                  /* what was typed stays in the field if the page draws again meanwhile */
+    try {
+      if (await fmLoad(p) === true) { fmPathClose(); return; }
+      if (fm.pathEdit === false) return;                /* another folder was opened meanwhile */
+      const why = fm.loadErr;
+      fmRender();                                       /* the open folder stays, with its own line instead of "Nicht lesbar" */
+      /* a file: its folder, with its line flashing */
+      const parent = fmParent(p), name = p.slice(p.lastIndexOf("/") + 1);
+      if (parent !== p && name) {
+        let there = false;
+        try {
+          const d = await api(`/api/v1/files/list?path=${encodeURIComponent(parent)}`, { timeoutMs: 30000 });
+          there = Array.isArray(d.entries) && d.entries.some((e) => e.name === name);
+        } catch { /* the folder above is not there either */ }
+        if (fm.pathEdit === false) return;
+        if (there) {
+          fm.flash = p;
+          fm.flashFocus = true;
+          if (await fmLoad(parent) === true) { fmPathClose(); return; }
+          fm.flash = ""; fm.flashFocus = false;
+        }
+      }
+      fmPathErr(why || "Ordner nicht gefunden.");     /* the console's own words ("Der Ordner lässt sich nicht öffnen: …") */
+      const again = $("#fm-pathin");
+      if (again) again.focus();
+    } finally {
+      fmPathBusy = false;
+    }
+  };
+
+  /* Lesezeichen (20.12.2026): anheften, umbenennen, lösen. Lösen löscht nichts und fragt deshalb nicht. */
+  const fmBmSend = async (action, path, label) => {
+    try {
+      const r = await api("/api/v1/files/bookmark", { method: "POST", body: JSON.stringify(label === undefined ? { action, path } : { action, path, label }) });
+      fm.bookmarks = Array.isArray(r.bookmarks) ? r.bookmarks : [];
+      fmRenderPlaces();
+      fmRenderCrumbs();
+      return true;
+    } catch (e) {
+      toast(e.message, "error");
+      return false;
+    }
+  };
+  let fmBmEdit = null;
+  const fmBmDialog = (b) => {
+    fmBmEdit = b;
+    const o = fmShell();
+    o.querySelector(".cp-dialog").classList.remove("fm-view");
+    txt("#fm-dlg-title", "Lesezeichen");
+    $("#fm-dlg-body").innerHTML = `<label class="fm-field"><span>Name bei den Orten</span>
+        <input type="text" id="fm-bm-name" data-no-i18n autocomplete="off" spellcheck="false" maxlength="40" value="${esc(b.label)}"></label>
+      <p class="muted fm-dlg-note">Ordner: <code data-no-i18n>${esc(b.path)}</code></p>
+      <p class="cp-err" id="fm-bm-err" hidden></p>
+      <div class="cp-actions"><button type="button" class="btn danger" data-fmd="bm-del">Lösen</button>
+        <button type="button" class="btn" data-fmd="close">Abbrechen</button>
+        <button type="button" class="btn primary" data-fmd="bm-save">Speichern</button></div>`;
+    o.hidden = false;
+    const inp = $("#fm-bm-name");
+    inp.focus();
+    inp.select();
+  };
+  const fmBmSave = async (remove) => {
+    const b = fmBmEdit;
+    if (!b) return;
+    const err = $("#fm-bm-err");
+    const v = remove ? "" : $("#fm-bm-name").value.trim();
+    if (!remove && !v) { err.textContent = "Bitte einen Namen eingeben."; err.hidden = false; return; }
+    try {
+      const r = await api("/api/v1/files/bookmark", { method: "POST", body: JSON.stringify(remove ? { action: "remove", path: b.path } : { action: "rename", path: b.path, label: v }) });
+      fm.bookmarks = Array.isArray(r.bookmarks) ? r.bookmarks : [];
+      fmBmEdit = null;
+      fmClose();
+      fmRenderPlaces();
+      fmRenderCrumbs();
+    } catch (e) { err.textContent = e.message; err.hidden = false; }
+  };
+
   const fmRender = () => {
     const d = fm.list;
     if (!d || typeof d.path !== "string" || !Array.isArray(d.entries)) return;       /* an answer without them is no folder to show */
     fmMenuClose();                                    /* das Menü einer Zeile gehört zur alten Liste (Prüfung 30.11.2026) */
     fmRenderPlaces();
-    /* der Pfad zum Anklicken */
-    const parts = d.path === "/" ? [] : d.path.slice(1).split("/");
-    let acc = "";
-    /* ein NTFS-Stick (/ntfs0 …) liegt nicht unter „/“ der Konsole: die Leiste beginnt bei ihm */
-    const ntfsHere = fmIsNtfs(d.path);
-    $("#fm-crumbs").innerHTML = (ntfsHere ? "" : `<button type="button" class="fm-crumb" data-fm-crumb="/">/</button>`) + parts.map((p, i) => {
-      acc += `/${p}`;
-      return `${ntfsHere && i === 0 ? "" : `<span class="fm-sep">›</span>`}<button type="button" class="fm-crumb" data-fm-crumb="${esc(acc)}">${esc(p)}</button>`;
-    }).join("");
+    fmRenderCrumbs();
     const n = d.entries.length;
     txt("#fm-sub", `${d.path} · ${n} ${n === 1 ? "Eintrag" : "Einträge"}${d.truncated ? ` (die ersten ${n} von ${d.total})` : ""}`);
     txt("#fm-free", d.free_bytes > 0 ? `${bytes(d.free_bytes)} frei` : "");
@@ -11274,6 +11423,9 @@
     $("#fm-syswarn").hidden = !d.system;
     txt("#fm-ro", d.read_only_why ? `Nur lesbar · ${d.read_only_why}` : "Nur ansehen – hier darf nichts geändert werden");
     $("#fm-mkdir").disabled = !d.writable;
+    /* a new text file opens in the editor, which changes no file on NTFS */
+    $("#fm-newfile").disabled = !d.writable || fmIsNtfs(d.path);
+    $("#fm-newfile").title = fmIsNtfs(d.path) ? "Auf einem NTFS-Laufwerk lassen sich Dateien nicht ändern, nur neu anlegen und löschen." : "";
     $("#fm-upload-lbl").classList.toggle("disabled", !d.writable);
     $("#fm-upload").disabled = !d.writable;
     $("#fm-updir-lbl").classList.toggle("disabled", !d.writable);
@@ -11538,10 +11690,16 @@
       else if (b.dataset.fmd === "name") fmNameOk();
       else if (b.dataset.fmd === "perm") fmPermOk();
       else if (b.dataset.fmd === "perm-undo") fmPermUndo(b);
+      else if (b.dataset.fmd === "bm-save") fmBmSave(false);
+      else if (b.dataset.fmd === "bm-del") fmBmSave(true);
     });
     o.addEventListener("change", (e) => { if (e.target.closest("#fm-perm")) fmPermSync(e.target); });
     o.addEventListener("input", (e) => { if (e.target.id === "fm-perm-oct") fmPermSync(e.target); });
-    o.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "fm-name") { e.preventDefault(); fmNameOk(); } });
+    o.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      if (e.target.id === "fm-name") { e.preventDefault(); fmNameOk(); }
+      else if (e.target.id === "fm-bm-name") { e.preventDefault(); fmBmSave(false); }
+    });
     return o;
   };
   const fmClose = () => {
@@ -11550,6 +11708,8 @@
     fm.viewSeq++;                                     /* eine noch laufende Vorschau darf nichts mehr einsetzen */
     fm.pick = null;
     if (fm.ask) { const r = fm.ask; fm.ask = null; r(null); }   /* das Fenster „Namen schon vorhanden“ wurde geschlossen */
+    fmBmEdit = null;
+    if (fm.img) { fm.img.stop(); fm.img = null; }      /* the picture's own listeners (fmView) */
   };
 
   /* Kopieren und Verschieben starten. Gibt es im Ziel schon Namen, fragt ein Fenster (wie im Prospero Manager):
@@ -11614,6 +11774,9 @@
     if (isFile && FM_TEXT_EXT.test(e.name) && !ntfs) items.push(`<button type="button" data-fmma="edit" data-fmmi="${i}">Bearbeiten</button>`);
     if (isFile) items.push(`<a href="/api/v1/files/download?path=${fullEnc}" download>Herunterladen</a>`);
     if (isDir && !fm.sizes.has(full)) items.push(`<button type="button" data-fmma="size" data-fmmi="${i}">Größe berechnen</button>`);
+    if (isDir) items.push((fm.bookmarks || []).some((b) => b.path === full)
+      ? `<button type="button" data-fmma="unpin" data-fmmi="${i}">Lesezeichen lösen</button>`
+      : `<button type="button" data-fmma="pin" data-fmmi="${i}">Als Lesezeichen anheften</button>`);
     if (e.writable && !ntfs) {
       items.push(`<div class="fm-menu-sep"></div>`);
       items.push(`<button type="button" data-fmma="ren" data-fmmi="${i}">Umbenennen</button>`);
@@ -11827,7 +11990,7 @@
     }
   };
   const fmEdit = async (i) => {
-    const e = fmEntries()[i];
+    const e = i && typeof i === "object" ? i : fmEntries()[i];   /* an index of the list, or an entry (a file just made: fmNewFile) */
     if (!e) return;
     const full = fmFull(e);
     const url = `/api/v1/files/view?path=${encodeURIComponent(full)}&max=${FM_EDIT_MAX}`;
@@ -11868,13 +12031,13 @@
       }
       if (!e.writable || !exact || fmIsNtfs(full)) {
         $("#fm-dlg-body").innerHTML = `<pre class="fm-view-text"></pre>
-          <p class="muted fm-view-note">${esc(bytes(e.size))} · ${esc(fmWhen(e.mtime))} · <em>${fmIsNtfs(full) ? "Auf einem NTFS-Laufwerk lassen sich Dateien nicht ändern, nur neu anlegen und löschen." : e.writable ? "Nur ansehen: andere Zeichenkodierung oder gemischte Zeilenenden, hier würde das Speichern die Datei verändern. Bitte herunterladen, bearbeiten und wieder hochladen." : "schreibgeschützt"}</em></p>
+          <p class="muted fm-view-note">${esc(e.size === 0 ? "0 B" : bytes(e.size))} · ${esc(fmWhen(e.mtime))} · <em>${fmIsNtfs(full) ? "Auf einem NTFS-Laufwerk lassen sich Dateien nicht ändern, nur neu anlegen und löschen." : e.writable ? "Nur ansehen: andere Zeichenkodierung oder gemischte Zeilenenden, hier würde das Speichern die Datei verändern. Bitte herunterladen, bearbeiten und wieder hochladen." : "schreibgeschützt"}</em></p>
           <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Schließen</button></div>`;
         $("#fm-dlg-body .fm-view-text").textContent = text || "(leer)";
         return;
       }
       $("#fm-dlg-body").innerHTML = `<textarea class="fm-edit-area" id="fm-edit-ta" spellcheck="false" data-no-i18n autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
-        <p class="muted fm-view-note" id="fm-edit-note">${esc(bytes(e.size))} · ${esc(fmWhen(e.mtime))}</p>
+        <p class="muted fm-view-note" id="fm-edit-note">${esc(e.size === 0 ? "0 B" : bytes(e.size))} · ${esc(fmWhen(e.mtime))}</p>
         <p class="cp-err" id="fm-edit-err" hidden></p>
         <div class="cp-actions">
           <button type="button" class="btn" data-fmd="close">Schließen</button>
@@ -11908,16 +12071,20 @@
     }
   };
 
-  let fmNameAct = null;
-  const fmAskName = (title, label, value, act) => {
+  let fmNameAct = null, fmNameAfter = null;
+  /* opts: note (HTML under the field), ok (the words of the button), after (gets act's answer once the folder is read again) */
+  const fmAskName = (title, label, value, act, opts = {}) => {
     const o = fmShell();
+    o.querySelector(".cp-dialog").classList.remove("fm-view");
     txt("#fm-dlg-title", title);
     $("#fm-dlg-body").innerHTML = `<label class="fm-field"><span>${esc(label)}</span>
         <input type="text" id="fm-name" autocomplete="off" spellcheck="false" maxlength="255" value="${esc(value)}"></label>
+      ${opts.note || ""}
       <p class="cp-err" id="fm-name-err" hidden></p>
       <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Abbrechen</button>
-        <button type="button" class="btn primary" data-fmd="name">OK</button></div>`;
+        <button type="button" class="btn primary" data-fmd="name">${esc(opts.ok || "OK")}</button></div>`;
     fmNameAct = act;
+    fmNameAfter = opts.after || null;
     o.hidden = false;
     const inp = $("#fm-name");
     inp.focus();
@@ -11929,10 +12096,29 @@
     const err = $("#fm-name-err");
     if (!v || v === "." || v === ".." || /[\/\\]/.test(v)) { err.textContent = "Bitte einen Namen ohne / und \\ eingeben."; err.hidden = false; return; }
     try {
-      await fmNameAct(v);
+      const r = await fmNameAct(v);
+      const after = fmNameAfter;
       fmClose();
-      fmLoad(fm.want || fm.path, true);
+      const loading = fmLoad(fm.want || fm.path, true);
+      if (after) { await loading; after(r); }
     } catch (e) { err.textContent = e.message; err.hidden = false; }
+  };
+  /* Neue Textdatei (20.12.2026, aus BFpilot): eine leere Datei, die sich gleich im Editor öffnet */
+  const fmNewFile = () => {
+    if (!fm.list || !fm.list.writable || fmIsNtfs(fm.path)) return;
+    const dir = fm.path;
+    fmAskName("Neue Textdatei", "Name", "Neue Textdatei.txt",
+      (v) => api("/api/v1/files/newfile", { method: "POST", body: JSON.stringify({ path: dir, name: v }) }), {
+        note: `<p class="muted fm-dlg-note">Legt eine leere Datei an und öffnet sie gleich zum Bearbeiten.</p>
+          <p class="muted fm-dlg-note">Ordner: <code data-no-i18n>${esc(dir)}</code></p>`,
+        ok: "Anlegen und bearbeiten",
+        after: (r) => {
+          const full = r && r.path;
+          if (!full) return;
+          const name = full.slice(full.lastIndexOf("/") + 1);
+          fmEdit({ name, full, type: "file", size: 0, mtime: Math.floor(Date.now() / 1000), writable: true });
+        },
+      });
   };
 
   /* Berechtigungen (11.12.2026, Vorschlag eines Nutzers): die Rechte einer Datei oder eines Ordners, auf Wunsch auch für alles darin.
@@ -12708,9 +12894,67 @@
     o.hidden = false;
     const mine = ++fm.viewSeq;
     if (FM_IMG.test(e.name)) {
-      $("#fm-dlg-body").innerHTML = `<img class="fm-view-img" data-no-i18n alt="${esc(e.name)}" src="${url}">
+      /* Zoom, Drehen und Verschieben (20.12.2026, aus BFpilot): 100 % ist „Einpassen“ (das ganze Bild im Fenster, ein kleines nie
+         größer als es ist), höchstens 800 %; Drehen in Vierteln; Ziehen verschiebt, das Mausrad zoomt */
+      $("#fm-dlg-body").innerHTML = `<div class="fm-imgtools">
+          <button type="button" class="btn ghost" data-fmi="out" aria-label="Verkleinern">−</button>
+          <span class="fm-zoom" id="fm-zoom" data-no-i18n>100 %</span>
+          <button type="button" class="btn ghost" data-fmi="in" aria-label="Vergrößern">+</button>
+          <button type="button" class="btn ghost" data-fmi="fit">Einpassen</button>
+          <button type="button" class="btn ghost" data-fmi="rot">↻ Drehen</button>
+          <span class="muted fm-imghint">Ziehen verschiebt · Mausrad zoomt</span></div>
+        <div class="fm-imgwrap" id="fm-imgwrap"><img class="fm-imgpic" data-no-i18n alt="${esc(e.name)}" src="${url}" draggable="false"></div>
         <p class="muted fm-view-note">${esc(bytes(e.size))} · ${esc(fmWhen(e.mtime))}</p>${actions}`;
-      const img = $("#fm-dlg-body .fm-view-img");
+      const img = $("#fm-dlg-body .fm-imgpic"), wrap = $("#fm-imgwrap");
+      const st = { z: 1, rot: 0, x: 0, y: 0, drag: null };
+      const fitScale = () => {
+        const w = img.naturalWidth || 1, h = img.naturalHeight || 1;
+        const rw = st.rot % 2 ? h : w, rh = st.rot % 2 ? w : h;
+        return Math.min(1, (wrap.clientWidth || 1) / rw, (wrap.clientHeight || 1) / rh);
+      };
+      const apply = () => {
+        if (!img.naturalWidth) return;
+        const f = fitScale();
+        const w = img.naturalWidth * f, h = img.naturalHeight * f;
+        const rw = (st.rot % 2 ? h : w) * st.z, rh = (st.rot % 2 ? w : h) * st.z;
+        const mx = Math.max(0, (rw - wrap.clientWidth) / 2), my = Math.max(0, (rh - wrap.clientHeight) / 2);
+        st.x = Math.max(-mx, Math.min(mx, st.x));
+        st.y = Math.max(-my, Math.min(my, st.y));
+        img.style.width = `${w}px`;
+        img.style.height = `${h}px`;
+        img.style.transform = `translate(-50%, -50%) translate(${st.x}px, ${st.y}px) rotate(${st.rot * 90}deg) scale(${st.z})`;
+        wrap.classList.toggle("fm-imgmove", mx > 0 || my > 0);
+        const zl = $("#fm-zoom");
+        if (zl) zl.textContent = `${Math.round(st.z * 100)} %`;
+      };
+      const zoom = (k) => { st.z = Math.max(1, Math.min(8, Math.round(st.z * k * 100) / 100)); apply(); };
+      $("#fm-dlg-body .fm-imgtools").addEventListener("click", (ev) => {
+        const b = ev.target.closest("[data-fmi]");
+        if (!b) return;
+        const a = b.dataset.fmi;
+        if (a === "in") zoom(1.25);
+        else if (a === "out") zoom(0.8);
+        else if (a === "fit") { st.z = 1; st.x = 0; st.y = 0; apply(); }
+        else if (a === "rot") { st.rot = (st.rot + 1) % 4; st.x = 0; st.y = 0; apply(); }
+      });
+      wrap.addEventListener("wheel", (ev) => { ev.preventDefault(); zoom(ev.deltaY < 0 ? 1.25 : 0.8); }, { passive: false });
+      wrap.addEventListener("pointerdown", (ev) => {
+        st.drag = { id: ev.pointerId, x: ev.clientX - st.x, y: ev.clientY - st.y };
+        try { wrap.setPointerCapture(ev.pointerId); } catch { /* without capture the drag ends at the edge */ }
+      });
+      wrap.addEventListener("pointermove", (ev) => {
+        if (!st.drag || st.drag.id !== ev.pointerId) return;
+        st.x = ev.clientX - st.drag.x;
+        st.y = ev.clientY - st.drag.y;
+        apply();
+      });
+      const drop = () => { st.drag = null; };
+      wrap.addEventListener("pointerup", drop);
+      wrap.addEventListener("pointercancel", drop);
+      img.addEventListener("load", apply);
+      const onResize = () => apply();
+      window.addEventListener("resize", onResize);
+      fm.img = { stop: () => window.removeEventListener("resize", onResize) };
       img.addEventListener("error", () => {
         if (mine !== fm.viewSeq) return;
         $("#fm-dlg-body").innerHTML = `<p class="cp-err">Das Bild lässt sich nicht anzeigen (zu groß, beschädigt oder kein Bild).</p>${actions}`;
@@ -12734,7 +12978,7 @@
       const total = Number(r.headers.get("X-Fm-Size"));
       const shown = Number(r.headers.get("Content-Length")) || text.length;
       $("#fm-dlg-body").innerHTML = `<pre class="fm-view-text"></pre>
-        <p class="muted fm-view-note">${truncated ? `Nur der Anfang: ${esc(bytes(shown))} von ${esc(bytes(total))}. ` : ""}${esc(bytes(e.size))} · ${esc(fmWhen(e.mtime))}</p>${actions}`;
+        <p class="muted fm-view-note">${truncated ? `Nur der Anfang: ${esc(bytes(shown))} von ${esc(bytes(total))}. ` : ""}${esc(e.size === 0 ? "0 B" : bytes(e.size))} · ${esc(fmWhen(e.mtime))}</p>${actions}`;
       $("#fm-dlg-body .fm-view-text").textContent = text || "(leer)";
     } catch (er) {
       clearTimeout(stop);
@@ -12755,6 +12999,14 @@
     await fmLoad(fm.path, true);
     fmFollow();
   };
+
+  /* Enter im Feld „Pfad eingeben“ öffnet, Escape schließt es (am Browser der Konsole fängt die O-Taste Escape vorher ab und schließt es
+     über oPush) */
+  $("#fm-crumbs").addEventListener("keydown", (e) => {
+    if (e.target.id !== "fm-pathin") return;
+    if (e.key === "Enter") { e.preventDefault(); fmPathGo(); }
+    else if (e.key === "Escape") { e.preventDefault(); fmPathClose(); const b = $("#fm-pathbtn"); if (b) b.focus(); }
+  });
 
   $("#page-files").addEventListener("click", (e) => {
     /* Schließt das ⋯ Menü bei Klick außerhalb */
@@ -12783,9 +13035,19 @@
       else if (act === "copy" || act === "move") fmPickDest(act === "move" ? "Verschieben nach" : "Kopieren nach", fmFull(en), act === "move");
       else if (act === "del1") fmDeleteOne(idx);
       else if (act === "perm") fmPerm(en);
+      else if (act === "pin") fmBmSend("add", fmFull(en));
+      else if (act === "unpin") fmBmSend("remove", fmFull(en));
       return;
     }
     if (d.fmPlace !== undefined) { const p = fm.places[+d.fmPlace]; if (p) fmLoad(p.path); }
+    else if (d.fmBm !== undefined) { const b = fm.bookmarks[+d.fmBm]; if (b) fmLoad(b.path); }
+    else if (d.fmBmRen !== undefined) { const b = fm.bookmarks[+d.fmBmRen]; if (b) fmBmDialog(b); }
+    else if (d.fmBmDel !== undefined) { const b = fm.bookmarks[+d.fmBmDel]; if (b) fmBmSend("remove", b.path); }
+    else if (t.id === "fm-pin") { if (fm.list) fmBmSend("add", fm.list.path); }
+    else if (t.id === "fm-pathbtn") fmPathOpen();
+    else if (t.id === "fm-pathgo") fmPathGo();
+    else if (t.id === "fm-pathx") fmPathClose();
+    else if (t.id === "fm-newfile") fmNewFile();
     else if (d.fmRearm !== undefined) usbEjectRearm();
     else if (d.fmEject !== undefined) {
       const p = fm.places[+d.fmEject];

@@ -14,6 +14,7 @@
 #include "ps5cc/avatar_build.hpp"
 #include "ps5cc/covers.hpp"
 #include "ps5cc/credits.hpp"
+#include "ps5cc/file_picture.hpp"
 #include "ps5cc/i18n.hpp"
 #include "ps5cc/save_auto.hpp"
 #include "third_party/cjson/cJSON.h"
@@ -141,8 +142,10 @@ bool send_all(int s, const void *data, std::size_t size)
 }
 
 // One request. *status is the HTTP status, *body what followed the headers.
+// max_body: what is read at most; a longer answer is cut there and taken as it is (a picture of
+// the file manager may be 16 MB, everything else stays under kMaxBody).
 Net exchange(const char *method, const char *path, const std::string &payload, int *status,
-             std::string *body, int timeout_s = 4)
+             std::string *body, int timeout_s = 4, std::size_t max_body = kMaxBody)
 {
     // The caller's variables hold the answer of THIS request only: a failed exchange must not leave
     // the previous answer behind (message_of(body, …) read an old "message" after a failure).
@@ -180,7 +183,7 @@ Net exchange(const char *method, const char *path, const std::string &payload, i
         if (got <= 0)
             break;
         reply.append(buffer, static_cast<std::size_t>(got));
-        if (reply.size() > kMaxBody)
+        if (reply.size() > max_body)
             break;
     }
     close(s);
@@ -189,13 +192,16 @@ Net exchange(const char *method, const char *path, const std::string &payload, i
         return Net::failed;
     const std::size_t space = reply.find(' ');
     *status = space == std::string::npos ? 0 : std::atoi(reply.c_str() + space + 1);
-    *body = reply.substr(end + 4);
     // An answer cut off inside the body (the app restarted or hung up mid-way) is a failure, not a
     // short success: the app always names the length. Not asked when the read stopped at the cap.
-    if (reply.size() <= kMaxBody)
+    const bool capped = reply.size() > max_body;
+    std::string lower(reply, 0, end + 2);
+    // the body moved out, not copied: a picture of 16 MB is not held twice
+    reply.erase(0, end + 4);
+    *body = std::move(reply);
+    if (!capped)
     {
         static constexpr char kLength[] = "\r\ncontent-length:";
-        std::string lower(reply, 0, end + 2);
         for (char &c : lower)
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         const std::size_t at = lower.find(kLength);
@@ -329,6 +335,22 @@ std::string path_encoded(const std::string &text)
 // the setting of the automatic backup in an answer of the app (defined with the other readers of
 // the saves below)
 SaveAuto read_save_auto(const cJSON *a);
+
+// The pinned folders of GET /api/v1/files/places and of POST /api/v1/files/bookmark.
+std::vector<FsBookmark> read_bookmarks(const cJSON *root)
+{
+    std::vector<FsBookmark> out;
+    const cJSON *b = nullptr;
+    cJSON_ArrayForEach(b, cJSON_GetObjectItemCaseSensitive(root, "bookmarks"))
+    {
+        FsBookmark x;
+        x.label = str(b, "label");
+        x.path = str(b, "path");
+        if (!x.path.empty())
+            out.push_back(std::move(x));
+    }
+    return out;
+}
 
 } // namespace
 
@@ -690,6 +712,10 @@ void HttpSource::files_write(const std::string &path, const std::string &text)
 void HttpSource::files_search(const std::string &path, const std::string &term)
 {
     push({Request::Kind::fs_search, 0, path, term});
+}
+void HttpSource::files_picture(const std::string &path, int quarters)
+{
+    push({Request::Kind::fs_picture, quarters, path, {}});
 }
 void HttpSource::watch(Watch page)
 {
@@ -2943,6 +2969,62 @@ void HttpSource::handle(const Request &request)
         const std::string route = "/api/v1/files/" + request.id;
         // copy and move count everything first: up to two minutes, as the web app waits
         const Net net = exchange("POST", route.c_str(), request.text, &status, &body, 120);
+        if (request.id == "newfile")
+        {
+            // the answer goes to the page, which opens the editor or asks for another name (no
+            // notice: the keyboard says what is wrong)
+            FsMade made;
+            if (cJSON *req = cJSON_Parse(request.text.c_str()))
+            {
+                made.folder = str(req, "path");
+                made.name = str(req, "name");
+                cJSON_Delete(req);
+            }
+            const bool ok = net == Net::ok && status < 300;
+            if (ok)
+            {
+                if (cJSON *root = cJSON_Parse(body.c_str()))
+                {
+                    made.path = str(root, "path");
+                    cJSON_Delete(root);
+                }
+                if (made.path.empty())
+                    made.path =
+                        made.folder == "/" ? "/" + made.name : made.folder + "/" + made.name;
+            }
+            else
+                made.error = net == Net::ok
+                                 ? message_of(body, "Die Datei l\xC3\xA4sst sich nicht anlegen.")
+                                 : "Die App hat nicht rechtzeitig geantwortet.";
+            std::string folder;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                made.seq = data_.fs_made.seq + 1;
+                data_.fs_made = std::move(made);
+                ++data_.serial;
+                folder = data_.fs_list.path;
+            }
+            if (ok)
+                poll_fs_list(folder);
+            break;
+        }
+        if (request.id == "bookmark")
+        {
+            // the console answers with the whole list: taken as it is
+            cJSON *root = net == Net::ok && status < 300 ? cJSON_Parse(body.c_str()) : nullptr;
+            if (root == nullptr)
+            {
+                notice(Notice::Kind::error, "Lesezeichen",
+                       message_of(body, "Die App hat nicht geantwortet."));
+                break;
+            }
+            std::vector<FsBookmark> list = read_bookmarks(root);
+            cJSON_Delete(root);
+            std::lock_guard<std::mutex> lock(mutex_);
+            data_.fs_bookmarks = std::move(list);
+            ++data_.serial;
+            break;
+        }
         if (net != Net::ok || status >= 300)
         {
             std::string msg = message_of(body, "Die App hat nicht geantwortet.");
@@ -3079,6 +3161,9 @@ void HttpSource::handle(const Request &request)
         ++data_.serial;
         break;
     }
+    case Request::Kind::fs_picture:
+        fetch_picture(request.id, request.value);
+        break;
     case Request::Kind::fs_search:
     {
         if (request.text.empty())
@@ -4985,6 +5070,59 @@ void HttpSource::poll_klog_record()
     ++data_.serial;
 }
 
+// A picture of the file manager: fetched once (up to 16 MB), decoded and made smaller once, then
+// only turned for every turn the page asks for. Nothing is done for a picture the page no longer
+// shows (it was closed, or another one or another turn was asked for meanwhile).
+void HttpSource::fetch_picture(const std::string &path, int quarters)
+{
+    if (!file_picture().wanted(path, quarters))
+        return;
+    FsPicture info;
+    info.path = path;
+    std::shared_ptr<const PictureRgba> base = file_picture().original(path);
+    if (base == nullptr)
+    {
+        int status = 0;
+        std::string body;
+        const std::string route = "/api/v1/files/view?path=" + url_encoded(path);
+        const Net net =
+            exchange("GET", route.c_str(), {}, &status, &body, 30, kPictureMaxFile + 65536);
+        if (net != Net::ok || status != 200)
+            info.error = net == Net::ok
+                             ? message_of(body, "Das Bild l\xC3\xA4sst sich nicht ansehen.")
+                             : "Die App hat nicht rechtzeitig geantwortet.";
+        else
+        {
+            info.size = body.size();
+            auto decoded = std::make_shared<PictureRgba>(
+                decode_picture(reinterpret_cast<const std::uint8_t *>(body.data()), body.size(),
+                               kPictureEdge, &info.width, &info.height, &info.error));
+            body.clear();
+            body.shrink_to_fit();
+            if (!decoded->rgba.empty())
+            {
+                base = decoded;
+                file_picture().keep(path, base);
+            }
+        }
+        sys::log("[PS5CC] picture %llu bytes ok=%d", static_cast<unsigned long long>(info.size),
+                 base != nullptr ? 1 : 0);
+    }
+    else
+    {
+        // turned again: the size of the file is what the page was told before
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (data_.fs_picture.path == path)
+            info = data_.fs_picture;
+    }
+    if (base != nullptr && file_picture().wanted(path, quarters))
+        file_picture().deliver(path, quarters, rotate_rgba(*base, quarters));
+    std::lock_guard<std::mutex> lock(mutex_);
+    info.seq = data_.fs_picture.seq + 1;
+    data_.fs_picture = std::move(info);
+    ++data_.serial;
+}
+
 void HttpSource::poll_fs_places()
 {
     int status = 0;
@@ -5009,6 +5147,7 @@ void HttpSource::poll_fs_places()
         places.push_back(std::move(x));
     }
     const bool ntfs_kraken = flag(root, "ntfs_kraken");
+    std::vector<FsBookmark> bookmarks = read_bookmarks(root);
     cJSON_Delete(root);
     std::lock_guard<std::mutex> lock(mutex_);
     // The list is asked for every few seconds while the page is open (a drive that is plugged in
@@ -5024,8 +5163,14 @@ void HttpSource::poll_fs_places()
                a.ejectable == b.ejectable && a.fs == b.fs && a.read_only_why == b.read_only_why;
     }
     same = same && data_.fs_ntfs_kraken == ntfs_kraken;
+    bool same_marks = data_.fs_bookmarks.size() == bookmarks.size();
+    for (std::size_t i = 0; same_marks && i < bookmarks.size(); ++i)
+        same_marks = data_.fs_bookmarks[i].label == bookmarks[i].label &&
+                     data_.fs_bookmarks[i].path == bookmarks[i].path;
+    same = same && same_marks;
     data_.fs_places = std::move(places);
     data_.fs_ntfs_kraken = ntfs_kraken;
+    data_.fs_bookmarks = std::move(bookmarks);
     if (!same)
         ++data_.serial;
 }

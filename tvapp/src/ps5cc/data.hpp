@@ -839,6 +839,15 @@ struct FsPlace
     std::string read_only_why;
 };
 
+// A folder the user pinned among the places (GET /api/v1/files/places "bookmarks", POST
+// /api/v1/files/bookmark, 20.12.2026). Kept apart from the drives: "Sicher auswerfen", the
+// drive of the open folder and the way up never take one for a drive.
+struct FsBookmark
+{
+    std::string label;
+    std::string path;
+};
+
 struct FsEntry
 {
     std::string name;
@@ -948,6 +957,29 @@ struct FsWrite
     std::string path;
     bool ok = false;
     std::string error;
+};
+
+// The answer to "Neue Textdatei" (POST /api/v1/files/newfile, 20.12.2026): the empty file made,
+// which the editor opens next, or why the console refused.
+struct FsMade
+{
+    std::uint64_t seq = 0;
+    std::string folder; // where it was asked for
+    std::string name;
+    std::string path; // the file made; "" when refused
+    std::string error;
+};
+
+// A picture shown whole (PNG and JPEG through GET /api/v1/files/view, 20.12.2026). The pixels are
+// with file_picture() (file_picture.hpp); this says how far it got.
+struct FsPicture
+{
+    std::uint64_t seq = 0;
+    std::string path;
+    std::string error;
+    int width = 0; // of the file's picture
+    int height = 0;
+    std::uint64_t size = 0; // bytes of the file
 };
 
 // A folder measured (GET /api/v1/files/size): at most 8 s of counting, partial = at least this
@@ -1574,11 +1606,14 @@ struct Snapshot
     // a Kraken Mount sent by hand mounts NTFS sticks itself: the app shows none meanwhile, and the
     // places say why (/api/v1/files/places ntfs_kraken, src/kraken.c ntfs_foreign_look, 19.12.2026)
     bool fs_ntfs_kraken = false;
+    std::vector<FsBookmark> fs_bookmarks; // the user's pinned folders, in their order
     FsList fs_list;
     FsJob fs_job;
     FsConflict fs_conflict;
     FsView fs_view;
     FsWrite fs_write;
+    FsMade fs_made;
+    FsPicture fs_picture;
     FsSearch fs_search;
     std::map<std::string, FsSize> fs_sizes; // by path
     Playtime playtime;
@@ -1764,6 +1799,10 @@ class Source
     // POST /api/v1/files/write: the text replaces a text file (up to 64 KiB); the answer is
     // Snapshot::fs_write.
     virtual void files_write(const std::string &path, const std::string &text) = 0;
+    // A PNG or JPEG shown whole, turned clockwise by quarter turns: fetched and decoded by the
+    // worker into file_picture() (a turn of the same picture is not fetched again); the answer is
+    // Snapshot::fs_picture.
+    virtual void files_picture(const std::string &path, int quarters) = 0;
     // The search below a folder (POST /api/v1/files/search, then asked again while it runs; the
     // answer is Snapshot::fs_search); an empty term stops a search that runs.
     virtual void files_search(const std::string &path, const std::string &term) = 0;

@@ -568,6 +568,13 @@ class SpySource final : public Source
             return;
         inner_.files_write(path, text);
     }
+    void files_picture(const std::string &path, int quarters) override
+    {
+        calls.push_back(std::string("files_picture") + "|" + note(path) + "|" + note(quarters));
+        if (held("files_picture"))
+            return;
+        inner_.files_picture(path, quarters);
+    }
     void files_search(const std::string &path, const std::string &term) override
     {
         calls.push_back(std::string("files_search") + "|" + note(path) + "|" + note(term));

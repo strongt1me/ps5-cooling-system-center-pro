@@ -118,7 +118,8 @@ inline constexpr Credit kCredits[] = {
      "Dateimanager, Spiele löschen – und die Form der Aufrufe für die Kachel-Installation. Danke!"},
     {"Zusammenspiel, Wissen und Vorbilder", "", "ItsBlurf", "@ItsBlurf",
      "BFpilot: das Vorbild für das Vollbild im Browser der Konsole – wie sich die Größe einer "
-     "Karte im Menü finden und ändern lässt. Danke!"},
+     "Karte im Menü finden und ändern lässt – und für Lesezeichen, „Pfad eingeben“, „Neue "
+     "Textdatei“ und die Bildansicht im Dateimanager. Danke!"},
     {"Zusammenspiel, Wissen und Vorbilder", "", "Linux-Kernel", "",
      "Die Dokumentation des DualSense-Statusbytes für den Akkustand."},
     {"Zusammenspiel, Wissen und Vorbilder", "", "Xbox 360 DashLaunch", "",

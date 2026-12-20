@@ -26,6 +26,7 @@
 #include "platform/ps5/system.hpp"
 #include "ps5cc/backdrops.hpp"
 #include "ps5cc/covers.hpp"
+#include "ps5cc/file_picture.hpp"
 #include "ui/fonts.hpp"
 
 #include <cstring>
@@ -373,6 +374,20 @@ int main()
                     return renderer.batch().create_texture(w, h, rgba);
                 renderer.batch().replace_texture(reuse, w, h, rgba);
                 return reuse;
+            });
+        // a picture of the file manager (up to 2048 x 2048), and the texture of one closed
+        ps5cc::file_picture().upload_pending(
+            [&](std::uint32_t reuse, int w, int h, const std::uint8_t *rgba)
+            {
+                if (reuse == 0)
+                    return renderer.batch().create_texture(w, h, rgba);
+                renderer.batch().replace_texture(reuse, w, h, rgba);
+                return reuse;
+            },
+            [](std::uint32_t texture)
+            {
+                const GLuint name = texture;
+                glDeleteTextures(1, &name);
             });
         shell.compose(renderer);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);

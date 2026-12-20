@@ -529,6 +529,8 @@ add_place(cJSON *arr, const char *label, const char *path, int writable_here) {
   cJSON_AddItemToArray(arr, o);
 }
 
+static void bm_json(cJSON *o);                     /* the bookmarks (fm_bookmarks.inc) */
+
 static cJSON *
 places_json(void) {
   up_left_sweep();                                    /* a part file left on a drive that was pulled goes once the drive is back */
@@ -548,6 +550,7 @@ places_json(void) {
   /* a Kraken Mount sent by hand mounts NTFS sticks itself: the app shows none meanwhile, and the page says why (19.12.2026) */
   if(ps5tm_ntfs_yielding()) cJSON_AddBoolToObject(o, "ntfs_kraken", 1);
   add_place(arr, "Ganzes System", "/", dir_writable("/"));
+  bm_json(o);                                         /* the user's own folders (20.12.2026), without asking any drive */
   return o;
 }
 
@@ -786,6 +789,63 @@ handle_mkdir(int fd, const ps5tm_request_t *req) {
     return;
   }
   PS5TM_INFO("files_mkdir", "Dateien: Ordner angelegt: %.150s", t);
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddBoolToObject(o, "ok", 1);
+  cJSON_AddStringToObject(o, "path", t);
+  send_obj(fd, 200, o);
+}
+
+/* A new, empty file (20.12.2026, "Neue Textdatei" of both pages, which open it in the editor next): the same rules as a new folder. Not on
+   NTFS: the app changes no file there, so the editor could never fill it. A name that is taken: 409 "exists" with is_dir, as for an upload. */
+static void
+handle_newfile(int fd, const ps5tm_request_t *req) {
+  cJSON *b = parse_body(req);
+  const char *dir = jstr(b, "path"), *name = jstr(b, "name");
+  char t[FM_PATH], real[FM_PATH + 64];
+  if(!dir || !name || !path_plain(dir) || !name_ok(name) || join(dir, name, t, sizeof(t)) != 0) {
+    cJSON_Delete(b);
+    ps5tm_http_send_error(fd, 400, "bad_name", "Ungültiger Ordner oder Name.");
+    return;
+  }
+  char folder[FM_PATH];
+  snprintf(folder, sizeof(folder), "%s", dir);
+  cJSON_Delete(b);                                    /* the body goes now; the folder is copied */
+  if(ps5tm_ntfs_path(folder)) {
+    ps5tm_http_send_error(fd, 403, "ntfs_no_change", "Auf einem NTFS-Laufwerk lassen sich Dateien nicht bearbeiten; eine neue Textdatei bliebe dort leer.");
+    return;
+  }
+  if(!dir_writable(folder) || !writable(t)) {
+    ps5tm_http_send_error(fd, 403, "read_only", "Hier darf nichts angelegt werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).");
+    return;
+  }
+  if(ps5tm_filemgr_busy()) {                          /* as for a new folder: not beside a copy, move or delete */
+    ps5tm_http_send_error(fd, 409, "files_busy", "Der Dateimanager arbeitet gerade (Kopieren, Verschieben oder Löschen). Bitte danach noch einmal.");
+    return;
+  }
+  {
+    char jerr[300];
+    if(other_job_active(jerr, sizeof(jerr))) {
+      ps5tm_http_send_error(fd, 409, "job_busy", jerr);
+      return;
+    }
+  }
+  int out = real_path(t, real, sizeof(real)) == 0 ? open(real, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0666) : -1;
+  if(out < 0) {
+    int e = errno;
+    if(e == EEXIST) {
+      struct stat ls;
+      cJSON *o = taken_obj(lstat(real, &ls) == 0 && S_ISDIR(ls.st_mode));
+      cJSON_AddStringToObject(o, "path", t);
+      send_obj(fd, 409, o);
+      return;
+    }
+    char msg[500];
+    snprintf(msg, sizeof(msg), "Die Datei ließ sich nicht anlegen: %s", io_words(e));
+    ps5tm_http_send_error(fd, 500, "newfile_failed", msg);
+    return;
+  }
+  close(out);
+  PS5TM_INFO("files_newfile", "Dateien: Datei angelegt: %.150s", t);
   cJSON *o = cJSON_CreateObject();
   cJSON_AddBoolToObject(o, "ok", 1);
   cJSON_AddStringToObject(o, "path", t);
@@ -2537,6 +2597,7 @@ static int names_alike(const char *x, const char *y);
 
 #include "fm_ntfs.inc"                           /* NTFS drives: listing, looking, uploading, and the jobs with them */
 #include "fm_search.inc"                         /* the search: names in a folder and below it (25.11.2026) */
+#include "fm_bookmarks.inc"                      /* the user's own folders beside the places (20.12.2026) */
 
 /* What was deleted may have been a save: then the console's save database follows (savebackup.c, 19.12.2026). Deleted here and left in that
    list, the console said at the game's next start that data was removed because it was damaged - the very message the tab "Spielstände" avoids
@@ -3647,7 +3708,8 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
     { "/api/v1/files/write", 1 }, { "/api/v1/files/eject", 1 },
     { "/api/v1/files/search", 2 }, { "/api/v1/files/search/cancel", 1 },
     { "/api/v1/files/upload/ready", 0 }, { "/api/v1/files/chmod", 1 },
-    { "/api/v1/files/chmod/undo", 2 },
+    { "/api/v1/files/chmod/undo", 2 }, { "/api/v1/files/newfile", 1 },
+    { "/api/v1/files/bookmark", 1 },
   };
   for(size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
     if(strcmp(p, routes[i].path)) continue;
@@ -3685,6 +3747,8 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
       case 17: handle_upload_ready(fd, req); break;
       case 18: with_count(fd, req, handle_chmod); break;
       case 19: if(get) send_obj(fd, 200, undo_json()); else with_count(fd, req, handle_chmod_undo); break;
+      case 20: with_count(fd, req, handle_newfile); break;
+      case 21: handle_bookmark(fd, req); break;           /* the app's own file only: no drive is asked */
     }
     return 1;
   }

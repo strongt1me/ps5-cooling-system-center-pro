@@ -25,6 +25,7 @@
 #include "manifest.hpp"
 #include "ps5cc/backdrops.hpp"
 #include "ps5cc/covers.hpp"
+#include "ps5cc/file_picture.hpp"
 #include "ui/fonts.hpp"
 
 #include <EGL/egl.h>
@@ -282,6 +283,19 @@ int main(int argc, char **argv)
                     renderer.batch().replace_texture(reuse, w, h, rgba);
                     return reuse;
                 });
+        hui::ps5cc::file_picture().upload_pending(
+            [&](std::uint32_t reuse, int w, int h, const std::uint8_t *rgba)
+            {
+                if (reuse == 0)
+                    return renderer.batch().create_texture(w, h, rgba);
+                renderer.batch().replace_texture(reuse, w, h, rgba);
+                return reuse;
+            },
+            [](std::uint32_t texture)
+            {
+                const GLuint name = texture;
+                glDeleteTextures(1, &name);
+            });
     };
     const auto render = [&](const std::string &name)
     {

@@ -1,5 +1,5 @@
 // ps5cc - The Dateien area: the console's folders and drives, copying, moving, deleting, renaming,
-// a new folder.
+// a new folder or text file, pinned folders, a typed path, pictures shown whole.
 // Copyright (C) 2026 strongt1me
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
@@ -10,6 +10,7 @@
 // are typed on the kit's keyboard. Delete asks first and names what goes (user, 06.11.2026).
 // Uploading from a computer and downloading to one stay in the web app.
 
+#include "ps5cc/file_picture.hpp"
 #include "ps5cc/files_edit.hpp"
 #include "ps5cc/files_search.hpp"
 #include "ps5cc/look.hpp"
@@ -18,6 +19,7 @@
 #include "core/tween.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
@@ -144,6 +146,7 @@ using gfx::Rect;
 const Rect kPanel{200.0f, 92.0f, 1520.0f, 864.0f};
 
 constexpr int kPlaceTag = 100;          // + index into the places
+constexpr int kBookmarkTag = 600;       // + index into the pinned folders (shown after the places)
 constexpr int kUpTag = 99;              // ".." up one folder
 constexpr int kEntryTag = 1000;         // + index into entries_ (sorted)
 constexpr int kJumpRows = 8;            // L2 / R2: a page of rows at a time
@@ -164,6 +167,7 @@ enum class Glyph
     drive,
     picked,
     unpicked, // a box without a check: the selection mode shows one before every entry
+    bookmark, // a folder pinned among the places (20.12.2026): a star, as in the browser
 };
 
 // The row's sign, drawn with the kit's shapes like the sidebar's icons (29.10.2026: the list looked
@@ -207,6 +211,9 @@ void draw_glyph(gfx::DrawList &list, Glyph glyph, float cx, float cy, float s, C
                            t, ink);
         list.circle(x + s * 0.76f, cy, s * 0.07f, ink);
         list.line(x + s * 0.2f, cy, x + s * 0.5f, cy, t, ink);
+        break;
+    case Glyph::bookmark:
+        list.star(cx, cy + s * 0.02f, s * 0.44f, ink);
         break;
     case Glyph::unpicked:
         list.bordered_rect({x + s * 0.1f, y + s * 0.1f, s * 0.8f, s * 0.8f}, s * 0.2f, clear,
@@ -264,6 +271,13 @@ enum MenuTag
     kPerm644,
     kPermDeep,
     kPermUndo, // the last change of this entry, back (11.12.2026)
+    // Stufe 1 of the file manager (20.12.2026): pinned folders, a new text file, a typed path; the
+    // last three are also the keyboard's modes
+    kBmAdd = 100,
+    kBmRemove,
+    kBmRename,
+    kNewFile,
+    kPath,
 };
 
 enum Dialog
@@ -272,7 +286,11 @@ enum Dialog
     kName,
     kViewer,
     kEditor,
+    kPicture, // a PNG or JPEG shown whole: zoomed, moved, turned (20.12.2026)
 };
+
+constexpr float kPicturePanStep = 120.0f;     // a press of the D-pad moves the picture this far
+constexpr float kPictureStickSpeed = 1100.0f; // the left stick moves it up to this far a second
 
 constexpr int kEditLineMode = 90; // name_mode_ of the keyboard when it edits one line of the editor
 constexpr int kEditRows = 18;     // lines on the editor's page
@@ -360,6 +378,7 @@ class FilesPage final : public Page
     void absorb(const Snapshot &data) override
     {
         places_ = data.fs_places;
+        bookmarks_ = data.fs_bookmarks;
         ntfs_kraken_ = data.fs_ntfs_kraken;
         note_eject(data.usb_eject);
         job_ = data.fs_job;
@@ -420,6 +439,7 @@ class FilesPage final : public Page
             if (search_deep_ && !search_q_.empty())
                 sort_entries();
         }
+        const bool new_list = data.fs_list.seq != list_seq_;
         if (data.fs_list.seq != list_seq_)
         {
             list_seq_ = data.fs_list.seq;
@@ -502,7 +522,34 @@ class FilesPage final : public Page
         }
         if (dialog_ != kViewer)
             view_seq_ = data.fs_view.seq;
+        if (data.fs_picture.seq != picture_seq_)
+        {
+            picture_seq_ = data.fs_picture.seq;
+            if (dialog_ == kPicture && data.fs_picture.path == picture_path_)
+                picture_info_ = data.fs_picture;
+        }
+        // "Neue Textdatei": the file made opens in the editor; a name taken brings the keyboard
+        // back with it
+        if (data.fs_made.seq != made_seq_)
+        {
+            made_seq_ = data.fs_made.seq;
+            if (made_wait_ && dialog_ == kNone && data.fs_made.folder == folder_.path)
+            {
+                made_wait_ = false;
+                if (!data.fs_made.error.empty() || data.fs_made.path.empty())
+                {
+                    open_name(kNewFile);
+                    name_ = data.fs_made.name;
+                    name_error_ = data.fs_made.error;
+                    keys_.set_length(static_cast<int>(name_.size()));
+                }
+                else
+                    open_editor(data.fs_made.path);
+            }
+        }
         rebuild();
+        if (new_list && path_step_ != 0)
+            follow_typed_path();
         if (!focus_path.empty() && came_from_.empty())
         {
             const FsEntry *now = focused_entry();
@@ -604,6 +651,11 @@ class FilesPage final : public Page
             handle_editor(input, feedback);
             return;
         }
+        if (dialog_ == kPicture)
+        {
+            handle_picture(input, feedback);
+            return;
+        }
         if (input.is_pressed(Action::back) && pick_mode_)
         {
             // O ends the selection first (what is checked stays checked), the next O goes back
@@ -668,6 +720,10 @@ class FilesPage final : public Page
         step_measure();
         if (dialog_ == kName)
             keys_.update(dt);
+        if (dialog_ == kPicture)
+            update_picture(dt);
+        if (dialog_ != kNone)
+            faded_ = dialog_; // what the overlay shows while it fades out
         shown_.target = dialog_ != kNone ? 1.0f : 0.0f;
         shown_.update(dt, 14.0f);
     }
@@ -685,17 +741,22 @@ class FilesPage final : public Page
         paint.panel(card);
         const FsEntry *e = focused_entry();
         const FsPlace *pl = focused_place();
+        const FsBookmark *bm = focused_bookmark();
         const std::string title = e != nullptr    ? e->name
                                   : pl != nullptr ? pl->label
+                                  : bm != nullptr ? bm->label
                                                   : base_or_root(where);
         // a large sign beside the name, then what it is
         const Glyph sign = e != nullptr    ? entry_glyph(*e)
                            : pl != nullptr ? Glyph::drive
+                           : bm != nullptr ? Glyph::bookmark
                                            : Glyph::folder;
         const Rect tile{card.x + 30.0f, card.y + 30.0f, 84.0f, 84.0f};
         list.rounded_rect(tile, 20.0f, Color::rgb(0x3880ff, 0.14f));
         draw_glyph(list, sign, tile.cx(), tile.cy(), 50.0f,
-                   sign == Glyph::file ? kFileInk : kFolderInk);
+                   sign == Glyph::file       ? kFileInk
+                   : sign == Glyph::bookmark ? kWarning
+                                             : kFolderInk);
         ui::text(list, fonts.display, ui::fit_label(paint, title, 30.0f, card.w - 180.0f),
                  tile.x + tile.w + 24.0f, card.y + 70.0f, 30.0f, kInk);
         ui::text(list, fonts.regular,
@@ -709,9 +770,10 @@ class FilesPage final : public Page
         // the places, while a Kraken Mount sent by hand mounts NTFS sticks itself (19.12.2026)
         if (folder_.path.empty() && ntfs_kraken_)
             y = note_card(canvas, paint, card, y, "NTFS-Laufwerke bei Kraken Mount",
-                "Ein selbst geladenes Kraken Mount h\xC3\xA4ngt NTFS-Laufwerke gerade selbst ein. Damit nicht zwei "
-                "Programme auf einen Stick schreiben, zeigt die App sie erst wieder, wenn es beendet ist.",
-                kWarning);
+                          "Ein selbst geladenes Kraken Mount h\xC3\xA4ngt NTFS-Laufwerke gerade "
+                          "selbst ein. Damit nicht zwei Programme auf einen Stick schreiben, "
+                          "zeigt die App sie erst wieder, wenn es beendet ist.",
+                          kWarning);
         if (!folder_.path.empty() && !folder_.writable)
             y = !folder_.read_only_why.empty()
                     ? note_card(canvas, paint, card, y, "Nur lesbar", folder_.read_only_why,
@@ -777,6 +839,9 @@ class FilesPage final : public Page
                           "nicht. Aktualisieren oder beenden: Ohne ShadowMountPlus wirft die "
                           "App selbst aus.",
                           kWarning);
+        if (bm != nullptr)
+            y = note_card(canvas, paint, card, y, "Lesezeichen",
+                          "Quadrat-Taste \xC2\xB7 umbenennen oder l\xC3\xB6sen", kBlue);
         if (!saved_name_.empty() && clock_ - saved_t_ < 6.0f)
             y = note_card(canvas, paint, card, y, "Gespeichert", saved_name_, kGood);
 
@@ -897,26 +962,18 @@ class FilesPage final : public Page
         layout.text_size = 21.0f;
         layout.cy = panel.y + panel.h - 42.0f;
         const ui::GlyphStyle glyphs = ui::GlyphStyle::dark();
-        if (dialog_ == kName)
+        const Dialog shown = dialog_ != kNone ? dialog_ : faded_;
+        if (shown == kName)
         {
             const bool line_mode = name_mode_ == kEditLineMode;
             ui::text(list, fonts.display,
                      line_mode ? "Zeile " + std::to_string(edit_line_ + 1) + " ändern"
-                               : std::string(name_mode_ == kRename   ? "Umbenennen"
-                                             : name_mode_ == kSearch ? "Suchen"
-                                                                     : "Neuer Ordner"),
+                               : std::string(name_title()),
                      panel.x + 40.0f, panel.y + 66.0f, 36.0f, kInk);
-            ui::text(
-                list, fonts.regular,
-                ui::fit_label(paint,
-                              line_mode ? edit_path_
-                              : name_mode_ == kSearch
-                                  ? std::string(deep_on() ? "In " + folder_.path + " und darunter"
-                                                          : "In " + folder_.path) +
-                                        " \xC2\xB7 Teil des Namens; * und ? als Platzhalter"
-                                  : "Ordner: " + folder_.path,
-                              21.0f, panel.w - 80.0f),
-                panel.x + 40.0f, panel.y + 104.0f, 21.0f, kMuted);
+            ui::text(list, fonts.regular,
+                     ui::fit_label(paint, line_mode ? edit_path_ : name_subtitle(), 21.0f,
+                                   panel.w - 80.0f),
+                     panel.x + 40.0f, panel.y + 104.0f, 21.0f, kMuted);
             const Rect field{panel.x + 120.0f, panel.y + 160.0f, panel.w - 240.0f, 84.0f};
             list.rounded_rect(field, 14.0f, Color::rgb(0x3880ff, 0.12f));
             const std::string shown = ui::fit_label(paint, line_mode ? edit_display(name_) : name_,
@@ -936,9 +993,13 @@ class FilesPage final : public Page
                                       {ui::Button::circle, "Abbrechen"}};
             ui::draw_hints(list, fonts, glyphs, hints, 3, panel.x + 40.0f, false, layout);
         }
-        else if (dialog_ == kEditor)
+        else if (shown == kEditor)
         {
             draw_editor(canvas, paint, panel, layout, glyphs);
+        }
+        else if (shown == kPicture)
+        {
+            draw_picture(canvas, paint, panel, layout, glyphs);
         }
         else
         {
@@ -1065,6 +1126,11 @@ class FilesPage final : public Page
             out[n++] = {ui::Button::cross, "Öffnen"};
             if (p->ejectable)
                 out[n++] = {ui::Button::square, "Auswerfen"};
+        }
+        else if (focused_bookmark() != nullptr)
+        {
+            out[n++] = {ui::Button::cross, "Öffnen"};
+            out[n++] = {ui::Button::square, "Lesezeichen"};
         }
         else if (focused_tag() == kUpTag)
             out[n++] = {ui::Button::cross, "Öffnen"};
@@ -1196,9 +1262,26 @@ class FilesPage final : public Page
     const FsPlace *focused_place() const
     {
         const int i = focused_tag() - kPlaceTag;
-        return folder_.path.empty() && i >= 0 && i < static_cast<int>(places_.size())
+        return folder_.path.empty() && focused_tag() < kBookmarkTag && i >= 0 &&
+                       i < static_cast<int>(places_.size())
                    ? &places_[static_cast<std::size_t>(i)]
                    : nullptr;
+    }
+
+    // A pinned folder among the places (20.12.2026): opened like a place, never a drive.
+    const FsBookmark *focused_bookmark() const
+    {
+        const int i = focused_tag() - kBookmarkTag;
+        return folder_.path.empty() && focused_tag() < kEntryTag && i >= 0 &&
+                       i < static_cast<int>(bookmarks_.size())
+                   ? &bookmarks_[static_cast<std::size_t>(i)]
+                   : nullptr;
+    }
+
+    bool pinned(const std::string &path) const
+    {
+        return std::any_of(bookmarks_.begin(), bookmarks_.end(),
+                           [&](const FsBookmark &b) { return b.path == path; });
     }
 
     // Is "path" the folder "mount" or in it?
@@ -1329,6 +1412,11 @@ class FilesPage final : public Page
             open(p->path, feedback);
             return;
         }
+        if (const FsBookmark *b = focused_bookmark())
+        {
+            open(b->path, feedback);
+            return;
+        }
         if (focused_tag() == kUpTag)
         {
             go_up(feedback);
@@ -1363,6 +1451,11 @@ class FilesPage final : public Page
 
     void show(const std::string &path, ui::Feedback &feedback)
     {
+        if (is_picture_name(base_of(path)) || other_picture(base_of(path)))
+        {
+            show_picture(path, feedback);
+            return;
+        }
         feedback.play(audio::Cue::select);
         dialog_ = kViewer;
         view_ = FsView{};
@@ -1390,6 +1483,11 @@ class FilesPage final : public Page
             if (const FsPlace *p = focused_place(); p != nullptr && p->ejectable)
             {
                 open_place_menu(*p, feedback);
+                return;
+            }
+            if (const FsBookmark *b = focused_bookmark())
+            {
+                open_bookmark_menu(*b, feedback);
                 return;
             }
             feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
@@ -1424,6 +1522,13 @@ class FilesPage final : public Page
             items.push_back(item("Bearbeiten", kEdit, !edit_refusal(*e).empty() || ntfs));
         if (e->type == "dir")
             items.push_back(item("Größe messen", kMeasure));
+        if (e->type == "dir" || e->type == "dirlink")
+        {
+            // pinning asks nothing and changes no file (20.12.2026)
+            bm_path_ = path_of(*e);
+            items.push_back(pinned(bm_path_) ? item("Lesezeichen l\xC3\xB6sen", kBmRemove)
+                                             : item("Als Lesezeichen anheften", kBmAdd));
+        }
         items.push_back(
             item("Kopieren" + count, kCopy,
                  !std::all_of(t.begin(), t.end(), [](const FsEntry *x) { return pickable(*x); })));
@@ -1504,6 +1609,19 @@ class FilesPage final : public Page
                                          "\",\"recursive\":" + (deep ? "true" : "false") + "}");
     }
 
+    // A pinned folder among the places: a new name, or let go (nothing on the console changes, so
+    // nothing is asked).
+    void open_bookmark_menu(const FsBookmark &b, ui::Feedback &feedback)
+    {
+        bm_path_ = b.path;
+        bm_label_ = b.label;
+        std::vector<ui::MenuItem> items;
+        items.push_back(item("Lesezeichen umbenennen", kBmRename));
+        items.push_back(item("Lesezeichen l\xC3\xB6sen", kBmRemove));
+        menu_.set_items(items);
+        menu_.open({kRightX, kFilesTop, kRightW, 80.0f}, feedback);
+    }
+
     // A USB drive in the list of places: the one action it has besides opening.
     void open_place_menu(const FsPlace &p, ui::Feedback &feedback)
     {
@@ -1557,6 +1675,10 @@ class FilesPage final : public Page
             items.push_back(item("Ablage leeren", kForget));
         }
         items.push_back(item("Neuer Ordner", kNewFolder, !inside || !folder_.writable));
+        // an empty text file, opened in the editor at once; not on an NTFS stick (its files are
+        // never changed there, the file would stay empty)
+        items.push_back(item("Neue Textdatei", kNewFile,
+                             !inside || !folder_.writable || is_ntfs_path(folder_.path)));
         items.push_back(item("Alle auswählen", kPickAll, !inside || entries_.empty()));
         items.push_back(item("Keine auswählen", kPickNone, picked_.empty()));
         items.push_back(item(pick_mode_ ? "Auswahl beenden" : "Mehrere auswählen", kPickMode,
@@ -1566,6 +1688,13 @@ class FilesPage final : public Page
         if (measuring())
             items.push_back(item("Messen beenden", kMeasureStop));
         items.push_back(item(std::string("Sortieren nach: ") + orders[sort_], kSort, !inside));
+        if (inside)
+        {
+            bm_path_ = folder_.path;
+            items.push_back(pinned(bm_path_) ? item("Lesezeichen l\xC3\xB6sen", kBmRemove)
+                                             : item("Ordner bei den Orten anheften", kBmAdd));
+        }
+        items.push_back(item("Pfad eingeben \xE2\x80\xA6", kPath));
         if (job_.active)
             items.push_back(item("Auftrag abbrechen", kCancel, false, true));
         if (const FsPlace *p = drive_here())
@@ -1728,6 +1857,17 @@ class FilesPage final : public Page
         case kNewFolder:
             open_name(kNewFolder, feedback);
             break;
+        case kNewFile:
+        case kPath:
+        case kBmRename:
+            open_name(tag, feedback);
+            break;
+        case kBmAdd:
+        case kBmRemove:
+            source().files_post("bookmark", std::string("{\"action\":\"") +
+                                                (tag == kBmAdd ? "add" : "remove") +
+                                                "\",\"path\":" + json_text(bm_path_) + "}");
+            break;
         case kPickAll:
             for (const FsEntry &e : entries_)
             {
@@ -1857,16 +1997,151 @@ class FilesPage final : public Page
     void open_name(int mode, ui::Feedback &feedback)
     {
         (void)feedback;
+        open_name(mode);
+    }
+
+    void open_name(int mode)
+    {
         name_mode_ = mode;
         name_error_.clear();
-        name_ = mode == kRename ? menu_entry_.name : mode == kSearch ? search_q_ : "Neuer Ordner";
-        keys_.style.max_length = 120;
-        keys_.set_layouts(german_layouts()); // the language may have changed
+        name_ = mode == kRename    ? menu_entry_.name
+                : mode == kSearch  ? search_q_
+                : mode == kNewFile ? std::string("Neue Textdatei.txt")
+                : mode == kPath    ? (folder_.path.empty() || folder_.path == "/" ? std::string("/")
+                                                                                  : folder_.path + "/")
+                : mode == kBmRename ? bm_label_
+                                    : std::string("Neuer Ordner");
+        // a path may be long; a name of a pinned folder is checked for its 40 characters on Fertig
+        keys_.style.max_length = mode == kPath ? 1000 : 120;
+        std::vector<ui::KeyboardLayout> layouts = german_layouts(); // the language may have changed
+        if (mode == kPath)
+        {
+            // a path needs "/" often and capitals seldom: the signs come right after the letters
+            // (one press of R2), and shift starts off
+            std::swap(layouts[1], layouts[2]);
+            keys_.set_shift(ui::KeyboardShift::off);
+        }
+        keys_.set_layouts(std::move(layouts));
         keys_.set_layout(0);
         keys_.set_length(static_cast<int>(name_.size()));
         keys_.set_active(true);
         keys_.enter();
         dialog_ = kName;
+    }
+
+    const char *name_title() const
+    {
+        switch (name_mode_)
+        {
+        case kRename:
+            return "Umbenennen";
+        case kSearch:
+            return "Suchen";
+        case kNewFile:
+            return "Neue Textdatei";
+        case kPath:
+            return "Pfad eingeben";
+        case kBmRename:
+            return "Lesezeichen umbenennen";
+        default:
+            return "Neuer Ordner";
+        }
+    }
+
+    std::string name_subtitle() const
+    {
+        const std::string sep = " \xC2\xB7 ";
+        switch (name_mode_)
+        {
+        case kSearch:
+            return std::string(deep_on() ? "In " + folder_.path + " und darunter"
+                                         : "In " + folder_.path) +
+                   sep + "Teil des Namens; * und ? als Platzhalter";
+        case kNewFile:
+            return "Ordner: " + folder_.path + sep + "leer anlegen, dann bearbeiten";
+        case kPath:
+            return "Ordner oder Datei" + sep + "eine Datei \xC3\xB6" + "ffnet ihren Ordner";
+        case kBmRename:
+            return "Ordner: " + bm_path_ + sep + "h\xC3\xB6" + "chstens 40 Zeichen";
+        default:
+            return "Ordner: " + folder_.path;
+        }
+    }
+
+    // "Pfad eingeben" (20.12.2026, as the web page): the folder opens; a file opens its folder with
+    // the focus on it; a path that is neither brings the keyboard back with the console's words,
+    // and the page stays where it was.
+    void submit_path(ui::Feedback &feedback)
+    {
+        const std::string path = fs_typed_path(name_);
+        if (path.empty())
+        {
+            name_error_ = "Der Pfad muss mit / beginnen.";
+            feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+            return;
+        }
+        dialog_ = kNone;
+        if (path == folder_.path)
+        {
+            feedback.play(audio::Cue::select);
+            return;
+        }
+        typed_text_ = name_;
+        typed_path_ = path;
+        path_from_ = folder_.path;
+        path_error_.clear();
+        path_step_ = 1;
+        end_search();
+        open(path, feedback);
+    }
+
+    // The next step after a typed path, once a list has come.
+    void follow_typed_path()
+    {
+        const std::string parent = fs_parent_of(typed_path_);
+        if (path_step_ == 1)
+        {
+            if (folder_.path != typed_path_)
+                return;
+            if (folder_.error.empty())
+            {
+                path_step_ = 0; // the folder is open
+                return;
+            }
+            // not a folder that opens: perhaps a file, in the folder above (no way back is noted:
+            // O leads to where the path was typed)
+            path_error_ = folder_.error;
+            path_step_ = 2;
+            came_from_ = typed_path_;
+            source().files_open(parent);
+            return;
+        }
+        if (path_step_ == 2)
+        {
+            if (folder_.path != parent)
+                return;
+            const std::string name = base_of(typed_path_);
+            for (const FsEntry &e : folder_.entries)
+            {
+                if (e.name == name)
+                {
+                    path_step_ = 0; // the file is here: focus_came_from() put the cursor on it
+                    return;
+                }
+            }
+            came_from_.clear();
+            path_step_ = 3;
+            source().files_open(path_from_);
+            return;
+        }
+        if (path_step_ == 3 && folder_.path == path_from_)
+        {
+            path_step_ = 0;
+            open_name(kPath);
+            name_ = typed_text_;
+            name_error_ = path_error_.empty() ? std::string("Ordner nicht gefunden.") : path_error_;
+            keys_.set_length(static_cast<int>(name_.size()));
+        }
     }
 
     void submit_name(ui::Feedback &feedback)
@@ -1905,6 +2180,28 @@ class FilesPage final : public Page
             feedback.play(audio::Cue::select);
             return;
         }
+        if (name_mode_ == kPath)
+        {
+            submit_path(feedback);
+            return;
+        }
+        if (name_mode_ == kBmRename)
+        {
+            const std::string label = fs_bookmark_label(name_);
+            if (label.empty())
+            {
+                name_error_ = "Bitte einen Namen mit h\xC3\xB6"
+                              "chstens 40 Zeichen eingeben.";
+                feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+                return;
+            }
+            source().files_post("bookmark",
+                                "{\"action\":\"rename\",\"path\":" + json_text(bm_path_) +
+                                    ",\"label\":" + json_text(label) + "}");
+            dialog_ = kNone;
+            feedback.play(audio::Cue::select);
+            return;
+        }
         if (name_.empty() || name_ == "." || name_ == ".." ||
             name_.find('/') != std::string::npos || name_.find('\\') != std::string::npos)
         {
@@ -1915,11 +2212,228 @@ class FilesPage final : public Page
         if (name_mode_ == kRename)
             source().files_post("rename", "{\"path\":" + json_text(path_of(menu_entry_)) +
                                               ",\"name\":" + json_text(name_) + "}");
+        else if (name_mode_ == kNewFile)
+        {
+            // the answer (Snapshot::fs_made) opens the editor, or brings the keyboard back
+            made_wait_ = true;
+            source().files_post("newfile", "{\"path\":" + json_text(folder_.path) +
+                                               ",\"name\":" + json_text(name_) + "}");
+        }
         else
             source().files_post("mkdir", "{\"path\":" + json_text(folder_.path) +
                                              ",\"name\":" + json_text(name_) + "}");
         dialog_ = kNone;
         feedback.play(audio::Cue::select);
+    }
+
+    // ---------------------------------------------------------------- the picture
+
+    // Pictures the browser shows and this page does not decode (the decoder knows PNG and JPEG).
+    static bool other_picture(const std::string &name)
+    {
+        const std::size_t dot = name.find_last_of('.');
+        if (dot == std::string::npos)
+            return false;
+        std::string ext = name.substr(dot + 1);
+        for (char &c : ext)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return ext == "gif" || ext == "webp" || ext == "bmp" || ext == "ico";
+    }
+
+    void show_picture(const std::string &path, ui::Feedback &feedback)
+    {
+        feedback.play(audio::Cue::select);
+        dialog_ = kPicture;
+        picture_path_ = path;
+        picture_info_ = FsPicture{};
+        picture_info_.path = path;
+        picture_quarters_ = 0;
+        fit_picture(true);
+        if (!is_picture_name(base_of(path)))
+        {
+            picture_info_.error = "In der Vollbild-App lassen sich PNG- und JPEG-Bilder ansehen. "
+                                  "Dieses Bild zeigt der Browser.";
+            return;
+        }
+        file_picture().want(path, 0);
+        source().files_picture(path, 0);
+    }
+
+    void close_picture(ui::Feedback &feedback)
+    {
+        dialog_ = kNone;
+        file_picture().drop(); // the pixels and the texture are let go
+        feedback.play(audio::Cue::back);
+    }
+
+    // The fitted size, in the middle; at once when a picture opens, smoothly after that.
+    void fit_picture(bool at_once)
+    {
+        picture_zoom_ = 1.0f;
+        picture_x_ = 0.0f;
+        picture_y_ = 0.0f;
+        if (at_once)
+        {
+            zoom_shown_.snap(1.0f);
+            pan_x_shown_.snap(0.0f);
+            pan_y_shown_.snap(0.0f);
+        }
+    }
+
+    bool picture_ready() const
+    {
+        const PictureShown s = file_picture().shown();
+        return picture_info_.error.empty() && s.path == picture_path_ && s.texture != 0;
+    }
+
+    static Rect picture_box(const Rect &panel)
+    {
+        return {panel.x + 40.0f, panel.y + 128.0f, panel.w - 80.0f, panel.h - 128.0f - 92.0f};
+    }
+
+    // R2 and L2 zoom, the D-pad and the left stick move, Triangle turns, Square fits, Circle (and
+    // X, as in the text viewer) closes.
+    void handle_picture(const InputFrame &input, ui::Feedback &feedback)
+    {
+        if (input.is_pressed(Action::back) || input.is_pressed(Action::confirm))
+        {
+            close_picture(feedback);
+            return;
+        }
+        picture_stick_x_ = 0.0f;
+        picture_stick_y_ = 0.0f;
+        if (!picture_ready())
+            return;
+        if (input.is_pressed(Action::north))
+        {
+            picture_quarters_ = (picture_quarters_ + 1) % 4;
+            fit_picture(false);
+            file_picture().want(picture_path_, picture_quarters_);
+            source().files_picture(picture_path_, picture_quarters_);
+            feedback.play(audio::Cue::select);
+            return;
+        }
+        if (input.is_pressed(Action::west))
+        {
+            fit_picture(false);
+            feedback.play(audio::Cue::focus);
+            return;
+        }
+        if (input.is_pressed(Action::jump_next) || input.is_pressed(Action::jump_prev))
+        {
+            const bool in = input.is_pressed(Action::jump_next);
+            const float next =
+                std::clamp(picture_zoom_ * (in ? 1.25f : 0.8f), 1.0f, kPictureMaxZoom);
+            if (std::fabs(next - picture_zoom_) < 1e-4f)
+            {
+                feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.4f);
+                return;
+            }
+            // about the middle of the box: what is in the middle stays there
+            const float k = next / picture_zoom_;
+            picture_x_ *= k;
+            picture_y_ *= k;
+            picture_zoom_ = next;
+            feedback.play(audio::Cue::focus);
+            return;
+        }
+        if (!input.nav_from_stick)
+        {
+            // the view moves the way the D-pad points: the picture moves the other way
+            if (input.nav == Direction::left)
+                picture_x_ += kPicturePanStep;
+            else if (input.nav == Direction::right)
+                picture_x_ -= kPicturePanStep;
+            else if (input.nav == Direction::up)
+                picture_y_ += kPicturePanStep;
+            else if (input.nav == Direction::down)
+                picture_y_ -= kPicturePanStep;
+        }
+        picture_stick_x_ = input.stick_x;
+        picture_stick_y_ = input.stick_y;
+    }
+
+    void update_picture(float dt)
+    {
+        picture_x_ -= picture_stick_x_ * kPictureStickSpeed * dt;
+        picture_y_ -= picture_stick_y_ * kPictureStickSpeed * dt;
+        // never further than the picture's edge: the box stays filled where the picture is larger
+        const PictureShown s = file_picture().shown();
+        if (s.path == picture_path_ && s.width > 0 && s.height > 0)
+        {
+            const Rect box = picture_box(kPanel);
+            const float scale = picture_fit(box.w, box.h, s.width, s.height) * picture_zoom_;
+            const float lx = picture_pan_limit(box.w, static_cast<float>(s.width) * scale);
+            const float ly = picture_pan_limit(box.h, static_cast<float>(s.height) * scale);
+            picture_x_ = std::clamp(picture_x_, -lx, lx);
+            picture_y_ = std::clamp(picture_y_, -ly, ly);
+        }
+        zoom_shown_.target = picture_zoom_;
+        pan_x_shown_.target = picture_x_;
+        pan_y_shown_.target = picture_y_;
+        zoom_shown_.update(dt, 16.0f);
+        pan_x_shown_.update(dt, 16.0f);
+        pan_y_shown_.update(dt, 16.0f);
+    }
+
+    void draw_picture(ui::Canvas &canvas, ui::Painter &paint, const Rect &panel,
+                      const ui::HintLayout &layout, const ui::GlyphStyle &glyphs) const
+    {
+        gfx::DrawList &list = canvas.list;
+        const ui::Fonts &fonts = canvas.fonts;
+        ui::text(list, fonts.display,
+                 ui::fit_label(paint, base_of(picture_path_), 36.0f, panel.w - 80.0f),
+                 panel.x + 40.0f, panel.y + 66.0f, 36.0f, kInk);
+        const PictureShown s = file_picture().shown();
+        const bool ready = picture_ready();
+        std::string about = picture_path_;
+        const std::string sep = " \xC2\xB7 ";
+        if (picture_info_.width > 0 && picture_info_.height > 0)
+            about += sep + std::to_string(picture_info_.width) + " \xC3\x97 " +
+                     std::to_string(picture_info_.height) + " Pixel";
+        if (picture_info_.size > 0)
+            about += sep + format_bytes(picture_info_.size);
+        if (ready)
+            about +=
+                sep + std::to_string(static_cast<int>(std::lround(picture_zoom_ * 100.0f))) + " %";
+        ui::text(list, fonts.regular, ui::fit_label(paint, about, 21.0f, panel.w - 80.0f),
+                 panel.x + 40.0f, panel.y + 104.0f, 21.0f, kMuted);
+        const Rect box = picture_box(panel);
+        list.rounded_rect(box, 14.0f, kNavy.with_alpha(0.7f));
+        if (!picture_info_.error.empty())
+            paragraph(canvas, picture_info_.error, box.x + 40.0f, box.y + 80.0f, box.w - 80.0f,
+                      kCritical, 4);
+        else if (!ready && dialog_ == kPicture)
+            ui::text(list, fonts.semibold, "Wird geladen \xE2\x80\xA6", box.cx(), box.cy() + 10.0f,
+                     30.0f, kInk, gfx::Align::center);
+        else if (ready)
+        {
+            const float scale = picture_fit(box.w, box.h, s.width, s.height) * zoom_shown_.value;
+            const float w = static_cast<float>(s.width) * scale;
+            const float h = static_cast<float>(s.height) * scale;
+            list.push_clip(box);
+            list.image(s.texture,
+                       {box.cx() - w * 0.5f + pan_x_shown_.value,
+                        box.cy() - h * 0.5f + pan_y_shown_.value, w, h},
+                       gfx::kFullUv, Color::rgb(0xffffff));
+            list.pop_clip();
+            if (s.quarters != picture_quarters_)
+                ui::text(list, fonts.semibold, "Wird gedreht \xE2\x80\xA6", box.cx(),
+                         box.y + box.h - 24.0f, 22.0f, kInk, gfx::Align::center);
+        }
+        // a picture that cannot be shown can only be closed: no keys that do nothing
+        const ui::Hint hints[] = {{ui::Button::l2, "Kleiner"},
+                                  {ui::Button::r2, "Gr\xC3\xB6\xC3\x9F"
+                                                   "er"},
+                                  {ui::Button::dpad, "Verschieben"},
+                                  {ui::Button::triangle, "Drehen"},
+                                  {ui::Button::square, "Einpassen"},
+                                  {ui::Button::circle, "Schlie\xC3\x9F"
+                                                       "en"}};
+        if (picture_info_.error.empty())
+            ui::draw_hints(list, fonts, glyphs, hints, 6, panel.x + 40.0f, false, layout);
+        else
+            ui::draw_hints(list, fonts, glyphs, hints + 5, 1, panel.x + 40.0f, false, layout);
     }
 
     // ---------------------------------------------------------------- the line editor
@@ -2291,6 +2805,16 @@ class FilesPage final : public Page
                 item.tag = kPlaceTag + static_cast<int>(i);
                 out.push_back(item);
             }
+            // the pinned folders after the drives, once the drives are read (20.12.2026)
+            for (std::size_t i = 0; !out.empty() && i < bookmarks_.size(); ++i)
+            {
+                const FsBookmark &b = bookmarks_[i];
+                ui::ListItem item;
+                item.title = b.label;
+                item.subtitle = b.path + " \xC2\xB7 Lesezeichen";
+                item.tag = kBookmarkTag + static_cast<int>(i);
+                out.push_back(item);
+            }
             if (out.empty())
             {
                 ui::ListItem n;
@@ -2437,9 +2961,12 @@ class FilesPage final : public Page
             std::string path;
             if (tag >= kEntryTag && tag - kEntryTag < static_cast<int>(entries_.size()))
                 path = path_of(entries_[static_cast<std::size_t>(tag - kEntryTag)]);
-            else if (tag >= kPlaceTag && tag < kEntryTag &&
+            else if (tag >= kPlaceTag && tag < kBookmarkTag &&
                      tag - kPlaceTag < static_cast<int>(places_.size()))
                 path = places_[static_cast<std::size_t>(tag - kPlaceTag)].path;
+            else if (tag >= kBookmarkTag && tag < kEntryTag &&
+                     tag - kBookmarkTag < static_cast<int>(bookmarks_.size()))
+                path = bookmarks_[static_cast<std::size_t>(tag - kBookmarkTag)].path;
             if (!path.empty() && path == came_from_)
             {
                 list_.set_focus(static_cast<int>(i));
@@ -2483,6 +3010,12 @@ class FilesPage final : public Page
                                       : ntfs && e->type == "file" ? "nur löschen"
                                                                   : "erlaubt"});
         }
+        else if (const FsBookmark *b = focused_bookmark())
+        {
+            rows.push_back({"Ordner", b->path});
+            rows.back().middle = true;
+            rows.push_back({"Art", "Lesezeichen"});
+        }
         else if (const FsPlace *p = focused_place())
         {
             rows.push_back({"Ordner", p->path});
@@ -2525,6 +3058,8 @@ class FilesPage final : public Page
     {
         if (item.tag == kUpTag)
             return Glyph::up;
+        if (item.tag >= kBookmarkTag && item.tag < kEntryTag)
+            return Glyph::bookmark;
         if (item.tag >= kPlaceTag && item.tag < kEntryTag)
             return Glyph::drive;
         const int i = item.tag - kEntryTag;
@@ -2543,6 +3078,8 @@ class FilesPage final : public Page
         const Glyph g = glyph_of(item);
         if (item.tag < 0)
             return {0.0f, 0.0f, 0.0f, 0.0f}; // "Wird gelesen", "leer": no sign
+        if (g == Glyph::bookmark)
+            return kWarning;
         return g == Glyph::file || g == Glyph::up ? kFileInk : kFolderInk;
     }
 
@@ -2560,6 +3097,8 @@ class FilesPage final : public Page
             return path_of(*e);
         if (pl != nullptr)
             return pl->path;
+        if (const FsBookmark *b = focused_bookmark())
+            return b->path;
         if (focused_tag() == kUpTag)
             return folder_.parent.empty() ? "zurück zu den Orten" : "hoch nach " + folder_.parent;
         return where;
@@ -2782,6 +3321,9 @@ class FilesPage final : public Page
     bool entered_ = false;
 
     std::vector<FsPlace> places_;
+    std::vector<FsBookmark> bookmarks_; // the pinned folders, shown after the places
+    std::string bm_path_;               // the folder the open menu pins, lets go of or renames
+    std::string bm_label_;              // its name now (the keyboard starts with it)
     bool ntfs_kraken_ = false; // NTFS sticks are with a Kraken Mount sent by hand (19.12.2026)
     FsList folder_;
     std::uint64_t list_seq_ = 0;
@@ -2851,6 +3393,7 @@ class FilesPage final : public Page
     std::vector<std::string> history_; // the folders opened from, for O ("" = Orte)
 
     Dialog dialog_ = kNone;
+    Dialog faded_ = kNone; // the last dialog shown: drawn while the overlay fades out
     FsEntry menu_entry_;
     std::vector<FsEntry>
         menu_targets_; // what the entry menu was opened for (copies: the rows may move under it)
@@ -2864,6 +3407,32 @@ class FilesPage final : public Page
     std::uint64_t view_seq_ = 0;
     std::vector<std::string> view_lines_;
     int view_top_ = 0;
+
+    // "Neue Textdatei": the answer that opens the editor
+    std::uint64_t made_seq_ = 0;
+    bool made_wait_ = false;
+
+    // "Pfad eingeben": 1 the typed folder is asked for, 2 the folder above it (a file?), 3 back
+    // where it was typed (then the keyboard again)
+    int path_step_ = 0;
+    std::string typed_text_; // as typed, for the keyboard again
+    std::string typed_path_; // made plain
+    std::string path_from_;  // the folder open when it was typed ("" = Orte)
+    std::string path_error_; // the console's words about the typed path
+
+    // The picture (kPicture)
+    std::string picture_path_;
+    FsPicture picture_info_;
+    std::uint64_t picture_seq_ = 0;
+    int picture_quarters_ = 0;
+    float picture_zoom_ = 1.0f; // 1 = fitted
+    float picture_x_ = 0.0f;    // moved from the middle, in pixels of the screen
+    float picture_y_ = 0.0f;
+    float picture_stick_x_ = 0.0f;
+    float picture_stick_y_ = 0.0f;
+    tween::Spring zoom_shown_;
+    tween::Spring pan_x_shown_;
+    tween::Spring pan_y_shown_;
 };
 
 } // namespace

@@ -95,6 +95,7 @@ class HttpSource final : public Source
     void files_size(const std::string &path) override;
     void files_write(const std::string &path, const std::string &text) override;
     void files_search(const std::string &path, const std::string &term) override;
+    void files_picture(const std::string &path, int quarters) override;
     void quit_app() override;
     void selfupdate_action(const std::string &action) override;
     std::uint64_t request_plan(Tool tool, const std::string &id) override;
@@ -164,6 +165,7 @@ class HttpSource final : public Source
             fs_size,
             fs_write,
             fs_search,
+            fs_picture, // id: the path; value: quarter turns
             orig_plan,  // id: the title; value: the ticket
             orig_check, // id: the title; text: the folder; value: the ticket
         } kind;
@@ -259,6 +261,7 @@ class HttpSource final : public Source
     void poll_own_pictures();
     void poll_klog_files();
     void poll_fs_places();
+    void fetch_picture(const std::string &path, int quarters);
     void poll_fs_list(const std::string &path);
     void poll_fs_job();
     void poll_fs_search();

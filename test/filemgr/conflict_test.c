@@ -155,6 +155,7 @@ static int g_fail, g_ok;
 
 static const char *ROOT = FM_ROOT;
 void fm_test_undo_restart(void);
+void fm_test_bm_restart(void);
 
 /* filemgr.c calls this in every 1-MB step of a transfer (-DFM_TEST_HOOK, see run.sh): a test that needs a slow copy sets g_slow_ms. */
 static int g_slow_ms;
@@ -1312,6 +1313,91 @@ main(void) {
     put("/data/sv/sub/f", "x");
     call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/data/sv/sub\",\"/data/sv/sub/f\"]}");
     CHECK(g_status == 400 && has("/data/sv/sub/f"), "a folder with a file of its own is no selection: %d %s", g_status, g_body);
+  }
+
+  /* 21. a new, empty text file and the bookmarks (20.12.2026, taken over from BFpilot) */
+  {
+    fresh();
+    call("POST", "/api/v1/files/newfile", "{\"path\":\"/data/src\",\"name\":\"Notiz.txt\"}");
+    CHECK(g_status == 200 && is("/data/src/Notiz.txt", "") && strstr(g_body, "\"path\":\"/data/src/Notiz.txt\""), "an empty file made: %d %s", g_status, g_body);
+    call("POST", "/api/v1/files/newfile", "{\"path\":\"/data/src\",\"name\":\"Notiz.txt\"}");
+    CHECK(g_status == 409 && strstr(g_body, "\"code\":\"exists\"") && strstr(g_body, "\"is_dir\":false"), "a taken name is not overwritten: %d %s", g_status, g_body);
+    call("POST", "/api/v1/files/newfile", "{\"path\":\"/data/src\",\"name\":\"d\"}");
+    CHECK(g_status == 409 && strstr(g_body, "\"is_dir\":true"), "a folder's name says so: %d %s", g_status, g_body);
+    put("/data/src/f.txt", "NEW");
+    call("POST", "/api/v1/files/newfile", "{\"path\":\"/data/src\",\"name\":\"f.txt\"}");
+    CHECK(g_status == 409 && is("/data/src/f.txt", "NEW"), "an existing file keeps its text: %d", g_status);
+    call("POST", "/api/v1/files/newfile", "{\"path\":\"/data/src\",\"name\":\"a/b\"}");
+    CHECK(g_status == 400, "a name with a slash: %d", g_status);
+    call("POST", "/api/v1/files/newfile", "{\"path\":\"/dev\",\"name\":\"x\"}");
+    CHECK(g_status == 403, "nothing is made in /dev: %d", g_status);
+    call("POST", "/api/v1/files/newfile", "{\"path\":\"/ntfs0/a\",\"name\":\"x.txt\"}");
+    CHECK(g_status == 403 && strstr(g_body, "ntfs_no_change"), "not on NTFS: %d %s", g_status, g_body);
+    call("GET", "/api/v1/files/newfile", NULL);
+    CHECK(g_status == 405, "POST only: %d", g_status);
+
+    char cmd[600];
+    snprintf(cmd, sizeof(cmd), "mkdir -p '%s/data/PS5-Cooling-Center'", ROOT);
+    if(system(cmd) != 0) exit(2);
+    call("GET", "/api/v1/files/places", NULL);
+    CHECK(g_status == 200 && strstr(g_body, "\"bookmarks\":[]"), "no bookmarks at first: %s", g_body);
+    int gate_before = g_gate_in;
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"add\",\"path\":\"/mnt/usb0/Spiele\"}");
+    CHECK(g_status == 200 && strstr(g_body, "{\"label\":\"Spiele\",\"path\":\"/mnt/usb0/Spiele\"}"), "added with the folder's name: %d %s", g_status, g_body);
+    CHECK(g_gate_in == gate_before, "a bookmark asks no drive: %d %d", gate_before, g_gate_in);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"add\",\"path\":\"/data/src\",\"label\":\"  Quelle  \"}");
+    CHECK(g_status == 200 && strstr(g_body, "{\"label\":\"Quelle\",\"path\":\"/data/src\"}"), "added with its own name, trimmed: %s", g_body);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"add\",\"path\":\"/data/src\",\"label\":\"Zweimal\"}");
+    CHECK(g_status == 200 && !strstr(g_body, "Zweimal") && strstr(g_body, "Quelle"), "the same path is not added twice: %s", g_body);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"add\",\"path\":\"/\"}");
+    CHECK(g_status == 200 && strstr(g_body, "{\"label\":\"/\",\"path\":\"/\"}"), "the root is \"/\": %s", g_body);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"rename\",\"path\":\"/data/src\",\"label\":\"Übungen ä\"}");
+    CHECK(g_status == 200 && strstr(g_body, "{\"label\":\"Übungen ä\",\"path\":\"/data/src\"}"), "renamed: %s", g_body);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"rename\",\"path\":\"/data/nicht\",\"label\":\"x\"}");
+    CHECK(g_status == 404, "renaming one that is not there: %d", g_status);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"rename\",\"path\":\"/data/src\",\"label\":\"   \"}");
+    CHECK(g_status == 400, "an empty name: %d", g_status);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"rename\",\"path\":\"/data/src\",\"label\":\"12345678901234567890123456789012345678901\"}");
+    CHECK(g_status == 400, "41 characters: %d", g_status);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"rename\",\"path\":\"/data/src\",\"label\":\"ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ\"}");
+    CHECK(g_status == 200, "40 characters of two bytes each: %d %s", g_status, g_body);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"rename\",\"path\":\"/data/src\",\"label\":\"a\\nb\"}");
+    CHECK(g_status == 400, "a control character: %d", g_status);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"add\",\"path\":\"/data//x\"}");
+    CHECK(g_status == 400, "a path that is not plain: %d", g_status);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"add\",\"path\":\"/data/\xff\"}");
+    CHECK(g_status == 400, "a path that is no UTF-8: %d", g_status);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"move\",\"path\":\"/data\"}");
+    CHECK(g_status == 400, "an unknown action: %d", g_status);
+    call("GET", "/api/v1/files/bookmark", NULL);
+    CHECK(g_status == 405, "POST only: %d", g_status);
+    /* a folder name longer than 40 characters is cut for the label */
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"add\",\"path\":\"/data/ÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖ\"}");
+    CHECK(g_status == 200 && strstr(g_body, "{\"label\":\"ÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖ\",\"path\""), "a long name is cut after 40 characters: %s", g_body);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"remove\",\"path\":\"/data/ÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖÖ\"}");
+    CHECK(g_status == 200 && !strstr(g_body, "Ö"), "removed: %s", g_body);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"remove\",\"path\":\"/data/gibt-es-nicht\"}");
+    CHECK(g_status == 200, "removing one that is not there is no error: %d", g_status);
+    /* kept over a restart, in the order they were added */
+    fm_test_bm_restart();
+    call("GET", "/api/v1/files/places", NULL);
+    const char *a = strstr(g_body, "/mnt/usb0/Spiele"), *bq = strstr(g_body, "\"path\":\"/data/src\""), *c = strstr(g_body, "{\"label\":\"/\"");
+    CHECK(a && bq && c && a < bq && bq < c, "after a restart, in order: %s", g_body);
+    /* at most 32 */
+    char req[200];
+    for(int i = 0; i < 40; i++) {
+      snprintf(req, sizeof(req), "{\"action\":\"add\",\"path\":\"/data/b%d\"}", i);
+      call("POST", "/api/v1/files/bookmark", req);
+      if(g_status != 200) break;
+    }
+    CHECK(g_status == 409 && strstr(g_body, "bookmarks_full"), "full at 32: %d %s", g_status, g_body);
+    /* a file that cannot be written: refused, the list in memory stays as it was */
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s/data/PS5-Cooling-Center'", ROOT);
+    if(system(cmd) != 0) exit(2);
+    call("POST", "/api/v1/files/bookmark", "{\"action\":\"remove\",\"path\":\"/data/src\"}");
+    CHECK(g_status == 500 && strstr(g_body, "bookmark_failed"), "not stored: %d %s", g_status, g_body);
+    call("GET", "/api/v1/files/places", NULL);
+    CHECK(strstr(g_body, "\"path\":\"/data/src\"") != NULL, "and still in the list: %s", g_body);
   }
 
   printf("%d checks passed, %d failed\n", g_ok, g_fail);

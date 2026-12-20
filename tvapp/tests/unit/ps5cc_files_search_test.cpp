@@ -77,5 +77,42 @@ TEST(FilesSearch, ModeAsText)
     EXPECT_EQ(fs_mode_text(04777), "rwxrwxrwx (777)"); // only the nine access bits
 }
 
+// "Pfad eingeben" (20.12.2026): made plain as the web page does it.
+TEST(FilesSearch, TypedPath)
+{
+    EXPECT_EQ(fs_typed_path("  /data//homebrew/./PPSA00001-app/ "), "/data/homebrew/PPSA00001-app");
+    EXPECT_EQ(fs_typed_path("/"), "/");
+    EXPECT_EQ(fs_typed_path("///"), "/");
+    EXPECT_EQ(fs_typed_path("/a/.."), "/");
+    EXPECT_EQ(fs_typed_path("/a/b/../c"), "/a/c");
+    EXPECT_EQ(fs_typed_path("/../.."), "/");
+    EXPECT_EQ(fs_typed_path("/mnt/usb0/Ordner mit Leerzeichen"),
+              "/mnt/usb0/Ordner mit Leerzeichen");
+    EXPECT_EQ(fs_typed_path("/data/Bilder/..."), "/data/Bilder/..."); // three dots are a name
+    // not from the root: refused
+    EXPECT_EQ(fs_typed_path("data"), "");
+    EXPECT_EQ(fs_typed_path(""), "");
+    EXPECT_EQ(fs_typed_path("   "), "");
+    EXPECT_EQ(fs_typed_path("./data"), "");
+}
+
+// A name of a pinned folder, as src/fm_bookmarks.inc takes it.
+TEST(FilesSearch, BookmarkLabel)
+{
+    EXPECT_EQ(fs_bookmark_label("  Bilder "), "Bilder");
+    EXPECT_EQ(fs_bookmark_label(""), "");
+    EXPECT_EQ(fs_bookmark_label("   "), "");
+    EXPECT_EQ(fs_bookmark_label(std::string(40, 'a')), std::string(40, 'a'));
+    EXPECT_EQ(fs_bookmark_label(std::string(41, 'a')), "");
+    // characters, not bytes: 40 umlauts are 80 bytes and still allowed
+    std::string umlauts;
+    for (int i = 0; i < 40; ++i)
+        umlauts += "\xC3\x84";
+    EXPECT_EQ(fs_bookmark_label(umlauts), umlauts);
+    EXPECT_EQ(fs_bookmark_label(umlauts + "\xC3\x84"), "");
+    EXPECT_EQ(fs_bookmark_label("Zeile\nzwei"), "");
+    EXPECT_EQ(fs_bookmark_label("Tab\tdrin"), "");
+}
+
 } // namespace
 } // namespace hui::ps5cc

@@ -4,6 +4,8 @@
 
 #include "ps5cc/files_search.hpp"
 
+#include <algorithm>
+
 #include <cstddef>
 #include <vector>
 
@@ -172,6 +174,61 @@ std::string fs_mode_text(int mode)
     for (int shift = 6; shift >= 0; shift -= 3)
         out += static_cast<char>('0' + ((mode >> shift) & 7));
     return out + ")";
+}
+
+namespace
+{
+std::string_view trimmed(std::string_view s)
+{
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t'))
+        s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t'))
+        s.remove_suffix(1);
+    return s;
+}
+} // namespace
+
+std::string fs_typed_path(std::string_view typed)
+{
+    const std::string_view s = trimmed(typed);
+    if (s.empty() || s.front() != '/')
+        return {};
+    std::string out;
+    std::size_t from = 0;
+    while (from <= s.size())
+    {
+        const std::size_t to = std::min(s.find('/', from), s.size());
+        const std::string_view part = s.substr(from, to - from);
+        if (part == "..")
+        {
+            const std::size_t cut = out.find_last_of('/');
+            out.erase(cut == std::string::npos ? 0 : cut);
+        }
+        else if (!part.empty() && part != ".")
+        {
+            out += '/';
+            out += part;
+        }
+        from = to + 1;
+    }
+    return out.empty() ? "/" : out;
+}
+
+std::string fs_bookmark_label(std::string_view typed)
+{
+    const std::string_view s = trimmed(typed);
+    int chars = 0;
+    for (const char c : s)
+    {
+        const auto u = static_cast<unsigned char>(c);
+        if (u < 0x20 || u == 0x7f)
+            return {};
+        if ((u & 0xC0) != 0x80)
+            ++chars;
+    }
+    if (chars < 1 || chars > 40)
+        return {};
+    return std::string(s);
 }
 
 } // namespace hui::ps5cc

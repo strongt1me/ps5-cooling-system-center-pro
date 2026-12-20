@@ -2,6 +2,20 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Dateimanager: Lesezeichen, Pfad eingeben, neue Textdatei, Bilder zoomen und drehen (20.12.2026)
+
+Wunsch des Users: Funktionen aus dem Dateimanager von BFpilot (ItsBlurf, MIT) übernehmen. Übernommen sind nur die Funktionen, der Code ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.
+
+- **Lesezeichen bei den Orten:** Ein Ordner lässt sich über „Anheften“ neben dem Pfad oder über das Menü „⋯“ → „Als Lesezeichen anheften“ anheften. Die Lesezeichen stehen mit ★ hinter den Laufwerken (bis 32, Namen bis 40 Zeichen). Im angehefteten Ordner stehen daneben „Umbenennen“ und „Lösen“; Lösen nimmt nur das Lesezeichen weg und fragt deshalb nicht. Browser und Vollbild-App teilen dieselbe Liste (`POST /api/v1/files/bookmark`, `files-bookmarks.json` im Ordner der App, die Orte nennen sie in `bookmarks`). Die App sieht die Ordner dafür nie an: Ein Lesezeichen auf einen abgezogenen Stick bleibt stehen und weckt kein Laufwerk.
+- **Pfad eingeben:** „✎ Pfad eingeben“ öffnet ein Feld (Enter oder „Los“, Escape schließt). Ein Pfad zu einer Datei öffnet ihren Ordner und hebt die Datei hervor; gibt es den Pfad nicht, bleibt der Ordner offen und das Feld nennt den Grund. In der Vollbild-App beginnt die Tastatur dafür mit Kleinbuchstaben, und die Zeichenseite mit dem Schrägstrich kommt gleich nach den Buchstaben (einmal R2-Taste).
+- **Neue Textdatei:** legt eine leere Datei an (nie über eine vorhandene; `POST /api/v1/files/newfile`) und öffnet sie gleich im Editor. Auf NTFS-Laufwerken lehnt die App ab, weil der Editor dort nicht speichern kann.
+- **Bilder ansehen:** Im Browser lassen sich Bilder bis 800 % vergrößern, verschieben (Ziehen, Mausrad) und in Vierteln drehen, „Einpassen“ stellt zurück. Die Vollbild-App zeigt jetzt selbst PNG- und JPEG-Bilder bis 16 MB und 16 Megapixel (verkleinert auf höchstens 2048 Pixel Kantenlänge): R2-Taste größer, L2-Taste kleiner, Steuerkreuz oder linker Stick verschieben, Dreieck-Taste dreht, Quadrat-Taste passt ein, Kreis-Taste schließt. Andere Formate nennt sie und verweist auf den Browser.
+- **Tests:** Host-Test des Dateimanagers um Lesezeichen und neue Textdatei erweitert (385 Prüfungen). Neue Unit-Tests der Vollbild-App: Bilder (Lesen, Verkleinern, Drehen, Einpassen) und die Seite selbst (Anheften aus den Orten und aus dem Menü, neue Textdatei bis in den Editor, Pfad zu einer Datei und zu nichts, Bild drehen und schließen). Neue Vorschaubilder in der Tour.
+- Texte in allen sechs Übersetzungen beider Oberflächen, Handbuch in sieben Sprachen, `docs/HANDBUCH.md`, `docs/API.md`, Danke-Seite, README und Lizenzhinweise (BFpilot).
+- **An der Slim bestätigt (20.12.2026):** an der Schnittstelle in einem eigenen Testordner neue Textdatei (gleicher Name 409, NTFS 403, ungültiger Name 400), Schreiben und Lesen, Lesezeichen anheften (zweimal bleibt eines), umbenennen, zu langer Name 400, unbekanntes 404, die Datei der Lesezeichen. In der Browser-Seite der Konsole: Lesezeichen bei den Orten mit „Umbenennen“ und „Lösen“, Bild vergrößert und gedreht, Pfad zu einer Datei, neue Textdatei bis zum Speichern im Editor. In der Vollbild-App am Fernseher (vom User geprüft): Bilder (JPEG, großes PNG, zu großes PNG mit Meldung, GIF mit Hinweis auf den Browser), Zoom, Verschieben, Drehen, Einpassen, neue Textdatei bis in den Editor, Pfad eingeben mit der Tastatur, Lesezeichen umbenennen und lösen. Testordner und Lesezeichen sind wieder entfernt. Danach zeigen Editor und Textansicht eine leere Datei mit „0 B“ statt „--“ (wie die Liste); an der Slim nachgeprüft.
+
 ## v2.15.2 – 19.12.2026
 
 ### Fremdbaustein: Kraken Mount v0.6.0 (quer3q, 19.12.2026)
