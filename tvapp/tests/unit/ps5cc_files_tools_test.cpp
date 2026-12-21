@@ -28,8 +28,10 @@ struct Rig
 {
     Rig() : page(make_files_page())
     {
+        set_keyboard_language("de"); // an earlier test may have left another
         page->init(hui::ui::themes()[0]);
         data = spy.now();
+        data.fs_job = FsJob{}; // the tour of an earlier test may have left a job
         data.fs_list = FsList{};
         data.fs_list.seq = 0;
         FsPlace usb;

@@ -15,12 +15,13 @@ rm -rf "$work"
 mkdir -p "$work"
 nb="$repo/src/third_party/ntfsb"
 # archive.c and what it needs (ZIP and 7z, 21.12.2026)
+. "$repo/test/smb/objs.sh"                     # network shares (tested in test/smb)
 . "$repo/test/archive/objs.sh"
 clang -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DPS5TM_HOST_TEST -DPS5TM_NO_THREAD_WRAP \
-  -DFM_ROOT="\"$work/root\"" -I"$repo/src" -I"$repo/src/third_party" -I"$repo/src/third_party/miniz" -I"$repo/test/include" \
+  -DFM_ROOT="\"$work/root\"" -I"$repo/src" -I"$repo/src/third_party" -I"$repo/src/third_party/miniz" -I"$repo/test/include" $SMB_INC \
   "$here/test.c" "$repo/src/filemgr.c" "$repo/src/ntfsvol.c" "$repo/src/third_party/cJSON.c" \
   "$nb/ntfs.c" "$nb/ntfs_write.c" "$nb/bdev.c" "$nb/part.c" "$nb/utf.c" \
-  "$repo/src/archive.c" "$repo/src/arcstream.c" $ARC_OBJS -lpthread -o "$work/test"
+  "$repo/src/archive.c" "$repo/src/arcstream.c" "$repo/src/smbvol.c" $ARC_OBJS $SMB_OBJS -lpthread -o "$work/test"
 
 img="$work/ntfs.img"
 ro="$work/ro.img"

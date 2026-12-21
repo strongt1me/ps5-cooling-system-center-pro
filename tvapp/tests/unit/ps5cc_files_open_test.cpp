@@ -27,9 +27,11 @@ struct Rig
     explicit Rig(const std::string &file, const std::string &folder = "/data")
         : page(make_files_page())
     {
+        set_keyboard_language("de"); // an earlier test may have left another
         spy.hold = {"files_open", "files_post"};
         page->init(hui::ui::themes()[0]);
         data = spy.now();
+        data.fs_job = FsJob{}; // the tour of an earlier test may have left a job
         data.fs_open = FsOpen{};
         FsPlace usb;
         usb.label = "usb0";

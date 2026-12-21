@@ -14,6 +14,7 @@ namespace
 {
 
 namespace gfx = hui::gfx;
+using hui::ps5cc::i18n::as_is;
 using hui::ps5cc::i18n::console_language;
 using hui::ps5cc::i18n::Entry;
 using hui::ps5cc::i18n::plural_word;
@@ -135,6 +136,18 @@ TEST(I18n, ApplyKeepsItsViewAndOffWithoutDictionary)
     off.load("de", {});
     EXPECT_FALSE(off.active());
     EXPECT_EQ(off.apply(german).data(), german.data());
+}
+
+// A share called "Spiele" is found on its server under that name only (21.12.2026).
+TEST(I18n, ANameAsItIsStaysInEveryLanguage)
+{
+    Translator t;
+    t.load("en", {{"Spiele", "Games"}, {"Freigabe: {0}", "Share: {0}"}});
+    EXPECT_EQ(t.apply("Freigabe: Spiele"), "Share: Games");
+    const std::string shown(t.apply("Freigabe: " + as_is("Spiele")));
+    EXPECT_EQ(shown, "Share: " + as_is("Spiele"));
+    EXPECT_EQ(t.apply(shown), shown); // measured, then drawn: a second time through the filter
+    EXPECT_EQ(t.apply(as_is("Spiele")), as_is("Spiele"));
 }
 
 TEST(I18n, FilterReachesFontsAndCountsChanges)

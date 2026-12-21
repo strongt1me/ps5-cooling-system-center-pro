@@ -135,6 +135,8 @@ TEST(Font, NoBreakSpacesDrawAsSpaces)
     // "Espace :" as French writes it: a space, never "?"
     EXPECT_FLOAT_EQ(font.measure("a\xC2\xA0:", 30), font.measure("a :", 30));
     EXPECT_FLOAT_EQ(font.measure("a\xE2\x80\xAF:", 30), font.measure("a :", 30)); // U+202F
+    // a word joiner (in front of names that are not translated) takes no room
+    EXPECT_FLOAT_EQ(font.measure("a\xE2\x81\xA0:", 30), font.measure("a:", 30)); // U+2060
 }
 
 TEST(Font, AsksItsFallbacksForWhatItLacks)

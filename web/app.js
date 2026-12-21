@@ -1272,7 +1272,7 @@
     });
     return o;
   };
-  const askDelete = ({ title, lead = "Das wird endgültig gelöscht:", items = [], notes = [],
+  const askDelete = ({ title, lead = "Das wird endgültig gelöscht:", items = [], notes = [], yes: yesText = "Löschen",
                        warn = "Das lässt sich nicht rückgängig machen." }) => new Promise((resolve) => {
     const o = adShell();
     if (adDone) adDone(false);                          /* eine noch offene Frage gilt als abgelehnt */
@@ -1284,7 +1284,7 @@
       ${(Array.isArray(warn) ? warn : [warn]).filter(Boolean).map((w) => `<p class="fm-del-warn">${esc(w)}</p>`).join("")}
       <div class="cp-actions">
         <button type="button" class="btn" data-ad="no">Abbrechen</button>
-        <button type="button" class="btn danger" data-ad="yes">Löschen</button>
+        <button type="button" class="btn danger" data-ad="yes">${esc(yesText)}</button>
       </div>`;
     adDone = (yes) => { adDone = null; o.hidden = true; resolve(!!yes); };
     o.hidden = false;
@@ -11167,6 +11167,10 @@
   /* NTFS-Sticks (23.11.2026, Treiber aus PS5-NTFS-BROWSER): ihre Pfade beginnen mit /ntfs0 … /ntfs7. Dort ersetzt, ändert und benennt die App
      nichts um; sie legt nur an und löscht. */
   const fmIsNtfs = (path) => /^\/ntfs[0-7](\/|$)/.test(path || "");
+  /* Netzwerkfreigaben (21.12.2026, src/fm_net.inc): /smb/<Name>/…; von ihnen wird nur gelesen */
+  const fmIsSmb = (path) => /^\/smb(\/|$)/.test(path || "");
+  /* wo die Pfadleiste beginnt: bei einem NTFS-Stick und einer Freigabe bei ihr selbst (sie liegen nicht unter „/“ der Konsole), sonst "" */
+  const fmOwnRoot = (path) => ((path || "").match(/^\/ntfs[0-7](?=\/|$)|^\/smb\/[^/]+/) || [""])[0];
 
   const fmLoadPlaces = async () => {
     try {
@@ -11258,7 +11262,7 @@
     fm.want = path;                                   /* der Ordner, der zuletzt verlangt wurde (fm.path wechselt erst mit der Antwort) */
     txt("#fm-sub", "wird geladen …");
     try {
-      const d = await api(`/api/v1/files/list?path=${encodeURIComponent(path)}`, { timeoutMs: 30000 });
+      const d = await api(`/api/v1/files/list?path=${encodeURIComponent(path)}`, { timeoutMs: fmIsSmb(path) ? 60000 : 30000 });
       if (seq !== fmSeq) return;
       if (fm.path !== d.path) { fm.sel.clear(); fm.pathEdit = false; }   /* another folder: the typed path is done (fmPathGo) */
       /* Ein anderer Ordner: die Suche endet, das Feld wird leer – aber erst jetzt, wo der Ordner da ist (ließ er sich nicht lesen, bleiben die Treffer,
@@ -11282,6 +11286,7 @@
       fm.loadErr = e.message;
       txt("#fm-sub", `Nicht lesbar: ${e.message}`);
       if (!fm.list) $("#fm-list").innerHTML = "";
+      if (e.code === "smb_login") fmNetOpen(path, e.message);      /* das Kennwort fehlt oder stimmt nicht mehr: danach fragen */
       return false;
     }
     fmRender();
@@ -11329,14 +11334,16 @@
     fm.places.forEach((p) => {
       if ((d.path === p.path || d.path.startsWith(p.path === "/" ? "/" : `${p.path}/`)) && p.path.length > cur.length) cur = p.path;
     });
-    $("#fm-places").innerHTML = fm.places.map((p, i) => `<span class="fm-place"><button type="button" class="gm-chip${p.path === cur ? " active" : ""}" data-fm-place="${i}"${p.read_only_why ? ` title="${esc(p.read_only_why)}"` : ""}>${esc(p.label)}${p.writable && p.free_bytes > 0 ? ` <small>${esc(bytes(p.free_bytes))} frei</small>` : ""}${p.fs === "ntfs" && !p.writable ? " <small>nur lesbar</small>" : ""}</button>${p.ejectable ? `<button type="button" class="gm-chip fm-eject" data-fm-eject="${i}" ${(p.fs !== "ntfs" && usbEject.running) || fm.ejecting ? "disabled" : ""} title="${p.fs === "ntfs" ? "Sicher auswerfen: Die App schreibt alles Ausstehende auf den Stick und gibt ihn frei. Danach kann er abgezogen werden." : "Sicher auswerfen. Die App wechselt dazu auf System → Speicherplatz, wirft dort aus und liest davor nichts mehr vom Laufwerk. Läuft noch ein Auftrag der App, wird nicht ausgeworfen, und die App sagt, welcher Auftrag es ist."}">Auswerfen</button>` : ""}${p.image ? `<button type="button" class="gm-chip fm-eject" data-fm-imgclose="${i}" title="Schließt das geöffnete Abbild. Die Datei bleibt, wie sie ist.">Schließen</button>` : ""}</span>`).join("") +
+    $("#fm-places").innerHTML = fm.places.map((p, i) => `<span class="fm-place"><button type="button" class="gm-chip${p.path === cur ? " active" : ""}" data-fm-place="${i}"${p.read_only_why ? ` title="${esc(p.read_only_why)}"` : ""}>${esc(p.label)}${p.writable && p.free_bytes > 0 ? ` <small>${esc(bytes(p.free_bytes))} frei</small>` : ""}${p.fs === "ntfs" && !p.writable ? " <small>nur lesbar</small>" : ""}</button>${p.ejectable ? `<button type="button" class="gm-chip fm-eject" data-fm-eject="${i}" ${(p.fs !== "ntfs" && usbEject.running) || fm.ejecting ? "disabled" : ""} title="${p.fs === "ntfs" ? "Sicher auswerfen: Die App schreibt alles Ausstehende auf den Stick und gibt ihn frei. Danach kann er abgezogen werden." : "Sicher auswerfen. Die App wechselt dazu auf System → Speicherplatz, wirft dort aus und liest davor nichts mehr vom Laufwerk. Läuft noch ein Auftrag der App, wird nicht ausgeworfen, und die App sagt, welcher Auftrag es ist."}">Auswerfen</button>` : ""}${p.image ? `<button type="button" class="gm-chip fm-eject" data-fm-imgclose="${i}" title="Schließt das geöffnete Abbild. Die Datei bleibt, wie sie ist.">Schließen</button>` : ""}${p.fs === "smb" && p.path === cur
+        ? `<button type="button" class="gm-chip fm-eject" data-fm-netedit="${i}">Bearbeiten</button><button type="button" class="gm-chip fm-eject" data-fm-netdel="${i}">Entfernen</button>` : ""}</span>`).join("") +
       (fm.ejectBlocked ? ` <span class="muted fm-eject-blocked">Auswerfen ist gesperrt (die Konsole ist beim letzten Auswerfen abgestürzt).</span> <button type="button" class="gm-chip" data-fm-rearm>Wieder erlauben</button>` : "") +
       /* a Kraken Mount sent by hand mounts NTFS sticks itself: the app shows none meanwhile (src/kraken.c ntfs_foreign_look, 19.12.2026) */
       (fm.ntfsKraken ? ` <span class="muted fm-ntfs-kraken">Ein selbst geladenes Kraken Mount hängt NTFS-Laufwerke gerade selbst ein. Damit nicht zwei Programme auf einen Stick schreiben, zeigt die App sie erst wieder, wenn es beendet ist.</span>` : "") +
       /* the user's own bookmarks (20.12.2026, taken over from BFpilot): the one of the open folder has "Umbenennen" and "Lösen" beside it; names and
          paths are the user's own words, not translated */
       (fm.bookmarks || []).map((b, i) => `<span class="fm-place fm-bm"><button type="button" class="gm-chip${b.path === d.path ? " active" : ""}" data-fm-bm="${i}" data-no-i18n title="${esc(b.path)}">★ ${esc(b.label)}</button>${b.path === d.path
-        ? `<button type="button" class="gm-chip fm-eject" data-fm-bm-ren="${i}">Umbenennen</button><button type="button" class="gm-chip fm-eject" data-fm-bm-del="${i}">Lösen</button>` : ""}</span>`).join("");
+        ? `<button type="button" class="gm-chip fm-eject" data-fm-bm-ren="${i}">Umbenennen</button><button type="button" class="gm-chip fm-eject" data-fm-bm-del="${i}">Lösen</button>` : ""}</span>`).join("") +
+      `<span class="fm-place"><button type="button" class="gm-chip" data-fm-netadd title="Eine Freigabe eines PCs oder NAS im Heimnetz verbinden (SMB)">+ Netzwerk</button></span>`;
   };
 
   /* Die Orte nachführen (21.11.2026): Ein Laufwerk, das angeschlossen oder abgezogen wird, erschien erst, wenn man den Bereich wechselte und
@@ -11386,14 +11393,14 @@
       inp.setSelectionRange(inp.value.length, inp.value.length);
       return;
     }
-    const parts = d.path === "/" ? [] : d.path.slice(1).split("/");
+    /* ein NTFS-Stick (/ntfs0 …) und eine Netzwerkfreigabe liegen nicht unter „/“ der Konsole: die Leiste beginnt bei ihnen */
+    const own = fmOwnRoot(d.path);
+    const parts = own ? [own, ...d.path.slice(own.length + 1).split("/").filter(Boolean)] : d.path === "/" ? [] : d.path.slice(1).split("/");
     let acc = "";
-    /* ein NTFS-Stick (/ntfs0 …) liegt nicht unter „/“ der Konsole: die Leiste beginnt bei ihm */
-    const ntfsHere = fmIsNtfs(d.path);
     const pinned = (fm.bookmarks || []).some((b) => b.path === d.path);
-    nav.innerHTML = (ntfsHere ? "" : `<button type="button" class="fm-crumb" data-fm-crumb="/">/</button>`) + parts.map((p, i) => {
-      acc += `/${p}`;
-      return `${ntfsHere && i === 0 ? "" : `<span class="fm-sep">›</span>`}<button type="button" class="fm-crumb" data-fm-crumb="${esc(acc)}">${esc(p)}</button>`;
+    nav.innerHTML = (own ? "" : `<button type="button" class="fm-crumb" data-fm-crumb="/">/</button>`) + parts.map((p, i) => {
+      acc = own && i === 0 ? p : `${acc}/${p}`;
+      return `${own && i === 0 ? "" : `<span class="fm-sep">›</span>`}<button type="button" class="fm-crumb" data-fm-crumb="${esc(acc)}">${esc(own && i === 0 ? p.slice(p.lastIndexOf("/") + 1) : p)}</button>`;
     }).join("") + `<span class="fm-pathtools">${pinned ? "" : `<button type="button" class="btn ghost" id="fm-pin" title="Diesen Ordner bei den Orten als Lesezeichen anheften">Anheften</button>`}<button type="button" class="btn ghost" id="fm-pathbtn">✎ Pfad eingeben</button></span>`;
   };
 
@@ -11751,7 +11758,7 @@
     $("#fm-moveto").disabled = !allW;
     $("#fm-download").hidden = onPs5;                  /* im Browser der Konsole lässt sich nichts speichern */
     $("#fm-del").disabled = !allW;
-    $("#fm-cut").title = allW ? "" : "Geschützt: „/“, /dev, /proc und Verknüpfungen";
+    $("#fm-cut").title = allW ? "" : fmIsSmb(fm.path) ? "Von einer Netzwerkfreigabe wird nur gelesen." : "Geschützt: „/“, /dev, /proc und Verknüpfungen";
     $("#fm-moveto").title = $("#fm-cut").title;
     $("#fm-del").title = $("#fm-cut").title;
     const c = fm.clip;
@@ -11802,6 +11809,8 @@
       else if (b.dataset.fmd === "pkg-go") fmPkgInstall(b.dataset.id, b);
       else if (b.dataset.fmd === "arc-out") fmArcOut(fmArc.path, fmArc.name);
       else if (b.dataset.fmd === "arc-go") fmArcGo(b);
+      else if (b.dataset.fmd === "net-find") fmNetFind();
+      else if (b.dataset.fmd === "net-save") fmNetSave();
       else if (b.dataset.fmd === "res-open" || b.dataset.fmd === "lg-open") { const p = b.dataset.path; fmClose(); fmLoad(p); }
       else if (b.dataset.fmd === "lg-show") { const p = b.dataset.path; fmClose(); fm.flash = p; fm.flashFocus = true; fmLoad(fmParent(p)); }
       else if (b.dataset.fmd === "lg-tab") { fmLg.tab = b.dataset.tab === "dirs" ? "dirs" : "files"; if (fmLg.last) fmLgShow(fmLg.last); }
@@ -11813,12 +11822,13 @@
       else if (e.target.id === "fm-lg-area" && e.target.value) fmLgStart(e.target.value);
       else if (e.target.id === "fm-arc-dest") fmArcRoom();
     });
-    o.addEventListener("input", (e) => { if (e.target.id === "fm-perm-oct") fmPermSync(e.target); });
+    o.addEventListener("input", (e) => { if (e.target.id === "fm-perm-oct") fmPermSync(e.target); else if (e.target.id === "fm-net-share") fmNetButtons(); });
     o.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       if (e.target.id === "fm-name") { e.preventDefault(); fmNameOk(); }
       else if (e.target.id === "fm-bm-name") { e.preventDefault(); fmBmSave(false); }
       else if (e.target.id === "fm-arc-dest") { e.preventDefault(); fmArcRoom(); }
+      else if (/^fm-net-/.test(e.target.id) && e.target.type !== "checkbox") { e.preventDefault(); if ($("#fm-net-share").value.trim()) fmNetSave(); else fmNetFind(); }
     });
     return o;
   };
@@ -11936,7 +11946,7 @@
   /* Zielordner-Auswahl Dialog */
   const fmPickDest = async (title, srcPath, move, onStarted) => {
     const srcs = Array.isArray(srcPath) ? srcPath : [srcPath];       /* ein Eintrag oder die ganze Auswahl */
-    fm.pick = { path: fm.path };
+    fm.pick = { path: fmIsSmb(fm.path) ? "/data" : fm.path };        /* auf eine Netzwerkfreigabe lässt sich nichts legen */
     if (!fm.places || !fm.places.length) await fmLoadPlaces();
     const o = fmShell();
     o.querySelector(".cp-dialog").classList.add("fm-view");
@@ -11972,7 +11982,7 @@
       const inPlace = (pl) => d.path === pl.path || d.path.startsWith(pl.path === "/" ? "/" : `${pl.path}/`);
       /* nur der genaueste Ort leuchtet: „Systembereich“ (/) umfasst jeden Pfad, soll aber nicht neben der SSD blau sein */
       const best = (fm.places || []).filter(inPlace).reduce((a, b) => (!a || b.path.length > a.path.length ? b : a), null);
-      const places = (fm.places || []).map((pl) => {
+      const places = (fm.places || []).filter((pl) => pl.fs !== "smb").map((pl) => {
         const here = pl === best;
         return `<button type="button" class="fm-pick-place" data-fmpicknav="${esc(pl.path)}" title="${esc(pl.path)}"${here ? ' aria-current="true"' : ""}>${esc(pl.label)}</button>`;
       }).join("");
@@ -12021,7 +12031,7 @@
      Fokus, ein Enter löscht also nichts. Schließen, × und ein Klick daneben löschen nichts. */
   const FM_DEL_SHOWN = 6;
   /* Systembereich: alles außer /data, USB, M.2 und NTFS (wie system_area in src/filemgr.c) */
-  const fmSystemPath = (p) => !/^\/(data|mnt\/usb\d+|mnt\/ext\d+|ntfs\d+)(\/|$)/.test(p);
+  const fmSystemPath = (p) => !/^\/(data|mnt\/usb\d+|mnt\/ext\d+|ntfs\d+|smb)(\/|$)/.test(p);
   const fmAskDelete = async (list, fromSelection) => {
     const rows = list.filter((e) => e && e.writable);
     if (!rows.length) return;
@@ -12240,6 +12250,10 @@
   /* ── Wofür eine Datei da ist (21.12.2026, Auswahl aus BFpilot; src/fm_open.inc) ──
      Payload starten oder zu den Payloads legen, ein Paket ansehen und installieren, ein NTFS-Abbild öffnen. */
   const fmOnNtfs = (en) => {
+    if (fmIsSmb(fmFull(en))) {
+      toast("Von einer Netzwerkfreigabe geht das nicht direkt. Bitte die Datei zuerst auf die Konsole kopieren.", "error");
+      return true;
+    }
     if (!fmIsNtfs(fmFull(en))) return false;
     toast("Von einem NTFS-Laufwerk oder aus einem Abbild geht das nicht direkt. Bitte die Datei zuerst auf die Konsole kopieren.", "error");
     return true;
@@ -12359,6 +12373,7 @@
   const fmArcFiles = (a) => `${num(a.files)} ${a.files === 1 ? "Datei" : "Dateien"}${a.folders > 0 ? ` in ${num(a.folders)} ${a.folders === 1 ? "Ordner" : "Ordnern"}` : ""}`;
   const fmArcSize = (n) => (n > 0 ? bytes(n) : "0 B");
   const fmArcLoad = async (path, name, title, limit) => {
+    if (fmIsSmb(path)) { toast("Von einer Netzwerkfreigabe geht das nicht direkt. Bitte die Datei zuerst auf die Konsole kopieren.", "error"); return null; }
     const o = fmShell();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     const seq = ++fm.viewSeq;
@@ -12442,6 +12457,7 @@
 
   /* Ein Abbild eines NTFS-Laufwerks: steht danach bei den Orten, nur lesbar, mit „Schließen“ daneben */
   const fmImgOpen = async (en) => {
+    if (fmIsSmb(fmFull(en)) && fmOnNtfs(en)) return;
     try {
       const r = await api("/api/v1/files/image", { method: "POST", body: JSON.stringify({ path: fmFull(en), action: "open" }), timeoutMs: 60000 });
       await fmPlacesRefresh();
@@ -12456,6 +12472,112 @@
     try { await api("/api/v1/files/image", { method: "POST", body: JSON.stringify({ path: p.path, action: "close" }), timeoutMs: 30000 }); }
     catch (e) { toast(e.message, "error"); btn.disabled = false; }
     await fmPlacesRefresh();
+  };
+
+  /* ── Netzwerkfreigaben (21.12.2026, Auswahl aus BFpilot; src/fm_net.inc) ── Ein Fenster zum Verbinden und Bearbeiten: Adresse, Name, Benutzer,
+     Kennwort; „Freigaben suchen“ fragt den Server, „Speichern und öffnen“ verbindet einmal zur Probe und behält nur, was geht.
+     fmNet: {old, go, has_password, seq} – der Name der bearbeiteten Verbindung ("" = neu) und der Ordner, der danach geöffnet wird. */
+  let fmNet = null;
+  const fmNetPost = (body) => api("/api/v1/files/network", { method: "POST", body: JSON.stringify(body), timeoutMs: 90000 });
+  const fmNetMsg = (text, bad) => {
+    const p = $("#fm-net-msg");
+    if (!p) return;
+    p.className = bad ? "cp-err" : "muted fm-dlg-note";
+    p.setAttribute("role", bad ? "alert" : "status");
+    p.textContent = text;
+    p.hidden = !text;
+  };
+  const fmNetButtons = () => {
+    const find = $('#fm-dlg-body [data-fmd="net-find"]'), save = $('#fm-dlg-body [data-fmd="net-save"]');
+    if (!find || !save || !fmNet) return;
+    const share = !!$("#fm-net-share").value.trim();
+    find.disabled = !!fmNet.busy;
+    save.disabled = !!fmNet.busy || !share;
+    find.classList.toggle("primary", !share);
+    save.classList.toggle("primary", share);
+  };
+  /* path: der Ordner der Freigabe, die bearbeitet wird ("" = neue Verbindung); err: warum gefragt wird */
+  const fmNetOpen = async (path, err) => {
+    const name = (fmOwnRoot(path) || "").slice(5);
+    const o = fmShell();
+    const seq = ++fm.viewSeq;
+    let c = null;
+    if (name) {
+      try { c = ((await api("/api/v1/files/network")).connections || []).find((x) => x.name.toLowerCase() === name.toLowerCase()) || null; }
+      catch (e) { toast(e.message, "error"); return; }
+      if (seq !== fm.viewSeq) return;
+    }
+    fmNet = { old: c ? c.name : "", go: c && path ? path.slice(c.path.length) : "", has_password: !!(c && c.user && c.has_password && !err), seq };
+    c = c || { server: "", name: "", user: "", share: "", remember: false };
+    o.querySelector(".cp-dialog").classList.remove("fm-view");
+    txt("#fm-dlg-title", fmNet.old ? "Verbindung bearbeiten" : "Netzwerkfreigabe verbinden");
+    const field = (label, id, value, more) => `<label class="fm-field"><span>${label}</span><input id="${id}" value="${esc(value)}" autocomplete="off" autocapitalize="off" spellcheck="false" data-no-i18n ${more}></label>`;
+    $("#fm-dlg-body").innerHTML = `<div class="fm-net2">
+        ${field("Adresse (PC oder NAS)", "fm-net-server", c.server, 'type="text" maxlength="255" placeholder="192.168.178.20"')}
+        ${field("Name bei den Orten", "fm-net-name", c.name, 'type="text" maxlength="40" placeholder="NAS"')}
+        ${field("Benutzer", "fm-net-user", c.user, 'type="text" maxlength="127"')}
+        <label class="fm-field"><span>Kennwort</span><input id="fm-net-pw" type="password" maxlength="255" autocomplete="new-password"${fmNet.has_password ? ' placeholder="unverändert"' : ""}></label></div>
+      <label class="fm-field"><span>Freigabe</span><span id="fm-net-sharebox"><input type="text" id="fm-net-share" maxlength="127" value="${esc(c.share)}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="leer lassen und „Freigaben suchen“ wählen"></span></label>
+      <label class="fm-perm-check"><input type="checkbox" id="fm-net-remember"${c.remember ? " checked" : ""}> Kennwort auf der Konsole merken</label>
+      <p id="fm-net-msg" hidden></p>
+      <p class="muted fm-dlg-note">Für Windows-Freigaben und NAS (SMB 2 und 3). Ohne Benutzer meldet sich die App als Gast an. Von der Freigabe wird nur gelesen. Ein gemerktes Kennwort liegt unverschlüsselt auf der Konsole.</p>
+      <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Abbrechen</button>
+        <button type="button" class="btn" data-fmd="net-find">Freigaben suchen</button>
+        <button type="button" class="btn" data-fmd="net-save">Speichern und öffnen</button></div>`;
+    o.hidden = false;
+    fmNetMsg(err || "", !!err);
+    fmNetButtons();
+    $(err ? "#fm-net-pw" : "#fm-net-server").focus();
+  };
+  const fmNetBody = (action) => {
+    const pw = $("#fm-net-pw").value;
+    return { action, old: fmNet.old, server: $("#fm-net-server").value.trim(), name: $("#fm-net-name").value.trim(), user: $("#fm-net-user").value.trim(),
+      share: $("#fm-net-share").value.trim(), remember: $("#fm-net-remember").checked,
+      ...(pw || !fmNet.has_password ? { password: pw } : {}) };          /* leer gelassen: das bekannte bleibt */
+  };
+  const fmNetRun = async (text, action, done) => {
+    const t = fmNet;
+    if (!t || t.busy) return;
+    t.busy = true;
+    fmNetMsg(text);
+    fmNetButtons();
+    try {
+      const r = await fmNetPost(fmNetBody(action));
+      t.busy = false;
+      if (t === fmNet && t.seq === fm.viewSeq) done(r, t);
+      else if (action === "save") fmPlacesRefresh();        /* das Fenster ist zu, gespeichert ist es trotzdem */
+    } catch (e) {
+      t.busy = false;
+      if (t !== fmNet || t.seq !== fm.viewSeq) return;
+      fmNetMsg(e.message, true);
+      if (e.code === "smb_login") { const p = $("#fm-net-pw"); p.focus(); p.select(); }
+    }
+    if (t === fmNet && t.seq === fm.viewSeq) fmNetButtons();
+  };
+  const fmNetFind = () => fmNetRun("Die Freigaben werden gesucht …", "shares", (r) => {
+    const list = r.shares || [], had = r.share || $("#fm-net-share").value.trim();
+    $("#fm-net-server").value = r.server;                  /* „\\NAS\Spiele“ ist aufgeteilt */
+    if (!list.length) { fmNetMsg("Verbindung steht, aber der Server zeigt keine Freigaben. Bitte den Namen der Freigabe eintragen.", true); return; }
+    const pick = list.find((s) => s.toLowerCase() === had.toLowerCase());
+    $("#fm-net-sharebox").innerHTML = `<select id="fm-net-share" data-no-i18n>${had && !pick ? `<option selected>${esc(had)}</option>` : ""}${list.map((s) => `<option${s === pick ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>`;
+    fmNetMsg(list.length === 1 ? "Verbindung steht. 1 Freigabe gefunden." : `Verbindung steht. ${list.length} Freigaben gefunden.`);
+    fmNetButtons();
+    $("#fm-net-share").focus();
+  });
+  const fmNetSave = () => fmNetRun("Verbindung wird geprüft …", "save", async (r, t) => {
+    fmClose();
+    await fmLoadPlaces();
+    if (await fmLoad(r.path + t.go) === false && t.go) await fmLoad(r.path);       /* der Ordner von vorher gehört zu einer anderen Freigabe */
+  });
+  const fmNetRemove = async (p) => {
+    const name = p.path.slice(5);
+    if (!(await askDelete({ title: "Verbindung entfernen?", lead: "Diese Verbindung wird entfernt, mit ihrem gemerkten Kennwort:", items: [{ name }],
+      notes: ["Auf dem PC oder NAS ändert sich nichts."], warn: "", yes: "Entfernen" }))) return;
+    const inShare = (path) => !!path && (path === p.path || path.startsWith(`${p.path}/`));
+    try { await fmNetPost({ action: "remove", name }); } catch (e) { toast(e.message, "error"); return; }
+    if (fm.clip && inShare(fm.clip.root || fm.clip.from)) fm.clip = null;
+    await fmLoadPlaces();
+    if (inShare(fm.path)) await fmLoad("/data"); else fmRender();
   };
 
   /* Neue Textdatei (20.12.2026, aus BFpilot): eine leere Datei, die sich gleich im Editor öffnet */
@@ -13712,6 +13834,9 @@
     else if (t.id === "fm-pathx") fmPathClose();
     else if (t.id === "fm-newfile") fmNewFile();
     else if (d.fmRearm !== undefined) usbEjectRearm();
+    else if (d.fmNetadd !== undefined) fmNetOpen("", "");
+    else if (d.fmNetedit !== undefined) fmNetOpen(fm.path, "");
+    else if (d.fmNetdel !== undefined) { const p = fm.places[+d.fmNetdel]; if (p) fmNetRemove(p); }
     else if (d.fmImgclose !== undefined) { const p = fm.places[+d.fmImgclose]; if (p && p.image) fmImgClose(p, t); }
     else if (d.fmEject !== undefined) {
       const p = fm.places[+d.fmEject];

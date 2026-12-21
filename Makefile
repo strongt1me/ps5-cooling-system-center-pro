@@ -52,6 +52,7 @@ SRCS += src/fantrace.c
 SRCS += src/tile.c
 SRCS += src/emucat.c src/emuzip.c src/emustore.c
 SRCS += src/archive.c src/arcstream.c
+SRCS += src/smbvol.c
 SRCS += src/log.c
 SRCS += src/regstats.c
 SRCS += src/chanlog.c
@@ -269,6 +270,9 @@ ZSTD_HDRS := $(wildcard $(ZSTD_DIR)/*.h $(ZSTD_DIR)/*/*.h)
 EMU_OBJS := gen/emu/monocypher.o gen/emu/monocypher-ed25519.o gen/emu/miniz_tinfl.o
 # ZIP and 7z for the file manager (21.12.2026): the decoders of 7-Zip's C sources, public domain (src/third_party/lzma/ORIGIN.md)
 LZMA_OBJS := $(patsubst src/third_party/lzma/%.c,gen/lzma/%.o,$(wildcard src/third_party/lzma/*.c))
+# Network shares for the file manager (21.12.2026): libsmb2 6.1.0 (LGPL-2.1-or-later) with BFpilot's additions (src/third_party/libsmb2/ORIGIN.md)
+SMB2_DIR  := src/third_party/libsmb2
+SMB2_OBJS := $(patsubst $(SMB2_DIR)/lib/%.c,gen/smb2/%.o,$(wildcard $(SMB2_DIR)/lib/*.c))
 MINIZ_DEFS := -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_DEFLATE_APIS -DMINIZ_NO_ZLIB_APIS -DMINIZ_NO_TIME
 
 # BearSSL 0.6 (MIT) for the game updates (upd_http.c): TLS to Sony's download servers, the DNS-over-HTTPS resolvers and the patch
@@ -463,6 +467,11 @@ gen/lzma/%.o: src/third_party/lzma/%.c $(wildcard src/third_party/lzma/*.h) Make
 	mkdir -p $(dir $@)
 	$(CC) -O2 -w -DZ7_PPMD_SUPPORT -ffunction-sections -fdata-sections -c -o $@ $<
 
+gen/smb2/%.o: $(SMB2_DIR)/lib/%.c $(wildcard $(SMB2_DIR)/lib/*.h $(SMB2_DIR)/include/*.h $(SMB2_DIR)/include/smb2/*.h $(SMB2_DIR)/ps5/*.h) Makefile gen/sdk.stamp | gen
+	mkdir -p $(dir $@)
+	$(CC) -O2 -w -DHAVE_CONFIG_H '-D_U_=__attribute__((unused))' -D_FILE_OFFSET_BITS=64 -I$(SMB2_DIR)/ps5 -I$(SMB2_DIR)/include -I$(SMB2_DIR)/include/smb2 -I$(SMB2_DIR)/lib \
+	    -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident -c -o $@ $<
+
 gen/lz4/%.o: src/third_party/lz4/%.c $(LZ4_HDRS) Makefile gen/sdk.stamp | gen
 	mkdir -p $(dir $@)
 	$(CC) -O2 -ffunction-sections -fdata-sections -c -o $@ $<
@@ -501,9 +510,9 @@ gen/sdk.stamp: FORCE | gen
 check-sdk-firmware:
 	@$(PYTHON) tools/check_sdk_firmware.py sdk "$(PS5_PAYLOAD_SDK)" $(FW_NEED)
 
-$(BIN): Makefile $(SRCS) $(HDRS) $(GEN_SRCS) $(CJSON_OBJ) $(SQLITE_OBJ) $(DEFLATE_OBJS) $(LZ4_OBJS) $(NTFSB_OBJS) $(ZSTD_OBJS) $(EMU_OBJS) $(LZMA_OBJS) $(FAST_OBJS) $(BSSL_LIB) \
+$(BIN): Makefile $(SRCS) $(HDRS) $(GEN_SRCS) $(CJSON_OBJ) $(SQLITE_OBJ) $(DEFLATE_OBJS) $(LZ4_OBJS) $(NTFSB_OBJS) $(ZSTD_OBJS) $(EMU_OBJS) $(LZMA_OBJS) $(SMB2_OBJS) $(FAST_OBJS) $(BSSL_LIB) \
         $(SHELLUI_STUB) gen/sdk.stamp | check-sdk-firmware
-	$(CC) $(CFLAGS) -I$(BSSL_DIR)/inc $(LDFLAGS) -o $@ $(SRCS) $(GEN_SRCS) $(CJSON_OBJ) $(SQLITE_OBJ) $(DEFLATE_OBJS) $(LZ4_OBJS) $(NTFSB_OBJS) $(ZSTD_OBJS) $(EMU_OBJS) $(LZMA_OBJS) $(FAST_OBJS) $(BSSL_LIB) $(LDADD)
+	$(CC) $(CFLAGS) -I$(BSSL_DIR)/inc -I$(SMB2_DIR)/include $(LDFLAGS) -o $@ $(SRCS) $(GEN_SRCS) $(CJSON_OBJ) $(SQLITE_OBJ) $(DEFLATE_OBJS) $(LZ4_OBJS) $(NTFSB_OBJS) $(ZSTD_OBJS) $(EMU_OBJS) $(LZMA_OBJS) $(SMB2_OBJS) $(FAST_OBJS) $(BSSL_LIB) $(LDADD)
 	"$(PS5_PAYLOAD_SDK)/bin/prospero-strip" --strip-all $@
 	@$(PYTHON) tools/check_sdk_firmware.py elf $@ $(FW_NEED) >/dev/null || { rm -f $@; exit 1; }
 

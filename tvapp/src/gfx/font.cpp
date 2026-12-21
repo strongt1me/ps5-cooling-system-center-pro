@@ -237,6 +237,8 @@ Font::Resolved Font::resolve(std::uint32_t *codepoint) const
         *codepoint = '-';
         return resolve(codepoint);
     }
+    if (c == 0x2060) // a word joiner is no sign and takes no room
+        return {this, nullptr, 0};
     *codepoint = '?';
     return {this, find('?'), 0};
 }

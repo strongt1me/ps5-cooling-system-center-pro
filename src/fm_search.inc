@@ -190,6 +190,7 @@ fs_walk(fmn_node_t *n, fs_walk_t *w, int depth) {
        be readable; other folders are counted and named at the end. */
     fmn_dir_free(&d);
     if(rc == ENODEV || rc == ENXIO) w->stop = ENODEV;
+    else if(rc == PS5TM_SMB_E_LOST) w->stop = rc;
     else if(depth == 0) w->stop = EIO;
     else w->unread++;
     return;
@@ -261,10 +262,10 @@ fs_thread(void *arg) {
   fmn_node_t n;
   int rc = fmn_make(a->root, &n);
   fmn_st_t st;
-  if(!rc && fmn_stat(&n, &st) != 0) { fmn_unmake(&n); rc = ENOENT; }
+  if(!rc && (rc = fmn_stat(&n, &st)) != 0) { fmn_unmake(&n); if(!ps5tm_smb_is_error(rc)) rc = ENOENT; }
   if(!rc && st.type != 'd') { fmn_unmake(&n); rc = ENOTDIR; }
   if(rc) {
-    fs_finish(a->gen, FS_FAILED, rc == ENODEV ? "Das NTFS-Laufwerk ist nicht (mehr) da." : "Den Ordner gibt es nicht (mehr).");
+    fs_finish(a->gen, FS_FAILED, ps5tm_smb_is_error(rc) ? ps5tm_smb_words(rc) : rc == ENODEV ? "Das NTFS-Laufwerk ist nicht (mehr) da." : "Den Ordner gibt es nicht (mehr).");
     free(a);
     return NULL;
   }
@@ -272,12 +273,13 @@ fs_thread(void *arg) {
   if(!v) { fmn_unmake(&n); fs_finish(a->gen, FS_FAILED, "Kein Speicher."); free(a); return NULL; }
   snprintf(v, FM_PATH, "%s", a->root);
   char why[PS5TM_NTFS_WHY];
-  fs_walk_t w = { t, tn, wild, n.ntfs, n.ntfs && ps5tm_ntfs_writable(n.vol, why, sizeof(why)), st.dev, v, strlen(v), a->gen, 0, 0 };
+  fs_walk_t w = { t, tn, wild, fmn_away(&n), n.ntfs && ps5tm_ntfs_writable(n.vol, why, sizeof(why)), st.dev, v, strlen(v), a->gen, 0, 0 };
   fs_walk(&n, &w, 0);
   fmn_unmake(&n);
   free(v);
   if(w.stop == ECANCELED) fs_finish(a->gen, FS_CANCELLED, NULL);
   else if(w.stop == ENODEV) fs_finish(a->gen, FS_CANCELLED, "Das Laufwerk wird ausgeworfen oder ist nicht mehr da; die Suche wurde beendet.");
+  else if(w.stop == PS5TM_SMB_E_LOST) fs_finish(a->gen, FS_FAILED, ps5tm_smb_words(w.stop));
   else if(w.stop == EIO) fs_finish(a->gen, FS_FAILED, "Der Ordner ließ sich nicht lesen.");
   else if(w.stop == E2BIG) {
     pthread_mutex_lock(&g_lock);
@@ -376,7 +378,7 @@ fs_start(int fd, const ps5tm_request_t *req) {
 static void
 fs_start_entered(int fd, const char *root, const char *term) {
   char real[FM_PATH + 64];
-  const int ntfs = ps5tm_ntfs_path(root);
+  const int ntfs = fmn_away_path(root);
   if(ps5tm_usbeject_settling(root)) {
     ps5tm_http_send_error(fd, 409, "drive_ejecting", "Das Laufwerk wird gerade ausgeworfen. Danach geht es wieder.");
     return;

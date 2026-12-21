@@ -645,6 +645,15 @@ Skyddat: länkar följs aldrig, kopiering och borttagning går aldrig över till
 <li><b>Packa upp</b> föreslår en mapp med arkivets namn bredvid; målet går att ändra. Du ser i förväg hur stort allt blir och hur mycket utrymme som är ledigt. Under <b>Befintliga namn</b> väljer du fråga, behåll båda, hoppa över eller ersätt. <b>Ta bort arkivet efteråt</b> tar bort arkivet först när allt i det är uppackat.</li>
 </ul>
 <p>Uppackningen fortsätter som ett jobb även om du lämnar sidan; <b>Avbryt</b> går när som helst. Var målmappen ny tas den bort igen om du avbryter eller om något går fel. Arkiv i flera delar: lägg alla delar i samma mapp och välj en av dem. Arkiv med lösenord och RAR-arkiv går inte. Länkar i arkivet utelämnas.</p>
+<h3>Nätverksdelningar (dator eller NAS)</h3>
+<p>Filhanteraren kan öppna delningar på en dator eller NAS i hemnätverket (SMB 2 och 3). Webbläsare: <b>+ Nätverk</b> sist bland platserna. Helskärmsappen: triangelknappen vid platserna och sedan <b>Anslut nätverk …</b></p>
+<ul>
+<li><b>Ansluta:</b> ange datorns eller NAS-enhetens adress (till exempel <code>192.168.178.20</code>) med användare och lösenord. <b>Sök delningar</b> visar vad som finns; sedan <b>Spara och öppna</b>. Utan användare loggar appen in som gäst. Upp till 16 delningar är möjliga.</li>
+<li><b>Lösenord:</b> utan <b>Kom ihåg lösenordet på konsolen</b> frågar appen efter det igen efter varje omstart av appen. Ett sparat lösenord ligger okrypterat på konsolen. Använd helst en egen användare som bara får läsa.</li>
+<li><b>Går:</b> öppna mappar, visa, söka, hämta, beräkna storlek och kopiera till konsolen.</li>
+<li><b>Går inte:</b> appen ändrar ingenting på delningen. Kopiera först payloads, paket, arkiv och avbilder till konsolen. Spel startar inte från en delning.</li>
+<li><b>Redigera eller ta bort:</b> i webbläsaren <b>Redigera</b> och <b>Ta bort</b> bredvid den öppna delningen, i helskärmsappen fyrkantsknappen på platsen. Inget ändras på datorn eller NAS-enheten.</li>
+</ul>
 <h3>Hämta, resultat, största filerna</h3>
 <ul>
 <li><b>Hämta …</b> (urvalsfältet, i webbläsaren på mobil eller dator): en enskild fil hämtas direkt. Flera poster kommer <b>som en TAR-fil</b> (allt i en fil, mappar med allt innehåll, okomprimerat; Windows 11, macOS och 7-Zip öppnar den) eller <b>en i taget</b> (bara när ingen mapp är vald). Konsolen bygger TAR-filen medan den skickas och behöver inget utrymme för den. En remsa ovanför listan visar förloppet, med <b>Avbryt</b>. Medan den hämtas matar appen inte ut enheten. Länkar och andra enheter längre ner kommer inte med i filen. Konsolens egen webbläsare har ingen sådan knapp, där går inget att spara.</li>

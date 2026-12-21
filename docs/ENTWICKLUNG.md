@@ -427,6 +427,13 @@ bleiben es; die Übersetzung geschieht zur Laufzeit im Browser.
   10.11.2026 (erzeugter Block `PS5-TEXT`); sie wurde auf Wunsch des Users zurückgenommen, die Schrift ist dort wie überall.
 - Die Meldungen, die die Konsole selbst auf dem Fernseher einblendet, sind deutsch (sie entstehen in `src/notify.c`, nicht im Browser).
 
+## libsmb2 austauschen (LGPL)
+
+Die Netzwerkfreigaben des Dateimanagers liest [libsmb2](https://github.com/sahlberg/libsmb2) (LGPL-2.1-or-later), fest in die ELF gebunden.
+Wer eine geänderte libsmb2 benutzen will: die Dateien in `src/third_party/libsmb2/` ersetzen (`lib/`, `include/`) und die App wie oben
+beschrieben neu bauen. Der Quelltext der App liegt vollständig in diesem Repository. Welche Dateien gebaut werden, steht im `Makefile`
+(Regel `gen/smb2/*.o`), Einstellungen für die Konsole in `src/third_party/libsmb2/ps5/config.h`. Danach `sh test/smb/run.sh`.
+
 ## Aufbau des Quellcodes
 
 ```text
@@ -503,6 +510,7 @@ src/fsign.c         Unsignierte PS5-Programmdateien als fake-signierte SELF-Date
 src/gamemove.c      Verschieben und Entpacken über ShadowMountPlus; scheitert dessen Entpacken an EACCES, entpackt die App selbst
 src/gamedelete.c    Spiele und Sicherungen löschen: Plan mit Einmal-Kennwort, Deinstallation über die Konsole (Helfer), ShadowMountPlus abmelden + Abbild löschen, Spiele von Kraken Mount über Kraken Mount, alte PS4Mount-Anmeldungen entfernen (die Pakete bleiben), Sicherungen; löscht nie über Verknüpfungen, Laufwerksgrenzen oder außerhalb von /mnt/usb*, /mnt/ext*, /data
 src/filemgr.c       Dateimanager: ansehen, laden, hochladen, kopieren, verschieben, umbenennen, löschen; ändern nur unter den Laufwerken und /data, nie über Verknüpfungen
+src/smbvol.c        Netzwerkfreigaben (SMB 2 und 3) über libsmb2, nur lesend: Verbindungen, gespeicherte Freigaben, Ordner und Dateien; src/fm_net.inc hat die Route (Host-Test test/smb)
 src/fm_ntfs.inc     NTFS-Laufwerke im Dateimanager (in filemgr.c eingebunden): Knoten Konsole/NTFS, Liste, Ansicht, Hochladen, Kopieren/Verschieben/Löschen, Auswerfen; nie ersetzen oder umbenennen
 src/fm_search.inc   Suche des Dateimanagers (eigener Thread, auch auf NTFS)
 src/fm_title.inc    Spieltitel zu Einträgen, die nach einer Titel-ID heißen (Ordnerliste und Suche)
@@ -572,7 +580,7 @@ src/dump_image.c    was ein PS4-Spielordner für ein Abbild braucht (nach PS4FFP
 src/tile.c          Kachel PSCC69690 für eine ELF ohne die Kacheln FAKE86921/FAKE86922: Ordner aus eingebetteten Dateien über AppInstUtil, ein vorhandenes Paket als Rückfall
 src/dynsym.c        Symbolsuche in Systemmodulen
 src/sony_api_lock.c gemeinsame Sperre für empfindliche Systemaufrufe
-src/third_party/    cJSON, libdeflate, lz4, zstd, BearSSL, SQLite, ntfsb (siehe THIRD_PARTY_NOTICES.md)
+src/third_party/    cJSON, libdeflate, lz4, zstd, BearSSL, SQLite, ntfsb, lzma, libsmb2 (siehe THIRD_PARTY_NOTICES.md)
 third_party/        eingebettete Fassungen fremder Programme: ampr_emu (drakmor, AMPR EMU NG von quer3q), dlc_emu und playgo (drakmor), kraken_mount und dump_forge (quer3q), np_fake_signin (earthonion), lz4_profiles; patchdl nur als Herkunftsnachweis
 web/                Web-Oberfläche (per tools/gen_assets.py eingebettet, gzip), Profilbilder in web/avatars/, Wörterbücher in web/lang/
 tile/               Dateien der Kachel PSCC69690 (sce_sys), eingebettet über tools/gen_tile_files.py

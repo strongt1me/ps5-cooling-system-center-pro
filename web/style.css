@@ -1606,6 +1606,8 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 .fm-dlg-note { font-size: 12.5px; margin: 0 0 8px; overflow-wrap: anywhere; }
 .fm-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .fm-upload { cursor: pointer; }
+.fm-tools .btn:disabled { opacity: .42; cursor: not-allowed; }
+.fm-tools .btn:disabled:hover { border-color: var(--hairline); background-color: transparent; }
 .fm-upload.disabled { opacity: .5; pointer-events: none; }
 .fm-ro { font-size: 13px; color: var(--warning); }
 .fm-syswarn { margin: 0 0 10px; }
@@ -1743,6 +1745,10 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 .fm-arc-list li { display: flex; gap: 14px; justify-content: space-between; padding: 4px 0; }
 .fm-arc-list span { overflow-wrap: anywhere; min-width: 0; }
 .fm-arc-list small { color: var(--ink-muted); white-space: nowrap; }
+.fm-net2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.fm-net2 .fm-field, .fm-net2 input, #fm-net-share { min-width: 0; width: 100%; box-sizing: border-box; }
+@media (max-width: 460px) { .fm-net2 { grid-template-columns: 1fr; } }
+#fm-net-msg { margin-top: 8px; }
 .fm-kv + .fm-field { margin-top: 12px; }
 @media (max-width: 480px) { .fm-pkg { flex-direction: column; } }
 @media (max-width: 720px) {

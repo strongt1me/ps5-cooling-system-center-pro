@@ -104,6 +104,11 @@ class Translator final : public gfx::TextFilter
     std::unordered_map<std::string, bool> missed_;
 };
 
+// A name as its owner wrote it, for a text or a value of a pattern: a share called "Spiele" keeps
+// its name on an English screen. The mark in front (a word joiner) stays in the text, which may
+// come through the filter more than once; the fonts draw nothing for it.
+std::string as_is(std::string_view name);
+
 // The plural word for a value: Russian has three forms (1, 21 …; 2–4, 22–24 …; the rest), French
 // counts 0 and 1 as one, the others only 1. A value with a fraction takes the second form.
 std::string plural_word(const std::string &lang, std::string_view value,

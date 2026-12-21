@@ -1425,6 +1425,20 @@ Das Entpacken ist ein Auftrag wie das Kopieren. Bei Abbruch oder Fehler wird ein
 bleibt, was bis dahin entpackt war. Prüfsummen werden beim Entpacken geprüft. Archive mit Kennwort, RAR und Archive mit Namen, die aus dem
 Ziel hinausführen (`..`), lehnt die App ab. Verknüpfungen werden ausgelassen.
 
+### Netzwerkfreigaben (PC oder NAS)
+
+Der Dateimanager öffnet Freigaben im Heimnetz über SMB 2 und 3, nur lesend. Browser: **+ Netzwerk** am Ende der Orte; Vollbild-App: bei den
+Orten Dreieck-Taste → **Netzwerk verbinden …** (`GET`/`POST /api/v1/files/network`).
+
+- **Verbinden:** Adresse, Benutzer, Kennwort; **Freigaben suchen** listet die Freigaben, **Speichern und öffnen** prüft die Verbindung und legt
+  den Ort `/smb/<Name>` an. Ohne Benutzer: Anmeldung als Gast. Höchstens 16 Freigaben. SMB 1 geht nicht.
+- **Kennwort:** nur mit **Kennwort auf der Konsole merken** gespeichert, dann unverschlüsselt in `files-network.json` im Datenordner der App;
+  sonst nur im Arbeitsspeicher, bis die App neu startet. Am besten einen eigenen Benutzer nehmen, der nur lesen darf.
+- **Geht:** Ordner öffnen, ansehen, suchen, herunterladen, Größe berechnen, auf die Konsole kopieren.
+- **Geht nicht:** Ändern auf der Freigabe (`smb_read_only`). Payloads, Pakete, Archive und Abbilder zuerst auf die Konsole kopieren
+  (`smb_copy_first`). Spiele starten nicht von einer Freigabe.
+- **Bearbeiten und Entfernen:** im Browser neben der geöffneten Freigabe, in der Vollbild-App Quadrat-Taste auf dem Ort.
+
 ### NTFS-Laufwerke
 
 NTFS hängt die Konsole nicht ein; der Dateimanager liest und beschreibt solche Laufwerke mit dem Treiber aus

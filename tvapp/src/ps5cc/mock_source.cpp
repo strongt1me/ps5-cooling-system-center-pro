@@ -7,6 +7,7 @@
 #include "ps5cc/data.hpp"
 #include "ps5cc/file_picture.hpp"
 #include "ps5cc/files_edit.hpp"
+#include "ps5cc/files_net.hpp"
 #include "ps5cc/files_search.hpp"
 #include "ps5cc/i18n.hpp"
 #include "ps5cc/plans.hpp"
@@ -30,6 +31,8 @@ namespace hui::ps5cc
 
 namespace
 {
+
+constexpr const char *kSmbReadOnly = "Von einer Netzwerkfreigabe wird nur gelesen.";
 
 // the reason the second NTFS stick of the pictures can only be read (as ntfsvol.c words it)
 // The common case for a USB stick (the one about hibernation exists only on a disk Windows starts
@@ -2265,12 +2268,21 @@ class MockSource final : public Source
             l.total = static_cast<int>(l.entries.size());
             // everything may be changed since 11.12.2026 but an NTFS stick Windows left half
             // closed; the system area is marked, the page warns there
-            l.writable = path.rfind("/ntfs1", 0) != 0 && path.rfind("/ntfs7", 0) != 0;
+            l.writable =
+                path.rfind("/ntfs1", 0) != 0 && path.rfind("/ntfs7", 0) != 0 && !is_smb_path(path);
             l.system = fs_system_path(path);
             // "/" itself lies on a small, nearly full system area (804 KB free on a user's console)
             l.free_bytes = path == "/" ? 823296 : static_cast<std::int64_t>(247e9);
             const std::size_t slash = path.find_last_of('/');
             l.parent = path == "/" ? "" : slash == 0 ? "/" : path.substr(0, slash);
+            if (is_smb_path(path))
+            {
+                l.fs = "smb";
+                l.free_bytes = -1;
+                l.read_only_why = kSmbReadOnly;
+                if (path == "/smb/" + smb_name_of(path))
+                    l.parent = "";
+            }
             if (is_ntfs_path(path))
             {
                 l.fs = "ntfs";
@@ -2313,6 +2325,8 @@ class MockSource final : public Source
         }
         if (route == "archive")
             mock_archive(json);
+        else if (route == "network")
+            mock_network(json);
         else if (route == "unpack")
         {
             FsJob &j = data_.fs_job;
@@ -2751,6 +2765,70 @@ class MockSource final : public Source
                 px[3] = 255;
             }
         }
+        return p;
+    }
+
+    // /api/v1/files/network (21.12.2026): without a user the server refuses.
+    void mock_network(const std::string &json)
+    {
+        FsNet n;
+        std::string old;
+        if (cJSON *req = cJSON_Parse(json.c_str()))
+        {
+            const auto text = [&](const char *key)
+            {
+                const cJSON *v = cJSON_GetObjectItemCaseSensitive(req, key);
+                return cJSON_IsString(v) ? std::string(v->valuestring) : std::string();
+            };
+            n.action = text("action");
+            n.name = text("name");
+            n.server = text("server");
+            n.share = text("share");
+            n.user = text("user");
+            old = text("old");
+            cJSON_Delete(req);
+        }
+        const std::string gone = "/smb/" + (n.action == "remove" ? n.name : old);
+        n.ok = true;
+        if (n.action == "read")
+        {
+            n.path = "/smb/" + n.name;
+            n.server = "192.168.0.20";
+            n.share = "Spiele";
+            n.user = "spieler";
+            n.remember = n.has_password = true;
+        }
+        else if (n.action == "remove")
+            std::erase_if(data_.fs_places, [&](const FsPlace &p) { return p.path == gone; });
+        else if (n.user.empty())
+        {
+            n.ok = false;
+            n.code = "smb_login";
+            n.error = "Der Server lässt keine Gäste zu. Bitte Benutzer und Kennwort eintragen.";
+        }
+        else if (n.action == "shares")
+            n.shares = {"Spiele", "Filme", "Sicherung"};
+        else
+        {
+            if (n.name.empty())
+                n.name = n.server;
+            n.path = "/smb/" + n.name;
+            fs_tree_[n.path] = fs_tree_["/smb/NAS"];
+            std::erase_if(data_.fs_places,
+                          [&](const FsPlace &p) { return p.path == gone || p.path == n.path; });
+            data_.fs_places.insert(data_.fs_places.end() - 1, mock_share(n.name, n.share));
+        }
+        n.seq = data_.fs_net.seq + 1;
+        data_.fs_net = std::move(n);
+    }
+
+    static FsPlace mock_share(const std::string &name, const std::string &share)
+    {
+        FsPlace p;
+        p.label = name + " (SMB · " + share + ")";
+        p.path = "/smb/" + name;
+        p.fs = "smb";
+        p.read_only_why = kSmbReadOnly;
         return p;
     }
 
@@ -4675,7 +4753,10 @@ class MockSource final : public Source
         ntfs1.ejectable = true;
         ntfs1.read_only_why = kNtfsNotRemoved;
         data_.fs_places = {place("usb0", "/mnt/usb0", 247.1, true),
-                           place("Daten der Konsole", "/data", 612.4, true), ntfs0, ntfs1,
+                           place("Daten der Konsole", "/data", 612.4, true),
+                           ntfs0,
+                           ntfs1,
+                           mock_share("NAS", "Spiele"),
                            place("Systembereich", "/", -1, true)};
         const auto entry =
             [](const char *name, const char *type, double mb, int days, bool writable)
@@ -4714,6 +4795,15 @@ class MockSource final : public Source
         fs_tree_["/ntfs0/Spiele-Backup"] = {entry("PPSA01325", "dir", 0, 3, true),
                                             entry("Lantern Pass.ffpfsc", "file", 31200, 3, true)};
         fs_tree_["/ntfs0/Spiele-Backup"][0].title = "ASTRO BOT";
+        fs_tree_["/smb/NAS"] = {entry("Filmabend", "dir", 0, 2, false),
+                                entry("Homebrew", "dir", 0, 1, false),
+                                entry("PS5-Sicherung", "dir", 0, 5, false),
+                                entry("Beispielspiel 2.ffpkg", "file", 31200, 6, false),
+                                entry("Beispielspiel.pkg", "file", 7301, 3, false),
+                                entry("liesmich.txt", "file", 0.002, 9, false),
+                                entry("Sammlung.7z", "file", 48, 4, false)};
+        for (FsEntry &e : fs_tree_["/smb/NAS"])
+            e.mode = -1; // a share: the app names no rights
         fs_tree_["/ntfs1"] = {entry("Fotos", "dir", 0, 60, false),
                               entry("Urlaub 2026.zip", "file", 2140, 61, false)};
         // what was downloaded (20.12.2026: "Größte Dateien" and the QR code for the browser)

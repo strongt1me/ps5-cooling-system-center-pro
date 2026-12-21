@@ -6,10 +6,11 @@ repo=$(cd "$here/../.." && pwd)
 work=${TMPDIR:-/tmp}/fmtest
 rm -rf "$work"
 mkdir -p "$work"
+. "$repo/test/smb/objs.sh"                     # network shares (tested in test/smb)
 . "$repo/test/archive/objs.sh"                 # ZIP and 7z (tested in test/archive and test/ntfsfm)
 clang -g -fsanitize=address,undefined -Wall -Wextra -DPS5TM_HOST_TEST -DPS5TM_NO_THREAD_WRAP \
-  -DFM_TEST_HOOK=fm_slow -DFM_TEST_HOOK_COUNT=fm_count_slow -DFM_DELPLAN_BUDGET_MS='fm_delplan_ms()' -DFM_UNDO_MAX=20u -DFM_TEST_HOOK_READ=fm_read_probe -DFM_TEST_FSTYPE=fm_fstype -DFM_TEST_GONE=fm_gone -DFM_ROOT="\"$work/root\"" -I"$repo/src" -I"$repo/src/third_party" -I"$repo/src/third_party/miniz" -I"$repo/test/include" \
+  -DFM_TEST_HOOK=fm_slow -DFM_TEST_HOOK_COUNT=fm_count_slow -DFM_DELPLAN_BUDGET_MS='fm_delplan_ms()' -DFM_UNDO_MAX=20u -DFM_TEST_HOOK_READ=fm_read_probe -DFM_TEST_FSTYPE=fm_fstype -DFM_TEST_GONE=fm_gone -DFM_ROOT="\"$work/root\"" -I"$repo/src" -I"$repo/src/third_party" -I"$repo/src/third_party/miniz" -I"$repo/test/include" $SMB_INC \
   "$here/conflict_test.c" "$repo/src/filemgr.c" "$repo/src/ntfsvol.c" "$repo/src/third_party/cJSON.c" \
   "$repo/src/third_party/ntfsb/ntfs.c" "$repo/src/third_party/ntfsb/ntfs_write.c" "$repo/src/third_party/ntfsb/bdev.c" "$repo/src/third_party/ntfsb/part.c" "$repo/src/third_party/ntfsb/utf.c" \
-  "$repo/src/archive.c" "$repo/src/arcstream.c" $ARC_OBJS -lpthread -o "$work/conflict_test"
+  "$repo/src/archive.c" "$repo/src/arcstream.c" "$repo/src/smbvol.c" $ARC_OBJS $SMB_OBJS -lpthread -o "$work/conflict_test"
 "$work/conflict_test"

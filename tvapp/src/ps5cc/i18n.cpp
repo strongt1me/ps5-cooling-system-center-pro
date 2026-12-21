@@ -149,6 +149,9 @@ std::string fix_double_stop(std::string s)
     return out;
 }
 
+// In front of a name that is not translated (as_is): U+2060, which no text of the app contains
+constexpr std::string_view kAsIs = "\xE2\x81\xA0";
+
 // The edge of a text that is not part of its key: white space, then at most one "·", "•", "," or
 // ";" (at the end "·", "," or ";"), then white space.
 std::size_t lead_edge(std::string_view s)
@@ -186,6 +189,11 @@ std::size_t trail_edge(std::string_view s, std::size_t from)
 }
 
 } // namespace
+
+std::string as_is(std::string_view name)
+{
+    return std::string(kAsIs) + std::string(name);
+}
 
 std::string plural_word(const std::string &lang, std::string_view value,
                         const std::vector<std::string> &forms)
@@ -501,6 +509,8 @@ bool Translator::try_list(const std::vector<std::size_t> &list, std::string_view
 
 std::string Translator::inner(std::string_view given, int depth)
 {
+    if (given.substr(0, kAsIs.size()) == kAsIs)
+        return std::string(given);
     // The app writes numbers the German way ("48,8 GB"); English puts a point (audit 08.12.2026;
     // the browser does the same, web/i18n.js)
     std::string pointed;
@@ -664,7 +674,7 @@ std::string Translator::translate_text(std::string_view text, bool *changed)
     const std::size_t b = trail_edge(text, a);
     const std::string core = collapse(text.substr(a, b - a));
     std::string t;
-    if (core.empty() || !has_letters(core))
+    if (core.empty() || !has_letters(core) || core.compare(0, kAsIs.size(), kAsIs) == 0)
         return std::string(text);
     if (!lookup(core, 0, &t))
     {

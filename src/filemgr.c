@@ -50,6 +50,7 @@
 #include "archive.h"
 #include "ioerr.h"
 #include "ntfsvol.h"
+#include "smbvol.h"
 #include "ps5tm.h"
 #include "third_party/cJSON.h"
 #include "third_party/ntfsb/ntfs.h"
@@ -154,7 +155,13 @@ typedef struct {
   int      del_after;
 } fm_args_t;
 
-/* NTFS drives (/ntfsN/..., 23.11.2026): fm_ntfs.inc, included further down where the job's parts are defined. */
+/* NTFS drives (/ntfsN/..., 23.11.2026) and network shares (/smb/<name>/..., 21.12.2026): fm_ntfs.inc, included further down where the job's
+   parts are defined; the connections themselves: fm_net.inc. */
+static int  fmn_away_path(const char *p);
+static int  smb_refused(int fd, const char *p, const char *what);
+#define FM_SMB_READONLY   "Von einer Netzwerkfreigabe wird nur gelesen."
+#define FM_SMB_COPY_FIRST "Von einer Netzwerkfreigabe geht das nicht direkt. Bitte die Datei zuerst auf die Konsole kopieren."
+static void fmnet_places(cJSON *arr);
 static void fmn_places(cJSON *arr);
 static void fmn_handle_list(int fd, const char *p);
 static void fmn_handle_download(int fd, const char *p);
@@ -297,11 +304,12 @@ write_root(const char *p) {
   return "/";
 }
 
-/* The system area: everything but /data, the USB and M.2 drives and the NTFS sticks. Changes there are allowed (since 11.12.2026), and both
+/* The system area: everything but /data, the USB and M.2 drives, the NTFS sticks and the network shares. Changes there are allowed (since 11.12.2026), and both
    pages warn while such a folder is open ("system" in files/list). */
 static int
 system_area(const char *p) {
   static const char *const user[] = { "/data", "/mnt/usb", "/mnt/ext", "/ntfs" };
+  if(ps5tm_smb_path(p)) return 0;
   for(size_t i = 0; i < sizeof(user) / sizeof(user[0]); i++) {
     size_t l = strlen(user[i]);
     if(strncmp(p, user[i], l)) continue;
@@ -558,6 +566,7 @@ places_json(void) {
   }
   if(!have_data) add_place(arr, "Interne SSD (/data)", "/data", 1);
   fmn_places(arr);                                    /* NTFS sticks (ntfsvol.c): looked for here, at most every 3 s */
+  fmnet_places(arr);                                  /* network shares: from the saved list, no server is asked */
   /* a Kraken Mount sent by hand mounts NTFS sticks itself: the app shows none meanwhile, and the page says why (19.12.2026) */
   if(ps5tm_ntfs_yielding()) cJSON_AddBoolToObject(o, "ntfs_kraken", 1);
   add_place(arr, "Systembereich", "/", dir_writable("/"));   /* "Ganzes System" until 20.12.2026 (wish of the owner) */
@@ -594,7 +603,7 @@ handle_list(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 400, "bad_path", "Ungültiger Pfad.");
     return;
   }
-  if(ps5tm_ntfs_path(p)) { fmn_handle_list(fd, p); return; }
+  if(fmn_away_path(p)) { fmn_handle_list(fd, p); return; }
   up_left_sweep();                                    /* before the folder is read: the list does not show what goes anyway */
   DIR *d = opendir(real);
   if(!d) {
@@ -711,7 +720,7 @@ handle_download(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 400, "bad_path", "Ungültiger Pfad.");
     return;
   }
-  if(ps5tm_ntfs_path(p)) { fmn_handle_download(fd, p); return; }
+  if(fmn_away_path(p)) { fmn_handle_download(fd, p); return; }
   struct stat pre;                                  /* only a regular file is opened: a device node's open() already runs its driver (review S2) */
   int in = stat(real, &pre) == 0 && S_ISREG(pre.st_mode) ? open(real, O_RDONLY | O_NONBLOCK) : -1;   /* a FIFO must not hold the thread until someone writes */
   struct stat st;
@@ -761,6 +770,7 @@ handle_mkdir(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 400, "bad_name", "Ungültiger Ordner oder Name.");
     return;
   }
+  if(smb_refused(fd, dir, NULL)) { cJSON_Delete(b); return; }
   if(ps5tm_ntfs_path(dir)) {
     char d2[FM_PATH], n2[FM_NAME];
     snprintf(d2, sizeof(d2), "%s", dir);
@@ -821,6 +831,7 @@ handle_newfile(int fd, const ps5tm_request_t *req) {
   char folder[FM_PATH];
   snprintf(folder, sizeof(folder), "%s", dir);
   cJSON_Delete(b);                                    /* the body goes now; the folder is copied */
+  if(smb_refused(fd, folder, NULL)) return;
   if(ps5tm_ntfs_path(folder)) {
     ps5tm_http_send_error(fd, 403, "ntfs_no_change", "Auf einem NTFS-Laufwerk lassen sich Dateien nicht bearbeiten; eine neue Textdatei bliebe dort leer.");
     return;
@@ -880,6 +891,7 @@ handle_rename(int fd, const ps5tm_request_t *req) {
   snprintf(nm, sizeof(nm), "%s", name);
   name = nm;                                        /* the body goes now; what is still needed is copied */
   cJSON_Delete(b);
+  if(smb_refused(fd, src, NULL)) return;
   if(ps5tm_ntfs_path(src)) {                        /* the NTFS driver never renames (fm_ntfs.inc) */
     ps5tm_http_send_error(fd, 403, "ntfs_no_rename", "Auf einem NTFS-Laufwerk kann die App nichts umbenennen.");
     return;
@@ -1206,6 +1218,7 @@ handle_chmod(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 400, "bad_request", "Ungültiger Pfad oder ungültige Rechte (drei Ziffern 0 bis 7, z. B. 755).");
     return;
   }
+  if(smb_refused(fd, src, NULL)) return;
   if(ps5tm_ntfs_path(src)) {
     ps5tm_http_send_error(fd, 403, "ntfs_no_chmod", "Auf einem NTFS-Laufwerk kann die App keine Rechte ändern.");
     return;
@@ -1447,6 +1460,7 @@ upload_names(const char *query, up_ask_t *a, up_reply_t *rep) {
     up_err(rep, 400, "bad_name", "Ungültiger Ordner oder Dateiname.");
     return -1;
   }
+  if(ps5tm_smb_path(a->dir)) { up_err(rep, 403, "smb_read_only", FM_SMB_READONLY); return -1; }
   /* What to do about a name already taken: "" asks, or "replace", "keep", "skip". Anything else is refused, not taken as "ask"
      (audit 30.11.2026). */
   if(query_value(query, "conflict", a->conflict, sizeof(a->conflict)) != 0 && query_has(query, "conflict"))
@@ -2129,6 +2143,7 @@ handle_write(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 400, "bad_path", "Ungültiger Pfad.");
     return;
   }
+  if(smb_refused(fd, p, NULL)) return;
   if(ps5tm_ntfs_path(p)) {                          /* the NTFS driver never changes a file that is there (fm_ntfs.inc) */
     ps5tm_http_send_error(fd, 403, "ntfs_no_change", "Auf einem NTFS-Laufwerk lassen sich Dateien nicht ändern, nur neu anlegen und löschen.");
     return;
@@ -2252,7 +2267,7 @@ handle_view(int fd, const ps5tm_request_t *req) {
     if(!end || *end || v == 0) { ps5tm_http_send_error(fd, 400, "bad_max", "Ungültige Länge."); return; }
     max = v > FM_VIEW_TEXT_MAX ? FM_VIEW_TEXT_MAX : (size_t)v;
   }
-  if(ps5tm_ntfs_path(p)) { fmn_handle_view(fd, p, max); return; }
+  if(fmn_away_path(p)) { fmn_handle_view(fd, p, max); return; }
   struct stat pre;                                /* only a regular file is opened (review S2) */
   int in = stat(real, &pre) == 0 && S_ISREG(pre.st_mode) ? open(real, O_RDONLY | O_NONBLOCK) : -1;
   struct stat st;
@@ -2313,7 +2328,7 @@ handle_size(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 400, "bad_path", "Ungültiger Pfad.");
     return;
   }
-  if(ps5tm_ntfs_path(p)) { fmn_handle_size(fd, p); return; }
+  if(fmn_away_path(p)) { fmn_handle_size(fd, p); return; }
   struct stat st;
   if(lstat(real, &st) != 0) { ps5tm_http_send_error(fd, 404, "not_found", "Das gibt es nicht (mehr)."); return; }
   count_t c = { 0 };
@@ -2610,6 +2625,7 @@ static int names_alike(const char *x, const char *y);
 #include "fm_open.inc"                           /* what a file is for: a payload, a package, an NTFS image (21.12.2026) */
 #include "fm_search.inc"                         /* the search: names in a folder and below it (25.11.2026) */
 #include "fm_bookmarks.inc"                      /* the user's own folders beside the places (20.12.2026) */
+#include "fm_net.inc"                            /* network shares: the connections (21.12.2026) */
 static void make_token(char out[33]);             /* defined further down, used by the parts below */
 static void cut_utf8(char *s);
 static int  body_paths_settling(const ps5tm_request_t *req);
@@ -2797,7 +2813,7 @@ own_selection(const fm_args_t *a, unsigned i, const struct stat *ts) {
       const char *bk = base_name(a->src[k]);
       if(!strcmp(bk, base)) return 1;
       if(!names_alike(bk, base) || join(a->dest, bk, t, sizeof(t)) != 0 || real_path(t, r, sizeof(r)) != 0) continue;
-    } else if(!names_alike(base_name(a->src[k]), base) || ps5tm_ntfs_path(a->src[k]) || real_path(a->src[k], r, sizeof(r)) != 0) continue;
+    } else if(!names_alike(base_name(a->src[k]), base) || fmn_away_path(a->src[k]) || real_path(a->src[k], r, sizeof(r)) != 0) continue;
     if(lstat(r, &st) == 0 && st.st_dev == ts->st_dev && st.st_ino == ts->st_ino) return 1;
   }
   return 0;
@@ -2811,7 +2827,7 @@ settle_selected(fm_args_t *a) {
   char rs[FM_PATH + 64], uerr[500], err[800];
   struct stat st;
   for(unsigned i = 0; i < a->n; i++) {
-    if(ps5tm_ntfs_path(a->src[i]) || real_path(a->src[i], rs, sizeof(rs)) != 0 || lstat(rs, &st) != 0 || !S_ISREG(st.st_mode) ||
+    if(fmn_away_path(a->src[i]) || real_path(a->src[i], rs, sizeof(rs)) != 0 || lstat(rs, &st) != 0 || !S_ISREG(st.st_mode) ||
        !ps5tm_image_undo_there(rs)) continue;
     if(ps5tm_image_settle(rs, uerr, sizeof(uerr)) != 0) {
       snprintf(err, sizeof(err), "Bei %.200s: %s", a->src[i], uerr);
@@ -3015,7 +3031,11 @@ job_count(fm_args_t *a, int ntfs, int move) {
       int rc = fmn_make(a->src[i], &sn);
       if(!rc && (rc = fmn_stat(&sn, &ss)) != 0) fmn_unmake(&sn);
       if(rc && del) continue;
-      if(rc) { snprintf(err, sizeof(err), "%.300s gibt es nicht (mehr).", a->src[i]); break; }
+      if(rc) {
+        if(ps5tm_smb_is_error(rc)) snprintf(err, sizeof(err), "%s", ntfs_words(rc));
+        else snprintf(err, sizeof(err), "%.300s gibt es nicht (mehr).", a->src[i]);
+        break;
+      }
       bar_only = del;
       if(bar_only) c.deadline_ms = bar_deadline;
       job_current(a->src[i]);
@@ -3768,6 +3788,7 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
     { "/api/v1/files/download/cancel", 1 }, { "/api/v1/files/handoff", 2 },
     { "/api/v1/files/payload", 1 }, { "/api/v1/files/package", 1 }, { "/api/v1/files/image", 1 },
     { "/api/v1/files/archive", 0 }, { "/api/v1/files/unpack", 1 },
+    { "/api/v1/files/network", 2 },
   };
   for(size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
     if(strcmp(p, routes[i].path)) continue;
@@ -3828,6 +3849,7 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
       case 30: with_count(fd, req, handle_image); break;
       case 31: with_read(fd, req, handle_archive); break;     /* archives (fm_unpack.inc) */
       case 32: with_count(fd, req, handle_unpack); break;
+      case 33: if(get) fmnet_get(fd); else fmnet_post(fd, req); break;   /* network shares (fm_net.inc) */
     }
     return 1;
   }

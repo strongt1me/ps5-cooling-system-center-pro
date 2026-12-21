@@ -147,6 +147,7 @@ struct Rig
 {
     Rig() : page(make_files_page())
     {
+        set_keyboard_language("de"); // an earlier test may have left another
         page->init(hui::ui::themes()[0]);
         data = spy.now();
         data.fs_list = FsList{};

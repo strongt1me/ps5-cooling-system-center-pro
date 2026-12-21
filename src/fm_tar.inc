@@ -187,7 +187,7 @@ ft_stop(ft_walk_t *w, const char *page_path) {
   if(w->err) return 1;
   if(++w->seen > FM_COUNT_MAX) { w->err = E2BIG; return 1; }
   if(!w->send) {
-    if(w->deadline_ms && (w->seen & 63) == 0 && ps5tm_mono_ms() > w->deadline_ms) { w->err = ETIMEDOUT; return 1; }
+    if(w->deadline_ms && ((w->seen & 63) == 0 || w->ntfs) && ps5tm_mono_ms() > w->deadline_ms) { w->err = ETIMEDOUT; return 1; }
     return 0;
   }
   if(__atomic_load_n(&w->slot->cancel, __ATOMIC_ACQUIRE)) { w->err = ECANCELED; return 1; }
@@ -225,11 +225,13 @@ ft_entry(ft_walk_t *w, fmn_node_t *n, const char *tname, char type, uint64_t siz
   fmn_rf_t f;
   int rc = fmn_ropen(n, &f);
   uint64_t off = 0;
+  if(rc == PS5TM_SMB_E_LOST) { w->err = rc; return; }
   if(!rc) {
     while(off < size) {
       if(__atomic_load_n(&w->slot->cancel, __ATOMIC_ACQUIRE)) { w->err = ECANCELED; break; }
       size_t want = size - off < FT_CHUNK ? (size_t)(size - off) : FT_CHUNK;
       ssize_t r = fmn_read(&f, w->buf, want, off);
+      if(r == -PS5TM_SMB_E_LOST) { w->err = PS5TM_SMB_E_LOST; break; }        /* no file after this one could be read either: the download ends */
       if(r <= 0) break;                                                      /* shorter now, or not readable any more: filled up below */
       if(ft_write(w, w->buf, (size_t)r) != 0) break;
       off += (uint64_t)r;
@@ -270,6 +272,7 @@ ft_walk(fmn_node_t *n, ft_walk_t *w, char *tname, size_t tl, int64_t mtime, int 
   if(rc) {
     fmn_dir_free(&d);
     if(rc == ENODEV || rc == ENXIO) w->err = ENODEV;
+    else if(rc == PS5TM_SMB_E_LOST) w->err = rc;
     else w->skipped++;                                                       /* not readable: the folder is there, empty */
     return;
   }
@@ -310,14 +313,15 @@ ft_run(ft_walk_t *w, const ft_slot_t *s) {
     fmn_node_t n;
     fmn_st_t st;
     int rc = fmn_make(s->src[i], &n);
-    if(!rc && fmn_stat(&n, &st) != 0) { fmn_unmake(&n); rc = ENOENT; }
+    if(!rc && (rc = fmn_stat(&n, &st)) != 0) { fmn_unmake(&n); if(!ps5tm_smb_is_error(rc)) rc = ENOENT; }
+    if(ps5tm_smb_is_error(rc)) { w->err = rc; break; }
     if(rc) {
       if(w->send) { w->skipped++; continue; }                                /* gone since it was counted: the end is filled up */
       w->err = rc == ENODEV ? ENODEV : ENOENT;
       snprintf(w->why, sizeof(w->why), "%s", s->src[i]);
       break;
     }
-    w->ntfs = n.ntfs;
+    w->ntfs = fmn_away(&n);
     w->dev = st.dev;
     w->vroot = s->src[i];
     const size_t tl = strlen(s->top[i]);
@@ -425,7 +429,7 @@ ft_prepare_entered(int fd, cJSON *b) {
     const char *p = cJSON_IsString(it) ? it->valuestring : NULL;
     char real[FM_PATH + 64];
     int bad = !p || !path_plain(p) || !strcmp(p, "/") || strlen(p) >= FM_PATH;
-    if(!bad && !ps5tm_ntfs_path(p)) bad = real_path(p, real, sizeof(real)) != 0 || special_fs(p);
+    if(!bad && !fmn_away_path(p)) bad = real_path(p, real, sizeof(real)) != 0 || special_fs(p);
     for(unsigned j = 0; !bad && j < s.n; j++) bad = !strcmp(s.src[j], p);
     if(bad) {
       free(s.src);
@@ -471,6 +475,7 @@ ft_prepare_entered(int fd, cJSON *b) {
     if(w.err == ETIMEDOUT) snprintf(msg, sizeof(msg), "Die Auswahl ist zu groß: In 15 s war sie nicht gezählt. Bitte weniger auf einmal herunterladen.");
     else if(w.err == E2BIG) snprintf(msg, sizeof(msg), "Die Auswahl hat mehr als eine Million Einträge. Bitte weniger auf einmal herunterladen.");
     else if(w.err == ENODEV) snprintf(msg, sizeof(msg), "Das Laufwerk ist nicht (mehr) da.");
+    else if(ps5tm_smb_is_error(w.err)) { st = 502; code = fmn_code(w.err, code); snprintf(msg, sizeof(msg), "%s", ps5tm_smb_words(w.err)); }
     else if(w.err == ENOENT) { st = 404; code = "not_found"; snprintf(msg, sizeof(msg), "Den Eintrag gibt es nicht (mehr): %.900s", w.why); }
     else { st = 500; snprintf(msg, sizeof(msg), "Die Auswahl ließ sich nicht zählen."); }
     ps5tm_http_send_error(fd, st, code, msg);
@@ -549,7 +554,7 @@ ft_send(int fd, const char *id) {
   if(running) { ps5tm_http_send_error(fd, 409, "running", "Dieser Download läuft schon."); return; }
   for(unsigned i = 0; i < s->n; i++) {
     char real[FM_PATH + 64];
-    if(ps5tm_usbeject_settling(s->src[i]) || (!ps5tm_ntfs_path(s->src[i]) && real_path(s->src[i], real, sizeof(real)) == 0 && ps5tm_usbeject_settling(real))) {
+    if(ps5tm_usbeject_settling(s->src[i]) || (!fmn_away_path(s->src[i]) && real_path(s->src[i], real, sizeof(real)) == 0 && ps5tm_usbeject_settling(real))) {
       ps5tm_http_send_error(fd, 409, "drive_ejecting", "Das Laufwerk wird gerade ausgeworfen. Der Dateimanager liest in dieser Zeit nichts davon; danach geht es wieder.");
       ft_finish(s, FT_READY, NULL, NULL);
       return;
@@ -596,7 +601,8 @@ ft_send(int fd, const char *id) {
   else if(w.err == EFBIG) {
     state = FT_FAILED;                                                       /* which entry grew is not known: only where the length ran out */
     snprintf(err, sizeof(err), "Seit dem Zählen ist in der Auswahl etwas dazugekommen oder größer geworden. Bitte noch einmal herunterladen.");
-  } else if(w.err) { state = FT_FAILED; snprintf(err, sizeof(err), "Der Download ließ sich nicht fertig machen."); }
+  } else if(ps5tm_smb_is_error(w.err)) { state = FT_FAILED; snprintf(err, sizeof(err), "%s", ps5tm_smb_words(w.err)); }
+  else if(w.err) { state = FT_FAILED; snprintf(err, sizeof(err), "Der Download ließ sich nicht fertig machen."); }
   else {
     if(w.short_files) snprintf(note, sizeof(note), "%d Dateien waren beim Laden kürzer als beim Zählen; der Rest ist mit Nullen gefüllt.", w.short_files);
     if(w.total > 0 && (w.files < s->files || w.folders < s->folders)) {

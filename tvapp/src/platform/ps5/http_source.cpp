@@ -3040,6 +3040,11 @@ void HttpSource::handle(const Request &request)
             look_into_archive(request.text);
             break;
         }
+        if (request.id == "network")
+        {
+            ask_network(request.text);
+            break;
+        }
         const std::string route = "/api/v1/files/" + request.id;
         // copy and move count everything first: up to two minutes, as the web app waits
         const Net net = exchange("POST", route.c_str(), request.text, &status, &body, 120);
@@ -5440,6 +5445,69 @@ void HttpSource::look_into_archive(const std::string &json)
     ++data_.serial;
 }
 
+// A network share (21.12.2026, src/fm_net.inc): "read" the saved connection, find the "shares" of a
+// server, "save" (the console connects first) or "remove". The page shows the answer in its window.
+void HttpSource::ask_network(const std::string &json)
+{
+    int status = 0;
+    std::string body;
+    FsNet n;
+    if (cJSON *req = cJSON_Parse(json.c_str()))
+    {
+        n.action = str(req, "action");
+        n.name = str(req, "name");
+        cJSON_Delete(req);
+    }
+    const bool read = n.action == "read";
+    const Net net = exchange(read ? "GET" : "POST", "/api/v1/files/network",
+                             read ? std::string() : json, &status, &body, read ? 15 : 90);
+    n.ok = net == Net::ok && status == 200;
+    if (!n.ok)
+        n.error = net == Net::ok ? message_of(body, "Die App hat nicht geantwortet.")
+                                 : "Die App hat nicht rechtzeitig geantwortet.";
+    if (cJSON *root = net == Net::ok ? cJSON_Parse(body.c_str()) : nullptr)
+    {
+        n.code = str(root, "code");
+        const cJSON *from = read ? nullptr : root;
+        const cJSON *c = nullptr;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(root, "connections"))
+        {
+            if (str(c, "name") == n.name)
+                from = c;
+        }
+        if (n.ok && from == nullptr)
+        {
+            n.ok = false;
+            n.error = "Diese Verbindung gibt es nicht mehr.";
+        }
+        if (n.ok)
+        {
+            n.name = str(from, "name");
+            n.path = str(from, "path");
+            n.server = str(from, "server");
+            n.share = str(from, "share");
+            n.user = str(from, "user");
+            n.remember = flag(from, "remember");
+            n.has_password = flag(from, "has_password");
+        }
+        const cJSON *s = nullptr;
+        cJSON_ArrayForEach(s, cJSON_GetObjectItemCaseSensitive(root, "shares"))
+        {
+            if (cJSON_IsString(s) && s->valuestring != nullptr)
+                n.shares.emplace_back(s->valuestring);
+        }
+        cJSON_Delete(root);
+    }
+    if (n.action == "remove" && !n.ok)
+        notice(Notice::Kind::error, "Verbindung nicht entfernt", n.error);
+    if (n.action == "remove" || n.action == "save")
+        poll_fs_places();
+    std::lock_guard<std::mutex> lock(mutex_);
+    n.seq = data_.fs_net.seq + 1;
+    data_.fs_net = std::move(n);
+    ++data_.serial;
+}
+
 // "Installieren" of the file manager: into the queue of the packages, and started, unless others
 // wait there that the user has not started (they would be installed along with it).
 void HttpSource::install_from_files(const std::string &id)
@@ -5547,11 +5615,19 @@ void HttpSource::poll_fs_list(const std::string &path)
         int status = 0;
         std::string body;
         const std::string route = "/api/v1/files/list?path=" + url_encoded(path);
-        const Net net = exchange("GET", route.c_str(), {}, &status, &body, 30);
+        const int wait = path.rfind("/smb/", 0) == 0 ? 60 : 30; // a share may be slow
+        const Net net = exchange("GET", route.c_str(), {}, &status, &body, wait);
         cJSON *root = net == Net::ok && status == 200 ? cJSON_Parse(body.c_str()) : nullptr;
         if (root == nullptr)
+        {
             l.error = net == Net::ok ? message_of(body, "Der Ordner lässt sich nicht lesen.")
                                      : "Die App hat nicht rechtzeitig geantwortet.";
+            if (cJSON *why = net == Net::ok ? cJSON_Parse(body.c_str()) : nullptr)
+            {
+                l.code = str(why, "code");
+                cJSON_Delete(why);
+            }
+        }
         else
         {
             l.path = str(root, "path");

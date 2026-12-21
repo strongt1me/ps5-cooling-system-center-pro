@@ -4,6 +4,19 @@
 
 ## Unveröffentlicht
 
+### Dateimanager: Netzwerkfreigaben von PC oder NAS (21.12.2026)
+
+Fünfte Stufe der Übernahme aus dem Dateimanager von BFpilot (ItsBlurf, MIT): nur die Funktion, der Code der App ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.
+
+- **Verbinden:** „+ Netzwerk“ am Ende der Orte (Vollbild-App: bei den Orten Dreieck-Taste → „Netzwerk verbinden …“). Adresse, Benutzer und Kennwort eingeben, Freigaben suchen, speichern. Die Freigabe steht danach unter den Orten; bearbeiten und entfernen geht dort.
+- **Nur lesend:** Ordner öffnen, ansehen, suchen, herunterladen, Größe berechnen und auf die Konsole kopieren. Payloads, Pakete, Archive und Abbilder zuerst auf die Konsole kopieren.
+- **Kennwort:** gespeichert wird es nur auf Wunsch, dann unverschlüsselt auf der Konsole; sonst fragt die App nach ihrem Neustart wieder. SMB 2 und 3, kein SMB 1.
+- **Schnittstelle:** neu `GET` und `POST /api/v1/files/network`; `files/places` mit `fs: "smb"`.
+- **Fremdbausteine:** libsmb2 6.1.0 (Ronnie Sahlberg, LGPL-2.1-or-later, `src/third_party/libsmb2`).
+- **Tests:** neuer Host-Test `test/smb`; `test/filemgr` erweitert; neue Unit-Tests der Vollbild-App und Vorschaubilder in der Tour.
+- **Geprüft an der Slim** mit einer Freigabe von Windows 11: ansehen, suchen, herunterladen, 504 kleine Dateien und eine Datei mit 3 GB kopieren (Inhalt Byte für Byte gleich), Kopieren abbrechen, Schreiben wird abgelehnt. Tempo über WLAN 4 bis 5 MB/s, ohne SMB im selben Netz 5,6 MB/s. Bedienung in der Vollbild-App an der Konsole geprüft. Nicht geprüft: Samba, NAS, LAN-Kabel.
+- Texte in allen sechs Übersetzungen beider Oberflächen, Handbuch und FAQ in sieben Sprachen, `docs/HANDBUCH.md`, `docs/API.md`.
+
 ### Dateimanager: ZIP und 7z ansehen und entpacken (21.12.2026)
 
 Vierte Stufe der Übernahme aus dem Dateimanager von BFpilot (ItsBlurf, MIT): nur die Funktion, der Code ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.

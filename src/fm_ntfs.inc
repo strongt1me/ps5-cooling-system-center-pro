@@ -14,12 +14,17 @@
  *
  * Copy, move and delete jobs that touch an NTFS drive go through a small layer below ("a node": the console's file system or a
  * drive); jobs only on the console stay on the code above, as they were. Each folder is read into a list before it is worked on:
- * the driver holds its volume lock while it lists, so nothing else may ask the same drive from inside a listing. */
+ * the driver holds its volume lock while it lists, so nothing else may ask the same drive from inside a listing.
+ *
+ * Since 21.12.2026 a node can also be a network share (/smb/<name>/..., smbvol.c), read only: listing, looking, downloading, the size of a
+ * folder and copying from it. Everything that would write there is refused before a node is made, and here once more (EROFS). A node on a
+ * share holds a session of its own (one connection, one thread) until fmn_unmake. */
 
 /* ------------------------------------------------------------------ words */
 
 static const char *
 ntfs_words(int e) {
+  if(ps5tm_smb_is_error(e)) return ps5tm_smb_words(e);
   if(e == EFBIG) return "Die Datei passt nicht in einem Stück auf das NTFS-Laufwerk: Der freie Platz ist zu zerstückelt. Am PC "
                         "defragmentieren oder auf ein leeres Laufwerk kopieren.";
   if(e == ENOSPC) return "Auf dem Laufwerk ist kein Platz mehr.";
@@ -66,12 +71,13 @@ fmn_safe_name(char *dst, size_t len, const char *src) {
 }
 
 
-/* ------------------------------------------------------------------ nodes: the console's file system or an NTFS drive */
+/* ------------------------------------------------------------------ nodes: the console's file system, an NTFS drive or a network share */
 
 typedef struct {
   int              ntfs;
   ps5tm_ntfsvol_t *vol;                  /* ntfs: the drive (its reference is held by whoever made the node) */
-  char            *p;                    /* console: the real path; ntfs: the path inside the drive. PATH_MAX, grows while going down */
+  ps5tm_smbses_t  *smb;                  /* a network share: the node's own session */
+  char            *p;                    /* console: the real path; ntfs and smb: the path inside the drive. PATH_MAX, grows while going down */
   size_t           len;
   dev_t            dev;                  /* console: the drive a walk stays on */
 } fmn_node_t;
@@ -100,6 +106,11 @@ fmn_make(const char *vpath, fmn_node_t *n) {
     if(!n->vol) { free(n->p); n->p = NULL; return ENODEV; }
     n->ntfs = 1;
     if(snprintf(n->p, PATH_MAX, "%s", rest) >= PATH_MAX) { ps5tm_ntfs_put(n->vol); free(n->p); n->p = NULL; return ENAMETOOLONG; }
+  } else if(ps5tm_smb_path(vpath)) {
+    const char *rest = "/";
+    const int rc = ps5tm_smb_open(vpath, &n->smb, &rest);
+    if(rc) { free(n->p); n->p = NULL; return rc; }
+    snprintf(n->p, PATH_MAX, "%s", rest);        /* a page path is shorter than FM_PATH */
   } else if(real_path(vpath, n->p, PATH_MAX) != 0) {
     free(n->p);
     n->p = NULL;
@@ -112,6 +123,7 @@ fmn_make(const char *vpath, fmn_node_t *n) {
 static void
 fmn_unmake(fmn_node_t *n) {
   if(n->vol) ps5tm_ntfs_put(n->vol);
+  ps5tm_smb_close(n->smb);
   free(n->p);
   memset(n, 0, sizeof(*n));
 }
@@ -129,9 +141,23 @@ fmn_push(fmn_node_t *n, const char *name) {
 
 static void fmn_pop(fmn_node_t *n, size_t was) { n->len = was; n->p[was] = 0; }
 
+/* not on the console's own file system: no real path, no links to resolve, no other drive below */
+static int fmn_away(const fmn_node_t *n) { return n->ntfs || n->smb; }
+static int fmn_away_path(const char *p) { return ps5tm_ntfs_path(p) || ps5tm_smb_path(p); }
+
 static int
 fmn_stat(fmn_node_t *n, fmn_st_t *st) {
   memset(st, 0, sizeof(*st));
+  if(n->smb) {
+    ps5tm_smbstat_t s;
+    const int rc = ps5tm_smb_stat(n->smb, n->p, &s);
+    if(rc) return rc;
+    st->type = s.type;
+    st->size = s.size;
+    st->mtime = s.mtime;
+    st->id = s.id;
+    return 0;
+  }
   if(!n->ntfs) {
     struct stat s;
     if(lstat(n->p, &s) != 0) return errno ? errno : EIO;
@@ -206,7 +232,19 @@ fmn_ntfs_dir_cb(void *ctx, const char *name, const ntfs_stat_t *ns) {
 }
 
 static int
+fmn_smb_dir_cb(void *ctx, const char *name, const ps5tm_smbstat_t *s) {
+  fmn_st_t st;
+  memset(&st, 0, sizeof(st));
+  st.type = s->type;
+  st.size = s->size;
+  st.mtime = s->mtime;
+  st.id = s->id;
+  return fmn_dir_add(ctx, name, &st);
+}
+
+static int
 fmn_list(fmn_node_t *n, fmn_dir_t *d) {
+  if(n->smb) return ps5tm_smb_list(n->smb, n->p, fmn_smb_dir_cb, d);
   if(n->ntfs) {
     uint64_t ino;
     int rc = ntfs_lookup(nh(n), n->p, &ino);
@@ -251,7 +289,7 @@ fmn_ntfs_split(fmn_node_t *n, uint64_t *parent, const char **name) {
   return rc ? -rc : 0;
 }
 
-typedef struct { int fd; ntfs_file_t *nf; uint64_t size; ps5tm_ntfsvol_t *rvol; } fmn_rf_t;
+typedef struct { int fd; ntfs_file_t *nf; uint64_t size; ps5tm_ntfsvol_t *rvol; ps5tm_smbfile_t *sf; } fmn_rf_t;
 
 static int
 fmn_ropen(fmn_node_t *n, fmn_rf_t *f) {
@@ -259,6 +297,8 @@ fmn_ropen(fmn_node_t *n, fmn_rf_t *f) {
   f->nf = NULL;
   f->size = 0;
   f->rvol = NULL;
+  f->sf = NULL;
+  if(n->smb) return ps5tm_smb_fopen(n->smb, n->p, &f->sf, &f->size);
   if(n->ntfs) {
     uint64_t ino;
     ntfs_stat_t ns;
@@ -291,6 +331,7 @@ fmn_ropen(fmn_node_t *n, fmn_rf_t *f) {
 /* bytes read, 0 at the end, or -errno */
 static ssize_t
 fmn_read(fmn_rf_t *f, void *buf, size_t len, uint64_t off) {
+  if(f->sf) return ps5tm_smb_pread(f->sf, buf, len, off);
   if(f->nf) return ntfs_pread(f->nf, buf, len, off);
   ssize_t r;
   do r = pread(f->fd, buf, len, (off_t)off); while(r < 0 && errno == EINTR);
@@ -299,6 +340,8 @@ fmn_read(fmn_rf_t *f, void *buf, size_t len, uint64_t off) {
 
 static void
 fmn_rclose(fmn_rf_t *f) {
+  ps5tm_smb_fclose(f->sf);
+  f->sf = NULL;
   if(f->nf) ntfs_close(f->nf);
   if(f->fd >= 0) close(f->fd);
   if(f->rvol) ps5tm_ntfs_reading(f->rvol, 0);
@@ -322,6 +365,7 @@ fmn_wcreate(fmn_node_t *t, uint64_t size, int64_t mtime, int replace, fmn_wf_t *
   w->tmp[0] = 0;
   w->wvol = NULL;
   w->mtime = mtime;
+  if(t->smb) return EROFS;
   if(t->ntfs) {
     uint64_t parent;
     const char *name;
@@ -391,6 +435,7 @@ fmn_wclose(fmn_node_t *t, fmn_wf_t *w, int ok) {
 
 static int
 fmn_mkdir(fmn_node_t *t, int64_t mtime) {
+  if(t->smb) return EROFS;
   if(t->ntfs) {
     uint64_t parent;
     const char *name;
@@ -408,6 +453,7 @@ fmn_mkdir(fmn_node_t *t, int64_t mtime) {
 /* a file, or a folder that is empty */
 static int
 fmn_remove(fmn_node_t *n, char type) {
+  if(n->smb) return EROFS;
   if(n->ntfs) {
     uint64_t parent;
     const char *name;
@@ -423,6 +469,7 @@ fmn_remove(fmn_node_t *n, char type) {
 
 static int
 fmn_free_space(fmn_node_t *n, uint64_t *fr) {
+  if(n->smb) return EROFS;
   if(n->ntfs) return ntfs_free_bytes(nh(n), fr) == 0 ? 0 : EIO;
   struct statvfs sv;
   if(statvfs(n->p, &sv) != 0) return errno ? errno : EIO;
@@ -433,12 +480,13 @@ fmn_free_space(fmn_node_t *n, uint64_t *fr) {
 /* Files and bytes below the node (on the console: count_tree, not following links nor entering another drive). */
 static void
 fmn_count(fmn_node_t *n, dev_t dev, int depth, count_t *c) {
-  if(!n->ntfs) { count_tree(n->p, dev, depth, c); return; }
+  if(!fmn_away(n)) { count_tree(n->p, dev, depth, c); return; }
   if(c->err) return;
   if(depth > FM_DEPTH) { c->err = ELOOP; return; }
   if(++c->seen > FM_COUNT_MAX) { c->err = E2BIG; return; }
   if(c->deadline_ms && (c->seen & 255) == 0 && ps5tm_mono_ms() > c->deadline_ms) { c->partial = 1; c->err = ETIMEDOUT; return; }
-  if(c->live && (c->seen & 255) == 0 && (count_publish(c), c->err)) return;
+  if(c->live && (n->smb || (c->seen & 255) == 0) && (count_publish(c), c->err)) return;    /* every folder of a share is a question to the server */
+  if(n->smb && c->deadline_ms && ps5tm_mono_ms() > c->deadline_ms) { c->partial = 1; c->err = ETIMEDOUT; return; }
   fmn_st_t st;
   int rc = fmn_stat(n, &st);
   if(rc) { c->err = rc; return; }
@@ -484,12 +532,19 @@ fmn_ent_cmp(const void *a, const void *b) {
   return c ? c : strcmp(x->name, y->name);
 }
 
-/* GET list on a drive: as handle_list answers, with "fs":"ntfs" and what the page needs to grey out (rename, edit). */
+/* what a refused look at a share is called: the pages open the connection's window for "smb_login" */
+static const char *
+fmn_code(int rc, const char *other) {
+  if(!ps5tm_smb_is_error(rc)) return other;
+  return rc == PS5TM_SMB_E_PASSWORD || rc == PS5TM_SMB_E_LOGIN || rc == PS5TM_SMB_E_GUEST ? "smb_login" : "smb_failed";
+}
+
+/* GET list on a drive or a share: as handle_list answers, with "fs" and what the page needs to grey out (rename, edit). */
 static void
 fmn_handle_list(int fd, const char *p) {
   fmn_node_t n;
   int rc = fmn_make(p, &n);
-  if(rc) { ps5tm_http_send_error(fd, rc == ENODEV ? 404 : 400, "list_failed", ntfs_words(rc)); return; }
+  if(rc) { ps5tm_http_send_error(fd, rc == ENODEV || rc == PS5TM_SMB_E_GONE ? 404 : ps5tm_smb_is_error(rc) ? 502 : 400, fmn_code(rc, "list_failed"), ntfs_words(rc)); return; }
   fmn_st_t st;
   rc = fmn_stat(&n, &st);
   if(!rc && st.type != 'd') rc = ENOTDIR;
@@ -501,13 +556,14 @@ fmn_handle_list(int fd, const char *p) {
     fmn_dir_free(&d);
     fmn_unmake(&n);
     char msg[400];
-    snprintf(msg, sizeof(msg), "Der Ordner lässt sich nicht öffnen: %s", ntfs_words(rc));
-    ps5tm_http_send_error(fd, rc == ENOENT || rc == ENOTDIR ? 404 : 500, "list_failed", msg);
+    snprintf(msg, sizeof(msg), "%s%s", ps5tm_smb_is_error(rc) ? "" : "Der Ordner lässt sich nicht öffnen: ", ntfs_words(rc));
+    ps5tm_http_send_error(fd, rc == ENOENT || rc == ENOTDIR ? 404 : ps5tm_smb_is_error(rc) ? 502 : 500, fmn_code(rc, "list_failed"), msg);
     return;
   }
   if(d.n) qsort(d.e, d.n, sizeof(fmn_ent_t), fmn_ent_cmp);
   char why[PS5TM_NTFS_WHY] = "";                   /* the longest reason is 221 bytes (audit 23.11.2026: 200 cut it) */
-  int here = ps5tm_ntfs_writable(n.vol, why, sizeof(why));
+  int here = n.ntfs && ps5tm_ntfs_writable(n.vol, why, sizeof(why));
+  if(n.smb) snprintf(why, sizeof(why), "%s", FM_SMB_READONLY);
   uint64_t fr = 0;
   int have_free = fmn_free_space(&n, &fr) == 0;
   cJSON *o = cJSON_CreateObject();
@@ -516,7 +572,7 @@ fmn_handle_list(int fd, const char *p) {
   char parent[FM_PATH];
   dir_name(p, parent, sizeof(parent));
   cJSON_AddStringToObject(o, "parent", strcmp(n.p, "/") ? parent : "");   /* the drive's root has no folder above it */
-  cJSON_AddStringToObject(o, "fs", "ntfs");
+  cJSON_AddStringToObject(o, "fs", n.smb ? "smb" : "ntfs");
   cJSON_AddBoolToObject(o, "writable", here);
   cJSON_AddBoolToObject(o, "renamable", 0);
   if(!here) cJSON_AddStringToObject(o, "read_only_why", why);
@@ -573,7 +629,7 @@ fmn_handle_download(int fd, const char *p) {
     if(rc) fmn_unmake(&n);
   }
   if(rc) {
-    ps5tm_http_send_error(fd, 404, "not_a_file", rc == EACCES || rc == ENODEV ? ntfs_words(rc) : "Das ist keine Datei, die sich herunterladen lässt.");
+    ps5tm_http_send_error(fd, 404, "not_a_file", rc == EACCES || rc == ENODEV || ps5tm_smb_is_error(rc) ? ntfs_words(rc) : "Das ist keine Datei, die sich herunterladen lässt.");
     return;
   }
   if(download_head(fd, base_name(p), (long long)f.size) == 0) {
@@ -595,7 +651,7 @@ fmn_handle_view(int fd, const char *p, size_t max) {
     if(rc) fmn_unmake(&n);
   }
   if(rc) {
-    ps5tm_http_send_error(fd, 404, "not_a_file", rc == EACCES ? ntfs_words(rc) : "Das ist keine Datei, die sich ansehen lässt.");
+    ps5tm_http_send_error(fd, 404, "not_a_file", rc == EACCES || ps5tm_smb_is_error(rc) ? ntfs_words(rc) : "Das ist keine Datei, die sich ansehen lässt.");
     return;
   }
   const char *img = image_type(base_name(p));
@@ -634,7 +690,8 @@ fmn_handle_size(int fd, const char *p) {
   int rc = fmn_make(p, &n);
   if(rc) { ps5tm_http_send_error(fd, 404, "not_found", ntfs_words(rc)); return; }
   fmn_st_t st;
-  if(fmn_stat(&n, &st) != 0) { fmn_unmake(&n); ps5tm_http_send_error(fd, 404, "not_found", "Das gibt es nicht (mehr)."); return; }
+  rc = fmn_stat(&n, &st);
+  if(rc) { fmn_unmake(&n); ps5tm_http_send_error(fd, 404, "not_found", ps5tm_smb_is_error(rc) ? ntfs_words(rc) : "Das gibt es nicht (mehr)."); return; }
   count_t c = { 0 };
   c.deadline_ms = ps5tm_mono_ms() + FM_SIZE_BUDGET_MS;
   fmn_count(&n, 0, 0, &c);
@@ -1064,12 +1121,12 @@ fmn_delete_copied(fmn_node_t *s, fmn_node_t *t, int depth, unsigned *kept, unsig
   return rc;
 }
 
-/* 1 when the job a touches an NTFS drive (a source or the target). */
+/* 1 when the job a touches an NTFS drive or a network share (a source or the target): it goes over the nodes. */
 static int
 fmn_job_has_ntfs(const fm_args_t *a) {
-  if(a->dest[0] && ps5tm_ntfs_path(a->dest)) return 1;
+  if(a->dest[0] && fmn_away_path(a->dest)) return 1;
   for(unsigned i = 0; i < a->n; i++)
-    if(ps5tm_ntfs_path(a->src[i])) return 1;
+    if(fmn_away_path(a->src[i])) return 1;
   return 0;
 }
 
@@ -1095,7 +1152,7 @@ fmn_own_selection(const fm_args_t *a, unsigned i, const char *name, fmn_node_t *
     if(k == i) continue;
     if(t->ntfs ? fmn_safe_name(nk, sizeof(nk), base_name(a->src[k])) != 0 : snprintf(nk, sizeof(nk), "%s", base_name(a->src[k])) >= (int)sizeof(nk)) continue;
     if(k < i && !strcmp(nk, name)) return 1;
-    if(!names_alike(nk, name)) continue;
+    if(!names_alike(nk, name) || (k > i && ps5tm_smb_path(a->src[k]))) continue;   /* a share is never the target */
     if(k < i) {                                   /* put there before: what has its name now */
       if(fmn_push(t, nk) == 0) { same = fmn_stat(t, &st) == 0; fmn_pop(t, was); }
     } else {                                      /* yet to come: does it lie there itself? */
@@ -1131,7 +1188,8 @@ fmn_run_copy(fm_args_t *a, int move) {
     rc = fmn_make(a->src[i], &s);
     if(!rc && (rc = fmn_stat(&s, &ss)) != 0) fmn_unmake(&s);
     if(rc) {
-      snprintf(err, sizeof(err), "%.300s ist nicht mehr da.", a->src[i]);
+      if(ps5tm_smb_is_error(rc)) snprintf(err, sizeof(err), "Bei %.300s: %s%s", a->src[i], ntfs_words(rc), i ? " Die Einträge davor sind fertig." : "");
+      else snprintf(err, sizeof(err), "%.300s ist nicht mehr da.", a->src[i]);
       break;
     }
     if(!t.ntfs) {                                 /* the drive went away (or another one sits there now) */
@@ -1154,7 +1212,7 @@ fmn_run_copy(fm_args_t *a, int move) {
         twin = fmn_own_selection(a, i, name, &t, &ts);
         (void)fmn_push(&t, name);                 /* it fitted a moment ago */
       }
-      if(a->conflict == FM_C_SKIP || (a->conflict == FM_C_REPLACE && !s.ntfs && !t.ntfs && ts.dev == ss.dev && ts.id == ss.id)) skip = 1;
+      if(a->conflict == FM_C_SKIP || (a->conflict == FM_C_REPLACE && !fmn_away(&s) && !t.ntfs && ts.dev == ss.dev && ts.id == ss.id)) skip = 1;
       else if(a->conflict == FM_C_KEEP || twin) {
         fmn_pop(&t, tw);
         if(fmn_free_name(&t, name, ss.type == 'd', name, sizeof(name)) != 0 || fmn_push(&t, name) != 0) {
@@ -1365,6 +1423,9 @@ fmn_ntfs_inside(fmn_node_t *t, uint64_t ino) {
 static int
 fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64_t *files, char *err, size_t en) {
   fmn_node_t t;
+  if(ps5tm_smb_path(a->dest)) { snprintf(err, en, "%s", FM_SMB_READONLY); return 403; }
+  for(unsigned i = 0; move && i < a->n; i++)
+    if(ps5tm_smb_path(a->src[i])) { snprintf(err, en, "%s Kopieren geht, Verschieben nicht.", FM_SMB_READONLY); return 403; }
   int rc = fmn_make(a->dest, &t);
   if(rc) { snprintf(err, en, "%s", rc == ENODEV ? ntfs_words(rc) : "Ungültiger Zielordner."); return rc == ENODEV ? 404 : 400; }
   fmn_st_t dst;
@@ -1382,6 +1443,7 @@ fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64
     size_t sl = strlen(a->src[i]);
     rc = fmn_make(a->src[i], &s);
     if(!rc && (rc = fmn_stat(&s, &ss)) != 0) fmn_unmake(&s);
+    if(ps5tm_smb_is_error(rc)) { http = 502; snprintf(err, en, "%s", ntfs_words(rc)); break; }
     if(rc) { http = 404; snprintf(err, en, "%.300s gibt es nicht (mehr).", a->src[i]); break; }
     if(!s.ntfs && ss.type == 'o') { http = 400; snprintf(err, en, "%.300s ist eine Verknüpfung; die wird nicht kopiert.", a->src[i]); }
     else if(s.ntfs && ss.type == 'o') { http = 400; snprintf(err, en, "%.300s ist eine Verknüpfung von Windows; die wird nicht kopiert.", a->src[i]); }
@@ -1445,6 +1507,7 @@ fmn_delete_check(const fm_args_t *a, int count, uint64_t deadline_ms, int *parti
   for(unsigned i = 0; i < a->n; i++) {
     fmn_node_t n;
     fmn_st_t st;
+    if(ps5tm_smb_path(a->src[i])) { snprintf(err, en, "%s Löschen geht dort nicht.", FM_SMB_READONLY); return 403; }
     int rc = fmn_make(a->src[i], &n);
     if(rc == ENODEV) { snprintf(err, en, "%s", ntfs_words(rc)); return 404; }
     if(rc) { snprintf(err, en, "Ein ausgewählter Pfad ist ungültig."); return 400; }

@@ -882,6 +882,8 @@ struct FsPlace
     // stick can only be read (Windows did not close it cleanly ...)
     std::string fs;
     std::string read_only_why;
+    // "smb" for a network share (/smb/<name>, 21.12.2026): only read, its connection is changed or
+    // removed in its menu (files_net.hpp)
     // an image of an NTFS drive the user opened (POST /api/v1/files/image, 21.12.2026): read-only,
     // closed instead of ejected
     bool image = false;
@@ -934,12 +936,13 @@ struct FsList
     std::string path;      // "" = the places
     std::string parent;
     std::string error;
+    std::string code; // of the error: "smb_login" asks for the password of a share
     bool writable = false;
     std::int64_t free_bytes = -1;
     int total = 0;
     bool truncated = false;
-    std::string fs;            // "ntfs" on an NTFS stick
-    std::string read_only_why; // why it can only be read (NTFS)
+    std::string fs;            // "ntfs" on an NTFS stick, "smb" on a network share
+    std::string read_only_why; // why it can only be read (both)
     // the console's system area (all but /data, USB, M.2, NTFS): changes are allowed there since
     // 11.12.2026, and the page warns
     bool system = false;
@@ -1072,6 +1075,25 @@ struct FsArchive
     std::uint64_t free_bytes = 0; // at the target
     int total = 0;                // entries; the list may hold fewer
     std::vector<FsArcEntry> entries;
+};
+
+// What the console said about a network share (/api/v1/files/network, 21.12.2026): the connection
+// as it is saved ("read"), the shares of a server ("shares"), saved and where it lies ("save").
+struct FsNet
+{
+    std::uint64_t seq = 0;
+    std::string action;
+    bool ok = false;
+    std::string code; // "smb_login": the user or the password
+    std::string error;
+    std::string name;
+    std::string path;
+    std::string server;
+    std::string share;
+    std::string user;
+    bool remember = false;
+    bool has_password = false;
+    std::vector<std::string> shares;
 };
 
 // A picture shown whole (PNG and JPEG through GET /api/v1/files/view, 20.12.2026). The pixels are
@@ -1768,6 +1790,7 @@ struct Snapshot
     FsMade fs_made;
     FsOpen fs_open;
     FsArchive fs_archive;
+    FsNet fs_net;
     FsPicture fs_picture;
     FsSearch fs_search;
     FsResults fs_results;

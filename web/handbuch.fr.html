@@ -629,6 +629,15 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>Extraire</b> propose à côté un dossier au nom de l’archive ; la destination peut être modifiée. Vous voyez d’abord la taille totale une fois extraite et l’espace libre. Sous <b>Noms existants</b>, choisissez demander, garder les deux, ignorer ou remplacer. <b>Supprimer l’archive ensuite</b> ne la supprime que lorsque tout a été extrait.</li>
 </ul>
 <p>L’extraction continue comme une tâche même si vous quittez la page ; <b>Annuler</b> est possible à tout moment. Si le dossier de destination était nouveau, il est supprimé en cas d’annulation ou d’erreur. Archives en plusieurs parties : placez toutes les parties dans le même dossier et choisissez-en une. Les archives avec mot de passe et les archives RAR ne sont pas possibles. Les liens de l’archive sont ignorés.</p>
+<h3>Partages réseau (PC ou NAS)</h3>
+<p>Le gestionnaire de fichiers peut ouvrir les partages d’un PC ou d’un NAS du réseau local (SMB 2 et 3). Navigateur : <b>+ Réseau</b> à la fin des emplacements. App plein écran : dans les emplacements, la touche Triangle, puis <b>Connecter le réseau …</b></p>
+<ul>
+<li><b>Connecter :</b> saisissez l’adresse du PC ou du NAS (par exemple <code>192.168.178.20</code>) avec l’utilisateur et le mot de passe. <b>Rechercher les partages</b> montre ce qui s’y trouve ; ensuite <b>Enregistrer et ouvrir</b>. Sans utilisateur, l’app se connecte en tant qu’invité. 16 partages au maximum.</li>
+<li><b>Mot de passe :</b> sans <b>Mémoriser le mot de passe sur la console</b>, l’app le redemande après chacun de ses redémarrages. Un mot de passe mémorisé est enregistré non chiffré sur la console. Le mieux est un utilisateur à part, qui peut seulement lire.</li>
+<li><b>Possible :</b> ouvrir les dossiers, voir, rechercher, télécharger, calculer la taille et copier sur la console.</li>
+<li><b>Impossible :</b> l’app ne modifie rien sur le partage. Copiez d’abord sur la console les payloads, paquets, archives et images. Les jeux ne démarrent pas depuis un partage.</li>
+<li><b>Modifier ou supprimer :</b> dans le navigateur, <b>Modifier</b> et <b>Supprimer</b> à côté du partage ouvert ; dans l’app plein écran, la touche Carré sur l’emplacement. Rien ne change sur le PC ou le NAS.</li>
+</ul>
 <h3>Télécharger, résultats, plus gros fichiers</h3>
 <ul>
 <li><b>Télécharger …</b> (barre de la sélection, dans le navigateur du téléphone ou du PC) : un seul fichier se télécharge aussitôt. Plusieurs éléments arrivent <b>en un fichier TAR</b> (tout dans un fichier, les dossiers avec tout leur contenu, sans compression ; Windows 11, macOS et 7-Zip l’ouvrent) ou <b>l’un après l’autre</b> (seulement sans dossier sélectionné). La console construit le fichier TAR pendant l’envoi et n’a besoin d’aucune place pour cela. Une bande au-dessus de la liste montre la progression, avec <b>Annuler</b>. Pendant le téléchargement, l’app n’éjecte pas le lecteur. Les liens et les autres lecteurs en dessous ne sont pas dans le fichier. Le navigateur de la console n’a pas ce bouton, car on ne peut rien y enregistrer.</li>
