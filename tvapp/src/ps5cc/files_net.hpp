@@ -9,10 +9,10 @@
 namespace hui::ps5cc
 {
 
-// A path on a share or a server (/smb/<name>, /ftp/<name> and below): the app only reads there.
+// A path on a share or a server (/smb, /ftp, /dav, then <name>): the app only reads there.
 bool is_net_path(const std::string &path);
 
-// "smb" or "ftp"; "" for any other path.
+// "smb", "ftp" or "dav"; "" for any other path.
 std::string net_kind_of(const std::string &path);
 
 // "/smb/NAS/Filme" -> "NAS"; "" for any other path.
@@ -32,7 +32,7 @@ struct NetForm
     std::string name;
     std::string user;
     std::string password;
-    std::string share; // ftp: the folder it starts in
+    std::string share; // ftp, dav: the folder it starts in
     std::string saved_kind;
     std::string saved_server; // as the connection was, to know whether `go` is still in it
     std::string saved_share;

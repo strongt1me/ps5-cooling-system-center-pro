@@ -155,7 +155,7 @@ typedef struct {
   int      del_after;
 } fm_args_t;
 
-/* NTFS drives (/ntfsN/..., 23.11.2026) and network shares and FTP servers (/smb/<name>/..., /ftp/<name>/..., 21.12.2026): fm_ntfs.inc, included further down where the job's
+/* NTFS drives (/ntfsN/..., 23.11.2026) and network shares and FTP servers (/smb/<name>/..., /ftp/<name>/..., /dav/<name>/..., 21.12.2026): fm_ntfs.inc, included further down where the job's
    parts are defined; the connections themselves: fm_net.inc. */
 static int  fmn_away_path(const char *p);
 static int  smb_refused(int fd, const char *p, const char *what);

@@ -14,7 +14,7 @@ namespace
 {
 
 // each of three letters: a name begins at the same place in every path
-constexpr std::array<const char *, 2> kKinds = {"smb", "ftp"};
+constexpr std::array<const char *, 3> kKinds = {"smb", "ftp", "dav"};
 
 std::string quoted(const std::string &s)
 {
@@ -57,7 +57,7 @@ std::string net_next_kind(const std::string &kind)
 
 const char *net_kind_label(const std::string &kind)
 {
-    return kind == "ftp" ? "FTP" : "SMB (Windows-Freigabe, NAS)";
+    return kind == "ftp" ? "FTP" : kind == "dav" ? "WebDAV" : "SMB (Windows-Freigabe, NAS)";
 }
 
 std::string net_name_of(const std::string &path)

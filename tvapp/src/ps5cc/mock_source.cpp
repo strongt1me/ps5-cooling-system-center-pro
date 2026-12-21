@@ -2801,8 +2801,10 @@ class MockSource final : public Source
         {
             n.path = gone;
             n.kind = net_kind_of(gone);
-            n.server = n.kind == "ftp" ? "192.168.0.20:2121" : "192.168.0.20";
-            n.share = n.kind == "ftp" ? "/Sicherung" : "Spiele";
+            n.server = n.kind == "ftp"   ? "192.168.0.20:2121"
+                       : n.kind == "dav" ? "192.168.0.20:5005"
+                                         : "192.168.0.20";
+            n.share = n.kind == "smb" ? "Spiele" : "/Sicherung";
             n.user = "spieler";
             n.remember = n.has_password = true;
         }
@@ -2834,7 +2836,7 @@ class MockSource final : public Source
                               const std::string &kind = "smb")
     {
         FsPlace p;
-        const std::string what = kind == "smb" ? "SMB" : "FTP";
+        const std::string what = kind == "smb" ? "SMB" : kind == "dav" ? "WebDAV" : "FTP";
         p.label = name + " (" + what + (share.empty() ? "" : " · " + share) + ")";
         p.path = "/" + kind + "/" + name;
         p.fs = kind;

@@ -1,14 +1,14 @@
-/* Network shares and FTP servers in the file manager (21.12.2026, wish of the user, after BFpilot): the connections and the places they make. The reading itself is
+/* Network shares, FTP and WebDAV servers in the file manager (21.12.2026, wish of the user, after BFpilot): the connections and the places they make. The reading itself is
  * smbvol.c, behind the nodes of fm_ntfs.inc. A share is only ever read; what would change something there is refused here (smb_refused).
  *
  *   GET  /api/v1/files/places   ... {label:"NAS (SMB · Spiele)", path:"/smb/NAS", fs:"smb", writable:false, read_only_why}
- *                               {label:"Keller (FTP)", path:"/ftp/Keller", fs:"ftp", ...}
- *   GET  /api/v1/files/network  -> {ok, connections:[{kind:"smb"|"ftp", name, path, server, share, user, remember, has_password}], max}
+ *                               {label:"Keller (FTP)", path:"/ftp/Keller", fs:"ftp", ...}, {label:"Cloud (WebDAV)", path:"/dav/Cloud", fs:"dav", ...}
+ *   GET  /api/v1/files/network  -> {ok, connections:[{kind:"smb"|"ftp"|"dav", name, path, server, share, user, remember, has_password}], max}
  *   POST /api/v1/files/network  {action:"shares", server, user, password?, old?}                        -> {ok, server, share, shares:[...]}
  *                               {action:"save", old?, name?, server, share, user, password?, remember}  -> {ok, name, path}
  *                               {action:"remove", name}                                                 -> {ok}
  *
- * kind: "smb" when it is missing. For "ftp" `share` is the folder it starts in ("" = the top one) and there is no "shares".
+ * kind: "smb" when it is missing. For "ftp" and "dav" `share` is the folder it starts in ("" = the top one) and there is no "shares".
  * Without "password" the one of the connection `old` is used, but only for the server and user it was entered for. No answer ever holds a password.
  * "save" connects first: a connection that does not work is not kept. Errors: 502 "smb_login" (user or password) or "smb_failed", with the sentence.
  * Included by filemgr.c. */
@@ -48,8 +48,10 @@ fmnet_places(cJSON *arr) {
     char text[FM_NAME * 2], clean[FM_NAME * 2 + 8];
     cJSON *o = cJSON_CreateObject();
     if(c[i].kind == PS5TM_NET_SMB) snprintf(text, sizeof(text), "%s (SMB · %s)", c[i].name, c[i].share);
-    else if(c[i].share[0]) snprintf(text, sizeof(text), "%s (FTP · %s)", c[i].name, c[i].share);
-    else snprintf(text, sizeof(text), "%s (FTP)", c[i].name);
+    else {
+      const char *what = c[i].kind == PS5TM_NET_DAV ? "WebDAV" : "FTP";
+      snprintf(text, sizeof(text), c[i].share[0] ? "%s (%s · %s)" : "%s (%s)", c[i].name, what, c[i].share);
+    }
     name_for_json(clean, sizeof(clean), text);
     cJSON_AddStringToObject(o, "label", clean);
     snprintf(text, sizeof(text), "/%s/%s", ps5tm_net_kind(c[i].kind), c[i].name);
@@ -149,7 +151,9 @@ fmnet_post(int fd, const ps5tm_request_t *req) {
   } else if((tidy = ps5tm_smb_tidy(c)) != 0)
     ps5tm_http_send_error(fd, 400, tidy == -2 ? "smb_bad_folder" : "smb_bad_address",
                           tidy == -2 ? ps5tm_smb_words(PS5TM_SMB_E_START)
+                          : tidy == -3 ? ps5tm_smb_words(PS5TM_SMB_E_HTTPS)
                           : c->kind == PS5TM_NET_SMB ? "Bitte die Adresse des PCs oder NAS eingeben, zum Beispiel 192.168.178.20."
+                          : c->kind == PS5TM_NET_DAV ? "Bitte die Adresse des Servers eingeben, zum Beispiel http://192.168.178.20:5005."
                                                      : "Bitte die Adresse des Servers eingeben, zum Beispiel 192.168.178.20.");
   else {
     if(!c->has_password) ps5tm_smb_fill_password(old, c);

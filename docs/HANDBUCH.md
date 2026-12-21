@@ -1425,9 +1425,9 @@ Das Entpacken ist ein Auftrag wie das Kopieren. Bei Abbruch oder Fehler wird ein
 bleibt, was bis dahin entpackt war. Prüfsummen werden beim Entpacken geprüft. Archive mit Kennwort, RAR und Archive mit Namen, die aus dem
 Ziel hinausführen (`..`), lehnt die App ab. Verknüpfungen werden ausgelassen.
 
-### Netzwerkfreigaben und FTP-Server
+### Netzwerkfreigaben, FTP- und WebDAV-Server
 
-Der Dateimanager öffnet Freigaben im Heimnetz über SMB 2 und 3 und FTP-Server, nur lesend. Browser: **+ Netzwerk** am Ende der Orte; Vollbild-App: bei den
+Der Dateimanager öffnet Freigaben im Heimnetz über SMB 2 und 3, FTP- und WebDAV-Server, nur lesend. Browser: **+ Netzwerk** am Ende der Orte; Vollbild-App: bei den
 Orten Dreieck-Taste → **Netzwerk verbinden …** (`GET`/`POST /api/v1/files/network`).
 
 - **Verbinden:** Adresse, Benutzer, Kennwort; **Freigaben suchen** listet die Freigaben, **Speichern und öffnen** prüft die Verbindung und legt
@@ -1436,6 +1436,9 @@ Orten Dreieck-Taste → **Netzwerk verbinden …** (`GET`/`POST /api/v1/files/ne
   oberste Ordner), Ort `/ftp/<Name>`. Ohne Benutzer: „anonymous“. Kennwort und Dateien gehen unverschlüsselt durchs Netz, nur im Heimnetz
   benutzen. Der Server muss den passiven Modus können (der übliche). FTPS (verschlüsselt) geht nicht. Server ohne `MLSD` listet die App über
   `LIST`; deren Uhrzeiten sind dann die des Servers.
+- **WebDAV-Server:** Art „WebDAV“, für NAS und eigene Cloud-Server, Adresse mit `http://` (`http://192.168.178.20:5005`), Ort `/dav/<Name>`.
+  Ein Ordner in der Adresse wird zum Startordner. Anmeldung Basic oder Digest (MD5); bietet der Server beides, nimmt die App Digest.
+  Kennwort (Basic) und Dateien gehen unverschlüsselt durchs Netz, nur im Heimnetz benutzen. `https://` geht nicht.
 - **Kennwort:** nur mit **Kennwort auf der Konsole merken** gespeichert, dann unverschlüsselt in `files-network.json` im Datenordner der App;
   sonst nur im Arbeitsspeicher, bis die App neu startet. Am besten einen eigenen Benutzer nehmen, der nur lesen darf.
 - **Geht:** Ordner öffnen, ansehen, suchen, herunterladen, Größe berechnen, auf die Konsole kopieren.

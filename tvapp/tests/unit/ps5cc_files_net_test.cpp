@@ -1,5 +1,6 @@
-// ps5cc - Tests of the network shares and servers in the file manager (21.12.2026): window,
-// answers, menu. Copyright (C) 2026 strongt1me SPDX-License-Identifier: GPL-3.0-or-later
+// ps5cc - Tests of the network places in the file manager (21.12.2026): window, answers, menu.
+// Copyright (C) 2026 strongt1me
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ps5cc/files_net.hpp"
 #include "ps5cc/files_search.hpp"
@@ -294,7 +295,13 @@ TEST(FilesNet, Kinds)
     EXPECT_EQ(net_name_of("/ftp/Keller/a"), "Keller");
     EXPECT_EQ(net_name_of("/ftp"), "");
     EXPECT_EQ(net_next_kind("smb"), "ftp");
-    EXPECT_EQ(net_next_kind("ftp"), "smb");
+    EXPECT_EQ(net_next_kind("ftp"), "dav");
+    EXPECT_EQ(net_next_kind("dav"), "smb");
+    EXPECT_EQ(net_kind_of("/dav/Cloud/a"), "dav");
+    EXPECT_EQ(net_kind_of("/davx/a"), "");
+    EXPECT_STREQ(net_kind_label("dav"), "WebDAV");
+    EXPECT_FALSE(fs_system_path("/dav/Cloud"));
+    EXPECT_TRUE(fs_system_path("/davx"));
     EXPECT_EQ(net_next_kind("?"), "smb");
     EXPECT_FALSE(fs_system_path("/ftp/Keller"));
     EXPECT_TRUE(fs_system_path("/ftpx"));

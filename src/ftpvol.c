@@ -68,8 +68,8 @@ struct ps5tm_ftpfile {
 
 /* ------------------------------------------------------------------ sockets */
 
-static int
-fc_wait(int fd, short ev, uint64_t until) {
+int
+ps5tm_net_wait(int fd, short ev, uint64_t until) {
   for(;;) {
     const uint64_t now = ps5tm_mono_ms();
     if(now >= until) return ETIMEDOUT;
@@ -95,7 +95,7 @@ fc_socket(const struct sockaddr *a, socklen_t al, uint64_t until, int *out) {
   if(fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK) != 0) e = errno;
   if(!e && connect(fd, a, al) != 0) {
     if(errno != EINPROGRESS && errno != EINTR) e = errno;
-    else if(!(e = fc_wait(fd, POLLOUT, until))) {
+    else if(!(e = ps5tm_net_wait(fd, POLLOUT, until))) {
       socklen_t l = sizeof(e);
       if(getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &l) != 0) e = errno;
     }
@@ -123,7 +123,7 @@ fc_line(ps5tm_ftp_t *c, char *out, size_t n, uint64_t until) {
       }
       if(l + 1 < n) out[l++] = ch ? ch : ' ';
     }
-    if(fc_wait(c->fd, POLLIN, until) != 0) { c->bad = 1; return PS5TM_SMB_E_LOST; }
+    if(ps5tm_net_wait(c->fd, POLLIN, until) != 0) { c->bad = 1; return PS5TM_SMB_E_LOST; }
     const ssize_t r = recv(c->fd, c->in, sizeof(c->in), 0);
     if(r < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
     if(r <= 0) { c->bad = 1; return PS5TM_SMB_E_LOST; }
@@ -172,7 +172,7 @@ fc_send(ps5tm_ftp_t *c, const char *verb, const char *arg) {
     const ssize_t k = send(c->fd, b + off, n - off, MSG_NOSIGNAL);
     if(k > 0) off += (size_t)k;
     else if(k < 0 && errno == EINTR) continue;
-    else if(k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { if(fc_wait(c->fd, POLLOUT, until) != 0) e = PS5TM_SMB_E_LOST; }
+    else if(k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) { if(ps5tm_net_wait(c->fd, POLLOUT, until) != 0) e = PS5TM_SMB_E_LOST; }
     else e = PS5TM_SMB_E_LOST;
   }
   for(size_t i = 0; i < n; i++) ((volatile char *)b)[i] = 0;        /* it may be the password */
@@ -272,7 +272,7 @@ fc_recv(ps5tm_ftp_t *c, void *buf, size_t n) {
     const ssize_t r = recv(c->data, buf, n, 0);
     if(r >= 0) return r;
     if(errno == EINTR) continue;
-    if((errno != EAGAIN && errno != EWOULDBLOCK) || fc_wait(c->data, POLLIN, until) != 0) {
+    if((errno != EAGAIN && errno != EWOULDBLOCK) || ps5tm_net_wait(c->data, POLLIN, until) != 0) {
       c->bad = 1;                                 /* nobody knows what the server still wants to say */
       return -PS5TM_SMB_E_LOST;
     }
@@ -704,30 +704,30 @@ ps5tm_ftp_close(ps5tm_ftp_t *c) {
   free(c);
 }
 
-/* "host:port" taken apart; the port 21 when there is none */
+/* "host:port" taken apart; usual: the port when there is none */
 static void
-fc_address(const char *server, char *host, size_t n, char *port, size_t pn) {
+fc_address(const char *server, const char *usual, char *host, size_t n, char *port, size_t pn) {
   const char *p = server, *end;
   if(*p == '[') { p++; end = strchr(p, ']'); if(!end) end = p + strlen(p); }
   else end = p + strcspn(p, ":");
   snprintf(host, n, "%.*s", (int)(end - p), p);
   const char *colon = strrchr(end, ':');
-  snprintf(port, pn, "%s", colon && colon[1] ? colon + 1 : "21");
+  snprintf(port, pn, "%s", colon && colon[1] ? colon + 1 : usual);
 }
 
-static int
-fc_connect(ps5tm_ftp_t *c, const char *server, uint64_t until) {
+int
+ps5tm_net_connect(const char *server, const char *usual, uint64_t until, int *fd, struct sockaddr_storage *peer, socklen_t *peer_len) {
   char host[256], port[16];
   struct addrinfo hints, *ai = NULL;
-  fc_address(server, host, sizeof(host), port, sizeof(port));
+  fc_address(server, usual, host, sizeof(host), port, sizeof(port));
   memset(&hints, 0, sizeof(hints));
   hints.ai_socktype = SOCK_STREAM;
   if(getaddrinfo(host, port, &hints, &ai) != 0 || !ai) return PS5TM_SMB_E_NAME;
   int e = ENOENT;
   for(const struct addrinfo *a = ai; a && e; a = a->ai_next) {
-    if((a->ai_family != AF_INET && a->ai_family != AF_INET6) || a->ai_addrlen > sizeof(c->peer)) continue;
-    e = fc_socket(a->ai_addr, a->ai_addrlen, until, &c->fd);
-    if(!e) { memcpy(&c->peer, a->ai_addr, a->ai_addrlen); c->peer_len = a->ai_addrlen; }
+    if((a->ai_family != AF_INET && a->ai_family != AF_INET6) || a->ai_addrlen > sizeof(*peer)) continue;
+    e = fc_socket(a->ai_addr, a->ai_addrlen, until, fd);
+    if(!e && peer) { memcpy(peer, a->ai_addr, a->ai_addrlen); *peer_len = a->ai_addrlen; }
   }
   freeaddrinfo(ai);
   return e ? PS5TM_SMB_E_SERVER : 0;
@@ -768,7 +768,7 @@ ps5tm_ftp_open(const char *server, const char *user, const char *password, ps5tm
   if(!c) return ENOMEM;
   c->fd = c->data = -1;
   const uint64_t until = fc_until(PS5TM_SMB_CONNECT_S);
-  int e = fc_connect(c, server, until), r;
+  int e = ps5tm_net_connect(server, "21", until, &c->fd, &c->peer, &c->peer_len), r;
   if(!e) e = fc_login(c, user, password, until);
   if(!e && (r = fc_ask(c, "OPTS", "UTF8 ON", NULL, 0, &e)) != 0) e = 0;           /* most know it, the others refuse and go on */
   if(!e && (r = fc_ask(c, "TYPE", "I", NULL, 0, &e)) != 0) e = r / 100 == 2 ? 0 : PS5TM_SMB_E_ODD;

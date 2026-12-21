@@ -980,7 +980,9 @@ class FilesPage final : public Page
                           "Quadrat-Taste · die Datei bleibt, wie sie ist", kBlue);
         else if (pl != nullptr && is_net_path(pl->path))
             y = note_card(canvas, paint, card, y,
-                          pl->fs == "smb" ? "Netzwerkfreigabe" : "FTP-Server",
+                          pl->fs == "smb"   ? "Netzwerkfreigabe"
+                          : pl->fs == "dav" ? "WebDAV-Server"
+                                            : "FTP-Server",
                           "Quadrat-Taste · Verbindung bearbeiten oder entfernen", kBlue);
         else if (pl != nullptr && pl->ejectable && pl->fs == "ntfs")
             y = note_card(canvas, paint, card, y, "Sicher auswerfen",
@@ -2620,7 +2622,11 @@ class FilesPage final : public Page
         items.back().shortcut = "ändern";
         items.push_back(net_row("Adresse: ", net_.server, "–", kNetServer));
         items.push_back(net_row("Name: ", net_.name, "–", kNetName));
-        items.push_back(net_row("Benutzer: ", net_.user, smb ? "Gast" : "anonymous", kNetUser));
+        items.push_back(net_row("Benutzer: ", net_.user,
+                                smb                  ? "Gast"
+                                : net_.kind == "dav" ? "keiner"
+                                                     : "anonymous",
+                                kNetUser));
         items.push_back(net_row("Kennwort: ", "", net_password_text(net_).c_str(), kNetPassword));
         if (!smb)
             items.push_back(net_row("Startordner: ", net_.share, "/", kNetShare));
@@ -3559,7 +3565,7 @@ class FilesPage final : public Page
         case kArcDest:
             return "Ziel zum Entpacken";
         case kNetServer:
-            return "Adresse (PC oder NAS)";
+            return net_.kind == "smb" ? "Adresse (PC oder NAS)" : "Adresse des Servers";
         case kNetName:
             return "Name bei den Orten";
         case kNetUser:
@@ -3567,7 +3573,7 @@ class FilesPage final : public Page
         case kNetPassword:
             return "Kennwort";
         case kNetShare:
-            return "Freigabe";
+            return net_.kind == "smb" ? "Freigabe" : "Startordner";
         default:
             return "Neuer Ordner";
         }
@@ -3589,13 +3595,15 @@ class FilesPage final : public Page
         case kArcDest:
             return base_of(arc_path_) + sep + "fehlt der Ordner, wird er angelegt";
         case kNetServer:
-            return net_.kind == "smb" ? "zum Beispiel 192.168.178.20 oder der Name des Geräts"
-                                      : "zum Beispiel 192.168.178.20 oder 192.168.178.20:2121";
+            return net_.kind == "smb"   ? "zum Beispiel 192.168.178.20 oder der Name des Geräts"
+                   : net_.kind == "dav" ? "zum Beispiel http://192.168.178.20:5005"
+                                        : "zum Beispiel 192.168.178.20 oder 192.168.178.20:2121";
         case kNetName:
             return "zum Beispiel NAS; leer: wie die Adresse";
         case kNetUser:
-            return net_.kind == "smb" ? "leer: Anmeldung als Gast"
-                                      : "leer: Anmeldung als „anonymous“";
+            return net_.kind == "smb"   ? "leer: Anmeldung als Gast"
+                   : net_.kind == "dav" ? "leer: ohne Anmeldung"
+                                        : "leer: Anmeldung als „anonymous“";
         case kNetPassword:
             return net_.has_password && !net_.typed_password ? "leer: das bisherige bleibt"
                                                              : "das Kennwort dieses Benutzers";

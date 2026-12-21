@@ -11167,14 +11167,14 @@
   /* NTFS-Sticks (23.11.2026, Treiber aus PS5-NTFS-BROWSER): ihre Pfade beginnen mit /ntfs0 … /ntfs7. Dort ersetzt, ändert und benennt die App
      nichts um; sie legt nur an und löscht. */
   const fmIsNtfs = (path) => /^\/ntfs[0-7](\/|$)/.test(path || "");
-  /* Netzwerkfreigaben und FTP-Server (21.12.2026, src/fm_net.inc): /smb/<Name>/… und /ftp/<Name>/…; von ihnen wird nur gelesen */
-  const fmIsNet = (path) => /^\/(smb|ftp)(\/|$)/.test(path || "");
-  const fmNetKindOf = (path) => ((path || "").match(/^\/(smb|ftp)(?=\/|$)/) || ["", ""])[1];
+  /* Netzwerkfreigaben, FTP- und WebDAV-Server (21.12.2026, src/fm_net.inc): /smb/<Name>/…, /ftp/<Name>/… und /dav/<Name>/…; von ihnen wird nur gelesen */
+  const fmIsNet = (path) => /^\/(smb|ftp|dav)(\/|$)/.test(path || "");
+  const fmNetKindOf = (path) => ((path || "").match(/^\/(smb|ftp|dav)(?=\/|$)/) || ["", ""])[1];
   const fmNetReadOnly = (path) => (fmNetKindOf(path) === "smb" ? "Von einer Netzwerkfreigabe wird nur gelesen." : "Vom Server wird nur gelesen.");
   const fmNetCopyFirst = (path) => (fmNetKindOf(path) === "smb" ? "Von einer Netzwerkfreigabe geht das nicht direkt. Bitte die Datei zuerst auf die Konsole kopieren."
     : "Direkt vom Server geht das nicht. Bitte die Datei zuerst auf die Konsole kopieren.");
   /* wo die Pfadleiste beginnt: bei einem NTFS-Stick und einer Freigabe bei ihr selbst (sie liegen nicht unter „/“ der Konsole), sonst "" */
-  const fmOwnRoot = (path) => ((path || "").match(/^\/ntfs[0-7](?=\/|$)|^\/(?:smb|ftp)\/[^/]+/) || [""])[0];
+  const fmOwnRoot = (path) => ((path || "").match(/^\/ntfs[0-7](?=\/|$)|^\/(?:smb|ftp|dav)\/[^/]+/) || [""])[0];
 
   const fmLoadPlaces = async () => {
     try {
@@ -11347,7 +11347,7 @@
          paths are the user's own words, not translated */
       (fm.bookmarks || []).map((b, i) => `<span class="fm-place fm-bm"><button type="button" class="gm-chip${b.path === d.path ? " active" : ""}" data-fm-bm="${i}" data-no-i18n title="${esc(b.path)}">★ ${esc(b.label)}</button>${b.path === d.path
         ? `<button type="button" class="gm-chip fm-eject" data-fm-bm-ren="${i}">Umbenennen</button><button type="button" class="gm-chip fm-eject" data-fm-bm-del="${i}">Lösen</button>` : ""}</span>`).join("") +
-      `<span class="fm-place"><button type="button" class="gm-chip" data-fm-netadd title="Eine Freigabe eines PCs oder NAS oder einen FTP-Server im Heimnetz verbinden">+ Netzwerk</button></span>`;
+      `<span class="fm-place"><button type="button" class="gm-chip" data-fm-netadd title="Eine Freigabe eines PCs oder NAS, einen FTP- oder WebDAV-Server im Heimnetz verbinden">+ Netzwerk</button></span>`;
   };
 
   /* Die Orte nachführen (21.11.2026): Ein Laufwerk, das angeschlossen oder abgezogen wird, erschien erst, wenn man den Bereich wechselte und
@@ -12478,9 +12478,9 @@
     await fmPlacesRefresh();
   };
 
-  /* ── Netzwerkfreigaben und FTP-Server (21.12.2026, Auswahl aus BFpilot; src/fm_net.inc) ── Ein Fenster zum Verbinden und Bearbeiten: Adresse, Name, Benutzer,
+  /* ── Netzwerkfreigaben, FTP- und WebDAV-Server (21.12.2026, Auswahl aus BFpilot; src/fm_net.inc) ── Ein Fenster zum Verbinden und Bearbeiten: Adresse, Name, Benutzer,
      Kennwort; „Freigaben suchen“ fragt den Server, „Speichern und öffnen“ verbindet einmal zur Probe und behält nur, was geht.
-     Bei FTP steht statt der Freigabe der Startordner, zu suchen gibt es nichts.
+     Bei FTP und WebDAV steht statt der Freigabe der Startordner, zu suchen gibt es nichts.
      fmNet: {old, go, kind, saved_kind, has_password, seq} – der Name der bearbeiteten Verbindung ("" = neu) und der Ordner, der danach geöffnet wird. */
   let fmNet = null;
   const fmNetPost = (body) => api("/api/v1/files/network", { method: "POST", body: JSON.stringify(body), timeoutMs: 90000 });
@@ -12506,15 +12506,16 @@
   /* Die Art der Verbindung: Beschriftung, Hinweis und Knöpfe des Fensters; was schon getippt ist, bleibt stehen */
   const fmNetSetKind = (kind, share) => {
     if (!fmNet || fmNet.busy) return;
-    const smb = kind === "smb";
+    const smb = kind === "smb", dav = kind === "dav";
     fmNet.kind = kind;
-    txt("#fm-net-server-l", smb ? "Adresse (PC oder NAS)" : "Adresse des Servers");
-    $("#fm-net-server").placeholder = smb ? "192.168.178.20" : "192.168.178.20:21";
-    $("#fm-net-name").placeholder = smb ? "NAS" : "Server";
+    txt("#fm-net-server-l", smb ? "Adresse (PC oder NAS)" : dav ? "Adresse des Servers (http://…)" : "Adresse des Servers");
+    $("#fm-net-server").placeholder = smb ? "192.168.178.20" : dav ? "http://192.168.178.20:5005" : "192.168.178.20:21";
+    $("#fm-net-name").placeholder = smb ? "NAS" : dav ? "Cloud" : "Server";
     $("#fm-net-pw").placeholder = fmNet.has_password && kind === fmNet.saved_kind ? "unverändert" : "";
     txt("#fm-net-share-l", smb ? "Freigabe" : "Startordner");
     $("#fm-net-sharebox").innerHTML = FM_NET_SHARE(share || "", smb);
     txt("#fm-net-note", smb ? "Für Windows-Freigaben und NAS (SMB 2 und 3). Ohne Benutzer meldet sich die App als Gast an. Von der Freigabe wird nur gelesen. Ein gemerktes Kennwort liegt unverschlüsselt auf der Konsole."
+      : kind === "dav" ? "Für NAS und eigene Cloud-Server. Über http:// gehen Kennwort und Dateien unverschlüsselt durchs Netz: nur im Heimnetz benutzen. Vom Server wird nur gelesen. Ein gemerktes Kennwort liegt unverschlüsselt auf der Konsole."
       : "Ohne Benutzer meldet sich die App als „anonymous“ an. FTP überträgt Kennwort und Dateien unverschlüsselt: nur im Heimnetz benutzen. Vom Server wird nur gelesen. Ein gemerktes Kennwort liegt unverschlüsselt auf der Konsole.");
     $('#fm-dlg-body [data-fmd="net-find"]').hidden = !smb;
     fmNetMsg("");
@@ -12538,7 +12539,8 @@
     txt("#fm-dlg-title", fmNet.old ? "Verbindung bearbeiten" : "Netzwerk verbinden");
     const field = (label, id, value, more) => `<label class="fm-field"><span id="${id}-l">${label}</span><input id="${id}" value="${esc(value)}" autocomplete="off" autocapitalize="off" spellcheck="false" data-no-i18n ${more}></label>`;
     $("#fm-dlg-body").innerHTML = `<label class="fm-field"><span>Art</span><select id="fm-net-kind">
-          <option value="smb"${fmNet.kind === "smb" ? " selected" : ""}>SMB (Windows-Freigabe, NAS)</option><option value="ftp"${fmNet.kind === "ftp" ? " selected" : ""}>FTP</option></select></label>
+          <option value="smb"${fmNet.kind === "smb" ? " selected" : ""}>SMB (Windows-Freigabe, NAS)</option><option value="ftp"${fmNet.kind === "ftp" ? " selected" : ""}>FTP</option>
+          <option value="dav"${fmNet.kind === "dav" ? " selected" : ""}>WebDAV</option></select></label>
       <div class="fm-net2">
         ${field("Adresse (PC oder NAS)", "fm-net-server", c.server, 'type="text" maxlength="255"')}
         ${field("Name bei den Orten", "fm-net-name", c.name, 'type="text" maxlength="40"')}

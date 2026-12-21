@@ -4,6 +4,18 @@
 
 ## Unveröffentlicht
 
+### Dateimanager: WebDAV-Server (21.12.2026)
+
+Siebte und letzte Stufe der Übernahme aus dem Dateimanager von BFpilot (ItsBlurf, MIT): nur die Funktion, der Code der App ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.
+
+- **Verbinden:** im Fenster „Netzwerk verbinden“ gibt es jetzt auch die Art „WebDAV“, für NAS und eigene Cloud-Server. Adresse mit `http://` eingeben; ein Ordner darin wird zum Startordner.
+- **Nur lesend:** Ordner öffnen, ansehen, suchen, herunterladen, Größe berechnen und auf die Konsole kopieren.
+- **Anmeldung:** Basic und Digest, oder ohne Benutzer. Über `http://` gehen Kennwort und Dateien unverschlüsselt durchs Netz; beide Oberflächen weisen darauf hin. `https://` geht nicht. Kein neuer Fremdbaustein.
+- **Schnittstelle:** `kind: "dav"` in `files/network`; `files/places` mit `fs: "dav"`.
+- **Vollbild-App:** die Bildschirmtastatur heißt beim Startordner eines Servers jetzt „Startordner“ statt „Freigabe“.
+- **Tests:** neuer Host-Test `test/dav`; Unit-Tests der Vollbild-App und Vorschaubild in der Tour.
+- Texte in allen sechs Übersetzungen beider Oberflächen, Handbuch und FAQ in sieben Sprachen, `docs/HANDBUCH.md`, `docs/API.md`.
+
 ### Dateimanager: FTP-Server (21.12.2026)
 
 Sechste Stufe der Übernahme aus dem Dateimanager von BFpilot (ItsBlurf, MIT): nur die Funktion, der Code der App ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.

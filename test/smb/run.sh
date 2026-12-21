@@ -15,7 +15,7 @@ mkdir -p "$work"
 build() {   # <binary> <root>
   clang -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DPS5TM_HOST_TEST -DPS5TM_NO_THREAD_WRAP -DPS5TM_SMB_CONNECT_S=3 -DPS5TM_SMB_REPLY_S=3 \
     -DPS5TM_SMB_FILE="\"$2/netz.json\"" -DFM_ROOT="\"$2/root\"" -I"$repo/src" -I"$repo/src/third_party" -I"$repo/src/third_party/miniz" -I"$repo/test/include" $SMB_INC \
-    "$here/test.c" "$repo/src/filemgr.c" "$repo/src/ntfsvol.c" "$repo/src/smbvol.c" "$repo/src/ftpvol.c" "$repo/src/third_party/cJSON.c" "$repo"/src/third_party/ntfsb/{ntfs,ntfs_write,bdev,part,utf}.c \
+    "$here/test.c" "$repo/src/filemgr.c" "$repo/src/ntfsvol.c" "$repo/src/smbvol.c" "$repo/src/ftpvol.c" "$repo/src/davvol.c" "$repo/src/third_party/cJSON.c" "$repo"/src/third_party/ntfsb/{ntfs,ntfs_write,bdev,part,utf}.c \
     "$repo/src/archive.c" "$repo/src/arcstream.c" $ARC_OBJS $SMB_OBJS -lpthread -o "$1"
 }
 python3 -c 'print(1)' >/dev/null

@@ -8,6 +8,7 @@
 #define PS5TM_FTPVOL_H
 
 #include <stdint.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 
 #include "smbvol.h"
@@ -25,5 +26,10 @@ int     ps5tm_ftp_list(ps5tm_ftp_t *c, const char *path, int (*cb)(void *ctx, co
 int     ps5tm_ftp_fopen(ps5tm_ftp_t *c, const char *path, ps5tm_ftpfile_t **out, uint64_t *size);
 ssize_t ps5tm_ftp_pread(ps5tm_ftpfile_t *f, void *buf, size_t len, uint64_t off);     /* bytes, 0 at the end, or -error */
 void    ps5tm_ftp_fclose(ps5tm_ftpfile_t *f);
+
+/* For davvol.c too. A socket that does not block, connected to "host[:port]" (usual: the port when none is named); peer may be NULL. until:
+   ps5tm_mono_ms. 0 or an error. */
+int     ps5tm_net_connect(const char *server, const char *usual, uint64_t until, int *fd, struct sockaddr_storage *peer, socklen_t *peer_len);
+int     ps5tm_net_wait(int fd, short ev, uint64_t until);  /* 0, ETIMEDOUT or errno */
 
 #endif
