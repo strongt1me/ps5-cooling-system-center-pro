@@ -4,6 +4,21 @@
 
 ## Unveröffentlicht
 
+### App-Aktualisierung: ältere Kopien im Autoloader und im Payload Manager mit ersetzen (21.12.2026)
+
+Wunsch aus dem Forum: Wer die App mit einem Autoloader (Ordner `ps5_autoloader` auf einem USB-Stick oder unter `/data`) oder mit dem Payload Manager startet, bekam nach einer Aktualisierung beim nächsten Jailbreak wieder die alte Version.
+
+- **Die App sucht ältere Kopien von sich selbst:** in den Autoloader-Ordnern nur ihre eigenen Dateien (an der Versionsmarke erkannt), im Payload Manager nur Kopien aus einer Quelle, über seine Schnittstelle. Seine Ordner liest sie nicht. Von Hand hinzugefügte Kopien im Payload Manager erkennt sie deshalb nicht.
+- **Browser:** Die Frage nach „Jetzt aktualisieren“ nennt jede Kopie mit einem angehakten Kästchen. Kam die neue Version ohne diese Wahl, zeigt sie oben einen Hinweis mit „Ersetzen …“ und „Nicht ersetzen“.
+- **Vollbild-App:** dieselben Kästchen im Fenster der Aktualisierung (mit dem Controller nach oben zu den Kästchen) und dasselbe Fenster nach dem Start; dafür hat das Dialog-Fenster des Kits Kästchen und eine Zeile darunter bekommen.
+- **Ersetzen:** Die neue Version ersetzt die angehakten Kopien etwa 20 Sekunden nach ihrem Start: neue Datei neben die alte, zurücklesen und Prüfsumme vergleichen, dann `autoload.txt` (nur die Zeile der Datei, wenn sich ihr Name mit der Versionsnummer ändert), zuletzt die alte Datei weg. Den Payload Manager bittet sie, die Kopie aus seiner Quelle neu zu laden. Für die Autoloader-Ordner lädt sie, wenn nötig, ihre eigene Datei noch einmal von GitHub und prüft sie. Das Ergebnis kommt als Meldung; „Nicht ersetzen“ gilt für diese Version und nur für die Kopien, die gezeigt wurden.
+- **Sicher bei Abbruch und Fehlern:** Lässt sich `autoload.txt` nicht ganz lesen oder schreiben, bleiben die alte Datei und ihre Zeile. Ein abgebrochenes Ersetzen (App beendet, Ruhemodus) macht der nächste Versuch fertig, eigene Reste räumt die Suche weg. Auf USB-Sticks findet die App die Zeile auch bei anderer Groß- und Kleinschreibung, wie der Autoloader dort.
+- **Die Frage nach der neuen Version wartet auf die Suche nach den Kopien** (bis zu 15 Sekunden), damit ihre Kästchen da sind; endet die Suche später, kommen sie in der Vollbild-App in das offene Fenster dazu.
+- **Schnittstelle:** `GET /api/v1/update` mit `copies`, `copies_target`, `copies_pending`, `copies_scanning`, `copies_job`, `self_size`, `self_kept`; `POST` `install` mit `copies` und `skip`, neu `copies_scan`, `copies_replace`, `copies_skip`.
+- **Tests:** neuer Host-Test `test/selfcopies` (Versionsmarke, neuer Name, Zeilen in `autoload.txt`, Ersetzen in Testordnern, Antworten des Payload Managers nachgestellt), `test/selfupdate` erweitert; Unit-Tests der Vollbild-App für das Lesen der Antwort, die Zeilen, die Anfragen und die Kästchen des Dialogs; neue Vorschaubilder in der Tour.
+- Texte in allen sechs Übersetzungen beider Oberflächen, Handbuch und FAQ („Nach der Aktualisierung startet beim nächsten Jailbreak wieder die alte Version – warum?“) in sieben Sprachen, `docs/HANDBUCH.md`, `docs/API.md`.
+- **An einer PS5 Slim geprüft:** Suche, Hinweis im Browser und das Ersetzen einer v2.10.0 auf einem USB-Stick (Prüfsumme gleich der Release-Datei, in `autoload.txt` nur die eine Zeile geändert). Noch nicht an einer Konsole geprüft: die Wahl vor dem Update, die Kopie im Payload Manager und das Weitermachen nach einem Abbruch.
+
 ### Dateimanager: „Ganzes System“ heißt jetzt „Systembereich“ (20.12.2026)
 
 Frage eines Users (FW 13.40): Der Dateimanager zeigte bei „Ganzes System“ nur 804 KB frei, bei „Interne SSD (/data)“ 72 GB. Das war kein Fehler der Konsole: `/` liegt auf einem kleinen, fast vollen Systembereich, und die Zahl daneben galt nur für ihn, nicht für die Laufwerke darunter.

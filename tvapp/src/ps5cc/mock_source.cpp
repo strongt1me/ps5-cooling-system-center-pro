@@ -3119,8 +3119,9 @@ class MockSource final : public Source
         notice(Notice::Kind::info, "Beenden", "In der Vorschau am PC gibt es nichts zu beenden.");
     }
 
-    // The update as the app runs it (selfupdate.c), quicker: a search finds v2.11.0, an install
-    // loads the three files, checks them and "restarts".
+    // The update as the app runs it (selfupdate.c), quicker: a search finds v2.16.0 and three older
+    // copies of the app (selfcopies.c), an install loads the three files, checks them and
+    // "restarts"; the new version then replaces the copies chosen with the update.
     void selfupdate_action(const std::string &action) override
     {
         SelfUpdate &u = data_.selfupdate;
@@ -3140,6 +3141,9 @@ class MockSource final : public Source
         }
         else if (action == "install" && u.newer)
         {
+            // without a choice (an older page): the new version asks about the copies itself
+            su_choice_given_ = false;
+            su_choice_.clear();
             u.state = "downloading";
             u.done = 0.0;
             u.total = 0.0;
@@ -3151,17 +3155,183 @@ class MockSource final : public Source
         changed();
     }
 
+    // The older copies: "install" with the chosen ones, "copies_replace" now, "copies_skip".
+    void selfupdate_copies(const std::string &action, const std::vector<std::string> &ids,
+                           const std::vector<std::string> &skip) override
+    {
+        SelfUpdate &u = data_.selfupdate;
+        if (action == "install")
+        {
+            selfupdate_action("install");
+            su_choice_given_ = true;
+            su_choice_ = ids;
+            return;
+        }
+        if (action == "copies_skip")
+        {
+            // the copies shown stay (none named: all of them), as in selfupdate.c
+            for (SelfCopy &c : u.copies)
+                if (ids.empty() || std::find(ids.begin(), ids.end(), c.id) != ids.end())
+                    c.declined = true;
+            u.copies_pending = false;
+            notice(Notice::Kind::success, "Aktualisierung",
+                   "Die älteren Kopien bleiben, wie sie sind.");
+        }
+        else if (action == "copies_replace" && !ids.empty())
+        {
+            for (SelfCopy &c : u.copies)
+                if (std::find(skip.begin(), skip.end(), c.id) != skip.end())
+                    c.declined = true;
+            start_copies_job(ids, 0.0f);
+            notice(Notice::Kind::success, "Aktualisierung", "Ersetzt die älteren Kopien der App …");
+        }
+        changed();
+    }
+
+    // The copies a check finds: a stick with the autoloader, the console's own folder, the Payload
+    // Manager's copy from the app's source (invented).
+    void fill_copies(SelfUpdate &u)
+    {
+        u.copies.clear();
+        SelfCopy usb;
+        usb.id = "/mnt/usb0/ps5_autoloader/PS5_Cooling_System_Center_v2.15.2.elf";
+        usb.kind = "autoloader";
+        usb.place = "USB-Stick usb0";
+        usb.dir = "/mnt/usb0/ps5_autoloader";
+        usb.name = "PS5_Cooling_System_Center_v2.15.2.elf";
+        usb.version = "2.15.2";
+        usb.line = 2;
+        usb.rename = true;
+        usb.new_name = "PS5_Cooling_System_Center_v" + u.latest + ".elf";
+        u.copies.push_back(usb);
+        SelfCopy data;
+        data.id = "/data/ps5_autoloader/cooling.elf";
+        data.kind = "autoloader";
+        data.place = "Daten der Konsole";
+        data.dir = "/data/ps5_autoloader";
+        data.name = "cooling.elf";
+        data.version = "2.14.0";
+        data.line = 3;
+        data.new_name = "cooling.elf";
+        u.copies.push_back(data);
+        SelfCopy pm;
+        pm.id = "pldmgr:repo/ps5-cooling-system-center-pro@1a2b3c";
+        pm.kind = "pldmgr";
+        pm.place = "Payload Manager";
+        pm.version = "2.15.2";
+        pm.slot = "repo/ps5-cooling-system-center-pro@1a2b3c";
+        u.copies.push_back(pm);
+        u.copies_target = u.latest;
+        u.self_size = 26903584.0;
+    }
+
+    void start_copies_job(const std::vector<std::string> &ids, float wait)
+    {
+        SelfUpdate &u = data_.selfupdate;
+        cj_ids_ = ids;
+        cj_step_ = 0;
+        cj_left_ = wait;
+        u.copies_pending = false;
+        u.copies_job.state = "running";
+        u.copies_job.text = "Ersetzt gleich die älteren Kopien …";
+        u.copies_job.done = 0.0;
+        u.copies_job.total = 0.0;
+    }
+
+    // Steps: the wait after the start, the app's own file from GitHub, the Payload Manager. Its
+    // first try finds it busy, so the one copy stays and the app asks about it.
+    void tick_copies(float dt)
+    {
+        SelfUpdate &u = data_.selfupdate;
+        SelfCopiesJob &j = u.copies_job;
+        if (j.state != "running")
+            return;
+        const auto chosen = [&](const SelfCopy &c)
+        { return std::find(cj_ids_.begin(), cj_ids_.end(), c.id) != cj_ids_.end(); };
+        bool folders = false;
+        bool manager = false;
+        for (const SelfCopy &c : u.copies)
+        {
+            folders = folders || (chosen(c) && c.kind != "pldmgr");
+            manager = manager || (chosen(c) && c.kind == "pldmgr");
+        }
+        if (cj_step_ == 0 && (cj_left_ -= dt) <= 0.0f)
+        {
+            cj_step_ = folders ? 1 : 2;
+            j.text = folders ? "Lädt PS5_Cooling_System_Center_v" + u.current + ".elf von GitHub …"
+                             : "Payload Manager lädt v" + u.current + " …";
+            j.total = folders ? u.self_size : 0.0;
+            j.done = 0.0;
+            cj_left_ = folders ? 3.0f : 1.5f;
+        }
+        else if (cj_step_ == 1)
+        {
+            j.done = std::min(j.total, j.done + j.total * dt / 3.0);
+            if ((cj_left_ -= dt) <= 0.0f)
+            {
+                cj_step_ = manager ? 2 : 3;
+                j.text = "Payload Manager lädt v" + u.current + " …";
+                j.total = 0.0;
+                cj_left_ = manager ? 1.5f : 0.0f;
+            }
+        }
+        else if (cj_step_ == 2 && (cj_left_ -= dt) <= 0.0f)
+            cj_step_ = 3;
+        if (cj_step_ != 3)
+        {
+            changed();
+            return;
+        }
+        std::string done;
+        std::string failed;
+        std::vector<SelfCopy> left;
+        for (const SelfCopy &c : u.copies)
+        {
+            if (!chosen(c))
+            {
+                left.push_back(c);
+                continue;
+            }
+            if (c.kind == "pldmgr" && !pm_tried_)
+            {
+                pm_tried_ = true;
+                failed +=
+                    std::string(failed.empty() ? "" : " \xC2\xB7 ") + "Nicht ersetzt: " + c.place +
+                    " (Der Payload Manager ist gerade mit einer anderen Installation beschäftigt.)";
+                left.push_back(c);
+                continue;
+            }
+            done += std::string(done.empty() ? "" : " \xC2\xB7 ") + c.place +
+                    (c.kind != "pldmgr" && c.rename ? " (jetzt " + c.new_name + ")" : "");
+        }
+        u.copies = left;
+        j.message = done.empty()
+                        ? failed
+                        : "Ersetzt: " + done + (failed.empty() ? "" : " \xC2\xB7 " + failed);
+        j.state = failed.empty() ? "done" : "failed";
+        j.text.clear();
+        j.seq += 1.0;
+        j.at = 1765190000.0 + static_cast<double>(clock_);
+        u.copies_target = u.current;
+        u.copies_pending = false;
+        for (const SelfCopy &c : u.copies)
+            u.copies_pending = u.copies_pending || !c.declined;
+        changed();
+    }
+
     void tick_selfupdate(float dt)
     {
         SelfUpdate &u = data_.selfupdate;
+        tick_copies(dt);
         if (u.checking && (su_left_ -= dt) <= 0.0f)
         {
             u.checking = false;
-            u.latest = "2.11.0";
+            u.latest = "2.16.0";
             u.newer = true;
             u.dismissed = false;
             u.checked_at += 60.0;
-            u.files = {{"PS5_Cooling_System_Center_v2.11.0.elf", "app", 24945600.0, true},
+            fill_copies(u);
+            u.files = {{"PS5_Cooling_System_Center_v2.16.0.elf", "app", 26903584.0, true},
                        {"FAKE86921.zip", "tile_fullscreen", 83812352.0, true},
                        {"FAKE86922.zip", "tile_browser", 45704806.0, true}};
             u.highlights_de = {
@@ -3198,8 +3368,19 @@ class MockSource final : public Source
             {
                 u.state = "done";
                 u.current = u.latest;
+                data_.app_version = u.latest;
                 u.newer = false;
                 u.message.clear();
+                // the new version: the copies chosen with the update about 20 s after its start
+                // (here 2 s), none chosen: it asks nothing; no choice: it asks
+                if (su_choice_given_ && !su_choice_.empty())
+                    start_copies_job(su_choice_, 2.0f);
+                else if (su_choice_given_)
+                    for (SelfCopy &c : u.copies)
+                        c.declined = true;
+                else
+                    u.copies_pending = !u.copies.empty();
+                u.copies_target = u.current;
             }
             su_left_ = 1.0f;
             changed();
@@ -5016,7 +5197,13 @@ class MockSource final : public Source
     float scan_left_ = 0.0f;
     std::deque<Notice> notices_;
     float clock_ = 0.0f;
-    float su_left_ = 0.0f;       // the self-update's next step (PC preview)
+    float su_left_ = 0.0f;               // the self-update's next step (PC preview)
+    bool su_choice_given_ = false;       // the update came with a choice about the older copies
+    std::vector<std::string> su_choice_; // ... the copies the new version replaces
+    std::vector<std::string> cj_ids_;    // the copies the running replacement takes
+    int cj_step_ = 0;                    // 0 wait, 1 the app's file, 2 Payload Manager, 3 end
+    float cj_left_ = 0.0f;
+    bool pm_tried_ = false;      // the Payload Manager is busy at its first try (PC preview)
     float handover_left_ = 0.0f; // the next game the hand-over of the old PS4Mount games moves
     std::vector<std::string> handover_queue_; // title ids the running hand-over still takes
     float second_ = 0.0f;

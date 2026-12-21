@@ -102,6 +102,8 @@ class HttpSource final : public Source
     void files_handoff(const std::string &path, const std::vector<std::string> &names) override;
     void quit_app() override;
     void selfupdate_action(const std::string &action) override;
+    void selfupdate_copies(const std::string &action, const std::vector<std::string> &ids,
+                           const std::vector<std::string> &skip) override;
     std::uint64_t request_plan(Tool tool, const std::string &id) override;
     void start_tool(Tool tool, const std::string &id, const std::string &body) override;
 

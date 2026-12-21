@@ -1759,6 +1759,34 @@ Kacheln löschen – ShadowMountPlus hielt eine offene PPSA-Kachel für ein lauf
   neue App, falls die alte vorher endet). Läuft beim Klick ein Auftrag, lehnt die App ab („… Bitte danach noch einmal auf
   „Jetzt aktualisieren“ drücken.“); beginnt einer während des Ladens, wartet sie bis zu 30 Minuten. Dann schickt sie die neue ELF an den Lader
   (`127.0.0.1:9021`), die die alte beendet. Der Lader selbst wird nie ersetzt.
+- **Ältere Kopien im Autoloader und im Payload Manager (seit 21.12.2026, `src/selfcopies.c`):** Startet ein Autoloader die App
+  nach dem Jailbreak oder der Payload Manager, käme nach einer Aktualisierung beim nächsten Jailbreak wieder die alte Version.
+  Die App sucht deshalb nach jeder Suche nach einer neuen Version, 20 s nach ihrem Start und beim Öffnen der Oberfläche (höchstens
+  einmal in der Minute) nach älteren Kopien von sich. **Autoloader:** in `/mnt/usb0…7/ps5_autoloader` (nur über das Laufwerkstor)
+  und `/data/ps5_autoloader`, nur `.elf`/`.bin` direkt im Ordner, 256 KB bis 96 MB, mit der Versionsmarke der App und älter als
+  das Ziel; aus `autoload.txt` liest sie nur, ob und in welcher Zeile die Datei steht. **Payload Manager:** nur über seine
+  Schnittstelle `127.0.0.1:8084` (`GET /api/v1/status?id=ps5-cooling-system-center-pro`, Ersetzen mit
+  `POST /api/v1/update?slot=…` und dem Kopf `X-PLDMGR-Request: 1`); seine Ordner liest die App nie (Bitte seiner Doku). Kopien,
+  die dort von Hand hinzugefügt wurden, meldet er nicht der Quelle zu, die App erkennt sie also nicht. Die Frage nach
+  **Jetzt aktualisieren** nennt jede Kopie mit einem angehakten Kästchen (Browser und Vollbild-App); die Wahl legt die alte
+  Version mit der geprüften ELF in `update/keep/copies.json` ab, die neue ersetzt die angehakten Kopien etwa 20 s nach ihrem
+  Start und meldet das Ergebnis auch als Meldung der Konsole. Kam die neue Version ohne Wahl (von einer älteren Version
+  aktualisiert, ELF von Hand gesendet), fragt sie selbst (Browser: Hinweis mit **Ersetzen …** / **Nicht ersetzen**,
+  Vollbild-App: ein Fenster mit Kästchen) und lädt für die Autoloader-Ordner ihre eigene ELF über
+  `releases/tags/v<Version>` noch einmal von GitHub (SHA-256 des Anhangs geprüft). **Ersetzen:** die neue Datei als
+  `.ps5cc-<Name>.part` neben die alte, zurücklesen und SHA-256 vergleichen, dann `autoload.txt` (nur die Zeile mit dem alten
+  Namen, wenn die Versionsnummer im Dateinamen steht und der Name sich deshalb ändert; auf einem USB-Stick ohne Rücksicht auf
+  Groß- und Kleinschreibung, wie der Autoloader dort sucht), zuletzt die alte Datei weg; eine Kopie, die sich seit der Suche
+  geändert hat, bleibt. Lässt sich `autoload.txt` nicht ganz lesen oder nicht schreiben, bleiben die alte Datei und ihre Zeile,
+  die neue Datei geht wieder. Wurde ein Ersetzen abgebrochen (App beendet, Ruhemodus), macht der nächste Versuch weiter: Eine
+  neue Datei, die schon an ihrem Platz liegt (gleiche Größe, Marke der neuen Version), wird genommen; eigene Reste
+  (`.ps5cc-*.part` ab 10 Minuten Alter, `<Name>.ps5cc-old`) räumt die Suche weg, eine zur Seite getretene Datei, deren Ersatz
+  fehlt, kommt zurück. Andere Dateien und Zeilen fasst die App nie an. **Nicht ersetzen** und jedes nicht angehakte Kästchen
+  gelten für diese Version, aber nur für die Kopien, die gezeigt wurden: Eine Kopie, die die Suche vor dem Update nicht fand
+  (der Payload Manager antwortete zu spät, ein Stick kam später), fragt die neue Version selbst. Die Frage nach der neuen
+  Version wartet bis zu 15 s auf die Suche nach den Kopien; endet sie später, kommen die Kästchen in das offene Fenster dazu
+  (Vollbild-App). Protokoll: `copies_found`, `copies_replaced`, `copies_not_replaced`, `copies_elf`, `copies_decision`,
+  `copies_old_left`.
 - **Nur die ELF, keine Kachel:** Liegt keiner der beiden Ordner in `/data/homebrew` und gibt es keine Kachel, legt die App etwa
   eine Minute nach dem Start einmal selbst eine einfache Medien-Kachel `PSCC69690` an, die nur die Weboberfläche öffnet
   (Notiz `tile-auto` im Datenordner; die App muss trotzdem nach jedem Neustart der Konsole gesendet werden). Wird diese

@@ -340,6 +340,15 @@ höchstens vier Punkte unter „## Highlights“ des Release-Textes, `**` und Ba
 Auftrag, der gerade läuft) und `job` mit `state` (`idle`, `downloading`, `checking_files`, `installing`, `waiting`,
 `restarting`, `done`, `failed`, `cancelled`), `done`/`total` (Bytes), `file` und `message`.
 
+Ältere Kopien der App (seit 21.12.2026, `src/selfcopies.c`): `copies` (je `id` – Pfad der Datei bzw. `pldmgr:<slot>` –, `kind` =
+`autoloader` | `pldmgr`, `place` (deutsch, die Oberfläche übersetzt), `dir`, `name`, `version`, `line` (erste Zeile in
+`autoload.txt`, 0 = keine), `rename` (die Versionsnummer steht im Namen: die Datei und ihre Zeile bekommen `new_name`),
+`new_name`, `slot`, `declined`: „Nicht ersetzen“ für diese Version), `copies_target` (die Version, gegen die gesucht wurde: die
+neue vor dem Aktualisieren, sonst die laufende), `copies_pending` (die laufende Version fragt nach den nicht abgelehnten),
+`copies_scanning`, `copies_job` (`state` = `idle` | `running` | `done` | `failed`, `seq` (zählt jedes Ersetzen seit dem Start),
+`at`, `text`, `done`/`total` (Bytes beim Laden der eigenen ELF), `message`), `self_size` (Größe der eigenen ELF auf GitHub, wenn
+sie für die Autoloader-Ordner geladen werden muss), `self_kept` (die geprüfte ELF liegt schon in `update/keep`).
+
 `POST {"action": …}`:
 - `opened` (seit 10.12.2026): die Weboberfläche bzw. die Vollbild-App wurde geöffnet. Startet eine Suche auf einem eigenen Faden,
   wenn die Suche eingeschaltet ist, keine läuft und die letzte gestartete mindestens zehn Minuten her ist; sonst passiert nichts.
@@ -348,7 +357,18 @@ Auftrag, der gerade läuft) und `job` mit `state` (`idle`, `downloading`, `check
   auf einem eigenen Faden und die Antwort kommt sofort (die Vollbild-App), `checking` ist bis zum Ende wahr. `409`, wenn schon
   eine Suche läuft.
 - `install`: startet Laden, Prüfen und Ersetzen (`409`, wenn ein Auftrag der App läuft, keine neuere Version bekannt ist oder
-  schon eine Aktualisierung läuft). Beginnt während des Ladens ein Auftrag, wartet sie bis zu 30 Minuten (`waiting`).
+  schon eine Aktualisierung läuft). Beginnt während des Ladens ein Auftrag, wartet sie bis zu 30 Minuten (`waiting`). Seit
+  21.12.2026 optional `"copies": [ids]`: die älteren Kopien, die die neue Version nach ihrem Start ersetzt, und `"skip": [ids]`:
+  die gezeigten, nicht angehakten (sie bleiben in der neuen Version). Eine Kopie, die in keiner der beiden Listen steht (die Suche
+  vor dem Update fand sie nicht), fragt die neue Version selbst; fehlt `copies`, fragt sie nach allen. `409` auch, solange Kopien
+  ersetzt werden.
+- `copies_scan` (seit 21.12.2026): sucht ältere Kopien (`409`, wenn schon eine Suche läuft). `opened` sucht ebenfalls, höchstens
+  einmal in der Minute.
+- `copies_replace` (seit 21.12.2026): `{"copies": [ids], "skip": [ids]}` ersetzt die genannten Kopien jetzt (nur solche aus der
+  letzten Suche); die unter `skip` gelten als „Nicht ersetzen“. `400`, wenn keine der genannten gefunden wurde, `409`, wenn schon
+  eine Aktualisierung oder ein Ersetzen läuft, `500`, wenn es sich nicht starten ließ.
+- `copies_skip` (seit 21.12.2026): `{"copies": [ids]}` die gezeigten Kopien bleiben, wie sie sind; ohne Liste alle der letzten
+  Suche. Gilt für die laufende Version.
 - `later`: blendet den Hinweis für diese Version 24 Stunden aus.
 - `cancel`: bricht ab, solange geladen oder auf einen Auftrag gewartet wird (`409` danach).
 

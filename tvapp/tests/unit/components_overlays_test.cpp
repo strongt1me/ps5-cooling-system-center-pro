@@ -186,6 +186,73 @@ TEST_F(ComponentsOverlays, DialogPanelFollowsItsTextAndAlignment)
     EXPECT_EQ(dialog.focus(), 1);
 }
 
+// (ps5cc) Boxes above the buttons: up reaches them, confirm ticks, down from the last returns.
+TEST_F(ComponentsOverlays, DialogBoxesTickAndHandTheFocusBack)
+{
+    Dialog dialog;
+    DialogContent content = destructive();
+    content.checks.resize(2);
+    content.checks[0].label = "Stick";
+    content.checks[1].label = "Console";
+    content.checks[1].detail = "line 3 stays";
+    content.note = "Loads the file again.";
+    dialog.open(content, feedback_);
+    ASSERT_EQ(dialog.focus(), 0);
+    EXPECT_EQ(dialog.check_focus(), -1);
+    EXPECT_EQ(send(dialog, nav(Direction::up)), Event::moved);
+    EXPECT_EQ(dialog.check_focus(), 1);
+    EXPECT_EQ(send(dialog, press(Action::confirm)), Event::changed);
+    EXPECT_TRUE(asked(Cue::toggle));
+    EXPECT_FALSE(dialog.checks()[1].on);
+    EXPECT_TRUE(dialog.is_open()); // a box never answers the question
+    EXPECT_EQ(dialog.choice(), -1);
+    EXPECT_EQ(send(dialog, nav(Direction::up)), Event::moved);
+    EXPECT_EQ(dialog.check_focus(), 0);
+    EXPECT_EQ(send(dialog, nav(Direction::up)), Event::refused);
+    EXPECT_EQ(send(dialog, nav(Direction::right)), Event::refused);
+    EXPECT_EQ(send(dialog, nav(Direction::down)), Event::moved);
+    EXPECT_EQ(send(dialog, nav(Direction::down)), Event::moved);
+    EXPECT_EQ(dialog.check_focus(), -1);
+    EXPECT_EQ(dialog.focus(), 0); // the button the focus left
+    EXPECT_EQ(send(dialog, press(Action::confirm)), Event::activated);
+    EXPECT_EQ(dialog.choice(), 0);
+    EXPECT_TRUE(dialog.checks()[0].on);
+    EXPECT_FALSE(dialog.checks()[1].on);
+
+    // The boxes and the note make the panel taller; opening again starts on the buttons.
+    hui::ui::Canvas target = canvas();
+    const float with = dialog.panel_rect(target).h;
+    dialog.open(destructive(), feedback_);
+    EXPECT_LT(dialog.panel_rect(target).h, with - 2.0f * dialog.style.check_height);
+    EXPECT_TRUE(dialog.checks().empty());
+    EXPECT_EQ(send(dialog, nav(Direction::up)), Event::none);
+}
+
+TEST_F(ComponentsOverlays, DialogBodyCutKeepsOneDrawnLinePerLine)
+{
+    // (ps5cc) body_cut: a line far too long for the panel is cut, not wrapped, so the panel is as
+    // tall as with a short line and the last line is never pushed out by the wrapping
+    Dialog dialog;
+    dialog.style.body_cut = true;
+    dialog.style.body_lines = 3;
+    DialogContent content;
+    content.title = "Title";
+    content.body = "short\nshort\nthe last line";
+    dialog.open(content, feedback_);
+    hui::ui::Canvas target = canvas();
+    const float short_h = dialog.panel_rect(target).h;
+    std::string long_line;
+    for (int i = 0; i < 40; ++i)
+        long_line += "a long line of words ";
+    content.body = long_line + "\nshort\nthe last line";
+    dialog.open(content, feedback_);
+    EXPECT_FLOAT_EQ(dialog.panel_rect(target).h, short_h);
+    // without it the same text wraps and takes more room
+    dialog.style.body_cut = false;
+    dialog.style.body_lines = 12;
+    EXPECT_GT(dialog.panel_rect(target).h, short_h);
+}
+
 TEST_F(ComponentsOverlays, SheetSlidesFromItsEdgeAndOnlyWantsBack)
 {
     Sheet sheet;
@@ -391,7 +458,21 @@ TEST_F(ComponentsOverlays, DrawInEveryThemeAndVariant)
             content.icon = kinds[round % 6];
             content.buttons.push_back(
                 {"A third answer with a long label", ButtonKind::ghost, false});
+            // (ps5cc) boxes and a note in every other round, one focused
+            if (odd)
+            {
+                content.checks.resize(2);
+                content.checks[0].label = "A box with a label far too long to fit into its row "
+                                          "without being cut somewhere near the end";
+                content.checks[0].detail = "and a detail line that is just as long, cut in its "
+                                           "middle so that both of its ends stay";
+                content.checks[1].label = "Off";
+                content.checks[1].on = false;
+                content.note = "One line\nand another";
+            }
             dialog.open(content, feedback_);
+            if (odd)
+                dialog.handle(nav(Direction::up), feedback_);
             // Half way in, then settled: both must draw.
             settle(dialog, 0.05f);
             hui::ui::Canvas target = canvas();

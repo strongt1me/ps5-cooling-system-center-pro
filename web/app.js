@@ -1296,17 +1296,25 @@
      Liefert true bei „Ja“, sonst false („Abbrechen“, ×, Klick daneben, Escape): dann geht nichts weiter.
        paras  Absätze (der Reihe nach)        yes / no  Beschriftung der beiden Knöpfe
        danger „Ja“ überschreibt etwas: der Knopf ist rot, und der Fokus liegt auf dem anderen (05.12.2026, Payload ersetzen) */
-  const askYesNo = ({ title, paras = [], yes = "Ja", no = "Abbrechen", danger = false }) => new Promise((resolve) => {
+  /* checks (20.12.2026): Kästchen unter den Absätzen, [{checked, label, lines}], dazu checks.after (Absätze darunter). Die Wahl steht danach
+     wieder in checked. */
+  const askYesNo = ({ title, paras = [], checks = [], yes = "Ja", no = "Abbrechen", danger = false }) => new Promise((resolve) => {
     const o = adShell();
     if (adDone) adDone(false);
     txt("#ad-title", title);
     /* Ein Absatz als { data } ist Inhalt (Spielnamen), nicht Oberfläche: nicht übersetzt (Prüfung von 6df3ed1d, 14.12.2026). */
     $("#ad-body").innerHTML = `${paras.map((p) => (p && typeof p === "object" ? `<p data-no-i18n>${esc(p.data)}</p>` : `<p>${esc(p)}</p>`)).join("")}
+      ${checks.length ? `<div class="fm-dl-opts">${checks.map((c, i) => `<label><input type="checkbox" data-ad-check="${i}"${c.checked ? " checked" : ""}>
+        <span><b>${esc(c.label)}</b>${(c.lines || []).map((l) => `<small>${esc(l)}</small>`).join("")}</span></label>`).join("")}</div>` : ""}
+      ${checks.after ? checks.after.map((x) => `<p class="muted">${esc(x)}</p>`).join("") : ""}
       <div class="cp-actions">
         <button type="button" class="btn" data-ad="no">${esc(no)}</button>
         <button type="button" class="btn ${danger ? "danger" : "primary"}" data-ad="yes">${esc(yes)}</button>
       </div>`;
-    adDone = (v) => { adDone = null; o.hidden = true; resolve(!!v); };
+    adDone = (v) => {
+      o.querySelectorAll("[data-ad-check]").forEach((b) => { checks[+b.dataset.adCheck].checked = b.checked; });
+      adDone = null; o.hidden = true; resolve(!!v);
+    };
     o.hidden = false;
     const y = o.querySelector(danger ? '.btn[data-ad="no"]' : '.btn[data-ad="yes"]');
     if (y) y.focus();
@@ -4749,11 +4757,39 @@
   });
   /* Selbst-Update (selfupdate.c, 08.12.2026): Hinweis oben, wenn auf GitHub eine neuere Version liegt. „Jetzt aktualisieren“ fragt einmal und nennt
      die Dateien (die App und nur die Kacheln, die installiert sind); danach lädt die App, prüft jede Datei gegen die Prüfsumme von GitHub,
-     ersetzt die Kacheln und startet neu. „Später“ blendet den Hinweis für einen Tag aus. */
-  let su = null, suTimer = 0;
+     ersetzt die Kacheln und startet neu. „Später“ blendet den Hinweis für einen Tag aus.
+     Ältere Kopien der App (selfcopies.c, 20.12.2026): Die Frage nennt jede Kopie im Ordner eines Autoloaders und im Payload Manager mit einem
+     Kästchen; die neue Version ersetzt die angehakten nach ihrem Start. Findet eine Version ältere Kopien, über die nichts entschieden ist,
+     zeigt derselbe Hinweis „Ersetzen …“ und „Nicht ersetzen“. */
+  let su = null, suTimer = 0, suAl = false;
   const suMb = (b) => `${(b / 1048576).toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
   const SU_KIND = { app: "App", tile_fullscreen: "Vollbild-Kachel", tile_browser: "Browser-Kachel" };
   const suRunning = (j) => ["downloading", "checking_files", "installing", "waiting", "restarting"].includes(j && j.state);
+  /* eine Kopie als Kästchen; ver: die Version, die sie ersetzt */
+  const alCheck = (a, ver) => ({
+    id: a.id,
+    checked: true,
+    label: a.kind === "pldmgr" ? `Payload Manager · ${a.slot}` : `${a.place} · ${a.dir}`,
+    lines: a.kind === "pldmgr"
+      ? [`Kopie aus der Quelle der App, v${a.version}`, `Der Payload Manager lädt v${ver} selbst und prüft die Prüfsumme`]
+      : a.rename
+        ? [`${a.name} → ${a.new_name}`, a.line ? `autoload.txt: Zeile ${a.line} bekommt den neuen Namen` : "steht nicht in autoload.txt, wird also nicht geladen"]
+        : [`${a.name} (v${a.version}) wird durch v${ver} ersetzt, der Name bleibt`,
+           a.line ? `autoload.txt bleibt, wie sie ist (Zeile ${a.line})` : "steht nicht in autoload.txt, wird also nicht geladen"],
+  });
+  const alPlace = (a) => (a.kind === "pldmgr" ? "Payload Manager" : a.place);
+  /* die Kopien, nach denen die laufende Version fragt (älter als sie, nicht „Nicht ersetzen“) */
+  const alPending = () => (su && su.copies_pending && su.copies_target === su.current ? (su.copies || []).filter((a) => !a.declined) : []);
+  /* das Ergebnis des Ersetzens einmal melden (je Gerät; die Nummer zählt jedes Ersetzen seit dem Start der App) */
+  const alTell = (cj) => {
+    if (!cj || !cj.seq || !cj.message || !(cj.state === "done" || cj.state === "failed")) return;
+    const key = `${su.current}:${cj.seq}:${cj.at}`;
+    let told = "";
+    try { told = localStorage.getItem("ps5cc-copies-told") || ""; } catch {}
+    if (told === key) return;
+    try { localStorage.setItem("ps5cc-copies-told", key); } catch {}
+    toast(cj.message, cj.state === "failed" ? "error" : undefined);
+  };
   /* 10.12.2026 (Wunsch des Users): der Knopf links unten, dort wo die Version steht. Er bleibt auch nach „Später“, das nur den Hinweis oben
      ausblendet. */
   const suSide = (j, run) => {
@@ -4779,7 +4815,12 @@
     const run = suRunning(j);
     suSide(j, run);
     // a failed or cancelled try shows its message in the same note (the version is still newer); "Später" hides it too
-    const show = run || (su.newer && !su.dismissed);
+    const cj = su.copies_job || {};
+    const cjRun = cj.state === "running";
+    const alp = alPending();
+    suAl = !run && !(su.newer && !su.dismissed) && (alp.length > 0 || cjRun);
+    alTell(cj);
+    const show = run || (su.newer && !su.dismissed) || suAl;
     note.hidden = !show;
     const st = $("#update-check-state");
     if (st) {
@@ -4789,6 +4830,21 @@
         : su.checked_at ? `Die App ist aktuell (v${su.current}).` : "";
     }
     if (!show) return;
+    if (suAl) {
+      txt("#selfupd-title", cjRun ? "Ersetzt die älteren Kopien der App …"
+        : alp.length === 1 ? "Eine ältere Kopie der App liegt noch bereit" : `${alp.length} ältere Kopien der App liegen noch bereit`);
+      txt("#selfupd-text", cjRun ? (cj.total ? `${cj.text} ${Math.floor((cj.done / cj.total) * 100)} %` : cj.text || "")
+        : `Die App läuft jetzt in v${su.current}. Älter: ${alp.map(alPlace).join(" · ")}`);   /* „ · “: die Seite übersetzt jeden Ort für sich */
+      $("#selfupd-notes").hidden = true;
+      $("#selfupd-install").hidden = cjRun;
+      txt("#selfupd-install", "Ersetzen …");
+      $("#selfupd-later").hidden = cjRun;
+      txt("#selfupd-later", "Nicht ersetzen");
+      $("#selfupd-cancel").hidden = true;
+      return;
+    }
+    txt("#selfupd-install", "Jetzt aktualisieren");
+    txt("#selfupd-later", "Später");
     const files = (su.files || []).filter((f) => f.install);
     txt("#selfupd-title", run ? `Aktualisierung auf v${su.latest}` : `Neue Version v${su.latest} auf GitHub`);
     let text;
@@ -4808,10 +4864,11 @@
   const loadSelfUpdate = async () => {
     clearTimeout(suTimer);
     try { su = await api("/api/v1/update"); suDraw(); } catch { /* keine Verbindung: der Hinweis bleibt, wie er war */ }
-    suTimer = setTimeout(loadSelfUpdate, su && (suRunning(su.job) || su.checking) ? 1500 : 60000);
+    const cjRun = su && su.copies_job && su.copies_job.state === "running";
+    suTimer = setTimeout(loadSelfUpdate, su && (suRunning(su.job) || su.checking || cjRun || su.copies_scanning) ? 1500 : 60000);
   };
-  const suPost = async (action) => {
-    const r = await api("/api/v1/update", { method: "POST", body: JSON.stringify({ action }), timeoutMs: 90000 });
+  const suPost = async (action, extra) => {
+    const r = await api("/api/v1/update", { method: "POST", body: JSON.stringify({ action, ...(extra || {}) }), timeoutMs: 90000 });
     await loadSelfUpdate();
     return r;
   };
@@ -4822,11 +4879,44 @@
     const list = (window.PS5_LANG || "de") === "de" ? (de.length ? de : en) : (en.length ? en : de);
     return list.length ? [`Neu in v${su.latest}:`, ...list.map((s) => `• ${s}`)] : [];
   };
-  $("#selfupd-later").addEventListener("click", () => suPost("later").catch((e) => toast(e.message, "error")));
+  $("#selfupd-later").addEventListener("click", () => {
+    if (suAl) suPost("copies_skip", { copies: alPending().map((a) => a.id) }).then((r) => toast(r.message)).catch((e) => toast(e.message, "error"));
+    else suPost("later").catch((e) => toast(e.message, "error"));
+  });
   $("#selfupd-cancel").addEventListener("click", () => suPost("cancel").then((r) => toast(r.message)).catch((e) => toast(e.message, "error")));
   $("#selfupd-install").addEventListener("click", async () => {
     if (!su) return;
+    if (suAl) {
+      const alp = alPending();
+      if (!alp.length) return;
+      const checks = alp.map((a) => alCheck(a, su.current));
+      checks.after = !alp.some((a) => a.kind !== "pldmgr") || su.self_kept ? []
+        : su.self_size ? [`Für die Autoloader-Ordner lädt die App ihre Datei v${su.current} noch einmal von GitHub (${suMb(su.self_size)}) und prüft sie mit der Prüfsumme.`]
+        : [`Für die Autoloader-Ordner lädt die App ihre Datei v${su.current} noch einmal von GitHub und prüft sie mit der Prüfsumme.`];
+      const go = await askYesNo({
+        title: "Ältere Kopien ersetzen?",
+        paras: [`Die App läuft jetzt in v${su.current}. Diese Kopien sind älter und würden beim nächsten Jailbreak wieder geladen:`],
+        checks,
+        yes: "Ersetzen",
+      });
+      if (!go) return;
+      const copies = checks.filter((c) => c.checked).map((c) => c.id), skip = checks.filter((c) => !c.checked).map((c) => c.id);
+      try { toast((await (copies.length ? suPost("copies_replace", { copies, skip }) : suPost("copies_skip", { copies: skip }))).message); } catch (e) { toast(e.message, "error"); }
+      return;
+    }
+    /* die Suche nach älteren Kopien folgt der Suche nach der Version: bis zu 15 Sekunden auf sie warten, damit ihre Kästchen da sind */
+    const btn = $("#selfupd-install");
+    btn.disabled = true;
+    for (let i = 0; i < 20 && su && su.newer && (su.copies_scanning || (i < 3 && su.copies_target !== su.latest)); i++) {
+      await new Promise((r) => setTimeout(r, 750));
+      await loadSelfUpdate();
+    }
+    btn.disabled = false;
+    if (!su || !su.newer) return;
     const files = (su.files || []).filter((f) => f.install);
+    /* die älteren Kopien, die die neue Version ersetzen kann: je ein Kästchen, vorab angehakt */
+    const al = su.copies_target === su.latest ? su.copies || [] : [];
+    const checks = al.map((a) => alCheck(a, su.latest));
     const ok = await askYesNo({
       title: `Auf v${su.latest} aktualisieren?`,
       paras: [
@@ -4836,11 +4926,15 @@
         "Jede Datei wird mit der Prüfsumme von GitHub verglichen. Erst wenn alle stimmen, werden die Kacheln ersetzt und die App startet neu (etwa 10 Sekunden).",
         ...(su.tiles && su.tiles.FAKE86921 && su.tiles.FAKE86921.installed
           ? ["Ist die Vollbild-App gerade offen, wird ihre Kachel ersetzt, sobald sie geschlossen ist."] : []),
+        ...(al.length ? ["Ältere Kopien der App liegen noch bereit. Die neue Version ersetzt die angehakten gleich nach ihrem Start:"] : []),
       ],
+      checks,
       yes: "Jetzt aktualisieren",
     });
     if (!ok) return;
-    try { toast((await suPost("install")).message); } catch (e) { toast(e.message, "error"); }
+    /* angehakt: ersetzen; gezeigt und nicht angehakt: bleiben. Eine Kopie, die hier fehlte, fragt die neue Version selbst. */
+    const extra = al.length ? { copies: checks.filter((c) => c.checked).map((c) => c.id), skip: checks.filter((c) => !c.checked).map((c) => c.id) } : undefined;
+    try { toast((await suPost("install", extra)).message); } catch (e) { toast(e.message, "error"); }
   });
   if ($("#update-check-now")) $("#update-check-now").addEventListener("click", async (e) => {
     const b = e.currentTarget;

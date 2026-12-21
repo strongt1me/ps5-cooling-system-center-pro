@@ -28,5 +28,5 @@ open(os.path.join(d, "crc.zip"), "wb").write(b)
 PYEOF
 gcc -std=gnu11 -D_DEFAULT_SOURCE -DPS5TM_HOST_TEST -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -Isrc -Isrc/third_party -Isrc/third_party/bearssl/inc \
   -DPS5TM_DATA_DIR=\"$OUT/data\" -DSU_HOMEBREW=\"$OUT/homebrew\" -DSU_HOMEBREW_TEST=\"$OUT/homebrew\" -DSU_STAGE_TEST=\"$OUT/data/update/stage\" \
-  -Wno-unknown-pragmas -o "$OUT/test" test/selfupdate/test.c src/selfupdate.c src/sha256.c src/third_party/cJSON.c -lpthread
+  -Wno-unknown-pragmas -o "$OUT/test" test/selfupdate/test.c src/selfupdate.c src/selfcopies.c src/sha256.c src/third_party/cJSON.c -lpthread
 timeout 120 "$OUT/test" "$OUT/zips"

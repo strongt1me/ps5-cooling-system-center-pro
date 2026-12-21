@@ -636,6 +636,17 @@ class SpySource final : public Source
         calls.push_back("selfupdate " + action);
         inner_.selfupdate_action(action);
     }
+    void selfupdate_copies(const std::string &action, const std::vector<std::string> &ids,
+                           const std::vector<std::string> &skip) override
+    {
+        std::string call = "selfupdate " + action;
+        for (const std::string &id : ids)
+            call += " " + id;
+        for (const std::string &id : skip)
+            call += " -" + id;
+        calls.push_back(call);
+        inner_.selfupdate_copies(action, ids, skip);
+    }
 
   private:
     bool held(const char *name) const

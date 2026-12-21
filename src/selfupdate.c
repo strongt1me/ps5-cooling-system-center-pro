@@ -16,7 +16,13 @@
  *  4. when no job of the app runs (jobreg.c), the new ELF is sent to the loader on 127.0.0.1:9021. The new copy ends this one at its start
  *     (main.c, instance lock and retire_siblings), as when a person sends the ELF by hand.
  * Lesson from PS5Upload 13.1.17/13.1.18 (helper replaced while the old one still ran, the console crashed once): the loader is never touched,
- * and the new ELF is sent only once everything else is done. */
+ * and the new ELF is sent only once everything else is done.
+ *
+ * Older copies of the app (selfcopies.c, 20.12.2026): the console may start an older copy again after the next jailbreak, from the folder of
+ * its autoloader or from the Payload Manager. The question before the update lists them; what the person ticks goes with the checked ELF into
+ * update/keep/, and the NEW version replaces them right after its start (the old one may not know how: the first update to a version with
+ * this ran on an older one). A version that finds older copies and was told nothing about them asks once itself, and fetches its own ELF from
+ * its release on GitHub (with the digest) when none was left for it. */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -31,6 +37,7 @@
 #include <unistd.h>
 
 #include "ps5tm.h"
+#include "selfcopies.h"
 #include "selfupdate.h"
 #include "sha256.h"
 #include "third_party/cJSON.h"
@@ -46,7 +53,11 @@
 #endif
 #define SU_STAGE     SU_DIR "/stage"
 #define SU_STATE     SU_DIR "/check.json"
+#define SU_KEEP      SU_DIR "/keep"         /* the checked ELF and the choice for the older copies, for the new version (the start cleans only the top) */
+#define SU_DECISION  SU_KEEP "/copies.json"
 #define SU_API       "https://api.github.com/repos/strongt1me/ps5-cooling-system-center-pro/releases/latest"
+#define SU_TAG_API   "https://api.github.com/repos/strongt1me/ps5-cooling-system-center-pro/releases/tags/v"
+#define SU_ELF_NAME  "PS5_Cooling_System_Center_v%s.elf"
 #define SU_ELF_MAX   (96ll << 20)
 #define SU_ZIP_MAX   (512ll << 20)
 #define SU_RESTART_WAIT_S 180               /* the new copy ends this one within seconds; after this long it did not come up */
@@ -93,6 +104,32 @@ static int g_asked;                                  /* under g_mu: "Jetzt suche
 
 static volatile int g_abort;
 static int g_started;
+
+/* older copies of the app (all under g_mu) */
+enum { CJ_IDLE, CJ_RUNNING, CJ_DONE, CJ_FAILED };
+static const char *const k_cj_state[] = { "idle", "running", "done", "failed" };
+static ps5tm_sc_copy_t g_copies[PS5TM_SC_MAX];       /* the last search */
+static int     g_ncopies;
+static char    g_copies_target[24];                  /* the version it compared with */
+static int     g_cscan;                              /* a search runs */
+static int64_t g_cscan_s;                            /* when the last one ended */
+static char    g_cdecl_ver[24];                      /* "Nicht ersetzen": these copies stay in this version (check.json) */
+static char    g_cdecl[PS5TM_SC_MAX][320];
+static int     g_ncdecl;
+static struct {
+  int     state, seq;
+  int64_t done, total, at;                           /* bytes of the download; unix time of the end */
+  char    text[200];                                 /* what it does now */
+  char    msg[900];                                  /* the result */
+} g_cj;
+
+typedef struct {
+  int  n, nskip, from_update;                        /* from_update: the choice came with the update */
+  char ids[PS5TM_SC_MAX][320];                       /* to replace */
+  char skip[PS5TM_SC_MAX][320];                      /* shown and not ticked: these stay in this version (others found later are asked about) */
+} cj_req_t;
+static cj_req_t *g_inst_copies;                      /* the choice for the install thread (NULL: none was made) */
+static int queue_copies_scan(void);
 
 enum { SU_IDLE, SU_DOWNLOADING, SU_CHECKING, SU_INSTALLING, SU_WAITING, SU_RESTARTING, SU_DONE, SU_FAILED, SU_CANCELLED };
 static const char *const k_state[] = { "idle", "downloading", "checking_files", "installing", "waiting", "restarting", "done", "failed", "cancelled" };
@@ -247,6 +284,9 @@ state_save(void) {
   cJSON_AddNumberToObject(j, "dismissed_s", (double)g.dismissed_s);
   cJSON_AddStringToObject(j, "dismissed_ver", g.dismissed_ver);
   cJSON_AddStringToObject(j, "told_ver", g.told_ver);
+  cJSON_AddStringToObject(j, "copies_declined_ver", g_cdecl_ver);
+  cJSON *cd = cJSON_AddArrayToObject(j, "copies_declined");
+  for(int i = 0; i < g_ncdecl; i++) cJSON_AddItemToArray(cd, cJSON_CreateString(g_cdecl[i]));
   hl_add(j, "highlights");
   cJSON *a =cJSON_AddArrayToObject(j, "assets");
   for(int i = 0; i < g.nassets; i++) {
@@ -300,6 +340,13 @@ state_load(void) {
   g.dismissed_s = (int64_t)jnum(j, "dismissed_s");
   snprintf(g.dismissed_ver, sizeof g.dismissed_ver, "%s", jstr(j, "dismissed_ver"));
   snprintf(g.told_ver, sizeof g.told_ver, "%s", jstr(j, "told_ver"));
+  snprintf(g_cdecl_ver, sizeof g_cdecl_ver, "%s", jstr(j, "copies_declined_ver"));
+  g_ncdecl = 0;
+  const cJSON *cd;
+  cJSON_ArrayForEach(cd, cJSON_GetObjectItem(j, "copies_declined")) {
+    if(g_ncdecl >= PS5TM_SC_MAX) break;
+    if(cJSON_IsString(cd) && cd->valuestring[0] && strlen(cd->valuestring) < sizeof g_cdecl[0]) snprintf(g_cdecl[g_ncdecl++], sizeof g_cdecl[0], "%s", cd->valuestring);
+  }
   hl_load(cJSON_GetObjectItem(j, "highlights"));
   g.nassets = 0;
   const cJSON *a = cJSON_GetObjectItem(j, "assets"), *o;
@@ -485,12 +532,14 @@ do_check(int why) {
   if(newer) PS5TM_INFO("update_available", "Suche nach einer neuen Version (%s): v%s auf GitHub, installiert ist v%s.", w, latest, PS5TM_VERSION);
   else PS5TM_INFO("update_none", "Suche nach einer neuen Version (%s): nichts Neues, v%s ist aktuell.", w, PS5TM_VERSION);
   if(tell == 2) ps5tm_notify_plain(PS5TM_APP_NAME " v%s ist da – in der App „Jetzt aktualisieren“ wählen", latest);
+  (void)queue_copies_scan();                           /* the question before the update lists the copies older than the new version */
   return 0;
 }
 
 typedef struct {
   int            fd;
   int64_t        got, max;
+  int64_t       *prog;        /* bytes so far, under g_mu: g.done or g_cj.done */
   ps5tm_sha256_t sha;
   int            too_big, write_failed, bad_status;
 } dl_t;
@@ -518,22 +567,26 @@ dl_body(void *ctx, const void *data, size_t n) {
   ps5tm_sha256_update(&d->sha, data, n);
   d->got += (int64_t)n;
   pthread_mutex_lock(&g_mu);
-  g.done += (int64_t)n;
+  *d->prog += (int64_t)n;
   pthread_mutex_unlock(&g_mu);
   return 0;
 }
 
-/* Downloads one asset to SU_DIR/<name>; 0 when its SHA-256 is GitHub's, else -1 with why. */
+/* Downloads one asset to <dir>/<name>; 0 when its SHA-256 is GitHub's, else -1 with why. prog counts the bytes (g.done for the update, which
+   also names the file; g_cj.done for the older copies). */
 static int
-download(const su_asset_t *a, char *why, size_t wn) {
+download(const su_asset_t *a, const char *dir, int64_t *prog, volatile int *abort_flag, char *why, size_t wn) {
   char tmp[256], dst[256];
-  snprintf(tmp, sizeof tmp, SU_DIR "/%s.part", a->name);
-  snprintf(dst, sizeof dst, SU_DIR "/%s", a->name);
-  pthread_mutex_lock(&g_mu);
-  snprintf(g.file, sizeof g.file, "%s", a->name);
-  pthread_mutex_unlock(&g_mu);
+  snprintf(tmp, sizeof tmp, "%s/%s.part", dir, a->name);
+  snprintf(dst, sizeof dst, "%s/%s", dir, a->name);
+  if(prog == &g.done) {
+    pthread_mutex_lock(&g_mu);
+    snprintf(g.file, sizeof g.file, "%s", a->name);
+    pthread_mutex_unlock(&g_mu);
+  }
   dl_t *d = calloc(1, sizeof *d);
   if(!d) { snprintf(why, wn, "Kein Speicher."); return -1; }
+  d->prog = prog;
   d->max = a->kind == 0 ? SU_ELF_MAX : SU_ZIP_MAX;
   ps5tm_sha256_init(&d->sha);
   d->fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0666);
@@ -543,7 +596,7 @@ download(const su_asset_t *a, char *why, size_t wn) {
   r.on_head = dl_head;
   r.on_body = dl_body;
   r.ctx = d;
-  r.abort = &g_abort;
+  r.abort = abort_flag;
   upd_res_t res;
   int rc = upd_http(&r, &res);
   int ok_fs = fsync(d->fd) == 0;
@@ -553,7 +606,7 @@ download(const su_asset_t *a, char *why, size_t wn) {
   ps5tm_sha256_final(&d->sha, dg);
   ps5tm_sha256_hex(dg, hex);
   int fail = 1;
-  if(g_abort) snprintf(why, wn, "Abgebrochen.");
+  if(abort_flag && *abort_flag) snprintf(why, wn, "Abgebrochen.");
   else if(d->too_big) snprintf(why, wn, "%s ist größer als erwartet.", a->name);
   else if(d->write_failed || !ok_fs) snprintf(why, wn, "%s ließ sich nicht schreiben (Speicher voll?).", a->name);
   else if(rc != 0 || d->bad_status) snprintf(why, wn, "Der Download von %s scheiterte (%s %d).", a->name, res.step[0] ? res.step : "http", res.status);
@@ -741,6 +794,35 @@ tile_pending(const char *tile) {
   return stat(ready, &st) == 0;
 }
 
+/* An app ELF of this version: the ELF header and "PS5CC-VERSION:<ver>:". */
+static int
+elf_ok(const char *path, const char *ver) {
+  char mark[48];
+  snprintf(mark, sizeof mark, "PS5CC-VERSION:%s:", ver);
+  unsigned char h[4] = { 0 };
+  int fd = open(path, O_RDONLY);
+  int ok = fd >= 0 && read(fd, h, 4) == 4 && !memcmp(h, "\x7f" "ELF", 4);
+  if(fd >= 0) close(fd);
+  return ok && file_has(path, mark);
+}
+
+/* The choice for the older copies, for the new version: update/keep/copies.json {"version", "copies": [ids], "skip": [ids]}. */
+static int
+decision_write(const char *ver, const cj_req_t *rq) {
+  cJSON *j = cJSON_CreateObject();
+  if(!j) return -1;
+  cJSON_AddStringToObject(j, "version", ver);
+  cJSON *a = cJSON_AddArrayToObject(j, "copies");
+  for(int i = 0; i < rq->n; i++) cJSON_AddItemToArray(a, cJSON_CreateString(rq->ids[i]));
+  cJSON *k = cJSON_AddArrayToObject(j, "skip");
+  for(int i = 0; i < rq->nskip; i++) cJSON_AddItemToArray(k, cJSON_CreateString(rq->skip[i]));
+  char *t = cJSON_PrintUnformatted(j);
+  cJSON_Delete(j);
+  int rc = t && mkdir_p(SU_KEEP) == 0 ? write_file_atomic(SU_DECISION, t, strlen(t)) : -1;
+  free(t);
+  return rc;
+}
+
 /* ------------------------------------------------------------------ the install */
 
 static void *
@@ -751,6 +833,8 @@ install_thread(void *arg) {
   int nwant = 0;
   char ver[24];
   pthread_mutex_lock(&g_mu);
+  cj_req_t *dec = g_inst_copies;                       /* the choice for the older copies (NULL: none, the new version asks) */
+  g_inst_copies = NULL;
   snprintf(ver, sizeof ver, "%s", g.latest);
   for(int i = 0; i < g.nassets; i++) {
     const su_asset_t *a = &g.assets[i];
@@ -776,7 +860,7 @@ install_thread(void *arg) {
 
   set_job(SU_DOWNLOADING, NULL);
   for(int i = 0; i < nwant; i++)
-    if(download(&want[i], why, sizeof why) != 0) { set_job(g_abort ? SU_CANCELLED : SU_FAILED, "%s", why); goto out; }
+    if(download(&want[i], SU_DIR, &g.done, &g_abort, why, sizeof why) != 0) { set_job(g_abort ? SU_CANCELLED : SU_FAILED, "%s", why); goto out; }
 
   set_job(SU_CHECKING, NULL);
   char mark[48];
@@ -786,11 +870,7 @@ install_thread(void *arg) {
     char path[256];
     snprintf(path, sizeof path, SU_DIR "/%s", want[i].name);
     if(want[i].kind == 0) {
-      unsigned char h[4] = { 0 };
-      int fd = open(path, O_RDONLY);
-      int ok = fd >= 0 && read(fd, h, 4) == 4 && !memcmp(h, "\x7f" "ELF", 4);
-      if(fd >= 0) close(fd);
-      if(!ok || !file_has(path, mark)) { set_job(SU_FAILED, "%s ist keine App-ELF der Version %s.", want[i].name, ver); goto out; }
+      if(!elf_ok(path, ver)) { set_job(SU_FAILED, "%s ist keine App-ELF der Version %s.", want[i].name, ver); goto out; }
       snprintf(elf, sizeof elf, "%s", path);
       continue;
     }
@@ -825,6 +905,19 @@ install_thread(void *arg) {
     sleep(5);
   }
 
+  /* the older copies: the choice and, when one is to be replaced, the checked ELF stay for the new version */
+  rm_tree(SU_KEEP);
+  int kept = 0;
+  if(dec) {
+    if(dec->n > 0 && mkdir_p(SU_KEEP) == 0) {
+      char kp[256];
+      const char *base = strrchr(elf, '/');
+      snprintf(kp, sizeof kp, SU_KEEP "%s", base ? base : "/x.elf");
+      if(rename(elf, kp) == 0) { snprintf(elf, sizeof elf, "%s", kp); kept = 1; }
+    }
+    if(decision_write(ver, dec) != 0) PS5TM_WARN("copies_decision", "Die Wahl für die älteren Kopien ließ sich nicht ablegen; die neue Version fragt selbst.");
+  }
+
   int fd = open(elf, O_RDONLY);
   struct stat st;
   unsigned char *data = NULL;
@@ -846,7 +939,7 @@ install_thread(void *arg) {
     set_job(SU_FAILED, "%s Die Kacheln sind schon neu: Eine Kachel öffnen startet die neue Version.", lwhy ? lwhy : "Der Start der neuen Version scheiterte.");
     goto out;
   }
-  unlink(elf);
+  if(!kept) unlink(elf);                               /* a kept one is for the new version, which deletes it when it is done */
   /* This copy is ended by the new one in a few seconds; until then it says so. Still here after three minutes: the new one did not come up. Said then, instead
      of "Die App startet neu." for ever with every further try refused (review 16.12.2026). */
   for(int i = 0; i < SU_RESTART_WAIT_S; i++) sleep(1);
@@ -859,6 +952,7 @@ out:
   snprintf(why, sizeof why, "%s", g.msg);
   pthread_mutex_unlock(&g_mu);
   if(failed) PS5TM_WARN("update_failed", "Aktualisierung auf v%s: %s", ver, why);
+  free(dec);
   return NULL;
 }
 
@@ -873,6 +967,386 @@ ps5tm_selfupdate_busy(void) {
   int r = job_running_locked();
   pthread_mutex_unlock(&g_mu);
   return r;
+}
+
+/* ------------------------------------------------------------------ older copies of the app (selfcopies.c) */
+
+static int
+spawn(void *(*fn)(void *), void *arg) {
+  pthread_t th;
+  pthread_attr_t at;
+  pthread_attr_init(&at);
+  pthread_attr_setstacksize(&at, 256 * 1024);
+  pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+  int rc = pthread_create(&th, &at, fn, arg);
+  pthread_attr_destroy(&at);
+  return rc;
+}
+
+/* The version the copies are compared with: the newest on GitHub when the page offers it, else this one. */
+static void
+copies_target(char *out, size_t n) {
+  ps5tm_config_lock();
+  int on = g_config.update_check != 0;
+  ps5tm_config_unlock();
+  pthread_mutex_lock(&g_mu);
+  int newer = g.latest[0] && ps5tm_selfupdate_newer(g.latest, PS5TM_VERSION) && (on || g_asked);
+  snprintf(out, n, "%s", newer ? g.latest : PS5TM_VERSION);
+  pthread_mutex_unlock(&g_mu);
+}
+
+static void
+scan_copies(const char *target) {
+  ps5tm_sc_copy_t *list = malloc(PS5TM_SC_MAX * sizeof *list);
+  int n = list ? ps5tm_sc_scan(target, list, PS5TM_SC_MAX) : 0;
+  pthread_mutex_lock(&g_mu);
+  int changed = n != g_ncopies || strcmp(target, g_copies_target);
+  for(int i = 0; !changed && i < n; i++) changed = strcmp(list[i].id, g_copies[i].id) || strcmp(list[i].version, g_copies[i].version);
+  if(n) memcpy(g_copies, list, (size_t)n * sizeof *list);
+  g_ncopies = n;
+  snprintf(g_copies_target, sizeof g_copies_target, "%s", target);
+  g_cscan_s = (int64_t)(ps5tm_now_ms() / 1000);
+  pthread_mutex_unlock(&g_mu);
+  if(changed && n) {
+    char line[700] = "";
+    size_t o = 0;
+    for(int i = 0; i < n && o < sizeof line - 1; i++) {
+      int w = snprintf(line + o, sizeof line - o, "%s%s v%s", i ? ", " : "", list[i].kind == PS5TM_SC_PLDMGR ? list[i].slot : list[i].id, list[i].version);
+      if(w > 0) o += (size_t)w;
+    }
+    PS5TM_INFO("copies_found", "Ältere Kopien der App (älter als v%s): %s", target, line);
+  }
+  free(list);
+}
+
+static void *
+copies_scan_thread(void *arg) {
+  (void)arg;
+  char t[24];
+  copies_target(t, sizeof t);
+  scan_copies(t);
+  pthread_mutex_lock(&g_mu);
+  g_cscan = 0;
+  pthread_mutex_unlock(&g_mu);
+  return NULL;
+}
+
+/* 0 started, 1 one runs (or the copies are being replaced), -1 no thread */
+static int
+queue_copies_scan(void) {
+  pthread_mutex_lock(&g_mu);
+  int running = g_cscan || g_cj.state == CJ_RUNNING;
+  if(!running) g_cscan = 1;
+  pthread_mutex_unlock(&g_mu);
+  if(running) return 1;
+  if(spawn(copies_scan_thread, NULL) != 0) {
+    pthread_mutex_lock(&g_mu);
+    g_cscan = 0;
+    pthread_mutex_unlock(&g_mu);
+    return -1;
+  }
+  return 0;
+}
+
+static void
+cj_text(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+static void
+cj_text(const char *fmt, ...) {
+  pthread_mutex_lock(&g_mu);
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(g_cj.text, sizeof g_cj.text, fmt, ap);
+  va_end(ap);
+  pthread_mutex_unlock(&g_mu);
+}
+
+/* This version's own ELF for the folders: the one the update left, else from its release on GitHub (the digest checked as for an update).
+   0 and path, else -1 with why. */
+static int
+self_elf(char *path, size_t pn, char *why, size_t wn) {
+  char name[96];
+  snprintf(name, sizeof name, SU_ELF_NAME, PS5TM_VERSION);
+  snprintf(path, pn, SU_KEEP "/%s", name);
+  if(elf_ok(path, PS5TM_VERSION)) return 0;
+  unlink(path);
+  cj_text("Fragt GitHub nach v%s …", PS5TM_VERSION);
+  upd_req_t r;
+  req_init(&r, SU_TAG_API PS5TM_VERSION, 60 * 1000);
+  r.extra_header = "Accept: application/vnd.github+json";
+  upd_res_t res;
+  char *body = NULL;
+  size_t len = 0;
+  cJSON *j = NULL;
+  if(upd_http_fetch(&r, 1 << 20, &body, &len, &res) != 0) {
+    if(res.status == 404) snprintf(why, wn, "Auf GitHub gibt es keine Release v%s.", PS5TM_VERSION);
+    else if(res.status) snprintf(why, wn, "GitHub antwortete nicht wie erwartet (%s %d).", res.step[0] ? res.step : "http", res.status);
+    else snprintf(why, wn, "GitHub ist nicht erreichbar (%s).", res.step[0] ? res.step : "network");
+    free(body);
+    return -1;
+  }
+  j = cJSON_Parse(body);
+  free(body);
+  su_asset_t a;
+  memset(&a, 0, sizeof a);
+  const cJSON *o;
+  cJSON_ArrayForEach(o, cJSON_GetObjectItem(j, "assets")) {
+    const char *nm = jstr(o, "name"), *dl = jstr(o, "browser_download_url"), *dg = jstr(o, "digest");
+    if(strcmp(nm, name) || strncmp(dl, "https://github.com/", 19) || strncmp(dg, "sha256:", 7) || strlen(dg) != 71) continue;
+    snprintf(a.name, sizeof a.name, "%s", nm);
+    snprintf(a.url, sizeof a.url, "%s", dl);
+    snprintf(a.sha, sizeof a.sha, "%s", dg + 7);
+    for(char *c = a.sha; *c; c++) if(*c >= 'A' && *c <= 'F') *c = (char)(*c - 'A' + 'a');
+    a.size = (int64_t)jnum(o, "size");
+  }
+  cJSON_Delete(j);
+  if(!a.name[0]) { snprintf(why, wn, "Die Release v%s auf GitHub hat keine App-ELF mit Prüfsumme.", PS5TM_VERSION); return -1; }
+  if(mkdir_p(SU_KEEP) != 0) { snprintf(why, wn, "Der Ordner für die neue Datei ließ sich nicht anlegen."); return -1; }
+  pthread_mutex_lock(&g_mu);
+  g_cj.done = 0;
+  g_cj.total = a.size;
+  pthread_mutex_unlock(&g_mu);
+  cj_text("Lädt %s von GitHub …", a.name);
+  int rc = download(&a, SU_KEEP, &g_cj.done, NULL, why, wn);
+  pthread_mutex_lock(&g_mu);
+  g_cj.done = g_cj.total = 0;
+  pthread_mutex_unlock(&g_mu);
+  if(rc != 0) return -1;
+  if(!elf_ok(path, PS5TM_VERSION)) { unlink(path); snprintf(why, wn, "%s ist keine App-ELF der Version %s.", name, PS5TM_VERSION); return -1; }
+  return 0;
+}
+
+static int
+ids_have(const char (*ids)[320], int n, const char *id) {
+  for(int i = 0; i < n; i++)
+    if(!strcmp(ids[i], id)) return 1;
+  return 0;
+}
+
+static int
+req_has(const cj_req_t *rq, const char *id) {
+  return ids_have(rq->ids, rq->n, id);
+}
+
+static void
+msg_add(char *m, size_t mn, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+
+static void
+msg_add(char *m, size_t mn, const char *fmt, ...) {
+  size_t o = strlen(m);
+  if(o >= mn - 1) return;
+  if(o) { snprintf(m + o, mn - o, " · "); o = strlen(m); }
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(m + o, mn - o, fmt, ap);
+  va_end(ap);
+}
+
+/* Replaces the chosen copies by this version. Only copies the search finds now are touched: the ids only pick from them. */
+static void *
+copies_job_thread(void *arg) {
+  cj_req_t *rq = arg;
+  ps5tm_sc_copy_t *list = malloc(PS5TM_SC_MAX * sizeof *list);
+  char *okm = calloc(1, 450), *bad = calloc(1, 450);
+  char why[300] = "", src[256] = "";
+  int n = 0, nok = 0, nbad = 0, need_elf = 0, elf_tried = 0, elf_ok_ = 0;
+  unsigned char replaced[PS5TM_SC_MAX] = { 0 };
+  if(!list || !okm || !bad) { nbad = 1; goto end; }
+  cj_text("Sucht die älteren Kopien …");
+  n = ps5tm_sc_scan(PS5TM_VERSION, list, PS5TM_SC_MAX);
+  for(int i = 0; i < n; i++) need_elf |= req_has(rq, list[i].id) && list[i].kind == PS5TM_SC_AUTOLOADER;
+  for(int i = 0; i < n; i++) {
+    const ps5tm_sc_copy_t *c = &list[i];
+    if(!req_has(rq, c->id)) continue;
+    int rc;
+    why[0] = 0;
+    if(c->kind == PS5TM_SC_AUTOLOADER) {
+      if(need_elf && !elf_tried) { elf_tried = 1; elf_ok_ = self_elf(src, sizeof src, why, sizeof why) == 0; if(!elf_ok_) PS5TM_WARN("copies_elf", "%s", why); }
+      if(!elf_ok_) { rc = -1; if(!why[0]) snprintf(why, sizeof why, "Die neue App-ELF fehlt."); }
+      else {
+        cj_text("Schreibt auf %s …", c->place);
+        rc = ps5tm_sc_replace(c, src, PS5TM_VERSION, why, sizeof why);
+      }
+    } else {
+      cj_text("Payload Manager lädt v%s …", PS5TM_VERSION);
+      rc = ps5tm_sc_pm_update(c, PS5TM_VERSION, why, sizeof why);
+    }
+    if(rc == 0) {
+      nok++;
+      replaced[i] = 1;
+      /* "Ersetzt: A · B (jetzt x.elf) · C": the page translates each part on its own */
+      if(c->kind == PS5TM_SC_AUTOLOADER && c->rename) msg_add(okm, 450, "%s (jetzt %s)", c->place, c->new_name);
+      else msg_add(okm, 450, "%s", c->place);
+      if(c->kind == PS5TM_SC_AUTOLOADER && c->rename)
+        PS5TM_INFO("copies_replaced", "Ältere Kopie ersetzt: %s (v%s) durch v%s, jetzt %s.", c->id, c->version, PS5TM_VERSION, c->new_name);
+      else
+        PS5TM_INFO("copies_replaced", "Ältere Kopie ersetzt: %s (v%s) durch v%s.", c->kind == PS5TM_SC_PLDMGR ? c->slot : c->id, c->version, PS5TM_VERSION);
+    } else {
+      nbad++;
+      msg_add(bad, 450, "Nicht ersetzt: %s (%s)", c->place, why);
+      PS5TM_WARN("copies_not_replaced", "Ältere Kopie nicht ersetzt: %s (v%s): %s", c->kind == PS5TM_SC_PLDMGR ? c->slot : c->id, c->version, why);
+    }
+  }
+end:
+  rm_tree(SU_KEEP);                                    /* the kept ELF and the choice: used */
+  pthread_mutex_lock(&g_mu);
+  if(rq->from_update) {
+    /* the copies shown and not ticked before the update stay: the new version does not ask about them again. One the old version did not
+       show (its search missed it: the Payload Manager answered late, a stick came later) is asked about. */
+    snprintf(g_cdecl_ver, sizeof g_cdecl_ver, "%s", PS5TM_VERSION);
+    g_ncdecl = 0;
+    for(int i = 0; i < n && g_ncdecl < PS5TM_SC_MAX; i++)
+      if(ids_have((const char (*)[320])rq->skip, rq->nskip, list[i].id)) snprintf(g_cdecl[g_ncdecl++], sizeof g_cdecl[0], "%s", list[i].id);
+  }
+  /* the replaced ones leave the last search now: the search after this takes a while (the new file read on the stick) */
+  for(int i = 0; i < n; i++) {
+    if(!replaced[i]) continue;
+    for(int k = 0; k < g_ncopies; k++)
+      if(!strcmp(g_copies[k].id, list[i].id)) { memmove(&g_copies[k], &g_copies[k + 1], (size_t)(g_ncopies - k - 1) * sizeof g_copies[0]); g_ncopies--; break; }
+  }
+  g_cj.msg[0] = 0;
+  const int quiet = rq->n == 0;                        /* nothing was ticked before the update: only remembered */
+  if(nok) msg_add(g_cj.msg, sizeof g_cj.msg, "Ersetzt: %s", okm);
+  if(nbad) {
+    if(!okm || !bad) msg_add(g_cj.msg, sizeof g_cj.msg, "Kein Speicher.");
+    else msg_add(g_cj.msg, sizeof g_cj.msg, "%s", bad);
+  }
+  if(!nok && !nbad) snprintf(g_cj.msg, sizeof g_cj.msg, "Keine der älteren Kopien ist mehr da.");
+  g_cj.state = quiet ? CJ_IDLE : nbad ? CJ_FAILED : CJ_DONE;
+  g_cj.text[0] = 0;
+  if(quiet) g_cj.msg[0] = 0;
+  else {
+    g_cj.seq++;
+    g_cj.at = (int64_t)(ps5tm_now_ms() / 1000);
+  }
+  int from_update = rq->from_update;
+  pthread_mutex_unlock(&g_mu);
+  if(from_update) state_save();
+  /* the choice was made before the update: the person may not look at the app now */
+  if(from_update && (nok || nbad)) {
+    if(nbad) ps5tm_notify_plain(PS5TM_APP_NAME ": %d ältere Kopie(n) nicht ersetzt – mehr in der App", nbad);
+    else ps5tm_notify_plain(PS5TM_APP_NAME ": %d ältere Kopie(n) durch v%s ersetzt", nok, PS5TM_VERSION);
+  }
+  free(okm);
+  free(bad);
+  free(list);
+  free(rq);
+  char t[24];
+  copies_target(t, sizeof t);
+  scan_copies(t);
+  return NULL;
+}
+
+/* 0 started; 1 something runs; -1 no thread. rq is the thread's (freed by it, or here when it does not start). */
+static int
+start_copies_job(cj_req_t *rq) {
+  pthread_mutex_lock(&g_mu);
+  int running = g_cj.state == CJ_RUNNING || job_running_locked();
+  if(!running) {
+    g_cj.state = CJ_RUNNING;
+    g_cj.msg[0] = 0;
+    g_cj.done = g_cj.total = 0;
+    snprintf(g_cj.text, sizeof g_cj.text, "Sucht die älteren Kopien …");
+  }
+  pthread_mutex_unlock(&g_mu);
+  if(running) { free(rq); return 1; }
+  if(spawn(copies_job_thread, rq) != 0) {
+    pthread_mutex_lock(&g_mu);
+    g_cj.state = CJ_FAILED;
+    snprintf(g_cj.msg, sizeof g_cj.msg, "Das Ersetzen ließ sich nicht starten.");
+    g_cj.text[0] = 0;
+    pthread_mutex_unlock(&g_mu);
+    free(rq);
+    return -1;
+  }
+  return 0;
+}
+
+/* The choice the old version left (update/keep/copies.json), when it was made for this version. NULL none. */
+static cj_req_t *
+decision_read(void) {
+  FILE *f = fopen(SU_DECISION, "r");
+  if(!f) return NULL;
+  char *buf = malloc(16 << 10);
+  size_t n = buf ? fread(buf, 1, (16 << 10) - 1, f) : 0;
+  fclose(f);
+  if(!buf) return NULL;
+  buf[n] = 0;
+  cJSON *j = cJSON_Parse(buf);
+  free(buf);
+  cj_req_t *rq = NULL;
+  if(j && !strcmp(jstr(j, "version"), PS5TM_VERSION) && (rq = calloc(1, sizeof *rq))) {
+    rq->from_update = 1;
+    const cJSON *s;
+    cJSON_ArrayForEach(s, cJSON_GetObjectItem(j, "copies"))
+      if(rq->n < PS5TM_SC_MAX && cJSON_IsString(s) && strlen(s->valuestring) < sizeof rq->ids[0]) snprintf(rq->ids[rq->n++], sizeof rq->ids[0], "%s", s->valuestring);
+    cJSON_ArrayForEach(s, cJSON_GetObjectItem(j, "skip"))
+      if(rq->nskip < PS5TM_SC_MAX && cJSON_IsString(s) && strlen(s->valuestring) < sizeof rq->skip[0]) snprintf(rq->skip[rq->nskip++], sizeof rq->skip[0], "%s", s->valuestring);
+  }
+  cJSON_Delete(j);
+  unlink(SU_DECISION);                                 /* read once: a cut-off run does not repeat it for ever */
+  return rq;
+}
+
+/* After the start: what the old version left is done (rq, read at the start, the job shown as running from then on, so the page does not
+   ask in the meantime); else the search, and the page asks when it finds older copies. */
+static void *
+copies_start_thread(void *arg) {
+  cj_req_t *rq = arg;
+  sleep(20);                                           /* the old copy is gone and the drives are there */
+  if(rq) return copies_job_thread(rq);
+  (void)queue_copies_scan();
+  return NULL;
+}
+
+/* The ids in a (of the copies in the last search: only those it found) into ids. */
+static void
+ids_from_locked(const cJSON *a, char (*ids)[320], int *n) {
+  const cJSON *s;
+  cJSON_ArrayForEach(s, a) {
+    if(!cJSON_IsString(s) || *n >= PS5TM_SC_MAX) continue;
+    for(int i = 0; i < g_ncopies; i++)
+      if(!strcmp(g_copies[i].id, s->valuestring) && !ids_have((const char (*)[320])ids, *n, s->valuestring)) { snprintf(ids[(*n)++], 320, "%s", s->valuestring); break; }
+  }
+}
+
+/* The ids of a request: "copies" to replace, "skip" shown and not ticked. NULL when it names no "copies". */
+static cj_req_t *
+req_from(const cJSON *b) {
+  const cJSON *a = cJSON_GetObjectItemCaseSensitive(b, "copies");
+  if(!cJSON_IsArray(a)) return NULL;
+  cj_req_t *rq = calloc(1, sizeof *rq);
+  if(!rq) return NULL;
+  pthread_mutex_lock(&g_mu);
+  ids_from_locked(a, rq->ids, &rq->n);
+  const cJSON *k = cJSON_GetObjectItemCaseSensitive(b, "skip");
+  if(cJSON_IsArray(k)) ids_from_locked(k, rq->skip, &rq->nskip);
+  pthread_mutex_unlock(&g_mu);
+  return rq;
+}
+
+static int
+declined_locked(const char *id) {
+  if(strcmp(g_cdecl_ver, PS5TM_VERSION)) return 0;
+  for(int i = 0; i < g_ncdecl; i++)
+    if(!strcmp(g_cdecl[i], id)) return 1;
+  return 0;
+}
+
+/* "Nicht ersetzen": the copies of the last search stay in this version, the page does not ask about them again. ids NULL: all of them,
+   else only those named (and found). Saved in check.json. */
+static void
+decline(const cJSON *ids) {
+  pthread_mutex_lock(&g_mu);
+  if(strcmp(g_cdecl_ver, PS5TM_VERSION)) { snprintf(g_cdecl_ver, sizeof g_cdecl_ver, "%s", PS5TM_VERSION); g_ncdecl = 0; }
+  for(int i = 0; i < g_ncopies && g_ncdecl < PS5TM_SC_MAX; i++) {
+    int pick = !ids;
+    const cJSON *x;
+    if(ids) cJSON_ArrayForEach(x, ids) if(cJSON_IsString(x) && !strcmp(x->valuestring, g_copies[i].id)) pick = 1;
+    if(pick && !declined_locked(g_copies[i].id)) snprintf(g_cdecl[g_ncdecl++], sizeof g_cdecl[0], "%s", g_copies[i].id);
+  }
+  pthread_mutex_unlock(&g_mu);
+  state_save();
 }
 
 /* ------------------------------------------------------------------ the background thread: daily check, waiting tiles */
@@ -933,6 +1407,27 @@ ps5tm_selfupdate_start(void) {
   if(pthread_create(&th, &at, bg_thread, NULL) != 0)
     PS5TM_WARN("update_thread", "Die tägliche Suche nach einer neuen Version ließ sich nicht starten.");
   pthread_attr_destroy(&at);
+  cj_req_t *rq = decision_read();
+  if(!rq) {
+    /* left by an update to another version, or a choice already used: now, before anything may load into it */
+    struct stat st;
+    char kp[256];
+    snprintf(kp, sizeof kp, SU_KEEP "/" SU_ELF_NAME, PS5TM_VERSION);
+    if(stat(kp, &st) != 0) rm_tree(SU_KEEP);
+  }
+  if(rq) {
+    pthread_mutex_lock(&g_mu);
+    g_cj.state = CJ_RUNNING;
+    snprintf(g_cj.text, sizeof g_cj.text, "Ersetzt gleich die älteren Kopien …");
+    pthread_mutex_unlock(&g_mu);
+  }
+  if(spawn(copies_start_thread, rq) != 0) {
+    PS5TM_WARN("copies_thread", "Die Suche nach älteren Kopien der App ließ sich nicht starten.");
+    pthread_mutex_lock(&g_mu);
+    if(rq) { g_cj.state = CJ_IDLE; g_cj.text[0] = 0; }
+    pthread_mutex_unlock(&g_mu);
+    free(rq);
+  }
 }
 
 /* ------------------------------------------------------------------ the API */
@@ -986,7 +1481,47 @@ ps5tm_selfupdate_json(void) {
   cJSON_AddNumberToObject(j, "total", (double)g.total);
   cJSON_AddStringToObject(j, "file", g.file);
   cJSON_AddStringToObject(j, "message", g.msg);
+  /* older copies of the app (selfcopies.c): older than copies_target, the newest version when the page offers it, else this one */
+  cJSON *cl = cJSON_AddArrayToObject(o, "copies");
+  int pend = 0;
+  for(int i = 0; i < g_ncopies; i++) {
+    const ps5tm_sc_copy_t *c = &g_copies[i];
+    cJSON *x = cJSON_CreateObject();
+    cJSON_AddStringToObject(x, "id", c->id);
+    cJSON_AddStringToObject(x, "kind", c->kind == PS5TM_SC_PLDMGR ? "pldmgr" : "autoloader");
+    cJSON_AddStringToObject(x, "place", c->place);
+    cJSON_AddStringToObject(x, "dir", c->dir);
+    cJSON_AddStringToObject(x, "name", c->name);
+    cJSON_AddStringToObject(x, "version", c->version);
+    cJSON_AddNumberToObject(x, "line", c->line);
+    cJSON_AddBoolToObject(x, "rename", c->rename);
+    cJSON_AddStringToObject(x, "new_name", c->kind == PS5TM_SC_PLDMGR ? "" : c->rename ? c->new_name : c->name);
+    cJSON_AddStringToObject(x, "slot", c->slot);
+    const int dcl = declined_locked(c->id);
+    cJSON_AddBoolToObject(x, "declined", dcl);
+    cJSON_AddItemToArray(cl, x);
+    if(!strcmp(g_copies_target, PS5TM_VERSION) && !dcl) pend = 1;
+  }
+  cJSON_AddStringToObject(o, "copies_target", g_copies_target);
+  cJSON_AddBoolToObject(o, "copies_pending", pend && !newer && g_cj.state != CJ_RUNNING && !job_running_locked());
+  cJSON_AddBoolToObject(o, "copies_scanning", g_cscan);
+  cJSON *cj = cJSON_AddObjectToObject(o, "copies_job");
+  cJSON_AddStringToObject(cj, "state", k_cj_state[g_cj.state]);
+  cJSON_AddNumberToObject(cj, "seq", g_cj.seq);
+  cJSON_AddNumberToObject(cj, "at", (double)g_cj.at);
+  cJSON_AddStringToObject(cj, "text", g_cj.text);
+  cJSON_AddNumberToObject(cj, "done", (double)g_cj.done);
+  cJSON_AddNumberToObject(cj, "total", (double)g_cj.total);
+  cJSON_AddStringToObject(cj, "message", g_cj.msg);
+  int64_t self_size = 0;
+  for(int i = 0; i < g.nassets; i++)
+    if(g.assets[i].kind == 0 && !strcmp(g.latest, PS5TM_VERSION)) self_size = g.assets[i].size;
   pthread_mutex_unlock(&g_mu);
+  char kp[256];
+  struct stat st;
+  snprintf(kp, sizeof kp, SU_KEEP "/" SU_ELF_NAME, PS5TM_VERSION);
+  cJSON_AddNumberToObject(o, "self_size", (double)self_size);       /* the download for the folders, when none was left (0: not known) */
+  cJSON_AddBoolToObject(o, "self_kept", stat(kp, &st) == 0);
   return o;
 }
 
@@ -1063,6 +1598,10 @@ ps5tm_selfupdate_action(const cJSON *b, char *msg, size_t mn) {
     int due = ps5tm_selfupdate_open_due(on, g.checking || g_check_queued, (int64_t)(ps5tm_now_ms() / 1000), g_tried_s);
     pthread_mutex_unlock(&g_mu);
     if(due) (void)queue_check(PS5TM_SU_OPENED);
+    pthread_mutex_lock(&g_mu);
+    int scan = (int64_t)(ps5tm_now_ms() / 1000) - g_cscan_s >= 60;   /* a stick put in since then */
+    pthread_mutex_unlock(&g_mu);
+    if(scan) (void)queue_copies_scan();
     return 200;
   }
   if(!strcmp(a, "later")) {
@@ -1085,13 +1624,19 @@ ps5tm_selfupdate_action(const cJSON *b, char *msg, size_t mn) {
   if(!strcmp(a, "install")) {
     char busy[160] = "";
     if(ps5tm_jobs_busy_except(-1, PS5TM_JOBS_NO_SMP, busy, sizeof busy)) { snprintf(msg, mn, "%s. Bitte danach noch einmal auf „Jetzt aktualisieren“ drücken.", busy); return 409; }
+    cj_req_t *dec = req_from(b);                       /* "copies": [ids] the older copies to replace; missing: the new version asks */
+    if(dec) dec->from_update = 1;
     pthread_mutex_lock(&g_mu);
-    if(job_running_locked()) { pthread_mutex_unlock(&g_mu); snprintf(msg, mn, "Die Aktualisierung läuft schon."); return 409; }
+    if(job_running_locked()) { pthread_mutex_unlock(&g_mu); free(dec); snprintf(msg, mn, "Die Aktualisierung läuft schon."); return 409; }
+    if(g_cj.state == CJ_RUNNING) { pthread_mutex_unlock(&g_mu); free(dec); snprintf(msg, mn, "Die älteren Kopien werden gerade ersetzt. Bitte danach noch einmal."); return 409; }
     if(!g.latest[0] || !ps5tm_selfupdate_newer(g.latest, PS5TM_VERSION)) {
       pthread_mutex_unlock(&g_mu);
+      free(dec);
       snprintf(msg, mn, "Es gibt keine neuere Version.");
       return 409;
     }
+    free(g_inst_copies);
+    g_inst_copies = dec;
     g_abort = 0;
     g.state = SU_DOWNLOADING;
     g.msg[0] = 0;
@@ -1105,7 +1650,42 @@ ps5tm_selfupdate_action(const cJSON *b, char *msg, size_t mn) {
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     int rc = pthread_create(&th, &at, install_thread, NULL);
     pthread_attr_destroy(&at);
-    if(rc != 0) { set_job(SU_FAILED, "Die Aktualisierung ließ sich nicht starten."); snprintf(msg, mn, "Die Aktualisierung ließ sich nicht starten."); return 500; }
+    if(rc != 0) {
+      pthread_mutex_lock(&g_mu);
+      free(g_inst_copies);
+      g_inst_copies = NULL;
+      pthread_mutex_unlock(&g_mu);
+      set_job(SU_FAILED, "Die Aktualisierung ließ sich nicht starten.");
+      snprintf(msg, mn, "Die Aktualisierung ließ sich nicht starten.");
+      return 500;
+    }
+    return 200;
+  }
+  /* older copies of the app (selfcopies.c) */
+  if(!strcmp(a, "copies_scan")) {
+    int q = queue_copies_scan();
+    if(q > 0) { snprintf(msg, mn, "Die Suche läuft schon."); return 409; }
+    if(q < 0) { snprintf(msg, mn, "Die Suche ließ sich nicht starten."); return 500; }
+    snprintf(msg, mn, "Sucht ältere Kopien der App …");
+    return 200;
+  }
+  /* {"copies": [ids] to replace, "skip": [ids] not ticked: these stay} */
+  if(!strcmp(a, "copies_replace")) {
+    cj_req_t *rq = req_from(b);
+    if(!rq || !rq->n) { free(rq); snprintf(msg, mn, "Keine der gewählten Kopien wurde gefunden."); return 400; }
+    const cJSON *skip = cJSON_GetObjectItemCaseSensitive(b, "skip");
+    int r = start_copies_job(rq);
+    if(r > 0) { snprintf(msg, mn, "Es läuft schon eine Aktualisierung oder ein Ersetzen."); return 409; }
+    if(r < 0) { snprintf(msg, mn, "Das Ersetzen ließ sich nicht starten."); return 500; }
+    if(cJSON_IsArray(skip) && cJSON_GetArraySize(skip) > 0) decline(skip);
+    snprintf(msg, mn, "Ersetzt die älteren Kopien der App …");
+    return 200;
+  }
+  /* {"copies": [ids] shown: these stay}; without it all of the last search */
+  if(!strcmp(a, "copies_skip")) {
+    const cJSON *ids = cJSON_GetObjectItemCaseSensitive(b, "copies");
+    decline(cJSON_IsArray(ids) && cJSON_GetArraySize(ids) > 0 ? ids : NULL);
+    snprintf(msg, mn, "Die älteren Kopien bleiben, wie sie sind.");
     return 200;
   }
   snprintf(msg, mn, "Unbekannte Aktion.");

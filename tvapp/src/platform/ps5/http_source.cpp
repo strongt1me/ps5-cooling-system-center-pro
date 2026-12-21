@@ -17,6 +17,7 @@
 #include "ps5cc/file_picture.hpp"
 #include "ps5cc/i18n.hpp"
 #include "ps5cc/save_auto.hpp"
+#include "ps5cc/self_copies.hpp"
 #include "third_party/cjson/cJSON.h"
 
 #include <algorithm>
@@ -923,6 +924,11 @@ void HttpSource::selfupdate_action(const std::string &action)
     push({Request::Kind::selfupd_post, 0, action,
           "{\"action\":\"" + action + "\"" + (action == "check" ? ",\"wait\":false}" : "}")});
 }
+void HttpSource::selfupdate_copies(const std::string &action, const std::vector<std::string> &ids,
+                                   const std::vector<std::string> &skip)
+{
+    push({Request::Kind::selfupd_post, 0, action, copies_body(action, ids, skip)});
+}
 std::uint64_t HttpSource::request_plan(Tool tool, const std::string &id)
 {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -1655,7 +1661,9 @@ void HttpSource::run()
                 std::lock_guard<std::mutex> lock(mutex_);
                 const std::string &s = data_.selfupdate.state;
                 return data_.selfupdate.checking || s == "downloading" || s == "checking_files" ||
-                       s == "installing" || s == "waiting" || s == "restarting";
+                       s == "installing" || s == "waiting" || s == "restarting" ||
+                       data_.selfupdate.copies_scanning ||
+                       data_.selfupdate.copies_job.state == "running";
             }();
             if (now - last_selfupdate >= (updating ? 1500000 : 60000000))
             {
@@ -6833,6 +6841,7 @@ void HttpSource::poll_selfupdate()
     u.done = num(job, "done", 0);
     u.total = num(job, "total", 0);
     cJSON_Delete(root);
+    read_self_copies(body, u);
     std::lock_guard<std::mutex> lock(mutex_);
     u.ask_round = data_.selfupdate.ask_round;
     data_.selfupdate = u;

@@ -13,6 +13,7 @@
 #include "ps5tm.h"
 #include "selfupdate.h"
 #include "upd_http.h"
+#include "third_party/cJSON.h"
 
 /* ---- stubs */
 #undef pthread_create
@@ -28,6 +29,15 @@ int ps5tm_procmgr_title_running(const char *t) { (void)t; return 0; }
 int ps5tm_loader_inject_mem(const unsigned char *d, unsigned long n, const char **why) { (void)d; (void)n; (void)why; return -1; }
 int upd_http(const upd_req_t *r, upd_res_t *res) { (void)r; memset(res, 0, sizeof *res); return -1; }
 int upd_http_fetch(const upd_req_t *r, size_t m, char **o, size_t *l, upd_res_t *res) { (void)r; (void)m; *o = NULL; *l = 0; memset(res, 0, sizeof *res); return -1; }
+/* the older copies (selfcopies.c): no drive, no Payload Manager */
+int ps5tm_drive_enter(const char *p) { (void)p; return -1; }
+void ps5tm_drive_leave(int t) { (void)t; }
+int ps5tm_lhttp(int port, const char *m, const char *p, const char *ct, const char *b, size_t bl, int to, unsigned char **o, size_t *on) {
+  (void)port; (void)m; (void)p; (void)ct; (void)b; (void)bl; (void)to; *o = NULL; *on = 0; return -1;
+}
+int ps5tm_lhttp_h(int port, const char *m, const char *p, const char *ct, const char *h, const char *b, size_t bl, int to, unsigned char **o, size_t *on) {
+  (void)h; return ps5tm_lhttp(port, m, p, ct, b, bl, to, o, on);
+}
 uint32_t libdeflate_crc32(uint32_t crc, const void *buf, size_t len) {
   const unsigned char *p = buf;
   crc = ~crc;
@@ -172,6 +182,33 @@ main(int argc, char **argv) {
     snprintf(zp, sizeof zp, "%s/good.zip", z);
     CHECK(ps5tm_selfupdate_unzip(zp, "FAKE86921", SU_STAGE_TEST, why, sizeof why) == 0, "good.zip noch einmal: %s", why);
     CHECK(!exists(p), "die alte .ready blieb beim Entpacken liegen");
+  }
+
+  /* the older copies of the app in the answer and the actions (selfcopies.c; nothing found on the host) */
+  {
+    cJSON *o = ps5tm_selfupdate_json();
+    CHECK(o && cJSON_IsArray(cJSON_GetObjectItem(o, "copies")) && cJSON_IsFalse(cJSON_GetObjectItem(o, "copies_pending")) &&
+          cJSON_IsObject(cJSON_GetObjectItem(o, "copies_job")) && cJSON_IsString(cJSON_GetObjectItem(o, "copies_target")) &&
+          cJSON_IsNumber(cJSON_GetObjectItem(o, "self_size")) && cJSON_IsBool(cJSON_GetObjectItem(o, "self_kept")), "Felder der älteren Kopien fehlen");
+    cJSON *job = cJSON_GetObjectItem(o, "copies_job");
+    CHECK(job && !strcmp(cJSON_GetObjectItem(job, "state")->valuestring, "idle"), "Ersetzen läuft schon?");
+    cJSON_Delete(o);
+    char m[400];
+    cJSON *b = cJSON_Parse("{\"action\":\"copies_replace\",\"copies\":[\"/data/ps5_autoloader/x.elf\"]}");
+    CHECK(ps5tm_selfupdate_action(b, m, sizeof m) == 400, "eine Kennung, die die Suche nicht fand, ersetzt nichts: %s", m);
+    cJSON_Delete(b);
+    b = cJSON_Parse("{\"action\":\"copies_replace\"}");
+    CHECK(ps5tm_selfupdate_action(b, m, sizeof m) == 400, "ohne Liste: %s", m);
+    cJSON_Delete(b);
+    b = cJSON_Parse("{\"action\":\"copies_skip\"}");
+    CHECK(ps5tm_selfupdate_action(b, m, sizeof m) == 200, "Nicht ersetzen: %s", m);
+    cJSON_Delete(b);
+    b = cJSON_Parse("{\"action\":\"copies_skip\",\"copies\":[\"/data/ps5_autoloader/x.elf\"]}");
+    CHECK(ps5tm_selfupdate_action(b, m, sizeof m) == 200, "Nicht ersetzen, nur die gezeigten: %s", m);
+    cJSON_Delete(b);
+    b = cJSON_Parse("{\"action\":\"install\",\"copies\":[]}");
+    CHECK(ps5tm_selfupdate_action(b, m, sizeof m) == 409, "ohne neuere Version kein Update: %s", m);
+    cJSON_Delete(b);
   }
 
   printf("%s (%d Fehler)\n", fails ? "FEHLER" : "ok", fails);

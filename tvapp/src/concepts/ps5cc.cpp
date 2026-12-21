@@ -21,6 +21,7 @@
 #include "ps5cc/i18n.hpp"
 #include "ps5cc/look.hpp"
 #include "ps5cc/pages.hpp"
+#include "ps5cc/self_copies.hpp"
 #include "ui/components.hpp"
 #include "ui/glyphs.hpp"
 #include "ui/motion.hpp"
@@ -671,6 +672,13 @@ class Ps5cc final : public app::Concept
         upd_dialog_.style.frosted = false;
         upd_dialog_.style.width = 1100.0f; // what is new, the files and three notes
         upd_dialog_.style.body_lines = 17;
+        // the boxes of the older copies: compact, the window already holds what is new and the
+        // files
+        upd_dialog_.style.check_height = 56.0f;
+        upd_dialog_.style.check_gap = 10.0f; // the focus ring stays clear of the next box's text
+        upd_dialog_.style.check_box = 28.0f;
+        upd_dialog_.style.check_label_size = 23.0f;
+        upd_dialog_.style.check_detail_size = 19.0f;
         upd_banner_.style.theme = ps5cc::solid_theme(theme_);
         upd_banner_.style.dismissable = false;
         upd_banner_.style.kind = ui::StatusKind::info;
@@ -827,7 +835,7 @@ class Ps5cc final : public app::Concept
         if (input.is_pressed(Action::r3))
             src.debug_cycle_link();
         update_link(input, feedback);
-        update_selfupdate(feedback);
+        update_selfupdate(dt, feedback);
 
         if (data_.link == Link::online)
             route(input, feedback);
@@ -2235,6 +2243,11 @@ class Ps5cc final : public app::Concept
             {0.3f, 0, Direction::up},
             {0.3f, action_bit(Action::confirm)},
             {1.8f, 0, Direction::none, "aktualisierung-frage"},
+            // up from the buttons: the boxes of the older copies; confirm unticks the last one
+            {0.2f, 0, Direction::up},
+            {0.3f, action_bit(Action::confirm)},
+            {0.6f, 0, Direction::none, "aktualisierung-kaestchen"},
+            {0.2f, 0, Direction::down},
             // "Später": the header names the new version and the rail's bottom entry stays
             {0.2f, 0, Direction::right},
             {0.3f, action_bit(Action::confirm)},
@@ -2255,6 +2268,12 @@ class Ps5cc final : public app::Concept
             {0.3f, action_bit(Action::confirm)},
             {1.5f, 0, Direction::none, "aktualisierung-laeuft"},
             {8.0f},
+            // the new version replaces the older copies (the preview's Payload Manager is busy the
+            // first time), then asks about the one that stayed; "Ersetzen" replaces it
+            {1.0f, 0, Direction::none, "aktualisierung-kopien-laeuft"},
+            {4.0f, 0, Direction::none, "aktualisierung-kopien-frage"},
+            {0.3f, action_bit(Action::confirm)},
+            {2.2f, 0, Direction::none, "aktualisierung-kopien-fertig"},
             {0.2f, 0, Direction::up},
             {0.2f, 0, Direction::up},
             {0.2f, 0, Direction::up},
@@ -3058,26 +3077,26 @@ class Ps5cc final : public app::Concept
 
     void open_selfupdate(app::Feedback &feedback)
     {
+        upd_dialog_.open(selfupdate_content(), feedback);
+        upd_asked_ = data_.selfupdate.latest;
+        upd_kind_ = UpdAsk::update;
+    }
+
+    // The update window's text and boxes (and the style it needs to stay on the screen).
+    ui::DialogContent selfupdate_content()
+    {
         const ps5cc::SelfUpdate &u = data_.selfupdate;
         ui::DialogContent content;
         content.icon = ui::StatusKind::info;
         content.title = "Neue Version v" + u.latest;
         // short lines: the translation looks each drawn line up
-        std::string body;
         // "what is new" from the release text (user, 10.12.2026): German, else English, which no
         // dictionary changes
         const bool german = data_.language.empty() || data_.language == "de";
         const std::vector<std::string> &news =
             german ? (u.highlights_de.empty() ? u.highlights_en : u.highlights_de)
                    : (u.highlights_en.empty() ? u.highlights_de : u.highlights_en);
-        if (!news.empty())
-        {
-            body += "Neu in v" + u.latest + ":\n";
-            for (const std::string &point : news)
-                body += "\xE2\x80\xA2 " + point + "\n";
-            body += "\n";
-        }
-        body += "Installiert ist v" + u.current + ".\n";
+        std::string facts = "Installiert ist v" + u.current + ".\n";
         for (const ps5cc::SelfUpdateFile &f : u.files)
         {
             if (!f.install)
@@ -3085,16 +3104,147 @@ class Ps5cc final : public app::Concept
             const char *what = f.kind == "app"               ? "App"
                                : f.kind == "tile_fullscreen" ? "Vollbild-Kachel"
                                                              : "Browser-Kachel";
-            body += std::string(what) + " · " + megabytes(f.size) + "\n";
+            facts += std::string(what) + " · " + megabytes(f.size) + "\n";
         }
-        body += "Jede Datei wird mit der Prüfsumme von GitHub verglichen.\n";
+        facts += "Jede Datei wird mit der Prüfsumme von GitHub verglichen.\n";
         if (u.fullscreen_tile)
-            body += "Die Vollbild-Kachel wird ersetzt, sobald diese App geschlossen ist.\n";
-        body += "Danach startet die App neu (etwa 10 Sekunden).";
+            facts += "Die Vollbild-Kachel wird ersetzt, sobald diese App geschlossen ist.\n";
+        facts += "Danach startet die App neu (etwa 10 Sekunden).";
+        // the older copies of the app the new version replaces right after its start
+        // (selfcopies.c): one box each, ticked, as on the web page (user, 21.12.2026)
+        const std::vector<ps5cc::SelfCopy> copies = ps5cc::copies_for_update(u);
+        content.checks = copy_checks(copies, u.latest);
+        const int fact_lines = static_cast<int>(std::count(facts.begin(), facts.end(), '\n')) + 1;
+        // the window must stay on the screen: the boxes take their room first, then the facts, and
+        // what is new gets the rest (the blank line before the boxes goes first)
+        int room = copies.empty() ? kUpdateLines - 1 : body_room(content.checks.size(), false);
+        bool gap = !copies.empty();
+        if (!copies.empty())
+            room -= fact_lines + 2;
+        std::size_t points = news.size();
+        if (!copies.empty() && room < static_cast<int>(points) + 2)
+        {
+            gap = false;
+            ++room;
+        }
+        if (!copies.empty())
+            points = std::min(points, static_cast<std::size_t>(std::max(0, room - 2)));
+        std::string body;
+        if (points > 0)
+        {
+            body += "Neu in v" + u.latest + ":\n";
+            for (std::size_t i = 0; i < points; ++i)
+                body += "\xE2\x80\xA2 " + news[i] + "\n";
+            body += "\n";
+        }
+        body += facts;
+        if (!copies.empty())
+            body += std::string(gap ? "\n\n" : "\n") + "Auch ersetzen (gleich nach dem Neustart):";
         content.body = body;
         content.buttons = {{"Jetzt aktualisieren", ui::ButtonKind::primary}, {"Später"}};
+        // with boxes every line stays one line (a long one is cut): wrapping would push the last
+        // lines, the heading of the boxes among them, out of the planned room
+        upd_dialog_.style.body_cut = !copies.empty();
+        upd_dialog_.style.body_lines =
+            copies.empty() ? 17 : static_cast<int>(std::count(body.begin(), body.end(), '\n')) + 1;
+        return content;
+    }
+
+    // The update window's room for text, in lines of its body: more would push it off the screen.
+    static constexpr int kUpdateLines = 18;
+    // Seconds the update window waits for the search of the older copies: at most, and when the
+    // search has not even started (it starts right after the search for the version).
+    static constexpr float kCopiesWait = 15.0f;
+    static constexpr float kCopiesLate = 2.0f;
+    // At most this many boxes: past it the last one stands for the rest.
+    static constexpr std::size_t kMaxChecks = 5;
+
+    // The body lines left beside `boxes` boxes (and the note under them).
+    int body_room(std::size_t boxes, bool note) const
+    {
+        const ui::DialogStyle &st = upd_dialog_.style;
+        const float line = st.body_size * st.body_line;
+        float used = 0.0f;
+        if (boxes > 0)
+        {
+            const auto n = static_cast<float>(boxes);
+            used += n * st.check_height + (n - 1.0f) * st.check_gap + st.padding * 0.5f;
+        }
+        if (note)
+            used += 2.0f * st.check_detail_size * st.body_line + st.padding * 0.5f;
+        return static_cast<int>((static_cast<float>(kUpdateLines + 1) * line - used) / line);
+    }
+
+    // One ticked box per copy: the place and the file, under it what happens to autoload.txt.
+    // The ids of each box go to upd_rows_ in the same order.
+    std::vector<ui::DialogCheck> copy_checks(const std::vector<ps5cc::SelfCopy> &copies,
+                                             const std::string &target)
+    {
+        std::vector<ui::DialogCheck> checks;
+        upd_rows_.clear();
+        const std::size_t singles = copies.size() <= kMaxChecks ? copies.size() : kMaxChecks - 1;
+        for (std::size_t i = 0; i < singles; ++i)
+        {
+            ui::DialogCheck check;
+            check.label = ps5cc::copy_line(copies[i]);
+            check.detail = ps5cc::copy_detail(copies[i], target);
+            checks.push_back(check);
+            upd_rows_.push_back({copies[i].id});
+        }
+        if (copies.size() > singles)
+        {
+            ui::DialogCheck rest;
+            rest.label = "Weitere Kopien: " + std::to_string(copies.size() - singles);
+            std::vector<std::string> ids;
+            for (std::size_t i = singles; i < copies.size(); ++i)
+            {
+                const ps5cc::SelfCopy &c = copies[i];
+                if (!rest.detail.empty())
+                    rest.detail += " · "; // the translation looks each place up
+                rest.detail += c.kind == "pldmgr" ? std::string("Payload Manager") : c.place;
+                ids.push_back(c.id);
+            }
+            checks.push_back(rest);
+            upd_rows_.push_back(ids);
+        }
+        return checks;
+    }
+
+    // The ids of the ticked boxes (on) and of the others (off).
+    void ticked(std::vector<std::string> *on, std::vector<std::string> *off) const
+    {
+        const std::vector<ui::DialogCheck> &checks = upd_dialog_.checks();
+        for (std::size_t i = 0; i < checks.size() && i < upd_rows_.size(); ++i)
+        {
+            std::vector<std::string> &into = checks[i].on ? *on : *off;
+            into.insert(into.end(), upd_rows_[i].begin(), upd_rows_[i].end());
+        }
+    }
+
+    // After the update (or when a search finds them): the running version asks once about the older
+    // copies nobody decided about, as the web page's note does ("Ersetzen" / "Nicht ersetzen").
+    void open_copies_ask(const std::vector<ps5cc::SelfCopy> &copies, app::Feedback &feedback)
+    {
+        const ps5cc::SelfUpdate &u = data_.selfupdate;
+        ui::DialogContent content;
+        content.icon = ui::StatusKind::info;
+        content.title = "Ältere Kopien ersetzen?";
+        content.body = "Die App läuft jetzt in v" + u.current + ".\n";
+        content.body += "Diese Kopien sind älter und würden beim\n";
+        content.body += "nächsten Jailbreak wieder geladen:";
+        content.checks = copy_checks(copies, u.current);
+        // the app writes the autoloaders' folders itself, with its own file from GitHub
+        if (ps5cc::any_autoloader(copies) && !u.self_kept)
+            content.note =
+                "Für die Autoloader-Ordner lädt die App ihre Datei\n" +
+                (u.self_size > 0.0
+                     ? "noch einmal von GitHub (" + megabytes(u.self_size) + ") und prüft sie."
+                     : std::string("noch einmal von GitHub und prüft sie."));
+        content.buttons = {{"Ersetzen", ui::ButtonKind::primary}, {"Nicht ersetzen"}};
+        upd_dialog_.style.body_cut = false;
+        upd_dialog_.style.body_lines = 17;
         upd_dialog_.open(content, feedback);
-        upd_asked_ = u.latest;
+        upd_kind_ = UpdAsk::copies;
     }
 
     // The rail's bottom entry while a newer version waits (10.12.2026), where the web page has its
@@ -3151,23 +3301,71 @@ class Ps5cc final : public app::Concept
         }
     }
 
-    void update_selfupdate(app::Feedback &feedback)
+    void update_selfupdate(float dt, app::Feedback &feedback)
     {
         update_nav_entry();
         const ps5cc::SelfUpdate &u = data_.selfupdate;
         if (u.ask_round != upd_round_)
         {
             upd_round_ = u.ask_round;
-            if (u.valid && u.newer && !selfupdate_running(u) && !upd_dialog_.is_open())
-                open_selfupdate(feedback);
+            upd_want_ = u.valid && u.newer && !selfupdate_running(u) && !upd_dialog_.is_open();
         }
+        if (upd_want_ && (upd_dialog_.is_open() || !u.newer || selfupdate_running(u)))
+            upd_want_ = false;
         // once per new version, on its own: only when nothing else is open and the app is idle
-        else if (u.valid && u.enabled && u.newer && !u.dismissed && upd_asked_ != u.latest &&
-                 (u.state == "idle" || u.state == "done") && data_.link == Link::online &&
-                 data_.status.valid && !overlay_open())
-            open_selfupdate(feedback);
-        // the band: what the update does now
+        const bool by_itself = u.valid && u.enabled && u.newer && !u.dismissed &&
+                               upd_asked_ != u.latest && (u.state == "idle" || u.state == "done") &&
+                               data_.link == Link::online && data_.status.valid && !overlay_open();
+        // the search for the older copies follows the search for the version: the window waits for
+        // it (a few seconds at most), so its boxes are there
+        if (upd_want_ || by_itself)
+        {
+            upd_wait_ += dt;
+            const bool scanned = ps5cc::copies_scanned(u) ||
+                                 (!u.copies_scanning && upd_wait_ >= kCopiesLate) ||
+                                 upd_wait_ >= kCopiesWait;
+            if (scanned)
+            {
+                upd_want_ = false;
+                upd_wait_ = 0.0f;
+                open_selfupdate(feedback);
+            }
+        }
+        else
+            upd_wait_ = 0.0f;
+        // the search ended after the window opened without boxes: they join it
+        if (upd_dialog_.is_open() && upd_kind_ == UpdAsk::update && upd_rows_.empty() &&
+            upd_asked_ == u.latest && ps5cc::copies_scanned(u) &&
+            !ps5cc::copies_for_update(u).empty())
+            upd_dialog_.set_content(selfupdate_content());
+        // the older copies the running version asks about: once per version and set of copies, on
+        // its own, when nothing else is open (the update question comes first)
+        const std::vector<ps5cc::SelfCopy> pending = ps5cc::copies_pending(u);
+        if (!pending.empty() && u.valid && !(u.newer && !u.dismissed) && !selfupdate_running(u) &&
+            data_.link == Link::online && data_.status.valid && !overlay_open())
+        {
+            std::string key = u.current;
+            for (const ps5cc::SelfCopy &c : pending)
+                key += "\n" + c.id;
+            if (key != copies_asked_)
+            {
+                copies_asked_ = key;
+                open_copies_ask(pending, feedback);
+            }
+        }
+        // the band: what the update does now, or the replacing of the older copies
         const bool running = selfupdate_running(u);
+        const ps5cc::SelfCopiesJob &cj = u.copies_job;
+        const bool copies_running = !running && cj.state == "running";
+        if (copies_running)
+        {
+            upd_banner_.title = "Ersetzt die älteren Kopien der App …";
+            upd_banner_.body =
+                cj.total > 0.0
+                    ? cj.text + " \xC2\xB7 " +
+                          std::to_string(static_cast<int>(cj.done * 100.0 / cj.total)) + " %"
+                    : cj.text;
+        }
         if (running)
         {
             upd_banner_.title = "Aktualisierung auf v" + u.latest;
@@ -3184,9 +3382,9 @@ class Ps5cc final : public app::Concept
             else
                 upd_banner_.body = u.message;
         }
-        if (running != upd_banner_.is_shown())
+        if ((running || copies_running) != upd_banner_.is_shown())
         {
-            if (running)
+            if (running || copies_running)
                 upd_banner_.show(feedback);
             else
                 upd_banner_.hide(feedback);
@@ -3200,6 +3398,18 @@ class Ps5cc final : public app::Concept
                              "Aktualisierung", u.message);
             upd_state_ = u.state;
         }
+        // the replacing's result, once: seen running here, now ended (the console app also says it
+        // in a notification when the choice came with the update)
+        if (cj.state != copies_state_ || cj.seq != copies_seq_)
+        {
+            if (copies_state_ == "running" && (cj.state == "done" || cj.state == "failed") &&
+                !cj.message.empty())
+                toasts_.push(cj.state == "failed" ? ui::StatusKind::danger
+                                                  : ui::StatusKind::success,
+                             "Aktualisierung", cj.message);
+            copies_state_ = cj.state;
+            copies_seq_ = cj.seq;
+        }
     }
 
     void route(const InputFrame &input, app::Feedback &feedback)
@@ -3208,7 +3418,31 @@ class Ps5cc final : public app::Concept
         if (upd_dialog_.is_open())
         {
             if (upd_dialog_.handle(input, feedback) == ui::Event::activated)
-                src.selfupdate_action(upd_dialog_.choice() == 0 ? "install" : "later");
+            {
+                const int choice = upd_dialog_.choice();
+                std::vector<std::string> on;
+                std::vector<std::string> off;
+                ticked(&on, &off);
+                // "Ersetzen" with no box ticked is "Nicht ersetzen"; the unticked ones are declined
+                if (upd_kind_ == UpdAsk::copies)
+                {
+                    if (choice == 0 && !on.empty())
+                        src.selfupdate_copies("copies_replace", on, off);
+                    else
+                    {
+                        // the copies shown stay; one found later is asked about
+                        std::vector<std::string> shown = on;
+                        shown.insert(shown.end(), off.begin(), off.end());
+                        src.selfupdate_copies("copies_skip", shown, {});
+                    }
+                }
+                // with boxes: the ticked copies go along, the unticked ones stay (a copy that was
+                // not shown is asked about by the new version)
+                else if (choice == 0 && !upd_rows_.empty())
+                    src.selfupdate_copies("install", on, off);
+                else
+                    src.selfupdate_action(choice == 0 ? "install" : "later");
+            }
             return;
         }
         if (extras_.modal())
@@ -4208,6 +4442,19 @@ class Ps5cc final : public app::Concept
     ui::Dialog upd_dialog_; // "Neue Version": Aktualisieren / Später
     ui::Banner upd_banner_; // the update's progress
     std::string upd_asked_; // the version the window was shown for on its own
+    bool upd_want_ = false; // "Jetzt suchen" found one: the window waits for the copies' search
+    float upd_wait_ = 0.0f; // seconds the window has waited for the search of the copies
+    // what the update window asks: the update, or the older copies after it
+    enum class UpdAsk : std::uint8_t
+    {
+        update,
+        copies,
+    };
+    UpdAsk upd_kind_ = UpdAsk::update;
+    std::vector<std::vector<std::string>> upd_rows_; // the copies behind each box of the window
+    std::string copies_asked_; // the version and copies asked about on their own
+    std::string copies_state_; // the replacing's last state seen
+    double copies_seq_ = 0.0;
     std::string upd_state_; // the update's last state seen
     std::uint64_t upd_round_ = 0;
     ui::LoadingScreen loader_;

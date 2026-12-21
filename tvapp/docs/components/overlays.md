@@ -77,6 +77,18 @@ dialog.draw(canvas);
 `default_button`. An empty button list gets one "OK" button; more than three
 are cut to three.
 
+**Boxes (ps5cc).** `checks` puts a ticked box per entry (`label`, one muted
+`detail` line, `on`) between the body and the buttons, and `note` a muted
+text under them. Up from the buttons (from the first one in a stack) reaches
+the last box; up and down walk the boxes, confirm ticks or unticks one
+(`Event::changed`, the `change` cue, the dialog stays open), down from the
+last box returns to the button the focus left. `checks()` gives the boxes as
+they are when the answer comes, `check_focus()` the focused box (-1 on the
+buttons). Knobs: `check_height` (72), `check_gap` (6), `check_box` (32),
+`check_label_size` (24), `check_detail_size` (20, also the note's size). `body_cut`
+(false) keeps each line of the body one drawn line, cut to fit, instead of
+wrapping it: the window's height is then known before the fonts are.
+
 **Default focus.** The focus opens on `default_button`. If that button is
 destructive and another one is not, it opens on the first button that is not:
 a destructive dialog never opens on the destructive answer. A destructive

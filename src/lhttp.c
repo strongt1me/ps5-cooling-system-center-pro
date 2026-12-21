@@ -19,6 +19,12 @@
 int
 ps5tm_lhttp(int port, const char *method, const char *path, const char *content_type, const char *body, size_t body_len, int timeout_ms,
             unsigned char **out, size_t *out_len) {
+  return ps5tm_lhttp_h(port, method, path, content_type, NULL, body, body_len, timeout_ms, out, out_len);
+}
+
+int
+ps5tm_lhttp_h(int port, const char *method, const char *path, const char *content_type, const char *headers, const char *body, size_t body_len,
+              int timeout_ms, unsigned char **out, size_t *out_len) {
   if(out) *out = NULL;
   if(out_len) *out_len = 0;
   int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -48,8 +54,9 @@ ps5tm_lhttp(int port, const char *method, const char *path, const char *content_
     fcntl(fd, F_SETFL, fl);
   }
   char head[640];
-  int hn = snprintf(head, sizeof head, "%s %s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n%s%s%sContent-Length: %zu\r\n\r\n", method, path,
-                    content_type ? "Content-Type: " : "", content_type ? content_type : "", content_type ? "\r\n" : "", body_len);
+  int hn = snprintf(head, sizeof head, "%s %s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n%s%s%s%sContent-Length: %zu\r\n\r\n", method, path,
+                    content_type ? "Content-Type: " : "", content_type ? content_type : "", content_type ? "\r\n" : "", headers ? headers : "",
+                    body_len);
   if(hn <= 0 || (size_t)hn >= sizeof head || send(fd, head, (size_t)hn, 0) != hn || (body_len && send(fd, body, body_len, 0) != (ssize_t)body_len)) {
     close(fd);
     return -1;

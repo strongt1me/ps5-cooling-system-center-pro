@@ -31,6 +31,7 @@ void Dialog::set_content(DialogContent content)
     if (content_.buttons.size() > static_cast<std::size_t>(kMaxButtons))
         content_.buttons.resize(static_cast<std::size_t>(kMaxButtons));
     focus_ = std::clamp(focus_, 0, count() - 1);
+    check_focus_ = -1;
     retarget(true);
 }
 
@@ -82,6 +83,35 @@ float Dialog::buttons_height() const
     return n * style.button_height + (n - 1.0f) * style.button_gap;
 }
 
+float Dialog::checks_height() const
+{
+    const float n = static_cast<float>(content_.checks.size());
+    return n > 0.0f ? n * style.check_height + (n - 1.0f) * style.check_gap : 0.0f;
+}
+
+// The room between the boxes and the buttons.
+float Dialog::checks_after() const
+{
+    return content_.checks.empty() ? 0.0f : style.padding * 0.5f;
+}
+
+// The note's lines are never wrapped, so its height is known before any font is.
+float Dialog::note_height() const
+{
+    if (content_.note.empty())
+        return 0.0f;
+    const auto lines =
+        static_cast<float>(std::count(content_.note.begin(), content_.note.end(), '\n') + 1);
+    return lines * style.check_detail_size * style.body_line + style.padding * 0.5f;
+}
+
+Rect Dialog::check_rect(int index) const
+{
+    const float top = -(checks_height() + checks_after() + note_height());
+    return {0.0f, top + static_cast<float>(index) * (style.check_height + style.check_gap),
+            inner_width(), style.check_height};
+}
+
 // The default button, unless it destroys something and another does not.
 int Dialog::first_focus() const
 {
@@ -101,7 +131,14 @@ int Dialog::first_focus() const
 
 void Dialog::retarget(bool snap)
 {
-    const Rect target = button_rect(focus_);
+    Rect target = button_rect(focus_);
+    if (check_focus_ >= 0)
+    {
+        // the ring hugs the box's row, so it stays clear of the text of its neighbours
+        target = check_rect(check_focus_);
+        target.y += 4.0f;
+        target.h -= 8.0f;
+    }
     highlight_.target(target);
     if (snap)
         highlight_.snap(target);
@@ -110,6 +147,7 @@ void Dialog::retarget(bool snap)
 void Dialog::set_focus(int index)
 {
     focus_ = std::clamp(index, 0, count() - 1);
+    check_focus_ = -1;
     retarget(true);
 }
 
@@ -132,6 +170,7 @@ void Dialog::open(Feedback &feedback)
     choice_ = -1;
     press_.value = 0.0f;
     focus_ = first_focus();
+    check_focus_ = -1;
     retarget(true);
     play_cue(feedback, style, style.sounds.open, bounds_.cx());
 }
@@ -165,8 +204,42 @@ Event Dialog::handle(const InputFrame &input, Feedback &feedback)
     const Direction after = row ? Direction::right : Direction::down;
     const float left = bounds_.cx() - panel_width() * 0.5f + style.padding;
     const float x = left + button_rect(focus_).cx();
+    const int checks = static_cast<int>(content_.checks.size());
 
-    if (input.nav == before || input.nav == after)
+    // (ps5cc) the boxes: up and down walk them, confirm ticks, down from the last one returns to
+    // the button the focus left
+    if (check_focus_ >= 0)
+    {
+        const float cx = left + check_rect(check_focus_).cx();
+        if (input.nav == Direction::up || input.nav == Direction::down)
+        {
+            const int next = check_focus_ + (input.nav == Direction::down ? 1 : -1);
+            if (next < 0)
+                return refuse(feedback, style, input, highlight_.refusal(), cx);
+            check_focus_ = next < checks ? next : -1;
+            retarget(false);
+            play_cue(feedback, style, style.sounds.move, cx);
+            return Event::moved;
+        }
+        if (input.nav == Direction::left || input.nav == Direction::right)
+            return refuse(feedback, style, input, highlight_.refusal(), cx);
+        if (input.is_pressed(Action::confirm))
+        {
+            DialogCheck &check = content_.checks[static_cast<std::size_t>(check_focus_)];
+            check.on = !check.on;
+            play_cue(feedback, style, style.sounds.change, cx);
+            return Event::changed;
+        }
+    }
+    else if (checks > 0 && input.nav == Direction::up && (row || focus_ == 0))
+    {
+        check_focus_ = checks - 1;
+        retarget(false);
+        play_cue(feedback, style, style.sounds.move, left + check_rect(check_focus_).cx());
+        return Event::moved;
+    }
+
+    if (check_focus_ < 0 && (input.nav == before || input.nav == after))
     {
         const int next = focus_ + (input.nav == after ? 1 : -1);
         if (next < 0 || next >= count())
@@ -176,7 +249,7 @@ Event Dialog::handle(const InputFrame &input, Feedback &feedback)
         play_cue(feedback, style, style.sounds.move, left + button_rect(focus_).cx());
         return Event::moved;
     }
-    if (input.is_pressed(Action::confirm))
+    if (check_focus_ < 0 && input.is_pressed(Action::confirm))
     {
         choice_ = focus_;
         press_.trigger();
@@ -224,6 +297,26 @@ void Dialog::update(float dt)
     press_.update(dt, 7.0f);
 }
 
+namespace
+{
+// (ps5cc) One drawn line per line of text ('\n'), each cut to fit: the count is known before the
+// fonts are, so a window can be planned to stay on the screen.
+std::vector<std::string> cut_lines(const Painter &paint, std::string_view text, float size,
+                                   float width, int max_lines)
+{
+    std::vector<std::string> out;
+    for (std::size_t from = 0; from <= text.size() && static_cast<int>(out.size()) < max_lines;)
+    {
+        std::size_t end = text.find('\n', from);
+        if (end == std::string_view::npos)
+            end = text.size();
+        out.push_back(fit_body(paint, text.substr(from, end - from), size, width));
+        from = end + 1;
+    }
+    return out;
+}
+} // namespace
+
 Dialog::Layout Dialog::layout(const Canvas &canvas) const
 {
     const Theme &theme = style.theme;
@@ -240,7 +333,12 @@ Dialog::Layout Dialog::layout(const Canvas &canvas) const
         out.title = wrap_heading(canvas, theme, content_.title, style.title_size, text_width,
                                  style.title_lines);
     if (!content_.body.empty())
-        out.body = wrap_body(paint, content_.body, style.body_size, text_width, style.body_lines);
+        out.body =
+            style.body_cut
+                ? cut_lines(paint, content_.body, style.body_size, text_width, style.body_lines)
+                : wrap_body(paint, content_.body, style.body_size, text_width, style.body_lines);
+    if (!content_.note.empty())
+        out.note = cut_lines(paint, content_.note, style.check_detail_size, inner, 1 << 10);
 
     float y = style.padding;
     if (style.centered)
@@ -268,6 +366,10 @@ Dialog::Layout Dialog::layout(const Canvas &canvas) const
     if (leading)
         y = std::max(y, style.padding + style.icon_size);
     y += style.padding * 0.8f;
+    out.checks_top = y;
+    y += checks_height() + checks_after();
+    out.note_top = y;
+    y += note_height();
     out.buttons_top = y;
     y += buttons_height() + style.padding;
 
@@ -342,6 +444,34 @@ void Dialog::draw(Canvas &canvas) const
 
     const float block_x = panel.x + style.padding;
     const float block_y = panel.y + at.buttons_top;
+    // (ps5cc) the boxes: a box, the label, a muted line under it; the ring marks the row
+    for (std::size_t i = 0; i < content_.checks.size(); ++i)
+    {
+        const DialogCheck &check = content_.checks[i];
+        const Rect local = check_rect(static_cast<int>(i));
+        const Rect r{block_x + local.x, block_y + local.y, local.w, local.h};
+        const float box = style.check_box;
+        paint.checkbox({r.x + 16.0f, r.cy() - box * 0.5f, box, box}, check.on ? 1.0f : 0.0f,
+                       Look{});
+        const float tx = r.x + 16.0f + box + 20.0f;
+        const float room = r.x + r.w - 16.0f - tx;
+        const float label_base = check.detail.empty() ? r.cy() + style.check_label_size * 0.36f
+                                                      : r.y + r.h * 0.5f - 4.0f;
+        paint.body(fit_label(paint, check.label, style.check_label_size, room), tx, label_base,
+                   style.check_label_size, theme.text, gfx::Align::left);
+        if (!check.detail.empty())
+            paint.body(fit_body_middle(paint, check.detail, style.check_detail_size, room), tx,
+                       label_base + style.check_detail_size * 1.45f, style.check_detail_size,
+                       theme.text_muted, gfx::Align::left);
+    }
+    for (std::size_t i = 0; i < at.note.size(); ++i)
+    {
+        const float top = panel.y + at.note_top +
+                          static_cast<float>(i) * style.check_detail_size * style.body_line;
+        paint.body(at.note[i], style.centered ? panel.cx() : block_x,
+                   top + style.check_detail_size * 0.95f, style.check_detail_size, theme.text_muted,
+                   align);
+    }
     const int n = static_cast<int>(content_.buttons.size());
     for (int i = 0; i < n; ++i)
     {

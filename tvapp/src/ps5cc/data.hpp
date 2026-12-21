@@ -294,6 +294,28 @@ struct SelfUpdateFile
     double size = 0.0;
     bool install = false;
 };
+// An older copy of the app the update also replaces (selfcopies.c, 20.12.2026): in an autoloader's
+// folder (USB stick or the console's data) or a copy the Payload Manager installed from its source.
+struct SelfCopy
+{
+    std::string id;
+    std::string kind; // "autoloader", "pldmgr"
+    std::string place, dir, name, version;
+    int line = 0;          // its line in autoload.txt, 0 = not in it
+    bool rename = false;   // the name carries the version: it gets the new one (new_name)
+    std::string new_name;  // the name after the replacement ("" for the Payload Manager)
+    std::string slot;      // the Payload Manager's entry
+    bool declined = false; // "Nicht ersetzen" for the running version
+};
+// Replacing the older copies: right after the new version's start, or asked for later.
+struct SelfCopiesJob
+{
+    std::string state = "idle"; // idle, running, done, failed
+    double seq = 0.0;           // counts every finished replacement since the app's start
+    double at = 0.0;            // unix seconds of the end
+    std::string text, message;  // what it does now; the result ("Ersetzt: … · Nicht ersetzt: …")
+    double done = 0.0, total = 0.0;
+};
 struct SelfUpdate
 {
     bool valid = false;
@@ -312,6 +334,16 @@ struct SelfUpdate
     std::string file, message;
     double done = 0.0, total = 0.0;
     std::uint64_t ask_round = 0; // grows when a page asks for the update window
+    // the older copies of the app (selfcopies.c): older than copies_target, the new version while
+    // one is offered, else the running one
+    std::vector<SelfCopy> copies;
+    std::string copies_target;
+    bool copies_pending =
+        false; // the running version asks about them (none declined, nothing runs)
+    bool copies_scanning = false;
+    SelfCopiesJob copies_job;
+    double self_size = 0.0; // the app's own ELF the folders need, when it must be loaded again
+    bool self_kept = false; // the update left it: nothing to load
 };
 
 // GET /api/v1/games: a cooling profile kept for one game (Phase 8).
@@ -1889,6 +1921,12 @@ class Source
     // The app's own update: "check", "install", "later", "cancel" go to POST /api/v1/update;
     // "ask" only opens the update window (selfupdate.ask_round).
     virtual void selfupdate_action(const std::string &action) = 0;
+    // The older copies of the app (selfcopies.c): "install" with the copies the new version
+    // replaces (none: it replaces nothing and asks nothing), "copies_replace" with the copies to
+    // replace now, "copies_skip" (no ids): they stay as they are. skip: the unticked ones of a
+    // "copies_replace", which the app then remembers as declined.
+    virtual void selfupdate_copies(const std::string &action, const std::vector<std::string> &ids,
+                                   const std::vector<std::string> &skip) = 0;
     // Preview only: steps the link through starting / failed / online so
     // the tour can photograph those screens.
     virtual void debug_cycle_link()
