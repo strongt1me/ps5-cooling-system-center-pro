@@ -622,6 +622,13 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>.img – Ouvrir comme image NTFS</b> montre le contenu d'une image NTFS parmi les emplacements sous « Image : nom ». Elle est seulement lue : afficher, télécharger et copier vers l'extérieur sont possibles, modifier non. <b>Fermer</b> à côté (app plein écran : touche Triangle → <b>Fermer l'image</b>) la referme ; le fichier reste tel quel.</li>
 </ul>
 <p>Si le fichier se trouve sur un lecteur NTFS ou dans une image, copiez-le d'abord sur la console.</p>
+<h3>Voir et extraire les ZIP et 7z</h3>
+<p>Le menu <b>⋯</b> d’une archive (app plein écran : touche Carré) a deux entrées à elle :</p>
+<ul>
+<li><b>Voir le contenu</b> montre les fichiers, les dossiers et les tailles sans rien extraire.</li>
+<li><b>Extraire</b> propose à côté un dossier au nom de l’archive ; la destination peut être modifiée. Vous voyez d’abord la taille totale une fois extraite et l’espace libre. Sous <b>Noms existants</b>, choisissez demander, garder les deux, ignorer ou remplacer. <b>Supprimer l’archive ensuite</b> ne la supprime que lorsque tout a été extrait.</li>
+</ul>
+<p>L’extraction continue comme une tâche même si vous quittez la page ; <b>Annuler</b> est possible à tout moment. Si le dossier de destination était nouveau, il est supprimé en cas d’annulation ou d’erreur. Archives en plusieurs parties : placez toutes les parties dans le même dossier et choisissez-en une. Les archives avec mot de passe et les archives RAR ne sont pas possibles. Les liens de l’archive sont ignorés.</p>
 <h3>Télécharger, résultats, plus gros fichiers</h3>
 <ul>
 <li><b>Télécharger …</b> (barre de la sélection, dans le navigateur du téléphone ou du PC) : un seul fichier se télécharge aussitôt. Plusieurs éléments arrivent <b>en un fichier TAR</b> (tout dans un fichier, les dossiers avec tout leur contenu, sans compression ; Windows 11, macOS et 7-Zip l’ouvrent) ou <b>l’un après l’autre</b> (seulement sans dossier sélectionné). La console construit le fichier TAR pendant l’envoi et n’a besoin d’aucune place pour cela. Une bande au-dessus de la liste montre la progression, avec <b>Annuler</b>. Pendant le téléchargement, l’app n’éjecte pas le lecteur. Les liens et les autres lecteurs en dessous ne sont pas dans le fichier. Le navigateur de la console n’a pas ce bouton, car on ne peut rien y enregistrer.</li>

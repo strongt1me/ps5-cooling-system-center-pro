@@ -622,6 +622,13 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>.img – Abrir como imagen NTFS</b> muestra el contenido de una imagen NTFS entre los lugares como «Imagen: nombre». Solo se lee: se puede ver, descargar y copiar hacia fuera, pero no cambiar. <b>Cerrar</b> a su lado (app a pantalla completa: botón Triángulo → <b>Cerrar imagen</b>) la cierra; el archivo queda como está.</li>
 </ul>
 <p>Si el archivo está en una unidad NTFS o dentro de una imagen, cópialo primero a la consola.</p>
+<h3>Ver y extraer ZIP y 7z</h3>
+<p>El menú <b>⋯</b> de un archivo comprimido (app a pantalla completa: botón Cuadrado) tiene dos entradas propias:</p>
+<ul>
+<li><b>Ver contenido</b> muestra archivos, carpetas y tamaños sin extraer nada.</li>
+<li><b>Extraer</b> propone al lado una carpeta con el nombre del archivo comprimido; el destino se puede cambiar. Antes ves cuánto ocupa todo una vez extraído y cuánto espacio queda libre. En <b>Nombres existentes</b> eliges preguntar, conservar ambos, omitir o reemplazar. <b>Eliminar después el archivo comprimido</b> lo borra solo cuando se ha extraído todo.</li>
+</ul>
+<p>La extracción sigue como tarea aunque salgas de la página; <b>Cancelar</b> funciona en cualquier momento. Si la carpeta de destino era nueva, se elimina al cancelar o si hay un error. Archivos en varias partes: pon todas las partes en la misma carpeta y elige una de ellas. No se admiten archivos con contraseña ni RAR. Los enlaces del archivo comprimido se omiten.</p>
 <h3>Descargar, resultados, archivos más grandes</h3>
 <ul>
 <li><b>Descargar …</b> (barra de la selección, en el navegador del móvil o del PC): un solo archivo se descarga al instante. Varias entradas llegan <b>como un archivo TAR</b> (todo en un archivo, carpetas con todo su contenido, sin comprimir; lo abren Windows 11, macOS y 7-Zip) o <b>una tras otra</b> (solo si no hay ninguna carpeta). La consola crea el archivo TAR mientras lo envía y no necesita espacio para ello. Una franja sobre la lista muestra el progreso, con <b>Cancelar</b>. Mientras se descarga, la app no expulsa la unidad. Los enlaces y otras unidades por debajo no entran en el archivo. En el navegador de la consola no está el botón, porque allí no se puede guardar nada.</li>

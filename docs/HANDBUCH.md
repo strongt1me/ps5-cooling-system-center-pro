@@ -1412,6 +1412,19 @@ Das Menü **⋯** einer Datei (Vollbild-App: Quadrat-Taste) bietet je nach Endun
 
 Dateien auf einem NTFS-Laufwerk oder in einem Abbild zuerst auf die Konsole kopieren (`ntfs_copy_first`).
 
+### ZIP und 7z ansehen und entpacken
+
+Im Menü **⋯** eines Archivs (Vollbild-App: Quadrat-Taste):
+
+- **Inhalt ansehen** zeigt Dateien, Ordner und Größen (`GET /api/v1/files/archive`), höchstens 2000 Einträge.
+- **Entpacken** schlägt einen Ordner mit dem Namen des Archivs daneben vor (`POST /api/v1/files/unpack`). Einstellbar sind Ziel, Umgang mit
+  vorhandenen Namen (erfragen, beide behalten, überspringen, ersetzen) und **Archiv danach löschen**; gelöscht wird nur, wenn alles daraus
+  entpackt wurde. Auf NTFS ersetzt die App nichts.
+
+Das Entpacken ist ein Auftrag wie das Kopieren. Bei Abbruch oder Fehler wird ein neu angelegter Zielordner wieder entfernt; gab es ihn schon,
+bleibt, was bis dahin entpackt war. Prüfsummen werden beim Entpacken geprüft. Archive mit Kennwort, RAR und Archive mit Namen, die aus dem
+Ziel hinausführen (`..`), lehnt die App ab. Verknüpfungen werden ausgelassen.
+
 ### NTFS-Laufwerke
 
 NTFS hängt die Konsole nicht ein; der Dateimanager liest und beschreibt solche Laufwerke mit dem Treiber aus

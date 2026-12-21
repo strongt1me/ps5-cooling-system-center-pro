@@ -2288,7 +2288,9 @@ class MockSource final : public Source
         data_.fs_conflict.names.clear();
         ++data_.fs_conflict.seq;
         if (!choice.empty())
-            files_post(data_.fs_conflict.move ? "move" : "copy",
+            files_post(data_.fs_conflict.unpack ? "unpack"
+                       : data_.fs_conflict.move ? "move"
+                                                : "copy",
                        "{\"conflict\":\"" + choice + "\"}");
         changed();
     }
@@ -2300,6 +2302,7 @@ class MockSource final : public Source
             // the app refuses with the names in the way, the screen asks
             data_.fs_conflict.names = {"eboot.bin", "sce_sys"};
             data_.fs_conflict.move = route == "move";
+            data_.fs_conflict.unpack = false;
             const std::size_t at = json.find("\"dest\":\"");
             data_.fs_conflict.dest = at == std::string::npos
                                          ? ""
@@ -2308,7 +2311,28 @@ class MockSource final : public Source
             changed();
             return;
         }
-        if (route == "copy" || route == "move")
+        if (route == "archive")
+            mock_archive(json);
+        else if (route == "unpack")
+        {
+            FsJob &j = data_.fs_job;
+            j = FsJob{};
+            j.active = true;
+            j.state = "copying";
+            j.kind = route;
+            j.from = "/data/Downloads";
+            j.dest = "/data/Downloads/Sammlung";
+            j.items = 1;
+            j.current = "Bilder/aufnahme-02.jpg";
+            j.percent = 37;
+            j.files_total = 128;
+            j.files_done = 41;
+            j.bytes_total = static_cast<std::uint64_t>(1.29e9);
+            j.bytes_done = static_cast<std::uint64_t>(0.48e9);
+            j.rate_bps = static_cast<std::uint64_t>(210e6);
+            j.eta_s = 4;
+        }
+        else if (route == "copy" || route == "move")
         {
             FsJob &j = data_.fs_job;
             j = FsJob{};
@@ -2730,6 +2754,56 @@ class MockSource final : public Source
         return p;
     }
 
+    // GET /api/v1/files/archive (21.12.2026): the 7z of the demo has a password.
+    void mock_archive(const std::string &json)
+    {
+        FsArchive a;
+        bool list = false;
+        if (cJSON *req = cJSON_Parse(json.c_str()))
+        {
+            const cJSON *p = cJSON_GetObjectItemCaseSensitive(req, "path");
+            const cJSON *d = cJSON_GetObjectItemCaseSensitive(req, "dest");
+            const cJSON *n = cJSON_GetObjectItemCaseSensitive(req, "limit");
+            a.path = cJSON_IsString(p) ? p->valuestring : "";
+            a.asked = cJSON_IsString(d) ? d->valuestring : "";
+            list = cJSON_IsNumber(n) && n->valuedouble > 0;
+            cJSON_Delete(req);
+        }
+        if (data_.fs_job.kind == "unpack")
+        {
+            // the tour looks at the next archive: the one before is done
+            data_.fs_job.active = false;
+            data_.fs_job.state = "done";
+            data_.fs_job.finished_ago_s = 1;
+            data_.fs_job.note = "Das Archiv wurde gelöscht.";
+        }
+        const std::size_t dot = a.path.find_last_of('.');
+        a.dest = a.asked.empty() ? a.path.substr(0, dot) : a.asked;
+        a.files = 128;
+        a.folders = 12;
+        a.total = 141;
+        a.bytes = static_cast<std::uint64_t>(1.29e9);
+        a.packed = static_cast<std::uint64_t>(2.56e8);
+        a.free_bytes = static_cast<std::uint64_t>(247e9);
+        a.can_unpack = a.path.rfind(".7z") == std::string::npos;
+        if (!a.can_unpack)
+            a.why = "Das Archiv ist mit einem Kennwort geschützt. Solche Archive entpackt die App "
+                    "nicht.";
+        if (list)
+        {
+            const auto add = [&a](const char *name, const char *type, double size)
+            { a.entries.push_back({name, type, static_cast<std::uint64_t>(size)}); };
+            add("Bilder", "dir", 0);
+            for (int i = 1; i < 30; ++i)
+                add(("Bilder/aufnahme-" + std::to_string(i) + ".jpg").c_str(), "file", 2.9e6 + i);
+            add("Musik/titel.flac", "file", 3.1e7);
+            add("liesmich.txt", "file", 0);
+            add("verweis", "link", 0);
+        }
+        a.seq = data_.fs_archive.seq + 1;
+        data_.fs_archive = std::move(a);
+    }
+
     // POST /api/v1/files/newfile: an empty file, or the name is taken.
     // What a file is for (21.12.2026), as HttpSource::open_file answers.
     void mock_open(const std::string &what, const std::string &json)
@@ -2769,6 +2843,8 @@ class MockSource final : public Source
             notice(Notice::Kind::success, "„" + name + "“ ersetzt");
         else if (what == "image")
         {
+            if (!data_.fs_job.active)
+                data_.fs_job = FsJob{};
             FsPlace p;
             p.label = "Abbild: " + name;
             p.path = o.place = "/ntfs7";
@@ -5396,6 +5472,8 @@ std::string format_eta(int seconds)
 std::string format_job_title(const std::string &kind, int items_done, int items)
 {
     const char *verb = kind == "move" ? "Verschiebe" : kind == "delete" ? "Lösche" : "Kopiere";
+    if (kind == "unpack")
+        return "Entpacken"; // always one archive
     if (items <= 0)
         return kind == "move" ? "Verschieben" : kind == "delete" ? "Löschen" : "Kopieren";
     if (items == 1)

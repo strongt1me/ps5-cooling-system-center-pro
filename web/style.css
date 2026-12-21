@@ -1716,7 +1716,7 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 .fm-pick-empty { padding: 12px 14px; font-size: 13px; color: var(--ink-2); }
 .fm-empty { padding: 18px 6px; }
 .fm-field { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; font-size: 13px; color: var(--ink-2); }
-.fm-field input { padding: 9px 11px; border-radius: var(--r-sm); border: 1px solid var(--hairline);
+.fm-field input, .fm-field select { padding: 9px 11px; border-radius: var(--r-sm); border: 1px solid var(--hairline);
   background: var(--inset); color: var(--ink); font: inherit; font-size: 14px; }
 /* Berechtigungen (11.12.2026) */
 .fm-perm-name { margin: 0 0 6px; overflow-wrap: anywhere; }
@@ -1738,6 +1738,12 @@ a.cr-login.cr-off { color: var(--ink-muted); cursor: default; text-decoration: n
 .fm-kv > div { overflow-wrap: anywhere; min-width: 0; }
 .fm-kv b { color: var(--ink-muted); font-weight: 500; }
 .fm-kv-warn { color: var(--warn, #f5b83d); }
+/* what is in an archive, and where it is unpacked to (21.12.2026) */
+.fm-arc-list { list-style: none; margin: 0 0 12px; padding: 4px 10px; max-height: 46vh; overflow-y: auto; border: 1px solid var(--hairline); border-radius: var(--r-sm); font-size: 13px; }
+.fm-arc-list li { display: flex; gap: 14px; justify-content: space-between; padding: 4px 0; }
+.fm-arc-list span { overflow-wrap: anywhere; min-width: 0; }
+.fm-arc-list small { color: var(--ink-muted); white-space: nowrap; }
+.fm-kv + .fm-field { margin-top: 12px; }
 @media (max-width: 480px) { .fm-pkg { flex-direction: column; } }
 @media (max-width: 720px) {
   .fm-row { grid-template-columns: auto 24px 1fr auto; }

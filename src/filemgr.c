@@ -47,6 +47,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "archive.h"
 #include "ioerr.h"
 #include "ntfsvol.h"
 #include "ps5tm.h"
@@ -77,7 +78,7 @@ static const char *const k_state[] = { "idle", "counting", "copying", "deleting"
 
 typedef struct {
   int      state;
-  char     kind[8];                       /* "copy", "move", "delete" */
+  char     kind[8];                       /* "copy", "move", "delete", "unpack" */
   char     dest[FM_PATH];
   char     from[FM_PATH];                 /* the folder all entries come from; "" when they come from several */
   char     current[FM_PATH];
@@ -148,6 +149,9 @@ typedef struct {
   /* its NTFS drives, held from its start to its end, also through a hand-over to a Kraken Mount sent by hand (ps5tm_ntfs_pin, 19.12.2026) */
   ps5tm_ntfsvol_t *pins[PS5TM_NTFS_MAX];
   unsigned npins;
+  /* unpacking an archive (fm_unpack.inc): the room it takes, and whether the archive goes afterwards */
+  uint64_t need;
+  int      del_after;
 } fm_args_t;
 
 /* NTFS drives (/ntfsN/..., 23.11.2026): fm_ntfs.inc, included further down where the job's parts are defined. */
@@ -2611,6 +2615,8 @@ static void cut_utf8(char *s);
 static int  body_paths_settling(const ps5tm_request_t *req);
 #include "fm_largest.inc"                        /* the largest files and folders below a folder (20.12.2026) */
 #include "fm_tar.inc"                            /* several entries downloaded as one TAR file (20.12.2026) */
+static int  paths_settling(const fm_args_t *a, const char *dest, char *err, size_t n);
+#include "fm_unpack.inc"                         /* archives: what is in them, and unpacking (21.12.2026) */
 #include "fm_handoff.inc"                        /* a folder and its selection handed to a phone by a QR code (20.12.2026) */
 
 /* What was deleted may have been a save: then the console's save database follows (savebackup.c, 19.12.2026). Deleted here and left in that
@@ -3092,6 +3098,7 @@ job_thread(void *arg) {
     else if(ntfs) fmn_run_delete(a);
     else run_delete(a);
   }
+  else if(!strcmp(a->kind, "unpack")) run_unpack(a);
   else if(settle_selected(a) != 0) { /* ended: an image that cannot be taken back now */ }
   else if(a->count_first && job_count(a, ntfs, !strcmp(a->kind, "move")) != 0) { /* ended while counting (job_count) */ }
   else if(ntfs) fmn_run_copy(a, !strcmp(a->kind, "move"));
@@ -3760,6 +3767,7 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
     { "/api/v1/files/download/prepare", 1 }, { "/api/v1/files/download/state", 0 },
     { "/api/v1/files/download/cancel", 1 }, { "/api/v1/files/handoff", 2 },
     { "/api/v1/files/payload", 1 }, { "/api/v1/files/package", 1 }, { "/api/v1/files/image", 1 },
+    { "/api/v1/files/archive", 0 }, { "/api/v1/files/unpack", 1 },
   };
   for(size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
     if(strcmp(p, routes[i].path)) continue;
@@ -3818,6 +3826,8 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
       case 28: with_count(fd, req, handle_payload); break;    /* what a file is for (fm_open.inc) */
       case 29: with_count(fd, req, handle_package); break;
       case 30: with_count(fd, req, handle_image); break;
+      case 31: with_read(fd, req, handle_archive); break;     /* archives (fm_unpack.inc) */
+      case 32: with_count(fd, req, handle_unpack); break;
     }
     return 1;
   }

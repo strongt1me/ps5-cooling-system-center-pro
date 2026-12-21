@@ -1078,7 +1078,7 @@ fmn_job_has_ntfs(const fm_args_t *a) {
 static int
 fmn_job_writes_ntfs(const fm_args_t *a) {
   if(a->dest[0] && ps5tm_ntfs_path(a->dest)) return 1;
-  if(strcmp(a->kind, "delete") && strcmp(a->kind, "move")) return 0;
+  if(strcmp(a->kind, "delete") && strcmp(a->kind, "move") && !a->del_after) return 0;
   for(unsigned i = 0; i < a->n; i++)
     if(ps5tm_ntfs_path(a->src[i])) return 1;
   return 0;

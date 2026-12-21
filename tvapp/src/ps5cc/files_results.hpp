@@ -39,6 +39,9 @@ std::string fs_largest_area(const std::string &folder, const std::vector<FsPlace
 // What the area is called in the menu: the place's label, else "Dieser Ordner: <path>".
 std::string fs_area_label(const std::string &path, const std::vector<FsPlace> &places);
 
+// A ZIP or 7z by its name, also a part of one ("x.7z.001", "x.z01").
+bool fs_is_archive(const std::string &name);
+
 // The folder a QR code opens: the one all paths lie in; "" when they lie in several.
 std::string fs_common_folder(const std::vector<std::string> &paths);
 

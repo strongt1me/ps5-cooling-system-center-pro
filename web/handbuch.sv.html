@@ -638,6 +638,13 @@ Skyddat: länkar följs aldrig, kopiering och borttagning går aldrig över till
 <li><b>.img – Öppna som NTFS-avbild</b> visar innehållet i en NTFS-avbild bland platserna som ”Avbild: namn”. Den läses bara: visa, ladda ner och kopiera ut går, ändra går inte. <b>Stäng</b> bredvid (helskärmsappen: Triangel-knappen → <b>Stäng avbilden</b>) stänger den; filen förblir som den är.</li>
 </ul>
 <p>Ligger filen på en NTFS-enhet eller i en avbild, kopiera den först till konsolen.</p>
+<h3>Visa och packa upp ZIP och 7z</h3>
+<p>Menyn <b>⋯</b> för ett arkiv (helskärmsappen: Fyrkant-knappen) har två egna poster:</p>
+<ul>
+<li><b>Visa innehåll</b> visar filer, mappar och storlekar utan att packa upp något.</li>
+<li><b>Packa upp</b> föreslår en mapp med arkivets namn bredvid; målet går att ändra. Du ser i förväg hur stort allt blir och hur mycket utrymme som är ledigt. Under <b>Befintliga namn</b> väljer du fråga, behåll båda, hoppa över eller ersätt. <b>Ta bort arkivet efteråt</b> tar bort arkivet först när allt i det är uppackat.</li>
+</ul>
+<p>Uppackningen fortsätter som ett jobb även om du lämnar sidan; <b>Avbryt</b> går när som helst. Var målmappen ny tas den bort igen om du avbryter eller om något går fel. Arkiv i flera delar: lägg alla delar i samma mapp och välj en av dem. Arkiv med lösenord och RAR-arkiv går inte. Länkar i arkivet utelämnas.</p>
 <h3>Hämta, resultat, största filerna</h3>
 <ul>
 <li><b>Hämta …</b> (urvalsfältet, i webbläsaren på mobil eller dator): en enskild fil hämtas direkt. Flera poster kommer <b>som en TAR-fil</b> (allt i en fil, mappar med allt innehåll, okomprimerat; Windows 11, macOS och 7-Zip öppnar den) eller <b>en i taget</b> (bara när ingen mapp är vald). Konsolen bygger TAR-filen medan den skickas och behöver inget utrymme för den. En remsa ovanför listan visar förloppet, med <b>Avbryt</b>. Medan den hämtas matar appen inte ut enheten. Länkar och andra enheter längre ner kommer inte med i filen. Konsolens egen webbläsare har ingen sådan knapp, där går inget att spara.</li>

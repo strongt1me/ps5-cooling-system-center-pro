@@ -4,6 +4,19 @@
 
 ## Unveröffentlicht
 
+### Dateimanager: ZIP und 7z ansehen und entpacken (21.12.2026)
+
+Vierte Stufe der Übernahme aus dem Dateimanager von BFpilot (ItsBlurf, MIT): nur die Funktion, der Code ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.
+
+- **Inhalt ansehen** im Menü eines Archivs: Dateien, Ordner und Größen, ohne etwas zu entpacken.
+- **Entpacken:** Ziel, freier Platz, Umgang mit vorhandenen Namen (erfragen, beide behalten, überspringen, ersetzen) und auf Wunsch „Archiv danach löschen“ – nur, wenn alles daraus entpackt wurde. Es läuft als Auftrag mit Fortschritt und Abbrechen; ein neu angelegter Zielordner wird bei Abbruch oder Fehler wieder entfernt.
+- **Auch mehrteilige Archive** (`.zip.001`, `.7z.001`, `.z01`) und Ziele oder Archive auf NTFS-Laufwerken. Archive mit Kennwort und RAR-Archive lehnt die App mit Begründung ab, ebenso Namen, die aus dem Ziel hinausführen.
+- **Schnittstelle:** neu `GET /api/v1/files/archive` und `POST /api/v1/files/unpack`; Aufträge mit `kind: "unpack"`.
+- **Fremdbausteine:** die Entpacker für 7z aus dem gemeinfreien LZMA SDK (7-Zip 26.03, `src/third_party/lzma`).
+- **Tests:** neuer Host-Test `test/archive`, auch mit absichtlich beschädigten Archiven; `test/ntfsfm` erweitert; neue Unit-Tests der Vollbild-App und Vorschaubilder in der Tour.
+- Texte in allen sechs Übersetzungen beider Oberflächen, Handbuch und FAQ in sieben Sprachen, `docs/HANDBUCH.md`, `docs/API.md`.
+- An einer PS5 Slim geprüft (ZIP, 7z, mehrteilig, NTFS, Abbrechen, beschädigte Archive).
+
 ### Dateimanager: Payloads, Pakete und NTFS-Abbilder direkt öffnen (21.12.2026)
 
 Dritte Stufe der Übernahme aus dem Dateimanager von BFpilot (ItsBlurf, MIT): nur die Funktionen, der Code ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.

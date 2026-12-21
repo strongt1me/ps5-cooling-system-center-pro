@@ -7,6 +7,8 @@
 #include "ps5cc/files_search.hpp"
 #include "ps5cc/playtime_rules.hpp"
 
+#include <cctype>
+
 namespace hui::ps5cc
 {
 
@@ -18,6 +20,7 @@ const char *done_word(const std::string &kind)
 {
     return kind == "files_move"     ? "Verschoben"
            : kind == "files_delete" ? "Gel\xC3\xB6scht"
+           : kind == "files_unpack" ? "Entpackt"
                                     : "Kopiert";
 }
 
@@ -25,6 +28,7 @@ const char *verb(const std::string &kind)
 {
     return kind == "files_move"     ? "Verschieben"
            : kind == "files_delete" ? "L\xC3\xB6schen"
+           : kind == "files_unpack" ? "Entpacken"
                                     : "Kopieren";
 }
 
@@ -142,6 +146,27 @@ std::string fs_common_folder(const std::vector<std::string> &paths)
             return {};
     }
     return folder;
+}
+
+bool fs_is_archive(const std::string &name)
+{
+    std::string s = name;
+    for (char &c : s)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    std::size_t digits = 0;
+    while (digits < s.size() && s[s.size() - 1 - digits] >= '0' && s[s.size() - 1 - digits] <= '9')
+        ++digits;
+    const auto ends = [&s](const char *with)
+    {
+        const std::string w = with;
+        return s.size() > w.size() && s.compare(s.size() - w.size(), w.size(), w) == 0;
+    };
+    if (digits == 2 || digits == 3)
+    {
+        s.resize(s.size() - digits);
+        return ends(".z") || (digits == 3 && (ends(".zip.") || ends(".7z.")));
+    }
+    return digits == 0 && (ends(".zip") || ends(".7z"));
 }
 
 std::vector<std::string> fs_cut_lines(const std::string &text, std::size_t width)

@@ -305,6 +305,13 @@ enum MenuTag
     kImgOpen,
     kImgClose,
     kClose,
+    // Stufe 4 (21.12.2026): a ZIP or 7z looked at and unpacked; the target is also typed
+    kArcLook = 150,
+    kArcOut,
+    kArcDest,
+    kArcDel,
+    kArcNames,
+    kArcGo,
     kResRow = 2000,  // + the row: a job of "Ergebnisse"
     kLgRow = 3000,   // + the row: a file or folder of "Größte Dateien"
     kAreaRow = 4000, // + the row: where "Größte Dateien" walks
@@ -330,6 +337,7 @@ enum MenuMode
     kMenuLargest,
     kMenuArea,
     kMenuPkg,
+    kMenuArc,
 };
 
 constexpr std::size_t kLargestShown = 8; // rows of "Größte Dateien": the menu does not scroll
@@ -339,6 +347,8 @@ constexpr std::size_t kMenuChars = 40; // characters of a menu row that holds a 
 
 constexpr float kPicturePanStep = 120.0f;     // a press of the D-pad moves the picture this far
 constexpr float kPictureStickSpeed = 1100.0f; // the left stick moves it up to this far a second
+
+constexpr int kArcShown = 2000; // entries of an archive the page asks for
 
 constexpr int kEditLineMode = 90; // name_mode_ of the keyboard when it edits one line of the editor
 constexpr int kEditRows = 18;     // lines on the editor's page
@@ -557,7 +567,7 @@ class FilesPage final : public Page
                     edit_error_ = data.fs_write.error;
             }
         }
-        if (dialog_ == kViewer && data.fs_view.seq != view_seq_)
+        if (dialog_ == kViewer && !arc_view_ && data.fs_view.seq != view_seq_)
         {
             view_seq_ = data.fs_view.seq;
             if (view_matches(data.fs_view,
@@ -658,6 +668,8 @@ class FilesPage final : public Page
             open_ask_ = 0;
             if (ask == kPlReplace)
                 open_replace_menu(feedback);
+            else if (ask == kArcOut)
+                open_unpack_menu(arc_row(kArcDest), feedback);
             else
                 open_package_menu(feedback);
         }
@@ -685,6 +697,8 @@ class FilesPage final : public Page
                 if (name_mode_ == kEditLineMode)
                     cancel_line_edit();
                 dialog_ = name_mode_ == kEditLineMode ? kEditor : kNone;
+                if (name_mode_ == kArcDest)
+                    open_ask_ = kArcOut; // back to the menu it was typed for
                 feedback.play(audio::Cue::back);
             }
             else if (event == ui::Event::activated)
@@ -694,6 +708,13 @@ class FilesPage final : public Page
         if (dialog_ == kViewer)
         {
             const int page = 18;
+            if (arc_view_ && input.is_pressed(Action::confirm) && arc_can_unpack())
+            {
+                dialog_ = kNone;
+                arc_dest_ = arc_.dest;
+                open_unpack_menu(arc_row(kArcGo), feedback);
+                return;
+            }
             if (input.is_pressed(Action::back) || input.is_pressed(Action::confirm))
             {
                 dialog_ = kNone;
@@ -926,6 +947,7 @@ class FilesPage final : public Page
                       Color::rgb(0x3880ff, 0.18f));
             const char *what = job_.kind == "move"     ? "Verschieben"
                                : job_.kind == "delete" ? "Löschen"
+                               : job_.kind == "unpack" ? "Entpacken"
                                                        : "Kopieren";
             if (job_.active && job_.state == "counting")
             {
@@ -1083,6 +1105,9 @@ class FilesPage final : public Page
                      ui::fit_label(paint, base_of(view_.path), 36.0f, panel.w - 80.0f),
                      panel.x + 40.0f, panel.y + 66.0f, 36.0f, kInk);
             std::string about = view_.path;
+            if (arc_view_ && view_.seq != 0 && view_.error.empty())
+                about = arc_files() + " · " + format_bytes(arc_.bytes) + " · gepackt " +
+                        format_bytes(arc_.packed);
             if (view_.truncated)
                 about += " · nur der Anfang";
             ui::text(list, fonts.regular, ui::fit_label(paint, about, 21.0f, panel.w - 80.0f),
@@ -1099,15 +1124,29 @@ class FilesPage final : public Page
                 for (int i = view_top_;
                      i < static_cast<int>(view_lines_.size()) && y < panel.y + panel.h - 90.0f; ++i)
                 {
+                    const auto n = static_cast<std::size_t>(i);
+                    const float side = arc_view_ ? 200.0f : 0.0f; // the sizes of an archive's files
                     ui::text(list, fonts.regular,
-                             ui::fit_label(paint, view_lines_[static_cast<std::size_t>(i)], 20.0f,
-                                           panel.w - 80.0f),
+                             ui::fit_label(paint, view_lines_[n], 20.0f, panel.w - 80.0f - side),
                              panel.x + 40.0f, y, 20.0f, kInk.with_alpha(0.9f));
+                    if (arc_view_ && n < arc_.entries.size())
+                        ui::text(list, fonts.regular,
+                                 arc_.entries[n].type == "file" ? format_bytes(arc_.entries[n].size)
+                                 : arc_.entries[n].type == "link" ? std::string("Verknüpfung")
+                                                                  : std::string(),
+                                 panel.x + panel.w - 40.0f, y, 20.0f, kMuted, gfx::Align::right);
                     y += 30.0f;
                 }
             }
-            const ui::Hint hints[] = {{ui::Button::circle, "Schließen"}};
-            ui::draw_hints(list, fonts, glyphs, hints, 1, panel.x + 40.0f, false, layout);
+            const ui::Hint hints[] = {{ui::Button::circle, "Schließen"},
+                                      {ui::Button::cross, "Entpacken"}};
+            ui::draw_hints(list, fonts, glyphs, hints, arc_view_ && arc_can_unpack() ? 2 : 1,
+                           panel.x + 40.0f, false, layout);
+            if (arc_view_ && !arc_.why.empty() && view_.seq != 0)
+                ui::text(list, fonts.regular,
+                         ui::fit_label(paint, arc_.why, 21.0f, panel.w - 320.0f),
+                         panel.x + panel.w - 40.0f, panel.y + panel.h - 36.0f, 21.0f, kCritical,
+                         gfx::Align::right);
         }
         list.pop_opacity();
         menu_.draw(canvas);
@@ -1539,6 +1578,7 @@ class FilesPage final : public Page
         view_ = FsView{};
         view_lines_.clear();
         view_path_ = path;
+        arc_view_ = false;
         source().files_view(path);
     }
 
@@ -2075,6 +2115,13 @@ class FilesPage final : public Page
         case kImgClose:
             run_open(tag, feedback);
             break;
+        case kArcLook:
+        case kArcOut:
+        case kArcDest:
+        case kArcNames:
+        case kArcGo:
+            run_archive(tag, feedback);
+            break;
         case kClose:
             break;
         default:
@@ -2140,6 +2187,209 @@ class FilesPage final : public Page
         }
         else if (ends(".img"))
             items.push_back(item("Als NTFS-Abbild öffnen", kImgOpen));
+        else if (fs_is_archive(name))
+        {
+            items.push_back(item("Inhalt ansehen", kArcLook));
+            items.push_back(item("Entpacken", kArcOut));
+        }
+    }
+
+    // ---------------------------------------------------------------- Stufe 4 (21.12.2026)
+
+    void ask_archive(int limit)
+    {
+        source().files_post("archive",
+                            "{\"path\":" + json_text(arc_path_) +
+                                (arc_dest_.empty() ? "" : ",\"dest\":" + json_text(arc_dest_)) +
+                                ",\"limit\":" + std::to_string(limit) + "}");
+        arc_wait_ = true;
+    }
+
+    bool arc_can_unpack() const
+    {
+        return arc_.seq != 0 && arc_.error.empty() && arc_.can_unpack &&
+               arc_.files + arc_.folders > 0;
+    }
+
+    std::string arc_files() const
+    {
+        std::string s = std::to_string(arc_.files) + (arc_.files == 1 ? " Datei" : " Dateien");
+        if (arc_.folders > 0)
+            s += " in " + std::to_string(arc_.folders) +
+                 (arc_.folders == 1 ? " Ordner" : " Ordnern");
+        return s;
+    }
+
+    void run_archive(int tag, ui::Feedback &feedback)
+    {
+        for (const ui::MenuItem &m : menu_.items())
+            if (m.tag == kArcDel)
+                arc_del_ = m.checked;
+        switch (tag)
+        {
+        case kArcLook:
+        case kArcOut:
+            arc_path_ = path_of(menu_entry_);
+            arc_dest_.clear();
+            arc_del_ = false;
+            arc_names_ = 0;
+            arc_ = FsArchive{};
+            ask_archive(tag == kArcLook ? kArcShown : 0);
+            if (tag == kArcOut)
+            {
+                open_unpack_menu(2, feedback);
+                break;
+            }
+            dialog_ = kViewer;
+            arc_view_ = true;
+            view_ = FsView{};
+            view_.path = arc_path_;
+            view_lines_.clear();
+            break;
+        case kArcDest:
+            open_name(kArcDest);
+            break;
+        case kArcNames:
+            // on an NTFS stick nothing is replaced
+            arc_names_ = (arc_names_ + 1) % (is_ntfs_path(arc_dest_) ? 3 : 4);
+            open_unpack_menu(arc_row(kArcNames), feedback);
+            break;
+        case kArcGo:
+        {
+            static const char *const kChoice[] = {"", "keep", "skip", "replace"};
+            std::string json = "{\"path\":" + json_text(arc_path_) +
+                               ",\"dest\":" + json_text(arc_dest_) +
+                               ",\"delete_after\":" + (arc_del_ ? "true" : "false");
+            if (arc_names_ != 0)
+                json += std::string(",\"conflict\":\"") + kChoice[arc_names_] + "\"";
+            source().files_post("unpack", json + "}");
+            break;
+        }
+        default:
+            break;
+        }
+    }
+
+    void open_unpack_menu(int focus, ui::Feedback &feedback)
+    {
+        menu_mode_ = kMenuArc;
+        std::vector<ui::MenuItem> items = unpack_items();
+        focus = std::min(focus, static_cast<int>(items.size()) - 1);
+        open_menu(std::move(items), focus, feedback);
+    }
+
+    // the row with this tag, or the last one
+    int arc_row(int tag) const
+    {
+        const std::vector<ui::MenuItem> items = unpack_items();
+        for (std::size_t i = 0; i < items.size(); ++i)
+            if (items[i].tag == tag)
+                return static_cast<int>(i);
+        return static_cast<int>(items.size()) - 1;
+    }
+
+    std::vector<ui::MenuItem> unpack_items() const
+    {
+        std::vector<ui::MenuItem> items;
+        if (arc_.seq == 0 || !arc_.error.empty())
+        {
+            if (arc_.seq == 0)
+                items.push_back(item("Das Archiv wird gelesen …", 0, true));
+            else
+                sentence(items, arc_.error, true);
+            items.push_back(separator());
+            items.push_back(item("Schließen", kClose));
+            return items;
+        }
+        items.push_back(item(arc_files(), 0, true));
+        const bool short_of = !arc_wait_ && arc_.dest_error.empty() && arc_.free_bytes < arc_.bytes;
+        items.push_back(item("Entpackt " + format_bytes(arc_.bytes) +
+                                 (arc_wait_ || !arc_.dest_error.empty()
+                                      ? std::string()
+                                      : " · frei " + format_bytes(arc_.free_bytes)),
+                             0, true, short_of));
+        if (!arc_wait_ && !arc_.dest_error.empty())
+            sentence(items, arc_.dest_error, true);
+        if (!arc_.why.empty())
+            sentence(items, arc_.why, true);
+        items.push_back(separator());
+        ui::MenuItem dest = item("Ziel: " + shorten_path(arc_dest_), kArcDest);
+        dest.shortcut = "ändern";
+        items.push_back(dest);
+        ui::MenuItem del = item("Archiv danach löschen", kArcDel);
+        del.checkable = true;
+        del.checked = arc_del_;
+        items.push_back(del);
+        static const char *const kWords[] = {
+            "Vorhandene Namen: erfragen", "Vorhandene Namen: beide behalten",
+            "Vorhandene Namen: überspringen", "Vorhandene Namen: ersetzen"};
+        items.push_back(item(kWords[arc_names_], kArcNames));
+        items.push_back(separator());
+        items.push_back(item("Entpacken starten", kArcGo, !arc_can_unpack()));
+        return items;
+    }
+
+    // The typed target: the menu comes back with the room there is.
+    void submit_dest(ui::Feedback &feedback)
+    {
+        const std::string path = fs_typed_path(name_);
+        if (path.empty() || path == "/")
+        {
+            name_error_ = path.empty() ? "Der Pfad muss mit / beginnen."
+                                       : "Bitte einen Ordner angeben, nicht nur „/“.";
+            feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
+            return;
+        }
+        dialog_ = kNone;
+        open_ask_ = kArcOut;
+        if (path != arc_dest_)
+        {
+            arc_dest_ = path;
+            if (arc_names_ == 3 && is_ntfs_path(path))
+                arc_names_ = 0;
+            ask_archive(0);
+        }
+        feedback.play(audio::Cue::select);
+    }
+
+    // The console's answer (Snapshot::fs_archive): into the open menu or the open view.
+    void absorb_archive(const FsArchive &a)
+    {
+        if (a.seq == arc_seq_)
+            return;
+        arc_seq_ = a.seq;
+        if (a.path != arc_path_ || a.asked != arc_dest_)
+            return; // about a file or a target asked for before
+        const bool first = arc_.seq == 0;
+        arc_ = a;
+        arc_wait_ = false;
+        arc_dest_ = a.dest.empty() ? arc_dest_ : a.dest;
+        if (dialog_ == kViewer && arc_view_)
+        {
+            view_.seq = a.seq;
+            view_.error = a.error;
+            view_.truncated = a.total > static_cast<int>(a.entries.size());
+            view_lines_.clear();
+            for (const FsArcEntry &e : a.entries)
+                view_lines_.push_back(e.type == "dir" ? e.name + "/" : e.name);
+            if (view_lines_.empty() && a.error.empty())
+                view_lines_.emplace_back("Das Archiv ist leer.");
+            view_top_ = 0;
+        }
+        else if (menu_.is_open() && menu_mode_ == kMenuArc)
+        {
+            for (const ui::MenuItem &m : menu_.items())
+                if (m.tag == kArcDel)
+                    arc_del_ = m.checked;
+            const int tag = menu_.items()[static_cast<std::size_t>(menu_.focus())].tag;
+            std::vector<ui::MenuItem> items = unpack_items();
+            int focus = arc_row(kArcGo);
+            for (std::size_t i = 0; !first && i < items.size(); ++i)
+                if (tag != 0 && items[i].tag == tag)
+                    focus = static_cast<int>(i);
+            menu_.set_items(std::move(items));
+            menu_.set_focus(focus);
+        }
     }
 
     void send_payload(const char *action, bool replace = false)
@@ -2366,6 +2616,7 @@ class FilesPage final : public Page
     void absorb_stage2(const Snapshot &data)
     {
         absorb_open(data.fs_open);
+        absorb_archive(data.fs_archive);
         if (data.fs_results.seq != res_seq_)
         {
             res_seq_ = data.fs_results.seq;
@@ -2892,11 +3143,13 @@ class FilesPage final : public Page
                 : mode == kPath    ? (folder_.path.empty() || folder_.path == "/" ? std::string("/")
                                                                                   : folder_.path + "/")
                 : mode == kBmRename ? bm_label_
+                : mode == kArcDest  ? arc_dest_
                                     : std::string("Neuer Ordner");
         // a path may be long; a name of a pinned folder is checked for its 40 characters on Fertig
-        keys_.style.max_length = mode == kPath ? 1000 : 120;
+        const bool path = mode == kPath || mode == kArcDest;
+        keys_.style.max_length = path ? 1000 : 120;
         std::vector<ui::KeyboardLayout> layouts = german_layouts(); // the language may have changed
-        if (mode == kPath)
+        if (path)
         {
             // a path needs "/" often and capitals seldom: the signs come right after the letters
             // (one press of R2), and shift starts off
@@ -2925,6 +3178,8 @@ class FilesPage final : public Page
             return "Pfad eingeben";
         case kBmRename:
             return "Lesezeichen umbenennen";
+        case kArcDest:
+            return "Ziel zum Entpacken";
         default:
             return "Neuer Ordner";
         }
@@ -2943,6 +3198,8 @@ class FilesPage final : public Page
             return "Ordner: " + folder_.path + sep + "leer anlegen, dann bearbeiten";
         case kPath:
             return "Ordner oder Datei" + sep + "eine Datei \xC3\xB6" + "ffnet ihren Ordner";
+        case kArcDest:
+            return base_of(arc_path_) + sep + "fehlt der Ordner, wird er angelegt";
         case kBmRename:
             return "Ordner: " + bm_path_ + sep + "h\xC3\xB6" + "chstens 40 Zeichen";
         default:
@@ -3065,6 +3322,11 @@ class FilesPage final : public Page
         if (name_mode_ == kPath)
         {
             submit_path(feedback);
+            return;
+        }
+        if (name_mode_ == kArcDest)
+        {
+            submit_dest(feedback);
             return;
         }
         if (name_mode_ == kBmRename)
@@ -4308,11 +4570,21 @@ class FilesPage final : public Page
     // Stufe 3 (21.12.2026)
     std::string open_path_; // the file the last question of a payload, package or image was about
     std::uint64_t open_seq_ = 0;
-    int open_ask_ = 0;           // a menu to open with the next input: kPlReplace or kPkgInfo
+    int open_ask_ = 0;           // a menu for the next input: kPlReplace, kPkgInfo or kArcOut
     bool pl_then_start_ = false; // the payload is added first, then started
     bool pkg_install_ = false;   // "Installieren" from the menu: goes ahead with the answer
     FsOpen pkg_;
     std::string img_from_; // the folder the image was opened from
+
+    // Stufe 4 (21.12.2026)
+    std::string arc_path_; // the archive looked at or to be unpacked
+    std::string arc_dest_; // "" until the console has named one
+    FsArchive arc_;
+    std::uint64_t arc_seq_ = 0;
+    bool arc_wait_ = false; // asked for the room of another target
+    bool arc_view_ = false; // the viewer shows what an archive holds
+    bool arc_del_ = false;  // "Archiv danach löschen"
+    int arc_names_ = 0;     // taken names: ask, keep both, skip, replace
 
     // Stufe 2 (20.12.2026)
     MenuMode menu_mode_ = kMenuPlain;

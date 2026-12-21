@@ -51,6 +51,7 @@ SRCS += src/fanguard.c
 SRCS += src/fantrace.c
 SRCS += src/tile.c
 SRCS += src/emucat.c src/emuzip.c src/emustore.c
+SRCS += src/archive.c src/arcstream.c
 SRCS += src/log.c
 SRCS += src/regstats.c
 SRCS += src/chanlog.c
@@ -266,6 +267,8 @@ ZSTD_HDRS := $(wildcard $(ZSTD_DIR)/*.h $(ZSTD_DIR)/*/*.h)
 # The "Emulatoren" area (09.12.2026): Monocypher 4 (BSD-2-Clause/CC0) checks the Ed25519 signature of the catalog (emucat.c), miniz's inflate
 # (MIT) reads deflated archives as a stream (emuzip.c). Both taken from the sources of ProsperoStore (src/third_party/*/ORIGIN.md).
 EMU_OBJS := gen/emu/monocypher.o gen/emu/monocypher-ed25519.o gen/emu/miniz_tinfl.o
+# ZIP and 7z for the file manager (21.12.2026): the decoders of 7-Zip's C sources, public domain (src/third_party/lzma/ORIGIN.md)
+LZMA_OBJS := $(patsubst src/third_party/lzma/%.c,gen/lzma/%.o,$(wildcard src/third_party/lzma/*.c))
 MINIZ_DEFS := -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_DEFLATE_APIS -DMINIZ_NO_ZLIB_APIS -DMINIZ_NO_TIME
 
 # BearSSL 0.6 (MIT) for the game updates (upd_http.c): TLS to Sony's download servers, the DNS-over-HTTPS resolvers and the patch
@@ -456,6 +459,10 @@ gen/emu/%.o: src/third_party/miniz/%.c $(wildcard src/third_party/miniz/*.h) Mak
 	mkdir -p $(dir $@)
 	$(CC) -O2 -w $(MINIZ_DEFS) -Isrc/third_party/miniz -ffunction-sections -fdata-sections -c -o $@ $<
 
+gen/lzma/%.o: src/third_party/lzma/%.c $(wildcard src/third_party/lzma/*.h) Makefile gen/sdk.stamp | gen
+	mkdir -p $(dir $@)
+	$(CC) -O2 -w -DZ7_PPMD_SUPPORT -ffunction-sections -fdata-sections -c -o $@ $<
+
 gen/lz4/%.o: src/third_party/lz4/%.c $(LZ4_HDRS) Makefile gen/sdk.stamp | gen
 	mkdir -p $(dir $@)
 	$(CC) -O2 -ffunction-sections -fdata-sections -c -o $@ $<
@@ -494,9 +501,9 @@ gen/sdk.stamp: FORCE | gen
 check-sdk-firmware:
 	@$(PYTHON) tools/check_sdk_firmware.py sdk "$(PS5_PAYLOAD_SDK)" $(FW_NEED)
 
-$(BIN): Makefile $(SRCS) $(HDRS) $(GEN_SRCS) $(CJSON_OBJ) $(SQLITE_OBJ) $(DEFLATE_OBJS) $(LZ4_OBJS) $(NTFSB_OBJS) $(ZSTD_OBJS) $(EMU_OBJS) $(FAST_OBJS) $(BSSL_LIB) \
+$(BIN): Makefile $(SRCS) $(HDRS) $(GEN_SRCS) $(CJSON_OBJ) $(SQLITE_OBJ) $(DEFLATE_OBJS) $(LZ4_OBJS) $(NTFSB_OBJS) $(ZSTD_OBJS) $(EMU_OBJS) $(LZMA_OBJS) $(FAST_OBJS) $(BSSL_LIB) \
         $(SHELLUI_STUB) gen/sdk.stamp | check-sdk-firmware
-	$(CC) $(CFLAGS) -I$(BSSL_DIR)/inc $(LDFLAGS) -o $@ $(SRCS) $(GEN_SRCS) $(CJSON_OBJ) $(SQLITE_OBJ) $(DEFLATE_OBJS) $(LZ4_OBJS) $(NTFSB_OBJS) $(ZSTD_OBJS) $(EMU_OBJS) $(FAST_OBJS) $(BSSL_LIB) $(LDADD)
+	$(CC) $(CFLAGS) -I$(BSSL_DIR)/inc $(LDFLAGS) -o $@ $(SRCS) $(GEN_SRCS) $(CJSON_OBJ) $(SQLITE_OBJ) $(DEFLATE_OBJS) $(LZ4_OBJS) $(NTFSB_OBJS) $(ZSTD_OBJS) $(EMU_OBJS) $(LZMA_OBJS) $(FAST_OBJS) $(BSSL_LIB) $(LDADD)
 	"$(PS5_PAYLOAD_SDK)/bin/prospero-strip" --strip-all $@
 	@$(PYTHON) tools/check_sdk_firmware.py elf $@ $(FW_NEED) >/dev/null || { rm -f $@; exit 1; }
 

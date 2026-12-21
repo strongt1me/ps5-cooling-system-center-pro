@@ -258,6 +258,7 @@ exists(const char *rel) {
 }
 
 static int has(const char *s) { return strstr(g_body, s) != NULL; }
+#include "unpack.inc"
 
 /* an upload of 1 MB onto the stick that reads its body from a connection (the hand-over test below) */
 static void *
@@ -650,6 +651,8 @@ main(int argc, char **argv) {
     call("POST", "/api/v1/files/payload", "{\"path\":\"/ntfs0/p.txt\",\"action\":\"start\"}");
     CHECK(g_status == 409 && !g_open_call[0], "a payload there too");
   }
+
+  test_unpack();
 
   /* eject: gone from the list and the places, not taken up again */
   call("POST", "/api/v1/files/eject", "{\"path\":\"/ntfs0\"}");

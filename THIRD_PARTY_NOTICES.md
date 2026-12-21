@@ -34,6 +34,7 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
 | **cJSON** 1.7.19 (Dave Gamble und Mitwirkende) | `src/third_party/cJSON*` | MIT | <https://github.com/DaveGamble/cJSON> |
 | **Monocypher** (Loup Vaillant und Mitwirkende) — Ed25519-Prüfung der Signatur des Emulator-Katalogs, unverändert, aus dem Quellarchiv des ProsperoStore 1.000.122 | `src/third_party/monocypher/` | BSD-2-Clause oder CC0-1.0 (`LICENCE.md` dort) | <https://monocypher.org/> |
 | **miniz** 3.0.2 (Rich Geldreich und Mitwirkende) — nur das Entpacken von Deflate (`tinfl`), unverändert, aus dem Quellarchiv des ProsperoStore 1.000.122 | `src/third_party/miniz/` | MIT (`LICENSE` dort) | <https://github.com/richgel999/miniz> |
+| **LZMA SDK** 26.03 (Igor Pavlov, 7-Zip) — Entpacker für 7z (LZMA, LZMA2, PPMd, Filter) und das Lesen des 7z-Verzeichnisses, 32 Dateien unverändert, bezogen über BFpilot 5.0 und owendswang/wfm-7zip-helper; RAR ist nicht enthalten (`ORIGIN.md` dort) | `src/third_party/lzma/` | gemeinfrei (`lzma.txt` dort) | <https://www.7-zip.org/sdk.html> |
 | **PS5-Payload-SDK** v0.50 (John Törnblom und Mitwirkende) — Werkzeugkette und Laufzeit, mit der jedes ELF gebaut wird (die App, beide Kacheln, die Hilfsprogramme); v0.50 kennt jede Firmware von 1.00 bis 14.22, der Bau prüft diese Fälle und lehnt ein älteres SDK ab | nicht im Quellbaum; `PS5_PAYLOAD_SDK/` beim Bauen | GPLv3+ (Kopfdateien unter `include/freebsd`: BSD) | <https://github.com/ps5-payload-dev/sdk> |
 
 ## Eingebettete Fassungen, einzelne übernommene Dateien, Vorbilder und Schnittstellen (bei jedem Eintrag steht, was genau übernommen ist)
@@ -189,8 +190,8 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
   des Menüs im Speicher gefunden werden und die Muster für Breite, Höhe und Höchstmaße einer Karte; der Code ist neu geschrieben, die Muster
   stammen von dort. Die Quadrat-Taste, die in derselben Seite umschaltet, und das Zurückstellen nach dem Öffnen sind eigene Arbeit.
   Außerdem Vorbild für Lesezeichen bei den Orten, „Pfad eingeben“, „Neue Textdatei“, die Bildansicht mit Zoom und Drehen, das
-  Herunterladen einer Auswahl, „Ergebnisse“ und „Größte Dateien“ im Dateimanager (20.12.2026; nur die Funktionen, der Code ist neu
-  geschrieben).
+  Herunterladen einer Auswahl, „Ergebnisse“, „Größte Dateien“, das Öffnen von Payloads, Paketen und NTFS-Abbildern und das
+  Entpacken von Archiven im Dateimanager (20. und 21.12.2026; nur die Funktionen, der Code ist neu geschrieben).
   <https://github.com/ItsBlurf/BFpilot>. Die Idee eines Browsers im Vollbild stammt von owendswang
   (<https://github.com/owendswang/ps5-web-browser-fullscreen>). Lizenztext von BFpilot:
 

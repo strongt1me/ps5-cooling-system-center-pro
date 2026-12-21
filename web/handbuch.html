@@ -622,6 +622,13 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>.img – Als NTFS-Abbild öffnen</b> zeigt den Inhalt eines NTFS-Abbilds unter den Orten als „Abbild: Name“. Es wird nur gelesen: ansehen, herunterladen und herauskopieren gehen, ändern nicht. <b>Schließen</b> daneben (Vollbild-App: Dreieck-Taste → <b>Abbild schließen</b>) beendet es; die Datei bleibt, wie sie ist.</li>
 </ul>
 <p>Liegt die Datei auf einem NTFS-Laufwerk oder in einem Abbild, bitte zuerst auf die Konsole kopieren.</p>
+<h3>ZIP und 7z ansehen und entpacken</h3>
+<p>Das Menü <b>⋯</b> eines Archivs (Vollbild-App: Quadrat-Taste) hat zwei eigene Einträge:</p>
+<ul>
+<li><b>Inhalt ansehen</b> zeigt Dateien, Ordner und Größen, ohne etwas zu entpacken.</li>
+<li><b>Entpacken</b> schlägt einen Ordner mit dem Namen des Archivs daneben vor; das Ziel lässt sich ändern. Du siehst vorher, wie groß alles entpackt ist und wie viel Platz frei ist. Bei <b>Vorhandene Namen</b> wählst du erfragen, beide behalten, überspringen oder ersetzen. <b>Archiv danach löschen</b> entfernt das Archiv erst, wenn alles daraus fertig entpackt ist.</li>
+</ul>
+<p>Entpacken läuft als Auftrag weiter, auch wenn du die Seite verlässt; <b>Abbrechen</b> geht jederzeit. War der Zielordner neu, wird er beim Abbrechen oder bei einem Fehler wieder entfernt. Mehrteilige Archive: alle Teile in denselben Ordner legen und einen davon wählen. Nicht möglich sind Archive mit Kennwort und RAR-Archive. Verknüpfungen im Archiv werden ausgelassen.</p>
 <h3>Herunterladen, Ergebnisse, größte Dateien</h3>
 <ul>
 <li><b>Herunterladen …</b> (Leiste der Auswahl, im Browser am Handy oder PC): Eine einzelne Datei lädt sofort. Mehrere Einträge kommen <b>als eine TAR-Datei</b> (alles in einer Datei, Ordner mit allem darin, ungepackt; Windows 11, macOS und 7-Zip öffnen sie) oder <b>einzeln nacheinander</b> (nur, wenn kein Ordner dabei ist). Die Konsole baut die TAR-Datei beim Senden und braucht dafür keinen Platz. Über der Liste zeigt ein Streifen den Fortschritt, mit <b>Abbrechen</b>. Solange es lädt, wirft die App das Laufwerk nicht aus. Verknüpfungen und andere Laufwerke darunter fehlen in der Datei. Im Browser der Konsole gibt es den Knopf nicht, dort lässt sich nichts speichern.</li>

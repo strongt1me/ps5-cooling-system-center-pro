@@ -954,7 +954,7 @@ struct FsJob
 {
     bool active = false;
     std::string state; // idle counting copying deleting done failed cancelled
-    std::string kind;  // copy move delete
+    std::string kind;  // copy move delete unpack
     std::string dest;
     std::string from; // the folder all entries come from; "" when from several
     std::string current;
@@ -982,8 +982,9 @@ struct FsConflict
     std::uint64_t seq = 0; // goes up with every new question and every answer
     std::vector<std::string> names;
     bool move = false;
-    std::string dest; // where the copy goes (the folder shown may be another one by the time the
-                      // console has checked, up to 2 min)
+    bool unpack = false; // the names are taken by what an archive holds (21.12.2026)
+    std::string dest;    // where the copy goes (the folder shown may be another one by the time the
+                         // console has checked, up to 2 min)
 };
 
 // A text file's beginning (GET /api/v1/files/view).
@@ -1043,6 +1044,34 @@ struct FsOpen
     bool can_install = false;
     std::string blocked;
     std::string warning;
+};
+
+// What a ZIP or 7z holds and where it would be unpacked to (GET /api/v1/files/archive, 21.12.2026).
+struct FsArcEntry
+{
+    std::string name; // with its folders
+    std::string type; // file, dir, link (left out when unpacking)
+    std::uint64_t size = 0;
+};
+
+struct FsArchive
+{
+    std::uint64_t seq = 0;
+    std::string path;  // the file it was asked for
+    std::string asked; // the target it was asked with; "" = the console's own choice
+    std::string error; // it could not be read
+    int files = 0;
+    int folders = 0;
+    int links = 0;
+    std::uint64_t bytes = 0; // unpacked
+    std::uint64_t packed = 0;
+    bool can_unpack = false;
+    std::string why; // ... and why not (a password)
+    std::string dest;
+    std::string dest_error;
+    std::uint64_t free_bytes = 0; // at the target
+    int total = 0;                // entries; the list may hold fewer
+    std::vector<FsArcEntry> entries;
 };
 
 // A picture shown whole (PNG and JPEG through GET /api/v1/files/view, 20.12.2026). The pixels are
@@ -1738,6 +1767,7 @@ struct Snapshot
     FsWrite fs_write;
     FsMade fs_made;
     FsOpen fs_open;
+    FsArchive fs_archive;
     FsPicture fs_picture;
     FsSearch fs_search;
     FsResults fs_results;

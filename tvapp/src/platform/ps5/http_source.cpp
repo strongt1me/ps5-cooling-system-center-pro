@@ -3035,6 +3035,11 @@ void HttpSource::handle(const Request &request)
             open_file(request.id, request.text);
             break;
         }
+        if (request.id == "archive")
+        {
+            look_into_archive(request.text);
+            break;
+        }
         const std::string route = "/api/v1/files/" + request.id;
         // copy and move count everything first: up to two minutes, as the web app waits
         const Net net = exchange("POST", route.c_str(), request.text, &status, &body, 120);
@@ -3099,7 +3104,8 @@ void HttpSource::handle(const Request &request)
             std::string msg = message_of(body, "Die App hat nicht geantwortet.");
             // the names that are in the way: the screen asks what to do with them
             std::vector<std::string> taken;
-            if (status == 409 && (request.id == "copy" || request.id == "move"))
+            if (status == 409 &&
+                (request.id == "copy" || request.id == "move" || request.id == "unpack"))
             {
                 if (cJSON *root = cJSON_Parse(body.c_str()))
                 {
@@ -3122,6 +3128,7 @@ void HttpSource::handle(const Request &request)
                 pending_conflict_json_ = request.text;
                 data_.fs_conflict.names = std::move(taken);
                 data_.fs_conflict.move = request.id == "move";
+                data_.fs_conflict.unpack = request.id == "unpack";
                 data_.fs_conflict.dest.clear();
                 if (cJSON *req = cJSON_Parse(request.text.c_str()))
                 {
@@ -5377,6 +5384,59 @@ void HttpSource::open_file(const std::string &what, const std::string &json)
     std::lock_guard<std::mutex> lock(mutex_);
     o.seq = data_.fs_open.seq + 1;
     data_.fs_open = std::move(o);
+    ++data_.serial;
+}
+
+// What is in a ZIP or 7z, and the free room of the target (21.12.2026, src/fm_unpack.inc).
+void HttpSource::look_into_archive(const std::string &json)
+{
+    int status = 0;
+    std::string body;
+    FsArchive a;
+    int limit = 0;
+    if (cJSON *req = cJSON_Parse(json.c_str()))
+    {
+        a.path = str(req, "path");
+        a.asked = str(req, "dest");
+        limit = static_cast<int>(num(req, "limit"));
+        cJSON_Delete(req);
+    }
+    const std::string route = "/api/v1/files/archive?path=" + url_encoded(a.path) +
+                              "&limit=" + std::to_string(limit) +
+                              (a.asked.empty() ? "" : "&dest=" + url_encoded(a.asked));
+    cJSON *root =
+        exchange("GET", route.c_str(), {}, &status, &body, 120) == Net::ok && status == 200
+            ? cJSON_Parse(body.c_str())
+            : nullptr;
+    if (root == nullptr)
+        a.error = message_of(body, "Die App hat nicht geantwortet.");
+    else
+    {
+        a.files = static_cast<int>(num(root, "files"));
+        a.folders = static_cast<int>(num(root, "folders"));
+        a.links = static_cast<int>(num(root, "links"));
+        a.bytes = static_cast<std::uint64_t>(num(root, "bytes"));
+        a.packed = static_cast<std::uint64_t>(num(root, "packed"));
+        a.can_unpack = flag(root, "can_unpack");
+        a.why = str(root, "why");
+        a.dest = str(root, "dest");
+        a.dest_error = str(root, "dest_error");
+        a.free_bytes = static_cast<std::uint64_t>(num(root, "free_bytes"));
+        a.total = static_cast<int>(num(root, "total"));
+        const cJSON *e = nullptr;
+        cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(root, "entries"))
+        {
+            FsArcEntry x;
+            x.name = str(e, "name");
+            x.type = str(e, "type");
+            x.size = static_cast<std::uint64_t>(num(e, "size"));
+            a.entries.push_back(std::move(x));
+        }
+        cJSON_Delete(root);
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    a.seq = data_.fs_archive.seq + 1;
+    data_.fs_archive = std::move(a);
     ++data_.serial;
 }
 

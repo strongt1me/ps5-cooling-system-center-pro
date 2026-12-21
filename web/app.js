@@ -9923,7 +9923,7 @@
   const HV_KIND = {
     copy: ["⧉", "Kopiert"], convert: ["⇄", "Konvertiert"], delete: ["🗑", "Gelöscht"], split: ["✂", "Paket geteilt"],
     install: ["⬇", "Paket installiert"], ampr_index: ["🗜", "AMPR-Index gebaut"], dump: ["📦", "Spiel gedumpt"], disc: ["💿", "Disc-Abbild erstellt"],
-    files_copy: ["📁", "Dateimanager: kopiert"], files_move: ["📁", "Dateimanager: verschoben"], files_delete: ["📁", "Dateimanager: gelöscht"],
+    files_copy: ["📁", "Dateimanager: kopiert"], files_move: ["📁", "Dateimanager: verschoben"], files_delete: ["📁", "Dateimanager: gelöscht"], files_unpack: ["📁", "Dateimanager: entpackt"],
     saves_backup: ["💾", "Spielstände gesichert"], saves_restore: ["💾", "Spielstände zurückgespielt"],
     saves_auto: ["💾", "Spielstände automatisch gesichert"], saves_verify: ["💾", "Spielstände geprüft"], saves_delete: ["💾", "Spielstände gelöscht"], saves_export: ["💾", "Spielstand als ZIP ausgelesen"], saves_import: ["💾", "Spielstand eingespielt"],
     emu_load: ["🕹", "Emulator heruntergeladen"], emu_delete: ["🕹", "Emulator gelöscht"],
@@ -11800,6 +11800,8 @@
       else if (b.dataset.fmd === "dl-go") fmDlGo();
       else if (b.dataset.fmd === "pl-go") fmPlGo(b);
       else if (b.dataset.fmd === "pkg-go") fmPkgInstall(b.dataset.id, b);
+      else if (b.dataset.fmd === "arc-out") fmArcOut(fmArc.path, fmArc.name);
+      else if (b.dataset.fmd === "arc-go") fmArcGo(b);
       else if (b.dataset.fmd === "res-open" || b.dataset.fmd === "lg-open") { const p = b.dataset.path; fmClose(); fmLoad(p); }
       else if (b.dataset.fmd === "lg-show") { const p = b.dataset.path; fmClose(); fm.flash = p; fm.flashFocus = true; fmLoad(fmParent(p)); }
       else if (b.dataset.fmd === "lg-tab") { fmLg.tab = b.dataset.tab === "dirs" ? "dirs" : "files"; if (fmLg.last) fmLgShow(fmLg.last); }
@@ -11809,12 +11811,14 @@
     o.addEventListener("change", (e) => {
       if (e.target.closest("#fm-perm")) fmPermSync(e.target);
       else if (e.target.id === "fm-lg-area" && e.target.value) fmLgStart(e.target.value);
+      else if (e.target.id === "fm-arc-dest") fmArcRoom();
     });
     o.addEventListener("input", (e) => { if (e.target.id === "fm-perm-oct") fmPermSync(e.target); });
     o.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       if (e.target.id === "fm-name") { e.preventDefault(); fmNameOk(); }
       else if (e.target.id === "fm-bm-name") { e.preventDefault(); fmBmSave(false); }
+      else if (e.target.id === "fm-arc-dest") { e.preventDefault(); fmArcRoom(); }
     });
     return o;
   };
@@ -11879,6 +11883,7 @@
   };
   const FM_TEXT_EXT = /\.(txt|cfg|ini|conf|config|json|yaml|yml|toml|sh|py|js|ts|log|csv|md|xml|html?|css|bat|cmd|properties|env|lst|m3u|pls|nfo|diz|reg|inf|htaccess|gitignore)$/i;
   const FM_PKG_EXT = /\.f?pkg$/i;
+  const FM_ARC_EXT = /\.(zip|7z|z\d{2,3}|(zip|7z)\.\d{3})$/i;      /* auch die Teile eines Archivs in mehreren Dateien */
   const fmMenuOpen = (i, btn) => {
     fmMenuClose();
     const e = fmEntries()[i];
@@ -11895,6 +11900,8 @@
     if (isFile && FM_PKG_EXT.test(e.name)) items.push(`<button type="button" data-fmma="pkg-info" data-fmmi="${i}">PKG-Infos …</button>`,
       `<button type="button" data-fmma="pkg-inst" data-fmmi="${i}">Installieren</button>`);
     if (isFile && /\.img$/i.test(e.name)) items.push(`<button type="button" data-fmma="img-open" data-fmmi="${i}">Als NTFS-Abbild öffnen (nur lesen)</button>`);
+    if (isFile && FM_ARC_EXT.test(e.name)) items.push(`<button type="button" data-fmma="arc-look" data-fmmi="${i}">Inhalt ansehen …</button>`,
+      `<button type="button" data-fmma="arc-out" data-fmmi="${i}">Entpacken …</button>`);
     if (items.length) items.push(`<div class="fm-menu-sep"></div>`);
     if (isFile) items.push(`<button type="button" data-fmma="view" data-fmmi="${i}">Ansehen</button>`);
     const ntfs = fmIsNtfs(full);                       /* NTFS: anlegen und löschen, nie ändern oder umbenennen */
@@ -12346,6 +12353,93 @@
     }
   };
 
+  /* ── Archive (21.12.2026, Auswahl aus BFpilot; src/fm_unpack.inc) ── ZIP und 7z ansehen und entpacken; das Entpacken ist ein Auftrag wie das
+     Kopieren. fmArc: das Archiv, das ein Fenster gerade zeigt. */
+  let fmArc = null;
+  const fmArcFiles = (a) => `${num(a.files)} ${a.files === 1 ? "Datei" : "Dateien"}${a.folders > 0 ? ` in ${num(a.folders)} ${a.folders === 1 ? "Ordner" : "Ordnern"}` : ""}`;
+  const fmArcSize = (n) => (n > 0 ? bytes(n) : "0 B");
+  const fmArcLoad = async (path, name, title, limit) => {
+    const o = fmShell();
+    o.querySelector(".cp-dialog").classList.remove("fm-view");
+    const seq = ++fm.viewSeq;
+    fmArc = { path, name, seq };
+    txt("#fm-dlg-title", `${title} – ${name}`);
+    const close = `<div class="cp-actions"><button type="button" class="btn" data-fmd="close">Schließen</button></div>`;
+    $("#fm-dlg-body").innerHTML = `<p class="muted">Das Archiv wird gelesen …</p>${close}`;
+    o.hidden = false;
+    let a;
+    try { a = await api(`/api/v1/files/archive?path=${encodeURIComponent(path)}&limit=${limit}`, { timeoutMs: 120000 }); } catch (e) {
+      if (seq === fm.viewSeq) $("#fm-dlg-body").innerHTML = `<p class="cp-err">${esc(e.message)}</p>${close}`;
+      return null;
+    }
+    return seq === fm.viewSeq ? a : null;              /* null: inzwischen geschlossen */
+  };
+  const fmArcLook = async (path, name) => {
+    const a = await fmArcLoad(path, name, "Inhalt", 2000);
+    if (!a) return;
+    const rows = a.entries.map((e) => `<li><span data-no-i18n>${e.type === "dir" ? "📁 " : ""}${esc(e.name)}${e.type === "dir" ? "/" : ""}</span><small>${e.type === "file" ? esc(fmArcSize(e.size)) : e.type === "link" ? "Verknüpfung" : ""}</small></li>`).join("");
+    const more = a.total - a.entries.length;
+    $("#fm-dlg-body").innerHTML = `<p class="fm-open-file"><span>${esc(fmArcFiles(a))}</span> <span class="muted">· ${esc(fmArcSize(a.bytes))} (gepackt ${esc(fmArcSize(a.packed))})</span></p>
+      ${rows ? `<ul class="fm-arc-list" tabindex="0">${rows}${more > 0 ? `<li class="muted">${esc(`und ${num(more)} weitere`)}</li>` : ""}</ul>` : `<p class="muted">Das Archiv ist leer.</p>`}
+      ${a.why ? `<p class="cp-err">${esc(a.why)}</p>` : ""}
+      <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Schließen</button>
+        <button type="button" class="btn primary" data-fmd="arc-out"${a.can_unpack && a.files + a.folders > 0 ? "" : " disabled"}>Entpacken …</button></div>`;
+  };
+  const fmArcOut = async (path, name) => {
+    const a = await fmArcLoad(path, name, "Entpacken", 0);
+    if (!a) return;
+    fmArc.info = a;
+    $("#fm-dlg-body").innerHTML = `<div class="fm-kv"><b>Inhalt</b><div>${esc(fmArcFiles(a))}</div>
+        <b>Entpackt</b><div>${esc(fmArcSize(a.bytes))} (gepackt ${esc(fmArcSize(a.packed))})</div></div>
+      <label class="fm-field"><span>Ziel</span><input type="text" id="fm-arc-dest" value="${esc(a.dest)}" spellcheck="false" autocapitalize="off" autocomplete="off"></label>
+      <label class="fm-field"><span>Vorhandene Namen</span><select id="fm-arc-names"><option value="">erfragen</option><option value="keep">beide behalten</option>
+        <option value="skip">überspringen</option><option value="replace">ersetzen</option></select></label>
+      <label class="fm-perm-check"><input type="checkbox" id="fm-arc-del"> Archiv danach löschen</label>
+      <p class="muted fm-dlg-note" id="fm-arc-room" role="status"></p>
+      ${a.links > 0 ? `<p class="muted fm-dlg-note">${esc(a.links === 1 ? "Eine Verknüpfung im Archiv wird ausgelassen." : `${num(a.links)} Verknüpfungen im Archiv werden ausgelassen.`)}</p>` : ""}
+      <p class="muted fm-dlg-note">ZIP und 7z. Mehrteilige Archive: alle Teile in denselben Ordner legen und einen davon wählen.</p>
+      <p class="cp-err" id="fm-arc-err" role="alert"${a.why ? "" : " hidden"}>${esc(a.why)}</p>
+      <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Abbrechen</button>
+        <button type="button" class="btn primary" data-fmd="arc-go"${a.can_unpack && a.files + a.folders > 0 ? "" : " disabled"}>Entpacken starten</button></div>`;
+    fmArcRoomShow(a);
+  };
+  const fmArcRoomShow = (a) => {
+    const p = $("#fm-arc-room");
+    if (!p) return;
+    const short = !a.dest_error && a.free_bytes < a.bytes;
+    p.className = a.dest_error || short ? "cp-warn" : "muted fm-dlg-note";
+    p.textContent = a.dest_error || `Platz: nötig ${fmArcSize(a.bytes)}, frei ${fmArcSize(a.free_bytes)}.`;
+  };
+  /* ein anderes Ziel: dort nach dem freien Platz fragen (das Starten prüft alles noch einmal selbst) */
+  const fmArcRoom = async () => {
+    const t = fmArc, dest = $("#fm-arc-dest").value.trim();
+    if (!t || !dest || t.asked === dest) return;
+    t.asked = dest;
+    try {
+      const a = await api(`/api/v1/files/archive?path=${encodeURIComponent(t.path)}&limit=0&dest=${encodeURIComponent(dest)}`, { timeoutMs: 120000 });
+      if (t === fmArc && t.seq === fm.viewSeq && t.asked === dest) fmArcRoomShow(a);
+    } catch (e) { if (t === fmArc && t.seq === fm.viewSeq && t.asked === dest) fmArcRoomShow({ dest_error: e.message }); }
+  };
+  const fmArcGo = async (btn) => {
+    const t = fmArc, dest = $("#fm-arc-dest").value.trim(), names = $("#fm-arc-names").value, del = $("#fm-arc-del").checked, err = $("#fm-arc-err");
+    if (!t) return;
+    const send = (conflict) => api("/api/v1/files/unpack", { method: "POST", timeoutMs: 120000,
+      body: JSON.stringify({ path: t.path, dest: dest.length > 1 ? dest.replace(/\/+$/, "") || "/" : dest, delete_after: del, ...(conflict ? { conflict } : {}) }) });
+    btn.disabled = true;
+    err.hidden = true;
+    try { await send(names); } catch (e) {
+      if (t.seq !== fm.viewSeq) { toast(e.message, "error"); return; }       /* das Fenster ist inzwischen zu */
+      const taken = e.data && Array.isArray(e.data.conflicts) ? e.data.conflicts : [];
+      if (!(e.status === 409 && e.code === "exists" && taken.length)) { err.textContent = e.message; err.hidden = false; btn.disabled = false; return; }
+      const choice = await fmAskConflict(taken, fmIsNtfs(dest));
+      if (!choice) { fmClose(); return; }
+      try { await send(choice); } catch (e2) { toast(e2.message, "error"); fmClose(); return; }
+    }
+    fmClose();
+    fm.jobSeenAgo = Infinity;
+    fmFollow();
+  };
+
   /* Ein Abbild eines NTFS-Laufwerks: steht danach bei den Orten, nur lesbar, mit „Schließen“ daneben */
   const fmImgOpen = async (en) => {
     try {
@@ -12491,7 +12585,7 @@
   const fmDelete = () => fmAskDelete(fmSelected(), true);
 
   /* der laufende Auftrag (Kopieren, Verschieben, Löschen) */
-  const FM_KIND = { copy: "Kopieren", move: "Verschieben", delete: "Löschen" };
+  const FM_KIND = { copy: "Kopieren", move: "Verschieben", delete: "Löschen", unpack: "Entpacken" };
   const fmFollow = async () => {
     clearTimeout(fm.poll);
     const my = fm.gen = (fm.gen || 0) + 1;
@@ -12555,7 +12649,8 @@
       return;
     }
     /* only empty folders (0 bytes): no size, bytes() would say "--" (23.11.2026, seen copying an empty folder onto an NTFS stick) */
-    const msg = j.state === "done" ? `${esc(what)} fertig: ${num(j.items_done)} ${j.items_done === 1 ? "Eintrag" : "Einträge"}${j.bytes_done > 0 ? `, ${esc(bytes(j.bytes_done))}` : ""}.`
+    const msg = j.state === "done" && j.kind === "unpack" ? `${esc(what)} fertig: ${num(j.files_done)} ${j.files_done === 1 ? "Datei" : "Dateien"}${j.bytes_done > 0 ? `, ${esc(bytes(j.bytes_done))}` : ""}.`
+      : j.state === "done" ? `${esc(what)} fertig: ${num(j.items_done)} ${j.items_done === 1 ? "Eintrag" : "Einträge"}${j.bytes_done > 0 ? `, ${esc(bytes(j.bytes_done))}` : ""}.`
       : j.state === "cancelled" ? `${esc(what)} abgebrochen.` : `${esc(what)} gescheitert.`;
     box.innerHTML = `<p class="${j.state === "failed" ? "cp-err" : "dl-done"}">${msg}</p>
       ${j.error ? `<p class="cp-err">${esc(j.error)}</p>` : ""}${j.note ? `<p class="muted">${esc(j.note)}</p>` : ""}
@@ -13422,7 +13517,7 @@
   };
 
   /* Ergebnisse: die Kopier-, Verschiebe- und Löschaufträge des Dateimanagers aus dem Verlauf der App (jobhist.c), das neueste zuerst */
-  const FM_RES_KIND = { files_copy: "Kopiert", files_move: "Verschoben", files_delete: "Gelöscht" };
+  const FM_RES_KIND = { files_copy: "Kopiert", files_move: "Verschoben", files_delete: "Gelöscht", files_unpack: "Entpackt" };
   const fmResResult = (e) => (e.result === "done" && (e.error || e.skipped > 0) ? "partial" : e.result);
   const fmResults = async () => {
     const o = fmShell();
@@ -13602,6 +13697,8 @@
       else if (act === "pl-add") fmPlAdd(en);
       else if (act === "pkg-info" || act === "pkg-inst") fmPkgOpen(en, act === "pkg-inst");
       else if (act === "img-open") fmImgOpen(en);
+      else if (act === "arc-look") fmArcLook(fmFull(en), en.name);
+      else if (act === "arc-out") fmArcOut(fmFull(en), en.name);
       else if (act === "unpin") fmBmSend("remove", fmFull(en));
       return;
     }

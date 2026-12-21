@@ -614,6 +614,13 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>.img – Open as NTFS image</b> shows the content of an NTFS image among the places as “Image: name”. It is only read: viewing, downloading and copying out work, changing does not. <b>Close</b> next to it (full-screen app: Triangle button → <b>Close image</b>) ends it; the file stays as it is.</li>
 </ul>
 <p>If the file is on an NTFS drive or inside an image, please copy it to the console first.</p>
+<h3>View and extract ZIP and 7z</h3>
+<p>The <b>⋯</b> menu of an archive (full-screen app: Square button) has two entries of its own:</p>
+<ul>
+<li><b>View contents</b> shows files, folders and sizes without extracting anything.</li>
+<li><b>Extract</b> suggests a folder with the name of the archive next to it; the destination can be changed. You see beforehand how large everything is once extracted and how much space is free. Under <b>Existing names</b> you choose ask, keep both, skip or replace. <b>Delete archive afterwards</b> removes the archive only when everything in it has been extracted.</li>
+</ul>
+<p>Extracting runs on as a job even if you leave the page; <b>Cancel</b> works at any time. If the destination folder was new, it is removed again when you cancel or when an error occurs. Multi-part archives: put all parts into the same folder and choose one of them. Archives with a password and RAR archives are not possible. Links in the archive are left out.</p>
 <h3>Download, results, largest files</h3>
 <ul>
 <li><b>Download …</b> (selection bar, in the browser on a phone or PC): a single file downloads right away. Several entries come <b>as one TAR file</b> (everything in one file, folders with all they contain, uncompressed; Windows 11, macOS and 7-Zip open it) or <b>one after another</b> (only when no folder is selected). The console builds the TAR file while it sends it and needs no space for it. A strip above the list shows the progress, with <b>Cancel</b>. While it downloads, the app does not eject the drive. Links and other drives below are left out of the file. The console’s own browser has no such button, because nothing can be saved there.</li>
