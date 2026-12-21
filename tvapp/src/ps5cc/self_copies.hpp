@@ -47,6 +47,8 @@ std::vector<std::string> copy_ids(const std::vector<SelfCopy> &copies);
 // Whether one of the copies lies in an autoloader's folder (the app writes those itself, with its
 // own ELF).
 bool any_autoloader(const std::vector<SelfCopy> &copies);
+// One of them was added to the Payload Manager by hand: the app's source is entered there for it.
+bool any_local(const std::vector<SelfCopy> &copies);
 
 // The body of POST /api/v1/update: {"action": action, "copies": ids, "skip": skip}. "install" and
 // "copies_replace" name the ticked boxes in "copies" and the unticked ones in "skip" (those stay; a

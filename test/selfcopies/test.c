@@ -42,7 +42,11 @@ void ps5tm_drive_leave(int t) { if(t > 0) g_leaves++; }
 /* the Payload Manager */
 static const char *g_pm_status, *g_pm_answer;
 static int g_pm_answer_http = 200, g_pm_refreshes;
-static char g_pm_path[256], g_pm_headers[128];
+static char g_pm_path[1024], g_pm_headers[128];
+/* its own page's requests (a copy added by hand); the install and the source change what the lists answer */
+static const char *g_pm_list, *g_pm_list2, *g_pm_cfg, *g_pm_cfg2, *g_pm_sources, *g_pm_add, *g_pm_inst;
+static char g_pm_add_path[1024], g_pm_inst_path[1024];
+static int g_pm_adds, g_pm_insts;
 int
 ps5tm_lhttp_h(int port, const char *method, const char *path, const char *ct, const char *headers, const char *body, size_t bl, int to,
               unsigned char **out, size_t *on) {
@@ -53,16 +57,38 @@ ps5tm_lhttp_h(int port, const char *method, const char *path, const char *ct, co
   const char *a;
   int http = 200;
   if(!strcmp(method, "GET")) {
+    if(!strcmp(path, "/list_payloads")) a = g_pm_insts && g_pm_list2 ? g_pm_list2 : g_pm_list;
+    else if(!strcmp(path, "/get_config")) a = g_pm_insts && g_pm_cfg2 ? g_pm_cfg2 : g_pm_cfg;
+    else if(!strcmp(path, "/sources_list")) a = g_pm_sources;
+    else a = NULL;
+    if(strncmp(path, "/api/", 5)) {
+      if(!a) return 404;
+      goto answer;
+    }
     if(!g_pm_status) return -1;
     if(strstr(path, "refresh=1")) g_pm_refreshes++;
     a = g_pm_status;
   } else {
-    snprintf(g_pm_path, sizeof g_pm_path, "%s", path);
     snprintf(g_pm_headers, sizeof g_pm_headers, "%s", headers ? headers : "");
+    if(!strncmp(path, "/sources_add?", 13)) {
+      g_pm_adds++;
+      snprintf(g_pm_add_path, sizeof g_pm_add_path, "%s", path);
+      a = g_pm_add;
+      goto answer;
+    }
+    if(!strncmp(path, "/repository_install?", 20)) {
+      snprintf(g_pm_inst_path, sizeof g_pm_inst_path, "%s", path);
+      if(!g_pm_inst) return LHTTP_NO_ANSWER;
+      g_pm_insts++;
+      a = g_pm_inst;
+      goto answer;
+    }
+    snprintf(g_pm_path, sizeof g_pm_path, "%s", path);
     if(!g_pm_answer) return LHTTP_NO_ANSWER;
     a = g_pm_answer;
     http = g_pm_answer_http;
   }
+answer:
   *out = (unsigned char *)strdup(a);
   *on = strlen(a);
   return http;
@@ -369,6 +395,75 @@ main(int argc, char **argv) {
     ps5tm_sc_copy_t bad = c[0];
     snprintf(bad.slot, sizeof bad.slot, "repo/x?y=1");
     CHECK(ps5tm_sc_pm_update(&bad, "2.15.2", why, sizeof why) != 0, "ein fremder Platz-Name geht nicht in die Anfrage");
+  }
+  /* ---- a copy added to the Payload Manager by hand */
+  {
+#define SRC "https%3A%2F%2Fgithub.com%2Fstrongt1me%2Fps5-cooling-system-center-pro%2Freleases%2Flatest%2Fdownload%2Fpayload-manager.json"
+#define NEWSLOT "repo/ps5-cooling-system-center-pro@1a2b"
+    char why[300], v[24];
+    CHECK(ps5tm_sc_pm_file_version("PS5_Cooling_System_Center_v2.10.0.elf", v, sizeof v) == 0 && !strcmp(v, "2.10.0"), "Dateiname");
+    CHECK(ps5tm_sc_pm_file_version("PS5_Cooling_System_Center_v2.10.0 (1).elf", v, sizeof v) == 0 && !strcmp(v, "2.10.0"), "Dateiname mit (1)");
+    CHECK(ps5tm_sc_pm_file_version("PS5_Cooling_System_Center_v2.10.0-fremd.elf", v, sizeof v) != 0, "anderer Bau");
+    CHECK(ps5tm_sc_pm_file_version("PS5_Cooling_System_Center_v2.elf", v, sizeof v) != 0, "keine ganze Version");
+    CHECK(ps5tm_sc_pm_file_version("PS5_Cooling_System_Center_v2.10.0.bin", v, sizeof v) != 0, "keine ELF");
+    CHECK(ps5tm_sc_pm_file_version("cooling_v2.10.0.elf", v, sizeof v) != 0, "fremder Name");
+
+    g_pm_status = "{\"ok\":true,\"installed\":false,\"slots\":[]}";
+    g_pm_answer = NULL;
+    g_pm_list = "{\"items\":[{\"slot\":\"repo/elfldr@e8\",\"kind\":\"repo\",\"filename\":\"elfldr_v0.28.elf\"},"
+                "{\"slot\":\"local/ps5_cooling_system_center\",\"kind\":\"local\",\"filename\":\"PS5_Cooling_System_Center_v2.10.0.elf\"},"
+                "{\"slot\":\"local/ps5_cooling_system_center-1\",\"kind\":\"local\",\"filename\":\"PS5_Cooling_System_Center_v2.15.2.elf\"},"
+                "{\"slot\":\"local/x&y\",\"kind\":\"local\",\"filename\":\"PS5_Cooling_System_Center_v2.9.0.elf\"}]}";
+    CHECK(ps5tm_sc_scan("2.15.2", c, PS5TM_SC_MAX) == 0, "ohne Autoloader-Liste wird nichts angeboten");
+    g_pm_cfg = "{\"AUTOLOAD_LIST\":\"repo/elfldr@e8,!3000,local/ps5_cooling_system_center\"}";
+    n = ps5tm_sc_scan("2.15.2", c, PS5TM_SC_MAX);
+    CHECK(n == 1 && ps5tm_sc_pm_local(&c[0]) && !strcmp(c[0].id, "pldmgr:local/ps5_cooling_system_center") && !strcmp(c[0].version, "2.10.0") &&
+          c[0].line == 3 && !strcmp(c[0].name, "PS5_Cooling_System_Center_v2.10.0.elf"), "von Hand hinzugefügt: %d", n);
+    g_pm_status = NULL;
+    CHECK(ps5tm_sc_scan("2.15.2", c + 1, PS5TM_SC_MAX - 1) == 0, "Schnittstelle aus: nichts");
+    CHECK(ps5tm_sc_pm_update(&c[0], "2.15.2", why, sizeof why) != 0 && !g_pm_adds && !g_pm_insts, "Schnittstelle aus: nichts geändert (%s)", why);
+    g_pm_status = "{\"ok\":true,\"installed\":false,\"slots\":[]}";
+
+    /* refused: the source */
+    g_pm_sources = "{\"sources\":[{\"id\":\"default\",\"url\":\"https://x/y.json\"}]}";
+    g_pm_add = "{\"ok\":false,\"message\":\"URL unreachable\"}";
+    CHECK(ps5tm_sc_pm_update(&c[0], "2.15.2", why, sizeof why) != 0 && strstr(why, "Quelle der App nicht an") && !g_pm_insts, "Quelle abgelehnt: %s", why);
+    CHECK(!strcmp(g_pm_add_path, "/sources_add?url=" SRC), "Quelle: %s", g_pm_add_path);
+    CHECK(!strcmp(g_pm_headers, "X-PLDMGR-Request: 1\r\n"), "Kopfzeile");
+    /* refused: the install; no answer */
+    g_pm_add = "{\"ok\":true,\"name\":\"x\"}";
+    CHECK(ps5tm_sc_pm_update(&c[0], "2.15.2", why, sizeof why) != 0 && strstr(why, "zeigt er selbst"), "Installation ohne Antwort: %s", why);
+    g_pm_inst = "{\"ok\":false,\"message\":\"Download or integrity verification failed\"}";
+    CHECK(ps5tm_sc_pm_update(&c[0], "2.15.2", why, sizeof why) != 0 && strstr(why, "nicht aus der Quelle"), "Installation abgelehnt: %s", why);
+    /* it works, the source is new */
+    g_pm_adds = g_pm_insts = 0;
+    g_pm_inst = "{\"ok\":true,\"slot\":\"" NEWSLOT "\",\"version\":\"v2.15.2\"}";
+    g_pm_list2 = "{\"items\":[{\"slot\":\"" NEWSLOT "\",\"kind\":\"repo\"}]}";
+    g_pm_cfg2 = "{\"AUTOLOAD_LIST\":\"repo/elfldr@e8,!3000," NEWSLOT "\"}";
+    CHECK(ps5tm_sc_pm_update(&c[0], "2.15.2", why, sizeof why) == 0 && g_pm_adds == 1 && g_pm_insts == 1, "ersetzen: %s", why);
+    CHECK(!strcmp(g_pm_inst_path, "/repository_install?id=ps5-cooling-system-center-pro&source_url=" SRC
+                  "&mode=replace&replace_slot=local%2Fps5_cooling_system_center"), "Installation: %s", g_pm_inst_path);
+    /* the source is there already: not entered twice; its list was old, so the interface updates the copy */
+    g_pm_adds = g_pm_insts = 0;
+    g_pm_sources = "{\"sources\":[{\"url\":\"https://github.com/strongt1me/ps5-cooling-system-center-pro/releases/latest/download/payload-manager.json\"}]}";
+    g_pm_inst = "{\"ok\":true,\"slot\":\"" NEWSLOT "\",\"version\":\"v2.15.1\"}";
+    g_pm_answer = "{\"ok\":true,\"updated\":true,\"version\":\"v2.15.2\"}";
+    g_pm_path[0] = 0;
+    CHECK(ps5tm_sc_pm_update(&c[0], "2.15.2", why, sizeof why) == 0 && !g_pm_adds, "Quelle schon da: %s", why);
+    CHECK(!strcmp(g_pm_path, "/api/v1/update?slot=" NEWSLOT), "danach Update: %s", g_pm_path);
+    /* success reported, but the place in the autoloader is lost; the old one still there */
+    g_pm_insts = 0;
+    g_pm_cfg2 = "{\"AUTOLOAD_LIST\":\"repo/elfldr@e8,!3000\"}";
+    CHECK(ps5tm_sc_pm_update(&c[0], "2.15.2", why, sizeof why) != 0 && strstr(why, "nicht an ihrem Platz"), "Platz fehlt: %s", why);
+    g_pm_insts = 0;
+    g_pm_cfg2 = "{\"AUTOLOAD_LIST\":\"repo/elfldr@e8,!3000," NEWSLOT "\"}";
+    g_pm_list2 = "{\"items\":[{\"slot\":\"" NEWSLOT "\"},{\"slot\":\"local/ps5_cooling_system_center\"}]}";
+    CHECK(ps5tm_sc_pm_update(&c[0], "2.15.2", why, sizeof why) != 0 && strstr(why, "nicht löschen"), "alte noch da: %s", why);
+    /* two copies in its autoloader: the replacement would list one twice */
+    g_pm_insts = 0;
+    g_pm_cfg = "{\"AUTOLOAD_LIST\":\"" NEWSLOT ",local/ps5_cooling_system_center\"}";
+    CHECK(ps5tm_sc_pm_update(&c[0], "2.15.2", why, sizeof why) != 0 && strstr(why, "zwei Kopien") && !g_pm_insts, "zwei Kopien: %s", why);
+    g_pm_list = g_pm_cfg = NULL;
   }
   g_pm_status = "kein json";
   CHECK(ps5tm_sc_scan("2.15.2", c, PS5TM_SC_MAX) == 0, "unlesbare Antwort: nichts");

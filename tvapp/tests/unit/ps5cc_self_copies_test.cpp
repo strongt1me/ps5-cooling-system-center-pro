@@ -13,6 +13,7 @@ namespace
 {
 
 using hui::ps5cc::any_autoloader;
+using hui::ps5cc::any_local;
 using hui::ps5cc::copies_body;
 using hui::ps5cc::copies_for_update;
 using hui::ps5cc::copies_pending;
@@ -135,6 +136,25 @@ TEST(Ps5ccSelfCopies, TheRunningVersionAsksOnlyAboutUndecidedCopies)
     EXPECT_EQ(pending[1].kind, "pldmgr");
     u.copies_job.state = "running";
     EXPECT_TRUE(copies_pending(u).empty());
+}
+
+TEST(Ps5ccSelfCopies, ACopyAddedByHandComesFromTheAppsSource)
+{
+    SelfUpdate u = parsed(kAnswer);
+    EXPECT_FALSE(any_local(u.copies)); // an app before 21.12.2026 does not send the field
+    u = parsed(R"json({"copies": [
+      {"id": "pldmgr:local/ps5_cooling_system_center", "kind": "pldmgr", "place": "Payload Manager",
+       "name": "PS5_Cooling_System_Center_v2.10.0.elf", "version": "2.10.0", "line": 17,
+       "slot": "local/ps5_cooling_system_center", "local": true}]})json");
+    ASSERT_EQ(u.copies.size(), 1U);
+    EXPECT_TRUE(any_local(u.copies));
+    EXPECT_FALSE(any_autoloader(u.copies)); // the app needs no file of its own for it
+    EXPECT_EQ(copy_line(u.copies[0]), "Payload Manager \xC2\xB7 von Hand hinzugefügt, v2.10.0");
+    EXPECT_EQ(copy_detail(u.copies[0], "2.16.0"),
+              "wird durch v2.16.0 aus der Quelle der App ersetzt, gleicher Platz im Autoloader");
+    u.copies[0].line = 0;
+    EXPECT_EQ(copy_detail(u.copies[0], "2.16.0"),
+              "wird durch v2.16.0 aus der Quelle der App ersetzt; steht dort nicht im Autoloader");
 }
 
 TEST(Ps5ccSelfCopies, LinesAreShortAndSplitAtTheDot)

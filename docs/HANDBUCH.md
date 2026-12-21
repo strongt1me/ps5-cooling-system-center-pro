@@ -1767,7 +1767,13 @@ Kacheln löschen – ShadowMountPlus hielt eine offene PPSA-Kachel für ein lauf
   das Ziel; aus `autoload.txt` liest sie nur, ob und in welcher Zeile die Datei steht. **Payload Manager:** nur über seine
   Schnittstelle `127.0.0.1:8084` (`GET /api/v1/status?id=ps5-cooling-system-center-pro`, Ersetzen mit
   `POST /api/v1/update?slot=…` und dem Kopf `X-PLDMGR-Request: 1`); seine Ordner liest die App nie (Bitte seiner Doku). Kopien,
-  die dort von Hand hinzugefügt wurden, meldet er nicht der Quelle zu, die App erkennt sie also nicht. Die Frage nach
+  die dort von Hand hinzugefügt wurden (`local/…`), aktualisiert diese Schnittstelle nicht. Die App erkennt sie an der Payload-Liste
+  (`GET /list_payloads`) und am Dateinamen der Release (`PS5_Cooling_System_Center_v<Version>.elf`) und ersetzt sie mit den Befehlen
+  seiner Weboberfläche: Quelle der App eintragen, falls sie fehlt (`/sources_list`, `/sources_add`), dann `/repository_install` mit
+  `mode=replace` und `replace_slot`. Der Payload Manager setzt die neue Kopie an denselben Platz seines Autoloaders und löscht erst
+  danach die alte; die App liest das Ergebnis zurück. Diese Befehle sind nicht zugesagt (gelesen an 0.6.6) und können sich ändern:
+  Bei jeder unerwarteten Antwort bricht die App mit einer Meldung ab. Ist seine Schnittstelle ausgeschaltet oder stehen schon zwei
+  Kopien der App in seinem Autoloader, ändert sie nichts. Die Einstellung für mehrere Quellen schaltet sie nicht um. Die Frage nach
   **Jetzt aktualisieren** nennt jede Kopie mit einem angehakten Kästchen (Browser und Vollbild-App); die Wahl legt die alte
   Version mit der geprüften ELF in `update/keep/copies.json` ab, die neue ersetzt die angehakten Kopien etwa 20 s nach ihrem
   Start und meldet das Ergebnis auch als Meldung der Konsole. Kam die neue Version ohne Wahl (von einer älteren Version

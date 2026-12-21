@@ -3189,7 +3189,7 @@ class MockSource final : public Source
     }
 
     // The copies a check finds: a stick with the autoloader, the console's own folder, the Payload
-    // Manager's copy from the app's source (invented).
+    // Manager's copy that was added there by hand (invented).
     void fill_copies(SelfUpdate &u)
     {
         u.copies.clear();
@@ -3215,11 +3215,14 @@ class MockSource final : public Source
         data.new_name = "cooling.elf";
         u.copies.push_back(data);
         SelfCopy pm;
-        pm.id = "pldmgr:repo/ps5-cooling-system-center-pro@1a2b3c";
+        pm.id = "pldmgr:local/ps5_cooling_system_center";
         pm.kind = "pldmgr";
         pm.place = "Payload Manager";
-        pm.version = "2.15.2";
-        pm.slot = "repo/ps5-cooling-system-center-pro@1a2b3c";
+        pm.name = "PS5_Cooling_System_Center_v2.10.0.elf";
+        pm.version = "2.10.0";
+        pm.line = 9;
+        pm.slot = "local/ps5_cooling_system_center";
+        pm.local = true;
         u.copies.push_back(pm);
         u.copies_target = u.latest;
         u.self_size = 26903584.0;

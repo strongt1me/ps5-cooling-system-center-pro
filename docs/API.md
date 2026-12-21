@@ -343,7 +343,7 @@ Auftrag, der gerade läuft) und `job` mit `state` (`idle`, `downloading`, `check
 Ältere Kopien der App (seit 21.12.2026, `src/selfcopies.c`): `copies` (je `id` – Pfad der Datei bzw. `pldmgr:<slot>` –, `kind` =
 `autoloader` | `pldmgr`, `place` (deutsch, die Oberfläche übersetzt), `dir`, `name`, `version`, `line` (erste Zeile in
 `autoload.txt`, 0 = keine), `rename` (die Versionsnummer steht im Namen: die Datei und ihre Zeile bekommen `new_name`),
-`new_name`, `slot`, `declined`: „Nicht ersetzen“ für diese Version), `copies_target` (die Version, gegen die gesucht wurde: die
+`new_name`, `slot`, `local` (im Payload Manager von Hand hinzugefügt; `line` ist dann ihr Platz in seinem Autoloader), `declined`: „Nicht ersetzen“ für diese Version), `copies_target` (die Version, gegen die gesucht wurde: die
 neue vor dem Aktualisieren, sonst die laufende), `copies_pending` (die laufende Version fragt nach den nicht abgelehnten),
 `copies_scanning`, `copies_job` (`state` = `idle` | `running` | `done` | `failed`, `seq` (zählt jedes Ersetzen seit dem Start),
 `at`, `text`, `done`/`total` (Bytes beim Laden der eigenen ELF), `message`), `self_size` (Größe der eigenen ELF auf GitHub, wenn

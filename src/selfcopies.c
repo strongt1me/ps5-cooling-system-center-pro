@@ -9,8 +9,12 @@
  *    the file), then the old file goes. Every step that touches a removable drive goes through the drive gate (drivegate.c), a short stretch at a
  *    time, so an eject never waits long and never cuts a write.
  *  - the Payload Manager's copy is updated by the Payload Manager itself through its interface (127.0.0.1:8084, since 0.6.5): it downloads the
- *    file from the source and checks it. Its own folders are never read or written: its author asks for that in PAYLOAD_API.md, and a copy
- *    uploaded by hand there (a "local" one) is therefore not touched.
+ *    file from the source and checks it. Its own folders are never read or written: its author asks for that in PAYLOAD_API.md.
+ *  - a copy added there by hand ("local": uploaded or taken from a stick) has no source, so that interface refuses it. Since 21.12.2026 (wish of
+ *    the user) the app then does what a person would do on the Payload Manager's own page, with the requests of that page (read in its source,
+ *    0.6.6): enter the app's source, install the app from it in the place of the old copy. The Payload Manager puts the new copy on the same
+ *    place of its autoloader and only then deletes the old one. These requests are not part of its promised interface and may change: every
+ *    answer is checked, the result is read back, and anything unexpected ends with a message. Only while its interface is switched on.
  * Nothing else in these folders is touched: not the loader, not another payload, not another line of autoload.txt. A run that was cut off
  * (the app ended, the console went to rest mode) finishes on the next try: a new file already in place is used, this file's own leftovers
  * go (an unfinished ".ps5cc-*.part", a "<name>.ps5cc-old" that stepped aside; that one comes back when its file is missing). */
@@ -42,6 +46,9 @@
 #define SC_NAMES    64                   /* files looked at in one folder */
 #define SC_PM_PORT  8084
 #define SC_PM_ID    "ps5-cooling-system-center-pro"   /* the Payload Manager's id of "PS5 Cooling & System Center - Pro" (slug of the name) */
+#define SC_PM_REPO  "repo/" SC_PM_ID "@"               /* a copy installed from a source */
+#define SC_PM_FILE  "PS5_Cooling_System_Center_v"      /* a copy added by hand is known by the file name of the releases alone: its folder is not read */
+#define SC_PM_URL   "https://github.com/strongt1me/ps5-cooling-system-center-pro/releases/latest/download/payload-manager.json"
 #define SC_PART     ".ps5cc-"            /* the start of this file's unfinished files in a folder */
 #define SC_ASIDE    ".ps5cc-old"         /* the end of a file that stepped aside for its replacement */
 #define SC_PART_AGE 600                  /* seconds: an unfinished file younger than this may still be written */
@@ -385,7 +392,7 @@ scan_folder(const char *dir, const char *target, ps5tm_sc_copy_t *out, int max) 
 
 static int
 slot_ok(const char *s) {
-  if(strncmp(s, "repo/", 5) || strlen(s) >= 128) return 0;
+  if((strncmp(s, "repo/", 5) && strncmp(s, "local/", 6)) || strlen(s) >= 128) return 0;
   for(const char *p = s; *p; p++)
     if(!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '-' || *p == '_' || *p == '.' || *p == '/' || *p == '@')) return 0;
   return 1;
@@ -413,6 +420,108 @@ pm_status(int refresh, int timeout_ms, int *http) {
   return j;
 }
 
+/* The version in the name of a release file ("PS5_Cooling_System_Center_v2.10.0.elf", also "... (1).elf" of a second download). */
+int
+ps5tm_sc_pm_file_version(const char *name, char *ver, size_t vn) {
+  const size_t pl = sizeof SC_PM_FILE - 1;
+  char v[24];
+  size_t k = 0;
+  if(strncasecmp(name, SC_PM_FILE, pl) || !ends_with(name, ".elf")) return -1;
+  const char *p = name + pl;
+  while(k < sizeof v - 1 && ((*p >= '0' && *p <= '9') || (*p == '.' && p[1] >= '0' && p[1] <= '9'))) v[k++] = *p++;
+  v[k] = 0;
+  if((*p != '.' && *p != ' ' && *p != '(') || !ver_ok(v)) return -1;
+  snprintf(ver, vn, "%s", v);
+  return 0;
+}
+
+static cJSON *
+pm_get(const char *path) {
+  unsigned char *body = NULL;
+  size_t bl = 0;
+  const int http = ps5tm_lhttp(SC_PM_PORT, "GET", path, NULL, NULL, 0, 8000, &body, &bl);
+  cJSON *j = http == 200 && body ? cJSON_Parse((const char *)body) : NULL;
+  free(body);
+  return j;
+}
+
+static cJSON *
+pm_post(const char *path, int timeout_ms, int *http) {
+  unsigned char *body = NULL;
+  size_t bl = 0;
+  *http = ps5tm_lhttp_h(SC_PM_PORT, "POST", path, NULL, "X-PLDMGR-Request: 1\r\n", NULL, 0, timeout_ms, &body, &bl);
+  cJSON *j = body ? cJSON_Parse((const char *)body) : NULL;
+  free(body);
+  return j;
+}
+
+/* The place (from 1, pauses count) of the first entry of the Payload Manager's autoloader that begins with slot (whole: is slot); 0 none. */
+static int
+pm_place(const char *list, const char *slot, int whole) {
+  const size_t n = strlen(slot);
+  int at = 1;
+  for(const char *p = list; *p; at++) {
+    const size_t l = strcspn(p, ",");
+    if((whole ? l == n : l >= n) && !strncmp(p, slot, n)) return at;
+    p += l;
+    if(*p) p++;
+  }
+  return 0;
+}
+
+/* The Payload Manager's autoloader list; NULL when it did not say. */
+static cJSON *
+pm_config(const char **list) {
+  cJSON *j = pm_get("/get_config");
+  const cJSON *l = cJSON_GetObjectItemCaseSensitive(j, "AUTOLOAD_LIST");
+  if(!cJSON_IsString(l)) { cJSON_Delete(j); return NULL; }
+  *list = l->valuestring;
+  return j;
+}
+
+static int
+pm_has_slot(const cJSON *payloads, const char *slot) {
+  const cJSON *s;
+  cJSON_ArrayForEach(s, cJSON_GetObjectItemCaseSensitive(payloads, "items"))
+    if(!strcmp(jstr(s, "slot"), slot)) return 1;
+  return 0;
+}
+
+/* The copies of the app added by hand. */
+static int
+pm_scan_local(const char *target, ps5tm_sc_copy_t *out, int max) {
+  cJSON *j = max > 0 ? pm_get("/list_payloads") : NULL;
+  cJSON *cfg = NULL;
+  const char *list = NULL;
+  int n = 0;
+  const cJSON *s;
+  cJSON_ArrayForEach(s, cJSON_GetObjectItemCaseSensitive(j, "items")) {
+    if(n >= max) break;
+    const char *slot = jstr(s, "slot"), *name = jstr(s, "filename");
+    char ver[24];
+    if(strcmp(jstr(s, "kind"), "local") || strncmp(slot, "local/", 6) || !slot_ok(slot)) continue;
+    if(ps5tm_sc_pm_file_version(name, ver, sizeof ver) != 0 || !ps5tm_selfupdate_newer(target, ver)) continue;
+    if(!cfg && !(cfg = pm_config(&list))) break;       /* an unknown Payload Manager: nothing is offered */
+    ps5tm_sc_copy_t *c = &out[n++];
+    memset(c, 0, sizeof *c);
+    c->kind = PS5TM_SC_PLDMGR;
+    snprintf(c->id, sizeof c->id, "pldmgr:%s", slot);
+    snprintf(c->place, sizeof c->place, "Payload Manager");
+    snprintf(c->slot, sizeof c->slot, "%s", slot);
+    snprintf(c->name, sizeof c->name, "%s", name);
+    snprintf(c->version, sizeof c->version, "%s", ver);
+    c->line = pm_place(list, slot, 1);
+  }
+  cJSON_Delete(cfg);
+  cJSON_Delete(j);
+  return n;
+}
+
+int
+ps5tm_sc_pm_local(const ps5tm_sc_copy_t *c) {
+  return c->kind == PS5TM_SC_PLDMGR && !strncmp(c->slot, "local/", 6);
+}
+
 static int
 pm_scan(const char *target, ps5tm_sc_copy_t *out, int max) {
   int http;
@@ -426,7 +535,7 @@ pm_scan(const char *target, ps5tm_sc_copy_t *out, int max) {
     char ver[24];
     strip_v(jstr(s, "installed_version"), ver, sizeof ver);
     if(strcmp(jstr(s, "kind"), "repo") || !slot_ok(slot) || !ver_ok(ver) || !ps5tm_selfupdate_newer(target, ver)) continue;
-    if(strncmp(slot, "repo/" SC_PM_ID "@", sizeof "repo/" SC_PM_ID "@" - 1)) continue;   /* the app's own source, even if ?id= were not heeded */
+    if(strncmp(slot, SC_PM_REPO, sizeof SC_PM_REPO - 1)) continue;   /* the app's own source, even if ?id= were not heeded */
     if(!strcmp(reason, "source_removed") || !strcmp(reason, "not_in_catalog") || !strcmp(reason, "internal_error")) continue;
     ps5tm_sc_copy_t *c = &out[n++];
     memset(c, 0, sizeof *c);
@@ -437,11 +546,108 @@ pm_scan(const char *target, ps5tm_sc_copy_t *out, int max) {
     snprintf(c->version, sizeof c->version, "%s", ver);
   }
   cJSON_Delete(j);
-  return n;
+  return n + pm_scan_local(target, out + n, max - n);
+}
+
+static void
+pm_enc(const char *in, char *out, size_t n) {
+  static const char hx[] = "0123456789ABCDEF";
+  size_t o = 0;
+  for(; *in && o + 4 < n; in++) {
+    const unsigned char ch = (unsigned char)*in;
+    if((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.') out[o++] = (char)ch;
+    else { out[o++] = '%'; out[o++] = hx[ch >> 4]; out[o++] = hx[ch & 15]; }
+  }
+  out[o] = 0;
+}
+
+/* The app's source is in the Payload Manager's list, or is entered now (it loads and checks the list for that). */
+static int
+pm_source(char *why, size_t wn) {
+  cJSON *j = pm_get("/sources_list");
+  const cJSON *l = cJSON_GetObjectItemCaseSensitive(j, "sources"), *s;
+  int have = 0;
+  const int known = cJSON_IsArray(l);
+  cJSON_ArrayForEach(s, l) have |= !strcmp(jstr(s, "url"), SC_PM_URL);
+  cJSON_Delete(j);
+  if(!known) { snprintf(why, wn, "Der Payload Manager nennt seine Quellen nicht; bitte dort von Hand ersetzen."); return -1; }
+  if(have) return 0;
+  char url[400], path[440];
+  int http;
+  pm_enc(SC_PM_URL, url, sizeof url);
+  snprintf(path, sizeof path, "/sources_add?url=%s", url);
+  j = pm_post(path, 120000, &http);
+  const int ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "ok"));
+  if(!ok) {
+    PS5TM_WARN("copies_pm_source", "Payload Manager, Quelle eintragen: HTTP %d, %.120s", http, jstr(j, "message"));
+    snprintf(why, wn, "Der Payload Manager nahm die Quelle der App nicht an; bitte dort von Hand ersetzen.");
+  }
+  cJSON_Delete(j);
+  return ok ? 0 : -1;
+}
+
+static int pm_update_repo(const ps5tm_sc_copy_t *c, const char *new_ver, char *why, size_t wn);
+
+/* A copy added by hand: the app's source, then the app from it in the place of this copy. Until the Payload Manager has the new file checked
+   and stored, the old copy stays as it was. */
+static int
+pm_replace_local(const ps5tm_sc_copy_t *c, const char *new_ver, char *why, size_t wn) {
+  int http;
+  cJSON *j = pm_status(0, 8000, &http);                /* its interface switched off: the person wants no other program in there */
+  cJSON_Delete(j);
+  if(!j) {
+    snprintf(why, wn, http > 0 ? "Die Schnittstelle des Payload Managers ist in seinen Einstellungen ausgeschaltet." : "Der Payload Manager antwortet nicht.");
+    return -1;
+  }
+  const char *list = NULL;
+  cJSON *cfg = pm_config(&list);
+  if(!cfg) { snprintf(why, wn, "Der Payload Manager nennt seinen Autoloader nicht; bitte dort von Hand ersetzen."); return -1; }
+  const int place = pm_place(list, c->slot, 1), twice = place && pm_place(list, SC_PM_REPO, 0);
+  cJSON_Delete(cfg);
+  if(twice) { snprintf(why, wn, "Im Autoloader des Payload Managers stehen zwei Kopien der App; bitte dort eine entfernen."); return -1; }
+  if(pm_source(why, wn) != 0) return -1;
+
+  char url[400], slot[400], path[960];
+  pm_enc(SC_PM_URL, url, sizeof url);
+  pm_enc(c->slot, slot, sizeof slot);
+  snprintf(path, sizeof path, "/repository_install?id=" SC_PM_ID "&source_url=%s&mode=replace&replace_slot=%s", url, slot);
+  j = pm_post(path, 300000, &http);
+  if(!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "ok"))) {
+    if(http == LHTTP_NO_ANSWER) snprintf(why, wn, "Der Payload Manager lädt noch; ob es klappte, zeigt er selbst.");
+    else if(http < 0) snprintf(why, wn, "Der Payload Manager antwortet nicht.");
+    else snprintf(why, wn, "Der Payload Manager konnte die App nicht aus der Quelle installieren; bitte dort von Hand ersetzen.");
+    PS5TM_WARN("copies_pm_install", "Payload Manager, App installieren: HTTP %d, %.120s", http, jstr(j, "message"));
+    cJSON_Delete(j);
+    return -1;
+  }
+  ps5tm_sc_copy_t now = *c;
+  char got[24];
+  snprintf(now.slot, sizeof now.slot, "%s", jstr(j, "slot"));
+  strip_v(jstr(j, "version"), got, sizeof got);
+  cJSON_Delete(j);
+
+  /* read back: the new copy is there, on the old one's place, and the old one is gone */
+  cJSON *pl = pm_get("/list_payloads");
+  cfg = pm_config(&list);
+  const int there = !strncmp(now.slot, SC_PM_REPO, sizeof SC_PM_REPO - 1) && slot_ok(now.slot) && pl && pm_has_slot(pl, now.slot);
+  const int gone = pl && !pm_has_slot(pl, c->slot);
+  const int placed = cfg && (!place || (pm_place(list, now.slot, 1) == place && !pm_place(list, c->slot, 1)));
+  cJSON_Delete(pl);
+  cJSON_Delete(cfg);
+  if(!there || !placed) { snprintf(why, wn, "Der Payload Manager meldete Erfolg, die neue Kopie steht dort aber nicht an ihrem Platz; bitte dort nachsehen."); return -1; }
+  if(!gone) { snprintf(why, wn, "Die neue Kopie ist im Payload Manager, die alte ließ sich dort nicht löschen."); return -1; }
+  /* the source was known before: its list may be hours old and still name the version before. Now it is a copy the interface can update. */
+  if(!ver_ok(got) || ps5tm_selfupdate_newer(new_ver, got)) return pm_update_repo(&now, new_ver, why, wn);
+  return 0;
 }
 
 int
 ps5tm_sc_pm_update(const ps5tm_sc_copy_t *c, const char *new_ver, char *why, size_t wn) {
+  return ps5tm_sc_pm_local(c) && slot_ok(c->slot) ? pm_replace_local(c, new_ver, why, wn) : pm_update_repo(c, new_ver, why, wn);
+}
+
+static int
+pm_update_repo(const ps5tm_sc_copy_t *c, const char *new_ver, char *why, size_t wn) {
   if(!slot_ok(c->slot)) { snprintf(why, wn, "Der Eintrag im Payload Manager ist unbekannt."); return -1; }
   /* its list of the app's source may be three hours old: fresh first, so it knows the new version (it waits at least two minutes between two) */
   int http;

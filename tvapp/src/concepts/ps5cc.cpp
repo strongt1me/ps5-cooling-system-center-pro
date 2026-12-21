@@ -3240,6 +3240,11 @@ class Ps5cc final : public app::Concept
                 (u.self_size > 0.0
                      ? "noch einmal von GitHub (" + megabytes(u.self_size) + ") und prüft sie."
                      : std::string("noch einmal von GitHub und prüft sie."));
+        if (ps5cc::any_local(copies))
+            content.note += std::string(content.note.empty() ? "" : "\n") +
+                            "Der Payload Manager lädt die neue Version selbst.\n"
+                            "Dafür wird dort die Quelle des Cooling Centers\n"
+                            "hinzugefügt. Spätere Updates laufen dann darüber.";
         content.buttons = {{"Ersetzen", ui::ButtonKind::primary}, {"Nicht ersetzen"}};
         upd_dialog_.style.body_cut = false;
         upd_dialog_.style.body_lines = 17;

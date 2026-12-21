@@ -1497,6 +1497,7 @@ ps5tm_selfupdate_json(void) {
     cJSON_AddBoolToObject(x, "rename", c->rename);
     cJSON_AddStringToObject(x, "new_name", c->kind == PS5TM_SC_PLDMGR ? "" : c->rename ? c->new_name : c->name);
     cJSON_AddStringToObject(x, "slot", c->slot);
+    cJSON_AddBoolToObject(x, "local", ps5tm_sc_pm_local(c));
     const int dcl = declined_locked(c->id);
     cJSON_AddBoolToObject(x, "declined", dcl);
     cJSON_AddItemToArray(cl, x);

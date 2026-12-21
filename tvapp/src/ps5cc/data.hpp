@@ -305,6 +305,7 @@ struct SelfCopy
     bool rename = false;   // the name carries the version: it gets the new one (new_name)
     std::string new_name;  // the name after the replacement ("" for the Payload Manager)
     std::string slot;      // the Payload Manager's entry
+    bool local = false;    // added there by hand: replaced by the copy from the app's source
     bool declined = false; // "Nicht ersetzen" for the running version
 };
 // Replacing the older copies: right after the new version's start, or asked for later.

@@ -76,6 +76,7 @@ void read_self_copies(const std::string &json, SelfUpdate &u)
         c.rename = flag(item, "rename");
         c.new_name = str(item, "new_name");
         c.slot = str(item, "slot");
+        c.local = flag(item, "local");
         c.declined = flag(item, "declined");
         u.copies.push_back(c);
     }
@@ -127,6 +128,8 @@ std::vector<SelfCopy> copies_pending(const SelfUpdate &u)
 
 std::string copy_line(const SelfCopy &c)
 {
+    if (c.local)
+        return "Payload Manager \xC2\xB7 von Hand hinzugefügt, v" + c.version;
     if (c.kind == "pldmgr")
         return "Payload Manager \xC2\xB7 Kopie aus der Quelle der App, v" + c.version;
     std::string line = c.place + " \xC2\xB7 " + short_name(c.name);
@@ -137,6 +140,9 @@ std::string copy_line(const SelfCopy &c)
 
 std::string copy_detail(const SelfCopy &c, const std::string &target)
 {
+    if (c.local)
+        return "wird durch v" + target + " aus der Quelle der App ersetzt" +
+               (c.line > 0 ? ", gleicher Platz im Autoloader" : "; steht dort nicht im Autoloader");
     if (c.kind == "pldmgr")
         return "Der Payload Manager lädt v" + target + " selbst und prüft die Prüfsumme";
     if (c.line <= 0)
@@ -159,6 +165,14 @@ bool any_autoloader(const std::vector<SelfCopy> &copies)
 {
     for (const SelfCopy &c : copies)
         if (c.kind != "pldmgr")
+            return true;
+    return false;
+}
+
+bool any_local(const std::vector<SelfCopy> &copies)
+{
+    for (const SelfCopy &c : copies)
+        if (c.local)
             return true;
     return false;
 }

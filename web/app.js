@@ -4769,14 +4769,20 @@
   const alCheck = (a, ver) => ({
     id: a.id,
     checked: true,
-    label: a.kind === "pldmgr" ? `Payload Manager · ${a.slot}` : `${a.place} · ${a.dir}`,
-    lines: a.kind === "pldmgr"
+    label: a.local ? "Payload Manager · von Hand hinzugefügt" : a.kind === "pldmgr" ? `Payload Manager · ${a.slot}` : `${a.place} · ${a.dir}`,
+    lines: a.local
+      ? [`${a.name} → v${ver} aus der Quelle der App`,
+         a.line ? "Die neue Kopie bekommt denselben Platz im Autoloader, die alte wird dort gelöscht" : "steht dort nicht im Autoloader; die alte Kopie wird dort gelöscht"]
+      : a.kind === "pldmgr"
       ? [`Kopie aus der Quelle der App, v${a.version}`, `Der Payload Manager lädt v${ver} selbst und prüft die Prüfsumme`]
       : a.rename
         ? [`${a.name} → ${a.new_name}`, a.line ? `autoload.txt: Zeile ${a.line} bekommt den neuen Namen` : "steht nicht in autoload.txt, wird also nicht geladen"]
         : [`${a.name} (v${a.version}) wird durch v${ver} ersetzt, der Name bleibt`,
            a.line ? `autoload.txt bleibt, wie sie ist (Zeile ${a.line})` : "steht nicht in autoload.txt, wird also nicht geladen"],
   });
+  /* von Hand hinzugefügte Kopien im Payload Manager (21.12.2026): was dort außer der Kopie noch geschieht */
+  const alSource = (list, ver) => (list.some((a) => a.local)
+    ? [`Der Payload Manager lädt v${ver} selbst von GitHub. Dafür wird dort die Quelle des Cooling Centers hinzugefügt; spätere Updates laufen dann darüber.`] : []);
   const alPlace = (a) => (a.kind === "pldmgr" ? "Payload Manager" : a.place);
   /* die Kopien, nach denen die laufende Version fragt (älter als sie, nicht „Nicht ersetzen“) */
   const alPending = () => (su && su.copies_pending && su.copies_target === su.current ? (su.copies || []).filter((a) => !a.declined) : []);
@@ -4893,6 +4899,7 @@
       checks.after = !alp.some((a) => a.kind !== "pldmgr") || su.self_kept ? []
         : su.self_size ? [`Für die Autoloader-Ordner lädt die App ihre Datei v${su.current} noch einmal von GitHub (${suMb(su.self_size)}) und prüft sie mit der Prüfsumme.`]
         : [`Für die Autoloader-Ordner lädt die App ihre Datei v${su.current} noch einmal von GitHub und prüft sie mit der Prüfsumme.`];
+      checks.after = [...checks.after, ...alSource(alp, su.current)];
       const go = await askYesNo({
         title: "Ältere Kopien ersetzen?",
         paras: [`Die App läuft jetzt in v${su.current}. Diese Kopien sind älter und würden beim nächsten Jailbreak wieder geladen:`],
@@ -4917,6 +4924,7 @@
     /* die älteren Kopien, die die neue Version ersetzen kann: je ein Kästchen, vorab angehakt */
     const al = su.copies_target === su.latest ? su.copies || [] : [];
     const checks = al.map((a) => alCheck(a, su.latest));
+    checks.after = alSource(al, su.latest);
     const ok = await askYesNo({
       title: `Auf v${su.latest} aktualisieren?`,
       paras: [
