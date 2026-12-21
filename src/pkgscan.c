@@ -39,10 +39,12 @@ typedef struct {
   char        drive[40];                 /* the mount it was found on */
   unsigned    drive_idx;
   char        id[17];
+  int         extra;                     /* added by the file manager (ps5tm_pkgscan_add): later searches keep it */
 } item_t;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static item_t   *g_items;                /* the list of the last finished search; written by the search thread only, at its end */
+static item_t   *g_items;                /* the list of the last finished search; written by the search thread at its end, and by
+                                            ps5tm_pkgscan_add while no search runs (the thread reads the old list without the lock) */
 static unsigned  g_n;
 static ps5tm_pkgdrive_t g_drives[PS5TM_MAX_VOLUMES];     /* the drives that search looked at */
 static unsigned  g_ndrives;
@@ -117,6 +119,12 @@ has_pkg_ext(const char *name) {
   return n > 4 && !strcasecmp(name + n - 4, ".pkg");
 }
 
+/* The set a part belongs to: the other parts with the same uuid and the same number of parts. */
+static int
+same_set(const ps5tm_pkg_t *a, const ps5tm_pkg_t *b) {
+  return a->parts > 0 && b->parts > 0 && !memcmp(a->uuid, b->uuid, 16) && a->parts == b->parts;
+}
+
 /* One file out of an earlier list, when path, size and time are the same. */
 static const item_t *
 cached(const item_t *old, unsigned nold, const char *path, uint64_t size, int64_t mtime) {
@@ -148,6 +156,7 @@ look_at(ctx_t *c, const char *path, const char *name, const struct stat *st) {
   const item_t *hit = cached(c->old, c->nold, path, (uint64_t)st->st_size, (int64_t)st->st_mtime);
   if(hit) {
     *it = *hit;
+    it->extra = 0;
   } else {
     memset(it, 0, sizeof(*it));
     if(ps5tm_pkg_parse(path, &it->p) != 0) {
@@ -198,6 +207,35 @@ cmp_item(const void *a, const void *b) {
   return strcmp(x->p.path, y->p.path);
 }
 
+/* The drive a path lies on, by its place in the list: the console's own storage when it is on none of the others. */
+static unsigned
+drive_of(const char *path, const ps5tm_pkgdrive_t *dr, unsigned nd) {
+  unsigned in = 0;
+  for(unsigned i = 0; i < nd; i++) {
+    size_t l = strlen(dr[i].base);
+    if(dr[i].internal) in = i;
+    else if(!strncmp(path, dr[i].base, l) && path[l] == '/') return i;
+  }
+  return in;
+}
+
+/* The packages the file manager added stay in the list while their files are as they were (21.12.2026): a search goes only through the
+   usual folders and would drop them, also one that waits in the queue. */
+static void
+keep_extra(ctx_t *c, const ps5tm_pkgdrive_t *dr, unsigned nd) {
+  for(unsigned i = 0; i < c->nold && c->n < PK_MAX_PKGS; i++) {
+    const item_t *o = &c->old[i];
+    struct stat st;
+    int have = !o->extra;
+    for(unsigned k = 0; k < c->n && !have; k++) have = !strcmp(c->list[k].p.path, o->p.path);
+    if(have || lstat(o->p.path, &st) != 0 || !S_ISREG(st.st_mode) || (uint64_t)st.st_size != o->p.size || (int64_t)st.st_mtime != o->p.mtime) continue;
+    item_t *it = &c->list[c->n++];
+    *it = *o;
+    it->drive_idx = drive_of(it->p.path, dr, nd);
+    if(nd) snprintf(it->drive, sizeof(it->drive), "%s", dr[it->drive_idx].mount);
+  }
+}
+
 static void *
 scan_main(void *arg) {
   (void)arg;
@@ -228,6 +266,7 @@ scan_main(void *arg) {
     }
     if(d) closedir(d);
   }
+  if(nl) keep_extra(&c, dr, nd);
   if(nl) qsort(nl, c.n, sizeof(*nl), cmp_item);
   pthread_mutex_lock(&g_lock);
   item_t *old = g_items;
@@ -278,13 +317,82 @@ ps5tm_pkgscan_busy(void) {
   return b;
 }
 
-/* ------------------------------------------------------------------ the list */
-
-/* The set a part belongs to: the other parts with the same uuid and the same number of parts. */
+/* One read package into the list (under g_lock, no search running). An entry of the same path is brought up to date. */
 static int
-same_set(const ps5tm_pkg_t *a, const ps5tm_pkg_t *b) {
-  return a->parts > 0 && b->parts > 0 && !memcmp(a->uuid, b->uuid, 16) && a->parts == b->parts;
+put_extra_locked(const ps5tm_pkg_t *p) {
+  char id[17];
+  make_id(p->path, id);
+  item_t *it = NULL;
+  for(unsigned i = 0; i < g_n && !it; i++) if(!strcmp(g_items[i].p.path, p->path)) it = &g_items[i];
+  if(!it) {
+    if(g_n >= PK_MAX_PKGS) return -1;
+    it = &g_items[g_n++];
+    memset(it, 0, sizeof(*it));
+    it->extra = 1;
+  }
+  it->p = *p;
+  snprintf(it->id, sizeof(it->id), "%s", id);
+  it->drive_idx = drive_of(p->path, g_drives, g_ndrives);
+  if(g_ndrives) snprintf(it->drive, sizeof(it->drive), "%s", g_drives[it->drive_idx].mount);
+  return 0;
 }
+
+int
+ps5tm_pkgscan_add(const char *path, char id[17], char *err, size_t err_len) {
+  id[0] = 0;
+  if(strlen(path) >= PS5TM_PKG_PATH) { snprintf(err, err_len, "Der Pfad ist zu lang."); return 400; }
+  int gate = ps5tm_drive_enter(path);              /* counted for the whole look, as every reader of a drive */
+  if(!gate) { snprintf(err, err_len, "Das Laufwerk wird gerade ausgeworfen. Danach geht es wieder."); return 409; }
+  int http = 0;
+  struct stat st;
+  ps5tm_pkgdrive_t dr[PS5TM_MAX_VOLUMES];
+  unsigned nd = 0, n = 0;
+  ps5tm_pkg_t *got = calloc(PK_MAX_PARTS + 1, sizeof(*got));
+  if(!got) { http = 503; snprintf(err, err_len, "Zu wenig Speicher."); }
+  else if(lstat(path, &st) != 0) { http = 404; snprintf(err, err_len, "Die Datei gibt es nicht (mehr)."); }
+  else if(!S_ISREG(st.st_mode) || st.st_size < PK_MIN_SIZE || ps5tm_pkg_parse(path, &got[0]) != 0) {
+    http = 400;
+    snprintf(err, err_len, "Das ist kein lesbares Paket.");
+  } else {
+    n = 1;
+    /* the other parts of a split package lie beside it */
+    const char *slash = strrchr(path, '/');
+    char dir[PS5TM_PKG_PATH];
+    snprintf(dir, sizeof(dir), "%.*s", slash == path ? 1 : (int)(slash - path), path);
+    DIR *d = got[0].parts > 0 ? opendir(dir) : NULL;
+    struct dirent *e;
+    while(d && (e = readdir(d)) != NULL && n <= PK_MAX_PARTS) {
+      unsigned part;
+      char q[PS5TM_PKG_PATH];
+      if(!ps5tm_pkg_part_name(e->d_name, &part) || snprintf(q, sizeof(q), "%s/%s", slash == path ? "" : dir, e->d_name) >= (int)sizeof(q) ||
+         !strcmp(q, path) || lstat(q, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < PK_MIN_SIZE) continue;
+      if(ps5tm_pkg_parse(q, &got[n]) == 0 && same_set(&got[0], &got[n])) n++;
+      else memset(&got[n], 0, sizeof(got[n]));
+    }
+    if(d) closedir(d);
+    nd = ps5tm_pkg_drives(dr, PS5TM_MAX_VOLUMES);
+  }
+  ps5tm_drive_leave(gate);
+  if(!http) {
+    pthread_mutex_lock(&g_lock);
+    if(g_st.scanning) { http = 409; snprintf(err, err_len, "Die Suche nach Paketen läuft gerade. Bitte gleich noch einmal."); }
+    else if(!g_items && !(g_items = calloc(PK_MAX_PKGS, sizeof(*g_items)))) { http = 503; snprintf(err, err_len, "Zu wenig Speicher."); }
+    else {
+      if(!g_ndrives) { memcpy(g_drives, dr, sizeof(dr[0]) * nd); g_ndrives = nd; }
+      for(unsigned i = 0; i < n && !http; i++)
+        if(put_extra_locked(&got[i]) != 0) { http = 409; snprintf(err, err_len, "Die Liste der Pakete ist voll."); }
+      /* the id the list shows: for the parts of a package its lowest part, else the file's own */
+      const ps5tm_pkg_t *low = &got[0];
+      for(unsigned i = 1; i < n; i++) if(got[i].part < low->part) low = &got[i];
+      if(!http) make_id(low->path, id);
+    }
+    pthread_mutex_unlock(&g_lock);
+  }
+  free(got);
+  return http;
+}
+
+/* ------------------------------------------------------------------ the list */
 
 cJSON *
 ps5tm_pkgscan_json(void) {

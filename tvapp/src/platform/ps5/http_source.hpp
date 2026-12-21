@@ -270,6 +270,8 @@ class HttpSource final : public Source
     void poll_profile();
     void poll_own_pictures();
     void poll_klog_files();
+    void open_file(const std::string &what, const std::string &json);
+    void install_from_files(const std::string &id);
     void poll_fs_places();
     void fetch_picture(const std::string &path, int quarters);
     void poll_fs_list(const std::string &path);

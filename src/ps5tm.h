@@ -1878,6 +1878,9 @@ int   ps5tm_payload_start(const char *source, const char *mount, const char *dir
                           const char *name, ps5tm_payload_result_t *r);
 int   ps5tm_payload_copy(const char *mount, const char *dir, const char *name, int replace,   /* replace: over a file of that name */
                          ps5tm_payload_result_t *r);
+/* the same for a file the file manager shows: dir is its folder (filemgr.c has checked the path) */
+int   ps5tm_payload_start_file(const char *dir, const char *name, ps5tm_payload_result_t *r);
+int   ps5tm_payload_copy_file(const char *dir, const char *name, int replace, ps5tm_payload_result_t *r);
 int   ps5tm_payload_delete(const char *name, ps5tm_payload_result_t *r);
 int   ps5tm_loader_inject_mem(const unsigned char *data, unsigned long len, const char **why);
 
@@ -2307,6 +2310,9 @@ int  ps5tm_pkgscan_start(void);                 /* 1 started, 0 one is under way
 int  ps5tm_pkgscan_busy(void);
 struct cJSON *ps5tm_pkgscan_json(void);
 int  ps5tm_pkgscan_find(const char *id, ps5tm_pkg_t *out);
+/* A package the file manager shows, wherever it lies (21.12.2026): into the list under an id, where it stays through later searches while the
+   file is unchanged. A part of a split package brings the other parts of its folder. 0, or an HTTP status with the reason in err. */
+int  ps5tm_pkgscan_add(const char *path, char id[17], char *err, size_t err_len);
 
 int  ps5tm_pkgsplit_start(const char *id, const char *target_mount, uint64_t part_bytes, char *err, size_t err_len);
 void ps5tm_pkgsplit_cancel(void);

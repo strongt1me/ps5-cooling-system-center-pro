@@ -1398,6 +1398,20 @@ Größen messen** (Dreieck-Taste → Mehr), Bearbeiten von Textdateien zeilenwei
 Dreieck-Taste → **Suchen …**.
 Hochladen und Herunterladen bleiben im Browser.
 
+### Payload, Paket oder NTFS-Abbild direkt öffnen
+
+Das Menü **⋯** einer Datei (Vollbild-App: Quadrat-Taste) bietet je nach Endung mehr an:
+
+- **`.elf`: Payload starten** fragt zuerst und schickt die Datei an den Payload-Lader (Port 9021). **Zu Payloads hinzufügen** legt eine
+  Kopie in den internen Payload-Ordner; gibt es den Namen dort schon, fragt die App vor dem Ersetzen (`POST /api/v1/files/payload`).
+- **`.pkg`, `.fpkg`: PKG-Infos** (Bild, Name, Titel-ID, Art, Version, Größe, schon installiert?) und **Installieren** über die Warteschlange im
+  Reiter Pakete (`POST /api/v1/files/package`, danach `packages/install/plan` und `packages/queue/*`). Warten dort schon andere, nicht
+  gestartete Pakete, wird die Datei nur dazugelegt.
+- **`.img`: Als NTFS-Abbild öffnen** (nur lesen) zeigt den Inhalt als Ort „Abbild: Name“ (`/ntfs7` abwärts; `POST /api/v1/files/image`).
+  Ansehen, Herunterladen und Herauskopieren gehen. **Schließen** beendet es, die Datei bleibt unverändert.
+
+Dateien auf einem NTFS-Laufwerk oder in einem Abbild zuerst auf die Konsole kopieren (`ntfs_copy_first`).
+
 ### NTFS-Laufwerke
 
 NTFS hängt die Konsole nicht ein; der Dateimanager liest und beschreibt solche Laufwerke mit dem Treiber aus

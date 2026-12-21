@@ -2603,6 +2603,7 @@ twins_note(char *note, size_t n, unsigned twins) {
 static int names_alike(const char *x, const char *y);
 
 #include "fm_ntfs.inc"                           /* NTFS drives: listing, looking, uploading, and the jobs with them */
+#include "fm_open.inc"                           /* what a file is for: a payload, a package, an NTFS image (21.12.2026) */
 #include "fm_search.inc"                         /* the search: names in a folder and below it (25.11.2026) */
 #include "fm_bookmarks.inc"                      /* the user's own folders beside the places (20.12.2026) */
 static void make_token(char out[33]);             /* defined further down, used by the parts below */
@@ -3758,6 +3759,7 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
     { "/api/v1/files/largest", 2 }, { "/api/v1/files/largest/cancel", 1 },
     { "/api/v1/files/download/prepare", 1 }, { "/api/v1/files/download/state", 0 },
     { "/api/v1/files/download/cancel", 1 }, { "/api/v1/files/handoff", 2 },
+    { "/api/v1/files/payload", 1 }, { "/api/v1/files/package", 1 }, { "/api/v1/files/image", 1 },
   };
   for(size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
     if(strcmp(p, routes[i].path)) continue;
@@ -3813,6 +3815,9 @@ ps5tm_filemgr_api(int fd, const ps5tm_request_t *req) {
       }
       case 26: ft_cancel(fd, req); break;
       case 27: if(get) fh_get(fd, req); else fh_put(fd, req); break;   /* the QR code of the Vollbild-App (fm_handoff.inc) */
+      case 28: with_count(fd, req, handle_payload); break;    /* what a file is for (fm_open.inc) */
+      case 29: with_count(fd, req, handle_package); break;
+      case 30: with_count(fd, req, handle_image); break;
     }
     return 1;
   }

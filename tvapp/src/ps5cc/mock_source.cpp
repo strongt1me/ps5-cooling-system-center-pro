@@ -2265,7 +2265,7 @@ class MockSource final : public Source
             l.total = static_cast<int>(l.entries.size());
             // everything may be changed since 11.12.2026 but an NTFS stick Windows left half
             // closed; the system area is marked, the page warns there
-            l.writable = path.rfind("/ntfs1", 0) != 0;
+            l.writable = path.rfind("/ntfs1", 0) != 0 && path.rfind("/ntfs7", 0) != 0;
             l.system = fs_system_path(path);
             // "/" itself lies on a small, nearly full system area (804 KB free on a user's console)
             l.free_bytes = path == "/" ? 823296 : static_cast<std::int64_t>(247e9);
@@ -2378,6 +2378,11 @@ class MockSource final : public Source
             else
                 mock_bookmark(action, path, label);
         }
+        else if (route == "payload" || route == "package" || route == "image")
+            mock_open(route, json);
+        else if (route == "package_install")
+            notice(Notice::Kind::success, "Das Paket wird installiert",
+                   "Fortschritt: Spiele, Reiter Pakete");
         else if (route == "eject")
         {
             // {"path":"/ntfs0"}: written out and let go at once
@@ -2726,6 +2731,71 @@ class MockSource final : public Source
     }
 
     // POST /api/v1/files/newfile: an empty file, or the name is taken.
+    // What a file is for (21.12.2026), as HttpSource::open_file answers.
+    void mock_open(const std::string &what, const std::string &json)
+    {
+        FsOpen o;
+        o.kind = what;
+        o.ok = true;
+        std::string action;
+        bool replace = false;
+        if (cJSON *req = cJSON_Parse(json.c_str()))
+        {
+            const cJSON *p = cJSON_GetObjectItemCaseSensitive(req, "path");
+            const cJSON *a = cJSON_GetObjectItemCaseSensitive(req, "action");
+            o.path = cJSON_IsString(p) ? p->valuestring : "";
+            action = cJSON_IsString(a) ? a->valuestring : "";
+            replace = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "replace"));
+            cJSON_Delete(req);
+        }
+        const std::string name = o.path.substr(o.path.find_last_of('/') + 1);
+        if (what == "image" && action == "close")
+        {
+            std::erase_if(data_.fs_places, [&](const FsPlace &p) { return p.path == o.path; });
+            return;
+        }
+        if (what == "payload" && action == "start")
+        {
+            notice(Notice::Kind::success, "„" + name + "“ gestartet",
+                   "An den ELF-Loader gesendet.");
+            return;
+        }
+        if (what == "payload" && !replace)
+        {
+            o.ok = false;
+            o.code = "exists";
+        }
+        else if (what == "payload")
+            notice(Notice::Kind::success, "„" + name + "“ ersetzt");
+        else if (what == "image")
+        {
+            FsPlace p;
+            p.label = "Abbild: " + name;
+            p.path = o.place = "/ntfs7";
+            p.fs = "ntfs";
+            p.image = true;
+            p.read_only_why = "Ein Abbild wird nur gelesen.";
+            std::erase_if(data_.fs_places, [&](const FsPlace &x) { return x.path == p.path; });
+            data_.fs_places.push_back(p);
+            fs_tree_["/ntfs7"] = fs_tree_["/ntfs0"];
+        }
+        else
+        {
+            o.id = "0123456789abcdef";
+            o.name = "Lantern Pass";
+            o.title_id = "PPSA00001";
+            o.version = "01.000.000";
+            o.type = "base";
+            o.plat = 5;
+            o.size = static_cast<std::uint64_t>(6.8e9);
+            o.installed = 1;
+            o.installed_version = "01.000.000";
+            o.can_install = true;
+        }
+        o.seq = data_.fs_open.seq + 1;
+        data_.fs_open = std::move(o);
+    }
+
     void mock_newfile(const std::string &folder, const std::string &name)
     {
         FsMade m;

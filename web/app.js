@@ -11329,7 +11329,7 @@
     fm.places.forEach((p) => {
       if ((d.path === p.path || d.path.startsWith(p.path === "/" ? "/" : `${p.path}/`)) && p.path.length > cur.length) cur = p.path;
     });
-    $("#fm-places").innerHTML = fm.places.map((p, i) => `<span class="fm-place"><button type="button" class="gm-chip${p.path === cur ? " active" : ""}" data-fm-place="${i}"${p.read_only_why ? ` title="${esc(p.read_only_why)}"` : ""}>${esc(p.label)}${p.writable && p.free_bytes > 0 ? ` <small>${esc(bytes(p.free_bytes))} frei</small>` : ""}${p.fs === "ntfs" && !p.writable ? " <small>nur lesbar</small>" : ""}</button>${p.ejectable ? `<button type="button" class="gm-chip fm-eject" data-fm-eject="${i}" ${(p.fs !== "ntfs" && usbEject.running) || fm.ejecting ? "disabled" : ""} title="${p.fs === "ntfs" ? "Sicher auswerfen: Die App schreibt alles Ausstehende auf den Stick und gibt ihn frei. Danach kann er abgezogen werden." : "Sicher auswerfen. Die App wechselt dazu auf System → Speicherplatz, wirft dort aus und liest davor nichts mehr vom Laufwerk. Läuft noch ein Auftrag der App, wird nicht ausgeworfen, und die App sagt, welcher Auftrag es ist."}">Auswerfen</button>` : ""}</span>`).join("") +
+    $("#fm-places").innerHTML = fm.places.map((p, i) => `<span class="fm-place"><button type="button" class="gm-chip${p.path === cur ? " active" : ""}" data-fm-place="${i}"${p.read_only_why ? ` title="${esc(p.read_only_why)}"` : ""}>${esc(p.label)}${p.writable && p.free_bytes > 0 ? ` <small>${esc(bytes(p.free_bytes))} frei</small>` : ""}${p.fs === "ntfs" && !p.writable ? " <small>nur lesbar</small>" : ""}</button>${p.ejectable ? `<button type="button" class="gm-chip fm-eject" data-fm-eject="${i}" ${(p.fs !== "ntfs" && usbEject.running) || fm.ejecting ? "disabled" : ""} title="${p.fs === "ntfs" ? "Sicher auswerfen: Die App schreibt alles Ausstehende auf den Stick und gibt ihn frei. Danach kann er abgezogen werden." : "Sicher auswerfen. Die App wechselt dazu auf System → Speicherplatz, wirft dort aus und liest davor nichts mehr vom Laufwerk. Läuft noch ein Auftrag der App, wird nicht ausgeworfen, und die App sagt, welcher Auftrag es ist."}">Auswerfen</button>` : ""}${p.image ? `<button type="button" class="gm-chip fm-eject" data-fm-imgclose="${i}" title="Schließt das geöffnete Abbild. Die Datei bleibt, wie sie ist.">Schließen</button>` : ""}</span>`).join("") +
       (fm.ejectBlocked ? ` <span class="muted fm-eject-blocked">Auswerfen ist gesperrt (die Konsole ist beim letzten Auswerfen abgestürzt).</span> <button type="button" class="gm-chip" data-fm-rearm>Wieder erlauben</button>` : "") +
       /* a Kraken Mount sent by hand mounts NTFS sticks itself: the app shows none meanwhile (src/kraken.c ntfs_foreign_look, 19.12.2026) */
       (fm.ntfsKraken ? ` <span class="muted fm-ntfs-kraken">Ein selbst geladenes Kraken Mount hängt NTFS-Laufwerke gerade selbst ein. Damit nicht zwei Programme auf einen Stick schreiben, zeigt die App sie erst wieder, wenn es beendet ist.</span>` : "") +
@@ -11798,6 +11798,8 @@
       else if (b.dataset.fmd === "bm-save") fmBmSave(false);
       else if (b.dataset.fmd === "bm-del") fmBmSave(true);
       else if (b.dataset.fmd === "dl-go") fmDlGo();
+      else if (b.dataset.fmd === "pl-go") fmPlGo(b);
+      else if (b.dataset.fmd === "pkg-go") fmPkgInstall(b.dataset.id, b);
       else if (b.dataset.fmd === "res-open" || b.dataset.fmd === "lg-open") { const p = b.dataset.path; fmClose(); fmLoad(p); }
       else if (b.dataset.fmd === "lg-show") { const p = b.dataset.path; fmClose(); fm.flash = p; fm.flashFocus = true; fmLoad(fmParent(p)); }
       else if (b.dataset.fmd === "lg-tab") { fmLg.tab = b.dataset.tab === "dirs" ? "dirs" : "files"; if (fmLg.last) fmLgShow(fmLg.last); }
@@ -11876,6 +11878,7 @@
     if (fmMenuEl) { fmMenuEl.remove(); fmMenuEl = null; fmMenuIdx = -1; }
   };
   const FM_TEXT_EXT = /\.(txt|cfg|ini|conf|config|json|yaml|yml|toml|sh|py|js|ts|log|csv|md|xml|html?|css|bat|cmd|properties|env|lst|m3u|pls|nfo|diz|reg|inf|htaccess|gitignore)$/i;
+  const FM_PKG_EXT = /\.f?pkg$/i;
   const fmMenuOpen = (i, btn) => {
     fmMenuClose();
     const e = fmEntries()[i];
@@ -11886,6 +11889,13 @@
     const full = fmFull(e);
     const fullEnc = encodeURIComponent(full);
     const items = [];
+    /* wofür die Datei da ist (21.12.2026, Auswahl aus BFpilot): zuerst im Menü */
+    if (isFile && /\.elf$/i.test(e.name)) items.push(`<button type="button" data-fmma="pl-start" data-fmmi="${i}">Payload starten</button>`,
+      `<button type="button" data-fmma="pl-add" data-fmmi="${i}">Zu Payloads hinzufügen</button>`);
+    if (isFile && FM_PKG_EXT.test(e.name)) items.push(`<button type="button" data-fmma="pkg-info" data-fmmi="${i}">PKG-Infos …</button>`,
+      `<button type="button" data-fmma="pkg-inst" data-fmmi="${i}">Installieren</button>`);
+    if (isFile && /\.img$/i.test(e.name)) items.push(`<button type="button" data-fmma="img-open" data-fmmi="${i}">Als NTFS-Abbild öffnen (nur lesen)</button>`);
+    if (items.length) items.push(`<div class="fm-menu-sep"></div>`);
     if (isFile) items.push(`<button type="button" data-fmma="view" data-fmmi="${i}">Ansehen</button>`);
     const ntfs = fmIsNtfs(full);                       /* NTFS: anlegen und löschen, nie ändern oder umbenennen */
     if (isFile && FM_TEXT_EXT.test(e.name) && !ntfs) items.push(`<button type="button" data-fmma="edit" data-fmmi="${i}">Bearbeiten</button>`);
@@ -12220,6 +12230,140 @@
       if (after) { await loading; after(r); }
     } catch (e) { err.textContent = e.message; err.hidden = false; }
   };
+  /* ── Wofür eine Datei da ist (21.12.2026, Auswahl aus BFpilot; src/fm_open.inc) ──
+     Payload starten oder zu den Payloads legen, ein Paket ansehen und installieren, ein NTFS-Abbild öffnen. */
+  const fmOnNtfs = (en) => {
+    if (!fmIsNtfs(fmFull(en))) return false;
+    toast("Von einem NTFS-Laufwerk oder aus einem Abbild geht das nicht direkt. Bitte die Datei zuerst auf die Konsole kopieren.", "error");
+    return true;
+  };
+  let fmPl = null;                                   /* die Datei, nach der das Fenster „Payload starten?“ fragt */
+  const fmPlAsk = (en) => {
+    if (fmOnNtfs(en)) return;
+    const path = fmFull(en);
+    const o = fmShell();
+    o.querySelector(".cp-dialog").classList.remove("fm-view");
+    fmPl = { path, name: en.name, size: en.size, mtime: en.mtime };
+    txt("#fm-dlg-title", "Payload starten?");
+    $("#fm-dlg-body").innerHTML = `<p class="fm-open-file"><b data-no-i18n>${esc(en.name)}</b> <span class="muted" data-no-i18n>· ${esc(plSize(en.size))} · ${esc(fmParent(path))}</span></p>
+      <p class="muted fm-dlg-note">Die App schickt die Datei an den Payload-Lader der Konsole, wie auf der Seite Payloads. Ein Payload läuft mit vollen Rechten. Nur Dateien aus sicherer Quelle starten.</p>
+      <label class="fm-perm-check"><input type="checkbox" id="fm-pl-add"> Vorher auch zu den Payloads hinzufügen</label>
+      <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Abbrechen</button>
+        <button type="button" class="btn primary" data-fmd="pl-go">Starten</button></div>`;
+    o.hidden = false;
+    $('#fm-dlg-body [data-fmd="close"]').focus();
+  };
+  /* Zu den Payloads: gibt es den Namen dort schon, fragt dasselbe Fenster wie auf der Seite Payloads. false: es ging schief. */
+  const fmPlSend = async (f) => {
+    const send = (replace) => api("/api/v1/files/payload", { method: "POST", body: JSON.stringify({ path: f.path, action: "add", replace }), timeoutMs: 130000 });
+    let r;
+    try { r = await send(false); } catch (e) {
+      if (e.code === "already_there") { toast(e.message); return true; }
+      if (e.code !== "exists") { toast(e.message, "error"); return false; }
+      await loadPayloadFiles(true);                  /* Größe und Datum der vorhandenen Datei für die Frage */
+      if (!(await plAskReplace({ name: f.name, size: f.size, lastModified: (Number(f.mtime) || 0) * 1000 }))) return true;
+      try { r = await send(true); } catch (e2) { toast(e2.message, "error"); return false; }
+    }
+    toast(r.replaced ? `„${f.name}“ im internen Speicher ersetzt (${plSize(r.bytes)}).` : `„${f.name}“ liegt jetzt im internen Speicher (${plSize(r.bytes)}).`);
+    return true;
+  };
+  const fmPlAdd = (en) => { if (!fmOnNtfs(en)) fmPlSend({ path: fmFull(en), name: en.name, size: en.size, mtime: en.mtime }); };
+  const fmPlGo = async (btn) => {
+    const f = fmPl, add = $("#fm-pl-add").checked;
+    if (!f) return;
+    btn.disabled = true;
+    fmClose();
+    if (add && !(await fmPlSend(f))) return;         /* nicht hinzugefügt: der Grund steht da, gestartet wird nichts */
+    try {
+      const r = await api("/api/v1/files/payload", { method: "POST", body: JSON.stringify({ path: f.path, action: "start" }), timeoutMs: 70000 });
+      const first = String(r.output || "").split("\n").map((x) => x.trim()).filter(Boolean)[0];
+      toast(`„${f.name}“ gesendet (${plSize(r.bytes)}).${first ? ` Antwort: ${first.slice(0, 120)}` : ""}`);
+    } catch (e) {
+      if (e && e.network) toast("Die Verbindung wurde unterbrochen — möglicherweise hat sich die App selbst neu gestartet.");
+      else toast(e.message, "error");
+    }
+  };
+
+  /* Ein Paket: die Konsole nimmt es in die Liste des Reiters Pakete auf (files/package), der Plan von dort sagt, was es ist und ob es geht.
+     „Installieren“ im Menü geht gleich los; nur wenn die Konsole ablehnt, zeigt dieses Fenster den Grund. */
+  const fmPkgOpen = async (en, install) => {
+    if (fmOnNtfs(en)) return;
+    const o = fmShell();
+    o.querySelector(".cp-dialog").classList.remove("fm-view");
+    const seq = ++fm.viewSeq;
+    txt("#fm-dlg-title", "PKG-Infos");
+    const close = `<div class="cp-actions"><button type="button" class="btn" data-fmd="close">Schließen</button></div>`;
+    $("#fm-dlg-body").innerHTML = `<p class="muted">Die Konsole prüft das Paket …</p>${close}`;
+    o.hidden = false;
+    let a, q;
+    try {
+      a = await api("/api/v1/files/package", { method: "POST", body: JSON.stringify({ path: fmFull(en) }), timeoutMs: 30000 });
+      q = await api(`/api/v1/packages/install/plan?id=${encodeURIComponent(a.id)}`, { timeoutMs: 30000 });
+    } catch (e) {
+      if (seq === fm.viewSeq) $("#fm-dlg-body").innerHTML = `<p class="cp-err">${esc(e.message)}</p>${close}`;
+      return;
+    }
+    if (seq !== fm.viewSeq) return;                  /* inzwischen geschlossen */
+    if (install && q.can_install) { await fmPkgInstall(a.id); return; }
+    const inst = q.installed || {};
+    const plat = q.plat === 5 ? "PS5" : q.plat === 4 ? "PS4" : "";
+    const rows = [["Name", `<span data-no-i18n>${esc(q.name || en.name)}</span>`], ["Titel-ID", `<span data-no-i18n>${esc(q.title_id || "–")}</span>`],
+      ["Art", `<span>${esc(PK_INST_KIND[q.kind] || "Paket")}</span>${plat ? ` (${plat})` : ""}`], ["Version", `<span data-no-i18n>${esc(q.version || "–")}</span>`],
+      ["Größe", `<span>${esc(bytes(q.size))}${q.parts ? ` in ${esc(String(q.parts))} Teilen` : ""}</span>`],
+      ["Auf der Konsole", inst.state === 1 ? `<span class="fm-kv-warn">Schon installiert: ${esc(inst.version || "Version unbekannt")}</span>`
+        : `<span>${inst.state === 0 ? "nicht installiert" : "unbekannt"}</span>`]];
+    $("#fm-dlg-body").innerHTML = `<div class="fm-pkg">${a.has_icon ? `<img src="/api/v1/packages/icon?id=${esc(a.id)}&m=${esc(String(en.mtime || 0))}" alt="">` : ""}
+        <div class="fm-kv">${rows.map(([k, v]) => `<b>${k}</b><div>${v}</div>`).join("")}</div></div>
+      ${q.warning ? `<p class="cp-warn">${esc(q.warning)}</p>` : ""}${q.blocked ? `<p class="cp-err">${esc(q.blocked)}</p>` : ""}
+      <p class="muted fm-dlg-note">„Installieren“ übergibt die Datei an die Warteschlange im Reiter Pakete (gleicher Weg, gleiche Prüfungen).</p>
+      <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Schließen</button>
+        <button type="button" class="btn primary" data-fmd="pkg-go" data-id="${esc(a.id)}"${q.can_install ? "" : " disabled"}>Installieren</button></div>`;
+    const img = $("#fm-dlg-body img");
+    if (img) img.addEventListener("error", () => img.remove(), { once: true });
+  };
+  const fmPkgInstall = async (id, btn) => {
+    if (btn) btn.disabled = true;
+    try {
+      /* Warten dort schon andere Pakete, die der Nutzer nicht gestartet hat, bleibt die Warteschlange stehen: gestartet würden sie sonst mit. */
+      const before = await api("/api/v1/packages/queue");
+      const others = !before.running && (before.items || []).some((x) => x.state === "waiting" && x.id !== id);
+      const d = await api("/api/v1/packages/queue/add", { method: "POST", body: JSON.stringify({ ids: [id] }) });
+      if (d.message) toast(d.message, "error");
+      else if (others) toast("In die Warteschlange gelegt. Dort warten schon andere Pakete; gestartet wird im Reiter Pakete.");
+      else {
+        if (!d.running) await api("/api/v1/packages/queue/start", { method: "POST", body: "{}" });
+        toast("Das Paket wird installiert.");
+      }
+      fmClose();
+      const tab = document.querySelector('.tab[data-page="games"]');
+      if (tab) tab.click();
+      const sub = $("#gm-tab-pkg");
+      if (sub) sub.click();
+    } catch (e) {
+      toast(e.message, "error");
+      if (btn) btn.disabled = false;
+      else fmClose();
+    }
+  };
+
+  /* Ein Abbild eines NTFS-Laufwerks: steht danach bei den Orten, nur lesbar, mit „Schließen“ daneben */
+  const fmImgOpen = async (en) => {
+    try {
+      const r = await api("/api/v1/files/image", { method: "POST", body: JSON.stringify({ path: fmFull(en), action: "open" }), timeoutMs: 60000 });
+      await fmPlacesRefresh();
+      await fmLoad(r.path);
+    } catch (e) { toast(e.message, "error"); }
+  };
+  const fmImgClose = async (p, btn) => {
+    const inImg = (path) => !!path && (path === p.path || path.startsWith(`${p.path}/`));
+    btn.disabled = true;
+    if (fm.clip && inImg(fm.clip.root || fm.clip.from)) fm.clip = null;
+    if (inImg(fm.path)) await fmLoad("/data");       /* erst hinaus, dann schließen (wie beim Auswerfen eines NTFS-Sticks) */
+    try { await api("/api/v1/files/image", { method: "POST", body: JSON.stringify({ path: p.path, action: "close" }), timeoutMs: 30000 }); }
+    catch (e) { toast(e.message, "error"); btn.disabled = false; }
+    await fmPlacesRefresh();
+  };
+
   /* Neue Textdatei (20.12.2026, aus BFpilot): eine leere Datei, die sich gleich im Editor öffnet */
   const fmNewFile = () => {
     if (!fm.list || !fm.list.writable || fmIsNtfs(fm.path)) return;
@@ -13454,6 +13598,10 @@
       else if (act === "del1") fmDeleteOne(idx);
       else if (act === "perm") fmPerm(en);
       else if (act === "pin") fmBmSend("add", fmFull(en));
+      else if (act === "pl-start") fmPlAsk(en);
+      else if (act === "pl-add") fmPlAdd(en);
+      else if (act === "pkg-info" || act === "pkg-inst") fmPkgOpen(en, act === "pkg-inst");
+      else if (act === "img-open") fmImgOpen(en);
       else if (act === "unpin") fmBmSend("remove", fmFull(en));
       return;
     }
@@ -13467,6 +13615,7 @@
     else if (t.id === "fm-pathx") fmPathClose();
     else if (t.id === "fm-newfile") fmNewFile();
     else if (d.fmRearm !== undefined) usbEjectRearm();
+    else if (d.fmImgclose !== undefined) { const p = fm.places[+d.fmImgclose]; if (p && p.image) fmImgClose(p, t); }
     else if (d.fmEject !== undefined) {
       const p = fm.places[+d.fmEject];
       if (p && p.ejectable) fmEjectPlace(p, t);

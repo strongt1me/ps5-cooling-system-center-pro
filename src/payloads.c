@@ -648,6 +648,13 @@ resolve(const char *source, const char *mount, const char *dir, const char *name
   if(!name_ok(name))
     return fail(r, 400, "invalid_name",
                 "Der Dateiname ist ungültig (erlaubt: ein Name auf .elf oder .bin, ohne Pfad).");
+  /* "file": a file the file manager shows, `mount` is its folder (21.12.2026; ps5tm_payload_start_file, ps5tm_payload_copy_file). Never a request's
+     own "source": handle_payload_files_op does not let it through. */
+  if(source && !strcmp(source, "file")) {
+    if(!mount || mount[0] != '/' || snprintf(path, path_len, "%s/%s", strcmp(mount, "/") ? mount : "", name) >= (int)path_len)
+      return fail(r, 400, "invalid_name", "Der Dateiname ist zu lang.");
+    return 0;
+  }
   if(!source || (strcmp(source, "internal") && strcmp(source, "usb")))
     return fail(r, 400, "invalid_source", "Ort fehlt oder ist unbekannt.");
 
@@ -838,7 +845,14 @@ static int start_impl(const char *source, const char *mount, const char *dir, co
 int
 ps5tm_payload_start(const char *source, const char *mount, const char *dir,
                     const char *name, ps5tm_payload_result_t *r) {
+  if(source && !strcmp(source, "file")) source = NULL;      /* the file manager's own (below), never a request's */
   return start_impl(source, mount, dir, name, r, 0);
+}
+
+/* A payload the file manager shows (21.12.2026): dir is its folder. The file manager has checked the path. */
+int
+ps5tm_payload_start_file(const char *dir, const char *name, ps5tm_payload_result_t *r) {
+  return start_impl("file", dir, "", name, r, 0);
 }
 
 int
@@ -950,7 +964,7 @@ start_impl(const char *source, const char *mount, const char *dir, const char *n
   PS5TM_INFO("payload_started",
              "Payload „%s“ an den Lader gesendet (%llu Bytes, von %s).",
              log_name(name, shown, sizeof(shown)), (unsigned long long)sent,
-             strcmp(source, "usb") ? "intern" : "USB");
+             !strcmp(source, "usb") ? "USB" : !strcmp(source, "file") ? "Dateimanager" : "intern");
   return 200;
 }
 
@@ -960,12 +974,29 @@ start_impl(const char *source, const char *mount, const char *dir, const char *n
 /* A USB file into the internal folder. A file of that name there stays unless `replace` is set (05.12.2026: a newer version of a
    payload takes the place of the old one, and the profiles that name it start the new one). The new file is written beside the
    old one and renamed over it, so the old one is whole until the new one is complete. */
+static int copy_impl(const char *source, const char *mount, const char *dir, const char *name, int replace, ps5tm_payload_result_t *r);
+
 int
 ps5tm_payload_copy(const char *mount, const char *dir, const char *name, int replace,
                    ps5tm_payload_result_t *r) {
+  return copy_impl("usb", mount, dir, name, replace, r);
+}
+
+/* "Zu Payloads hinzufügen" of the file manager (21.12.2026): dir is the file's folder. */
+int
+ps5tm_payload_copy_file(const char *dir, const char *name, int replace, ps5tm_payload_result_t *r) {
+  if(!strcmp(dir, PL_DIR)) {
+    memset(r, 0, sizeof(*r));
+    return fail(r, 409, "already_there", "Diese Datei liegt schon bei den Payloads.");
+  }
+  return copy_impl("file", dir, "", name, replace, r);
+}
+
+static int
+copy_impl(const char *source, const char *mount, const char *dir, const char *name, int replace, ps5tm_payload_result_t *r) {
   memset(r, 0, sizeof(*r));
   char src[PL_PATH_MAX];
-  int st = resolve("usb", mount, dir, name, src, sizeof(src), r);
+  int st = resolve(source, mount, dir, name, src, sizeof(src), r);
   if(st) return st;
 
   if(pthread_mutex_trylock(&g_op_lock) != 0)
@@ -1063,7 +1094,7 @@ ps5tm_payload_copy(const char *mount, const char *dir, const char *name, int rep
   char shown[PL_NAME_MAX];
   if(had)
     PS5TM_INFO("payload_replaced",
-               "Payload „%s“ im internen Speicher durch die Fassung vom USB-Speicher ersetzt (%llu Bytes, vorher %llu).",
+               "Payload „%s“ im internen Speicher durch eine andere Fassung ersetzt (%llu Bytes, vorher %llu).",
                log_name(name, shown, sizeof(shown)), (unsigned long long)copied, (unsigned long long)est.st_size);
   else
     PS5TM_INFO("payload_copied",

@@ -112,6 +112,17 @@ int ps5tm_saves_rows_follow(const char *path, char *note, size_t n) {
   return 0;
 }
 unsigned ps5tm_pkg_drives(ps5tm_pkgdrive_t *out, unsigned max) { (void)out; (void)max; return 0; }
+/* what a file is for (fm_open.inc, 21.12.2026): the work behind it is tested in test/paycopy and test/pkgadd; here only that the right file arrives */
+__attribute__((unused)) static char g_open_call[1400];
+static int g_open_status = 200;
+int ps5tm_payload_start_file(const char *dir, const char *name, ps5tm_payload_result_t *r) {
+  memset(r, 0, sizeof(*r)); snprintf(g_open_call, sizeof(g_open_call), "start|%s|%s", dir, name); r->bytes = 5; snprintf(r->code, sizeof(r->code), "busy"); return g_open_status;
+}
+int ps5tm_payload_copy_file(const char *dir, const char *name, int replace, ps5tm_payload_result_t *r) {
+  memset(r, 0, sizeof(*r)); snprintf(g_open_call, sizeof(g_open_call), "add|%s|%s|%d", dir, name, replace); r->bytes = 5; snprintf(r->code, sizeof(r->code), "exists"); return g_open_status;
+}
+int ps5tm_pkgscan_add(const char *path, char id[17], char *err, size_t n) { (void)err; (void)n; snprintf(g_open_call, sizeof(g_open_call), "pkg|%s", path); snprintf(id, 17, "0123456789abcdef"); return 0; }
+int ps5tm_pkgscan_find(const char *id, ps5tm_pkg_t *out) { (void)id; memset(out, 0, sizeof(*out)); out->icon_size = 9; return 0; }
 void ps5tm_powerguard_hold(void) {}
 void ps5tm_powerguard_release(void) {}
 void ps5tm_hist_add(const char *k, const char *t, const char *d, const char *r, const char *e, uint64_t b, uint64_t ms) {

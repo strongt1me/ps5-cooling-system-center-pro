@@ -1512,8 +1512,12 @@ fmn_places(cJSON *arr) {
   ps5tm_ntfsinfo_t info[PS5TM_NTFS_MAX];
   unsigned n = ps5tm_ntfs_list(info, PS5TM_NTFS_MAX);
   for(unsigned i = 0; i < n; i++) {
-    char label[120], path[16];
-    if(info[i].label[0]) snprintf(label, sizeof(label), "%s (NTFS · %.60s)", info[i].name, info[i].label);
+    char label[FM_NAME + 32], path[16];
+    if(info[i].image[0]) {                          /* an image the user opened: named after its file (name_for_json: always UTF-8) */
+      char nm[FM_NAME + 8];
+      name_for_json(nm, sizeof(nm), base_name(info[i].image));
+      snprintf(label, sizeof(label), "Abbild: %s", nm);
+    } else if(info[i].label[0]) snprintf(label, sizeof(label), "%s (NTFS · %.60s)", info[i].name, info[i].label);
     else snprintf(label, sizeof(label), "%s (NTFS)", info[i].name);
     snprintf(path, sizeof(path), "/%s", info[i].name);
     cJSON *o = cJSON_CreateObject();
@@ -1522,7 +1526,8 @@ fmn_places(cJSON *arr) {
     cJSON_AddNumberToObject(o, "free_bytes", info[i].free_known ? (double)info[i].free_bytes : -1);
     cJSON_AddNumberToObject(o, "total_bytes", (double)info[i].total_bytes);
     cJSON_AddBoolToObject(o, "writable", info[i].writable);
-    cJSON_AddBoolToObject(o, "ejectable", 1);
+    cJSON_AddBoolToObject(o, "ejectable", !info[i].image[0]);
+    if(info[i].image[0]) cJSON_AddBoolToObject(o, "image", 1);       /* closed with files/image, never ejected (21.12.2026) */
     cJSON_AddStringToObject(o, "fs", "ntfs");
     if(!info[i].writable) cJSON_AddStringToObject(o, "read_only_why", info[i].why);
     cJSON_AddItemToArray(arr, o);

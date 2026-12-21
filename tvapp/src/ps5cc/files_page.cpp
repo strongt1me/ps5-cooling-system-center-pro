@@ -292,6 +292,19 @@ enum MenuTag
     kLgRescan,
     kLgCancel,
     kQr,
+    // Stufe 3 (21.12.2026): what a file is for - a payload, a package, an image of an NTFS drive
+    kPlStart = 130,
+    kPlAdd,
+    kPlWithAdd,
+    kPlGo,
+    kPlReplace,
+    kPlKeep,
+    kPkgInfo,
+    kPkgInstall,
+    kPkgGo,
+    kImgOpen,
+    kImgClose,
+    kClose,
     kResRow = 2000,  // + the row: a job of "Ergebnisse"
     kLgRow = 3000,   // + the row: a file or folder of "Größte Dateien"
     kAreaRow = 4000, // + the row: where "Größte Dateien" walks
@@ -316,6 +329,7 @@ enum MenuMode
     kMenuResDetail,
     kMenuLargest,
     kMenuArea,
+    kMenuPkg,
 };
 
 constexpr std::size_t kLargestShown = 8; // rows of "Größte Dateien": the menu does not scroll
@@ -638,6 +652,15 @@ class FilesPage final : public Page
             conflict_ask_ = false;
             open_conflict_menu(feedback);
         }
+        if (open_ask_ != 0 && !menu_.is_open() && dialog_ == kNone)
+        {
+            const int ask = open_ask_;
+            open_ask_ = 0;
+            if (ask == kPlReplace)
+                open_replace_menu(feedback);
+            else
+                open_package_menu(feedback);
+        }
         if (menu_.is_open())
         {
             if (menu_.handle(input, feedback) == ui::Event::activated)
@@ -871,6 +894,9 @@ class FilesPage final : public Page
             y = note_card(canvas, paint, card, y,
                           eject_note_ok_ ? "Ausgeworfen" : "Nicht ausgeworfen", eject_note_,
                           eject_note_ok_ ? kGood : kCritical);
+        else if (pl != nullptr && pl->image)
+            y = note_card(canvas, paint, card, y, "Abbild schließen",
+                          "Quadrat-Taste · die Datei bleibt, wie sie ist", kBlue);
         else if (pl != nullptr && pl->ejectable && pl->fs == "ntfs")
             y = note_card(canvas, paint, card, y, "Sicher auswerfen",
                           "Quadrat-Taste · schreibt Ausstehendes auf den Stick, dann abziehen",
@@ -1176,6 +1202,8 @@ class FilesPage final : public Page
             out[n++] = {ui::Button::cross, "Öffnen"};
             if (p->ejectable)
                 out[n++] = {ui::Button::square, "Auswerfen"};
+            else if (p->image)
+                out[n++] = {ui::Button::square, "Schließen"};
         }
         else if (focused_bookmark() != nullptr)
         {
@@ -1538,6 +1566,13 @@ class FilesPage final : public Page
         const FsEntry *e = focused_entry();
         if (e == nullptr)
         {
+            if (const FsPlace *p = focused_place(); p != nullptr && p->image)
+            {
+                eject_path_ = p->path;
+                menu_.set_items({item("Abbild schließen", kImgClose)});
+                show_menu(feedback);
+                return;
+            }
             if (const FsPlace *p = focused_place(); p != nullptr && p->ejectable)
             {
                 open_place_menu(*p, feedback);
@@ -1567,6 +1602,8 @@ class FilesPage final : public Page
                                               { return x->writable && pickable(*x); });
         const std::string count = t.size() > 1 ? " (" + std::to_string(t.size()) + ")" : "";
         std::vector<ui::MenuItem> items;
+        if (e->type == "file")
+            add_open_items(items, e->name);
         if (!e->full.empty())
             items.push_back(item("Ordner öffnen", kGoto));
         if (pickable(*e))
@@ -1767,6 +1804,12 @@ class FilesPage final : public Page
             eject_path_ = p->path;
             items.push_back(item("Sicher auswerfen", kEject, !can_eject(*p)));
         }
+        for (const FsPlace &p : places_)
+            if (p.image && this->inside(folder_.path, p.path))
+            {
+                eject_path_ = p.path;
+                items.push_back(item("Abbild schließen", kImgClose));
+            }
         items.push_back(item(search_q_.empty() ? "Suchen …" : "Suche ändern …", kSearch, !inside));
         items.push_back(item(std::string("Auch Unterordner: ") + (search_deep_ ? "an" : "aus"),
                              kSearchDeep, !inside || folder_.path == "/"));
@@ -2020,6 +2063,20 @@ class FilesPage final : public Page
         case kQr:
             open_qr(feedback);
             break;
+        case kPlStart:
+        case kPlAdd:
+        case kPlGo:
+        case kPlReplace:
+        case kPlKeep:
+        case kPkgInfo:
+        case kPkgInstall:
+        case kPkgGo:
+        case kImgOpen:
+        case kImgClose:
+            run_open(tag, feedback);
+            break;
+        case kClose:
+            break;
         default:
             run_row(tag, feedback);
             break;
@@ -2060,12 +2117,255 @@ class FilesPage final : public Page
         }
     }
 
+    // ---------------------------------------------------------------- Stufe 3 (21.12.2026)
+
+    // What a file is for, first in its menu.
+    static void add_open_items(std::vector<ui::MenuItem> &items, const std::string &name)
+    {
+        const auto ends = [&](const std::string &with)
+        {
+            return name.size() > with.size() &&
+                   std::equal(with.rbegin(), with.rend(), name.rbegin(), [](char a, char b)
+                              { return a == std::tolower(static_cast<unsigned char>(b)); });
+        };
+        if (ends(".elf"))
+        {
+            items.push_back(item("Payload starten", kPlStart));
+            items.push_back(item("Zu Payloads hinzufügen", kPlAdd));
+        }
+        else if (ends(".pkg") || ends(".fpkg"))
+        {
+            items.push_back(item("PKG-Infos", kPkgInfo));
+            items.push_back(item("Installieren", kPkgInstall));
+        }
+        else if (ends(".img"))
+            items.push_back(item("Als NTFS-Abbild öffnen", kImgOpen));
+    }
+
+    void send_payload(const char *action, bool replace = false)
+    {
+        source().files_post("payload", "{\"path\":" + json_text(open_path_) + ",\"action\":\"" +
+                                           action + "\"" + (replace ? ",\"replace\":true}" : "}"));
+    }
+
+    void run_open(int tag, ui::Feedback &feedback)
+    {
+        switch (tag)
+        {
+        case kPlStart:
+            open_path_ = path_of(menu_entry_);
+            pl_then_start_ = false;
+            // not from an NTFS stick or image: the console says to copy it first
+            if (is_ntfs_path(open_path_))
+                send_payload("start");
+            else
+                open_start_menu(feedback);
+            break;
+        case kPlAdd:
+            open_path_ = path_of(menu_entry_);
+            pl_then_start_ = false;
+            send_payload("add");
+            break;
+        case kPlGo:
+            for (const ui::MenuItem &m : menu_.items())
+                if (m.tag == kPlWithAdd)
+                    pl_then_start_ = m.checked;
+            send_payload(pl_then_start_ ? "add" : "start"); // added first: the answer starts it
+            break;
+        case kPlReplace:
+            send_payload("add", true);
+            break;
+        case kPlKeep:
+            if (pl_then_start_)
+                send_payload("start");
+            pl_then_start_ = false;
+            break;
+        case kPkgInfo:
+        case kPkgInstall:
+            open_path_ = path_of(menu_entry_);
+            pkg_install_ = tag == kPkgInstall;
+            pkg_ = FsOpen{};
+            source().files_post("package", "{\"path\":" + json_text(open_path_) + "}");
+            // "Installieren" goes ahead with the answer; only a refusal is shown
+            if (tag == kPkgInfo)
+                open_package_menu(feedback);
+            break;
+        case kPkgGo:
+            source().files_post("package_install", pkg_.id);
+            break;
+        case kImgOpen:
+            open_path_ = path_of(menu_entry_);
+            img_from_ = folder_.path;
+            source().files_post("image",
+                                "{\"path\":" + json_text(open_path_) + ",\"action\":\"open\"}");
+            break;
+        case kImgClose:
+            leave_drive(eject_path_);
+            source().files_post("image",
+                                "{\"path\":" + json_text(eject_path_) + ",\"action\":\"close\"}");
+            break;
+        default:
+            break;
+        }
+    }
+
+    // "Payload starten?": asked, since a payload runs with every right.
+    void open_start_menu(ui::Feedback &feedback)
+    {
+        std::vector<ui::MenuItem> items;
+        items.push_back(item(base_of(open_path_), 0, true));
+        items.push_back(item("Ein Payload läuft mit vollen Rechten.", 0, true));
+        items.push_back(item("Nur aus sicherer Quelle starten.", 0, true));
+        items.push_back(separator());
+        ui::MenuItem add = item("Vorher zu Payloads hinzufügen", kPlWithAdd);
+        add.checkable = true;
+        items.push_back(add);
+        items.push_back(item("Starten", kPlGo));
+        items.push_back(item("Abbrechen", kClose));
+        menu_.set_items(items);
+        show_menu(feedback);
+        menu_.set_focus(6); // "Abbrechen"
+    }
+
+    void open_replace_menu(ui::Feedback &feedback)
+    {
+        std::vector<ui::MenuItem> items;
+        items.push_back(item(base_of(open_path_), 0, true));
+        items.push_back(item("gibt es bei den Payloads schon.", 0, true));
+        items.push_back(item("Ersetzen überschreibt die alte Datei.", 0, true));
+        items.push_back(separator());
+        items.push_back(item("Ersetzen", kPlReplace, false, true));
+        items.push_back(item("Vorhandene behalten", kPlKeep));
+        menu_.set_items(items);
+        show_menu(feedback);
+        menu_.set_focus(5);
+    }
+
+    void open_package_menu(ui::Feedback &feedback)
+    {
+        menu_mode_ = kMenuPkg;
+        std::vector<ui::MenuItem> items = package_items();
+        const int focus = package_focus(items);
+        open_menu(std::move(items), focus, feedback);
+    }
+
+    static int package_focus(const std::vector<ui::MenuItem> &items)
+    {
+        // "Installieren", or "Schließen" while it cannot be installed
+        const int last = static_cast<int>(items.size()) - 1;
+        return last > 0 && items[static_cast<std::size_t>(last - 1)].tag == kPkgGo &&
+                       !items[static_cast<std::size_t>(last - 1)].disabled
+                   ? last - 1
+                   : last;
+    }
+
+    std::vector<ui::MenuItem> package_items() const
+    {
+        std::vector<ui::MenuItem> items;
+        if (pkg_.seq == 0)
+        {
+            items.push_back(item("Die Konsole prüft das Paket …", 0, true));
+            items.push_back(separator());
+            items.push_back(item("Schließen", kClose));
+            return items;
+        }
+        if (!pkg_.ok)
+            sentence(items, pkg_.error, true);
+        else
+        {
+            const char *const type = pkg_.type == "update" ? "Update"
+                                     : pkg_.type == "dlc"  ? "Zusatzinhalt"
+                                     : pkg_.type == "base" ? "Spiel"
+                                                           : "Paket";
+            items.push_back(item(pkg_.name.empty() ? base_of(pkg_.path) : pkg_.name, 0, true));
+            items.push_back(item((pkg_.title_id.empty() ? "" : pkg_.title_id + " · ") + type +
+                                     (pkg_.plat == 5   ? " · PS5"
+                                      : pkg_.plat == 4 ? " · PS4"
+                                                       : ""),
+                                 0, true));
+            items.push_back(item((pkg_.version.empty() ? "" : "Version " + pkg_.version + " · ") +
+                                     format_bytes(pkg_.size),
+                                 0, true));
+            ui::MenuItem on = item("Auf der Konsole", 0, true);
+            on.shortcut = pkg_.installed == 1
+                              ? (pkg_.installed_version.empty() ? std::string("installiert")
+                                                                : pkg_.installed_version)
+                          : pkg_.installed == 0 ? "nicht installiert"
+                                                : "unbekannt";
+            items.push_back(on);
+            if (!pkg_.warning.empty())
+                sentence(items, pkg_.warning, false);
+            if (!pkg_.blocked.empty())
+                sentence(items, pkg_.blocked, true);
+        }
+        items.push_back(separator());
+        if (pkg_.ok)
+        {
+            ui::MenuItem go = item("Installieren", kPkgGo, !pkg_.can_install);
+            go.shortcut = "Pakete";
+            items.push_back(go);
+        }
+        items.push_back(item("Schließen", kClose));
+        return items;
+    }
+
+    // The console's answer about a file (Snapshot::fs_open).
+    void absorb_open(const FsOpen &o)
+    {
+        if (o.seq == open_seq_)
+            return;
+        open_seq_ = o.seq;
+        if (o.path != open_path_)
+            return; // about a file asked for before
+        if (o.kind == "payload")
+        {
+            if (!o.ok && o.code == "exists")
+                open_ask_ = kPlReplace;
+            else
+            {
+                // added, or there already: it starts now; a copy that failed starts nothing
+                if (pl_then_start_ && (o.ok || o.code == "already_there"))
+                    send_payload("start");
+                pl_then_start_ = false;
+            }
+        }
+        else if (o.kind == "image")
+        {
+            // into the image, unless the user has gone elsewhere meanwhile
+            if (o.ok && !o.place.empty() && folder_.path == img_from_ && !modal())
+            {
+                history_.push_back(folder_.path);
+                source().files_open(o.place);
+            }
+        }
+        else if (o.kind == "package")
+        {
+            pkg_ = o;
+            if (pkg_install_)
+            {
+                pkg_install_ = false;
+                if (o.ok && o.can_install)
+                    source().files_post("package_install", o.id);
+                else
+                    open_ask_ = kPkgInfo;
+            }
+            else if (menu_.is_open() && menu_mode_ == kMenuPkg)
+            {
+                std::vector<ui::MenuItem> items = package_items();
+                const int focus = package_focus(items);
+                menu_.set_items(std::move(items));
+                menu_.set_focus(focus);
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- Stufe 2 (20.12.2026)
 
     // The console's answers for "Ergebnisse", "Größte Dateien" and the QR code; an open menu that
     // shows them is built anew (set_items keeps its focus).
     void absorb_stage2(const Snapshot &data)
     {
+        absorb_open(data.fs_open);
         if (data.fs_results.seq != res_seq_)
         {
             res_seq_ = data.fs_results.seq;
@@ -4004,6 +4304,15 @@ class FilesPage final : public Page
     std::string typed_path_; // made plain
     std::string path_from_;  // the folder open when it was typed ("" = Orte)
     std::string path_error_; // the console's words about the typed path
+
+    // Stufe 3 (21.12.2026)
+    std::string open_path_; // the file the last question of a payload, package or image was about
+    std::uint64_t open_seq_ = 0;
+    int open_ask_ = 0;           // a menu to open with the next input: kPlReplace or kPkgInfo
+    bool pl_then_start_ = false; // the payload is added first, then started
+    bool pkg_install_ = false;   // "Installieren" from the menu: goes ahead with the answer
+    FsOpen pkg_;
+    std::string img_from_; // the folder the image was opened from
 
     // Stufe 2 (20.12.2026)
     MenuMode menu_mode_ = kMenuPlain;

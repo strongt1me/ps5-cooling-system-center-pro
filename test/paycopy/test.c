@@ -223,6 +223,31 @@ main(void) {
   CHECK(look(IN("big.elf"), &fill) == 300000 && fill == 0x92, "the next try: the new content is there");
   CHECK(!there(IN(".big.elf.part")), "the next try: no part file left");
 
+  /* 12. "Zu Payloads hinzufügen" of the file manager (21.12.2026): a file of any folder, with the same rules; the page's own route cannot name one. */
+  mkdir("woanders", 0755);
+  put_elf("woanders/neu.elf", 7000, 0x41);
+  st = ps5tm_payload_copy_file("/kein-ordner", "neu.elf", 0, &r);
+  CHECK(st == 404, "a folder that is not there: 404 (st %d, %s)", st, r.code);
+  char wo[600], cw[500];
+  CHECK(getcwd(cw, sizeof(cw)) != NULL, "getcwd");
+  snprintf(wo, sizeof(wo), "%s/woanders", cw);
+  st = ps5tm_payload_copy_file(wo, "neu.elf", 0, &r);
+  CHECK(st == 200 && r.bytes == 7000 && look(IN("neu.elf"), &fill) == 7000 && fill == 0x41, "a file of another folder is added (st %d, %s)", st, r.code);
+  put_elf("woanders/neu.elf", 7100, 0x42);
+  st = ps5tm_payload_copy_file(wo, "neu.elf", 0, &r);
+  CHECK(st == 409 && !strcmp(r.code, "exists") && look(IN("neu.elf"), &fill) == 7000, "the name is taken: 409, the old one stays (st %d, %s)", st, r.code);
+  st = ps5tm_payload_copy_file(wo, "neu.elf", 1, &r);
+  CHECK(st == 200 && r.replaced && look(IN("neu.elf"), &fill) == 7100 && fill == 0x42, "replace takes its place (st %d, %s)", st, r.code);
+  st = ps5tm_payload_copy_file(wo, "neu.txt", 0, &r);
+  CHECK(st == 400 && !strcmp(r.code, "invalid_name"), "not an .elf: 400 (st %d, %s)", st, r.code);
+  st = ps5tm_payload_copy_file(PL_DIR, "neu.elf", 1, &r);
+  CHECK(st == 409 && !strcmp(r.code, "already_there") && look(IN("neu.elf"), &fill) == 7100, "a file that is a payload already: 409, untouched (st %d, %s)", st, r.code);
+  st = ps5tm_payload_start("file", wo, "", "neu.elf", &r);
+  CHECK(st == 400 && !strcmp(r.code, "invalid_source"), "the page's own start route names no folder (st %d, %s)", st, r.code);
+  FILE *tf = fopen("woanders/text.elf", "wb"); if(tf) { for(int i = 0; i < 300; i++) fputs("kein ELF ", tf); fclose(tf); }
+  st = ps5tm_payload_start_file(wo, "text.elf", &r);
+  CHECK(st == 400 && !strcmp(r.code, "not_a_payload"), "a text named .elf is not started (st %d, %s)", st, r.code);
+
   /* 11. The list shows the replaced file with its new size. */
   char *txt = ps5tm_payload_list();
   CHECK(txt && strstr(txt, "\"name\":\"tool.elf\"") && strstr(txt, "\"size\":9000"), "the list names tool.elf with 9000 bytes");

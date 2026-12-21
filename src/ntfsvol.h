@@ -20,6 +20,7 @@ struct ntfs_vol;
 typedef struct ps5tm_ntfsvol ps5tm_ntfsvol_t;
 
 #define PS5TM_NTFS_MAX 8                 /* drives at once */
+#define PS5TM_NTFS_IMG 1024              /* the path of an image file */
 #define PS5TM_NTFS_WHY 400               /* a read-only reason in bytes (the longest is 221) */
 
 typedef struct {
@@ -30,6 +31,7 @@ typedef struct {
   int      free_known;
   int      writable;
   char     why[PS5TM_NTFS_WHY];          /* why it is read-only (empty when writable) */
+  char     image[PS5TM_NTFS_IMG];        /* an image file opened by the user: its path (empty for a drive) */
 } ps5tm_ntfsinfo_t;
 
 /* 1 when p is an NTFS drive's path ("/ntfs3" or "/ntfs3/..."), whether or not that drive is there. */
@@ -86,6 +88,14 @@ int  ps5tm_ntfs_yielding(void);
 void ps5tm_ntfs_pin(const char *p, ps5tm_ntfsvol_t **set, unsigned *n);
 void ps5tm_ntfs_adopt(ps5tm_ntfsvol_t *const *set, unsigned n);
 void ps5tm_ntfs_unpin_all(void);
+
+/* "Als NTFS-Abbild öffnen (nur lesen)" (21.12.2026): an image file of an NTFS drive (with a partition table or without) becomes a place like a
+   drive, read-only. It is no drive: the look for drives, the ejecting and the hand-over to a Kraken Mount leave it alone. While it is open the app
+   holds the file, so a drive it lies on is in use. Opened a second time it answers the name it has. 0 with its name ("ntfs2") in name, or an
+   HTTP status with the reason. An image with several NTFS partitions gives its first one. */
+int  ps5tm_ntfs_image_open(const char *path, char name[8], char *msg, size_t n);
+/* Closes it. 0, 404 no such image, 409 while something reads it. */
+int  ps5tm_ntfs_image_close(const char *name, char *msg, size_t n);
 
 /* The app is asked to end: an upload stops. */
 void ps5tm_ntfs_shutdown_begin(void);

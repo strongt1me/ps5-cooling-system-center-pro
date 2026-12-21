@@ -3029,6 +3029,12 @@ void HttpSource::handle(const Request &request)
         break;
     case Request::Kind::fs_post:
     {
+        if (request.id == "payload" || request.id == "package" || request.id == "package_install" ||
+            request.id == "image")
+        {
+            open_file(request.id, request.text);
+            break;
+        }
         const std::string route = "/api/v1/files/" + request.id;
         // copy and move count everything first: up to two minutes, as the web app waits
         const Net net = exchange("POST", route.c_str(), request.text, &status, &body, 120);
@@ -5277,6 +5283,146 @@ void HttpSource::fetch_picture(const std::string &path, int quarters)
     ++data_.serial;
 }
 
+// What a file is for (21.12.2026, src/fm_open.inc): start a payload or add it, look at a package,
+// install it, open and close an image. What the page has to act on goes to Snapshot::fs_open, the
+// rest is a notice.
+void HttpSource::open_file(const std::string &what, const std::string &json)
+{
+    int status = 0;
+    std::string body;
+    const char *const silent = "Die App hat nicht geantwortet.";
+    if (what == "package_install")
+    {
+        install_from_files(json);
+        return;
+    }
+    std::string path, action;
+    if (cJSON *req = cJSON_Parse(json.c_str()))
+    {
+        path = str(req, "path");
+        action = str(req, "action");
+        cJSON_Delete(req);
+    }
+    const std::string name = path.substr(path.find_last_of('/') + 1);
+    // the loader and a copy take their time: the app's own limits for them
+    const int wait = what == "image" ? 60 : what == "package" ? 30 : action == "start" ? 70 : 130;
+    const bool ok = exchange("POST", ("/api/v1/files/" + what).c_str(), json, &status, &body,
+                             wait) == Net::ok &&
+                    status < 300;
+    FsOpen o;
+    o.kind = what;
+    o.path = path;
+    o.ok = ok;
+    bool replaced = false;
+    if (cJSON *root = cJSON_Parse(body.c_str()))
+    {
+        o.code = str(root, "code");
+        o.place = str(root, "path");
+        o.id = str(root, "id");
+        replaced = flag(root, "replaced");
+        cJSON_Delete(root);
+    }
+    if (!ok)
+        o.error = message_of(body, silent);
+    if (what == "payload" && action == "start")
+    {
+        if (ok)
+            notice(Notice::Kind::success, "„" + name + "“ gestartet",
+                   "An den ELF-Loader gesendet.");
+        else
+            notice(Notice::Kind::error, "„" + name + "“ nicht gestartet", o.error);
+        return;
+    }
+    if (what == "payload")
+    {
+        if (ok)
+            notice(Notice::Kind::success, "„" + name + "“ " + (replaced ? "ersetzt" : "kopiert"));
+        else if (o.code == "already_there")
+            notice(Notice::Kind::info, "Payloads", o.error);
+        else if (o.code != "exists") // the page asks then
+            notice(Notice::Kind::error, "Kopieren nicht möglich", o.error);
+    }
+    else if (what == "image")
+    {
+        if (!ok)
+            notice(Notice::Kind::error, "NTFS-Abbild", o.error);
+        poll_fs_places();
+        if (action == "close")
+            return;
+    }
+    else if (ok)
+    {
+        const std::string q = "/api/v1/packages/install/plan?id=" + url_encoded(o.id);
+        cJSON *plan = exchange("GET", q.c_str(), {}, &status, &body, 30) == Net::ok && status == 200
+                          ? cJSON_Parse(body.c_str())
+                          : nullptr;
+        o.ok = plan != nullptr;
+        if (plan == nullptr)
+            o.error = message_of(body, silent);
+        o.name = str(plan, "name");
+        o.title_id = str(plan, "title_id");
+        o.version = str(plan, "version");
+        o.type = str(plan, "kind");
+        o.plat = static_cast<int>(num(plan, "plat"));
+        o.size = static_cast<std::uint64_t>(num(plan, "size"));
+        o.parts = static_cast<int>(num(plan, "parts"));
+        const cJSON *in = cJSON_GetObjectItemCaseSensitive(plan, "installed");
+        o.installed = static_cast<int>(num(in, "state", -1));
+        o.installed_version = str(in, "version");
+        o.can_install = flag(plan, "can_install");
+        o.blocked = str(plan, "blocked");
+        o.warning = str(plan, "warning");
+        cJSON_Delete(plan);
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    o.seq = data_.fs_open.seq + 1;
+    data_.fs_open = std::move(o);
+    ++data_.serial;
+}
+
+// "Installieren" of the file manager: into the queue of the packages, and started, unless others
+// wait there that the user has not started (they would be installed along with it).
+void HttpSource::install_from_files(const std::string &id)
+{
+    int status = 0;
+    std::string body;
+    bool running = false, others = false;
+    if (exchange("GET", "/api/v1/packages/queue", {}, &status, &body, 10) == Net::ok &&
+        status == 200)
+        if (cJSON *q = cJSON_Parse(body.c_str()))
+        {
+            running = flag(q, "running");
+            const cJSON *i = nullptr;
+            cJSON_ArrayForEach(i, cJSON_GetObjectItemCaseSensitive(q, "items")) others =
+                others || (str(i, "state") == "waiting" && str(i, "id") != id);
+            cJSON_Delete(q);
+        }
+    std::string refused;
+    if (exchange("POST", "/api/v1/packages/queue/add", "{\"ids\":[\"" + id + "\"]}", &status, &body,
+                 10) != Net::ok ||
+        status >= 300)
+        refused = message_of(body, "Die App hat nicht geantwortet.");
+    else if (cJSON *reply = cJSON_Parse(body.c_str()))
+    {
+        refused = str(reply, "message");
+        cJSON_Delete(reply);
+    }
+    if (refused.empty() && !running && !others &&
+        (exchange("POST", "/api/v1/packages/queue/start", "{}", &status, &body, 10) != Net::ok ||
+         status >= 300))
+        refused = message_of(body, "Die App hat nicht geantwortet.");
+    if (!refused.empty())
+        notice(Notice::Kind::error, "Installation nicht gestartet", refused);
+    else if (others && !running)
+        notice(Notice::Kind::info, "In die Warteschlange gelegt",
+               "Dort warten schon andere Pakete. Starten: Spiele, Reiter Pakete.");
+    else
+        notice(Notice::Kind::success, "Das Paket wird installiert",
+               "Fortschritt: Spiele, Reiter Pakete");
+    poll_package_install();
+    poll_package_queue();
+}
+
 void HttpSource::poll_fs_places()
 {
     int status = 0;
@@ -5298,6 +5444,7 @@ void HttpSource::poll_fs_places()
         x.ejectable = flag(p, "ejectable");
         x.fs = str(p, "fs");
         x.read_only_why = str(p, "read_only_why");
+        x.image = flag(p, "image");
         places.push_back(std::move(x));
     }
     const bool ntfs_kraken = flag(root, "ntfs_kraken");
@@ -5314,7 +5461,8 @@ void HttpSource::poll_fs_places()
         const FsPlace &a = data_.fs_places[i];
         const FsPlace &b = places[i];
         same = a.label == b.label && a.path == b.path && a.writable == b.writable &&
-               a.ejectable == b.ejectable && a.fs == b.fs && a.read_only_why == b.read_only_why;
+               a.ejectable == b.ejectable && a.fs == b.fs && a.read_only_why == b.read_only_why &&
+               a.image == b.image;
     }
     same = same && data_.fs_ntfs_kraken == ntfs_kraken;
     bool same_marks = data_.fs_bookmarks.size() == bookmarks.size();

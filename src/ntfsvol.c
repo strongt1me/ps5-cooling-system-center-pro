@@ -60,6 +60,7 @@ struct ps5tm_ntfsvol {
   int          c_valid, c_writable, c_free_known;   /* what the places showed last, used while it is written to */
   uint64_t     c_free;
   char         c_why[PS5TM_NTFS_WHY];
+  char        *image;                    /* the file of an image the user opened (then node is empty); NULL for a drive */
 };
 
 typedef struct {
@@ -120,6 +121,7 @@ vol_free(ps5tm_ntfsvol_t *v) {
   if(!v) return;
   if(v->ntfs) ntfs_umount(v->ntfs);               /* writes out what is pending when it was written to */
   if(v->watch >= 0) close(v->watch);
+  free(v->image);
   free(v);
 }
 
@@ -127,6 +129,10 @@ vol_free(ps5tm_ntfsvol_t *v) {
    has come under the same name meanwhile. An image file (host tests) is always there. */
 static int
 vol_alive(const ps5tm_ntfsvol_t *v) {
+  if(v->image) {                                  /* the file is still there (its drive not pulled, not deleted) */
+    struct stat st;
+    return !(stat(v->image, &st) != 0 && (errno == ENOENT || errno == ENOTDIR || errno == ENXIO || errno == EIO));
+  }
 #ifndef PS5TM_HOST_TEST
   if(v->watch < 0) return 1;
   off_t ms = 0;
@@ -235,8 +241,8 @@ ps5tm_ntfs_get(const char *p, const char **rest) {
   for(int round = 0; round < 2; round++) {
     ps5tm_ntfsvol_t *found = NULL;
     pthread_mutex_lock(&g_lock);
-    for(int k = 0; k < PS5TM_NTFS_MAX && !found && !g_closing && !g_yield; k++)
-      if(g_vol[k] && !strncmp(p + 1, g_vol[k]->name, 5)) found = g_vol[k];
+    for(int k = 0; k < PS5TM_NTFS_MAX && !found && !g_closing; k++)
+      if(g_vol[k] && (!g_yield || g_vol[k]->image) && !strncmp(p + 1, g_vol[k]->name, 5)) found = g_vol[k];
     /* left to a Kraken Mount: a job that began before keeps the drives it pinned, while they are still listed (one in use is never unlisted
        by release_idle; one pulled meanwhile is not handed out again) */
     for(unsigned i = 0; !found && g_yield && !g_closing && i < t_npin; i++)
@@ -281,6 +287,7 @@ int
 ps5tm_ntfs_writable(ps5tm_ntfsvol_t *v, char *why, size_t n) {
   if(n) why[0] = 0;
   if(!v) return 0;
+  if(v->image) { if(n) snprintf(why, n, "Ein Abbild wird nur gelesen."); return 0; }
   pthread_mutex_lock(&g_lock);
   int cached = v->writing > 0 && v->c_valid, w = v->c_writable;
   if(cached && n) snprintf(why, n, "%s", v->c_why);
@@ -495,8 +502,8 @@ ps5tm_ntfs_scan(int force) {
   unsigned ngone = 0;
   pthread_mutex_lock(&g_lock);
   for(int k = 0; k < PS5TM_NTFS_MAX; k++) {
-    if(!g_vol[k] || (listed(cand, ident, nc, g_vol[k]->node, 0) && vol_alive(g_vol[k]))) continue;
-    PS5TM_INFO("ntfs_gone", "NTFS: %s ist nicht mehr da (%s).", g_vol[k]->name, g_vol[k]->node);
+    if(!g_vol[k] || ((g_vol[k]->image || listed(cand, ident, nc, g_vol[k]->node, 0)) && vol_alive(g_vol[k]))) continue;
+    PS5TM_INFO("ntfs_gone", "NTFS: %s ist nicht mehr da (%.200s).", g_vol[k]->name, g_vol[k]->image ? g_vol[k]->image : g_vol[k]->node);
     ps5tm_ntfsvol_t *v = unlist_locked(k);
     if(v) gone[ngone++] = v;
   }
@@ -552,8 +559,8 @@ ps5tm_ntfs_list(ps5tm_ntfsinfo_t *out, unsigned max) {
   ps5tm_ntfsvol_t *held[PS5TM_NTFS_MAX];
   unsigned n = 0;
   pthread_mutex_lock(&g_lock);
-  for(int k = 0; k < PS5TM_NTFS_MAX && n < max && !g_yield; k++)    /* left to a Kraken Mount: none, also one still in use (ps5tm_ntfs_yield) */
-    if(g_vol[k]) { g_vol[k]->refs++; held[n++] = g_vol[k]; }
+  for(int k = 0; k < PS5TM_NTFS_MAX && n < max; k++)    /* left to a Kraken Mount: none, also one still in use (ps5tm_ntfs_yield); an image stays */
+    if(g_vol[k] && (!g_yield || g_vol[k]->image)) { g_vol[k]->refs++; held[n++] = g_vol[k]; }
   pthread_mutex_unlock(&g_lock);
   for(unsigned i = 0; i < n; i++) {
     ps5tm_ntfsinfo_t *o = &out[i];
@@ -561,6 +568,7 @@ ps5tm_ntfs_list(ps5tm_ntfsinfo_t *out, unsigned max) {
     snprintf(o->name, sizeof(o->name), "%s", held[i]->name);
     snprintf(o->label, sizeof(o->label), "%s", held[i]->label);
     snprintf(o->node, sizeof(o->node), "%s", held[i]->node);
+    if(held[i]->image) snprintf(o->image, sizeof(o->image), "%s", held[i]->image);
     o->total_bytes = held[i]->size;
     uint64_t fr = 0;
     o->free_known = free_bytes(held[i], &fr) == 0;
@@ -584,7 +592,7 @@ ps5tm_ntfs_eject(const char *name, char *msg, size_t n) {
   pthread_mutex_lock(&g_lock);
   int k0 = -1;
   for(int k = 0; k < PS5TM_NTFS_MAX && k0 < 0; k++)
-    if(g_vol[k] && !strcmp(g_vol[k]->name, name)) k0 = k;
+    if(g_vol[k] && !g_vol[k]->image && !strcmp(g_vol[k]->name, name)) k0 = k;
   if(k0 >= 0) {
     found = 1;
     snprintf(node, sizeof(node), "%s", g_vol[k0]->node);
@@ -697,7 +705,7 @@ release_idle(void) {
   pthread_mutex_lock(&g_lock);
   for(int k = 0; k < PS5TM_NTFS_MAX; k++) {
     ps5tm_ntfsvol_t *v = g_vol[k];
-    if(!v) continue;
+    if(!v || v->image) continue;                    /* an image file is no drive the other program could mount */
     if(v->refs > 1 || v->writing > 0 || v->reading > 0 || v->deleting > 0) { held = 1; continue; }
     size_t l = strlen(names);
     snprintf(names + l, sizeof(names) - l, "%s%s", l ? ", " : "", v->name);
@@ -760,6 +768,107 @@ ps5tm_ntfs_yielding(void) {
   const int y = g_yield;
   pthread_mutex_unlock(&g_lock);
   return y;
+}
+
+/* ------------------------------------------------------------------ image files (21.12.2026) */
+
+/* The mounted first NTFS partition of an image file, not in the list yet; NULL with the reason in msg. */
+static ps5tm_ntfsvol_t *
+image_mount(const char *path, char *msg, size_t n) {
+  bdev_t *b = bdev_open(path);                      /* opens for reading only; writing is never switched on */
+  if(!b) { snprintf(msg, n, "Das Abbild lässt sich nicht öffnen."); return NULL; }
+  part_t parts[PART_MAX];
+  int np = part_scan(b, parts, PART_MAX);
+  ps5tm_ntfsvol_t *v = NULL;
+  snprintf(msg, n, "In dieser Datei ist kein NTFS-Laufwerk.");
+  for(int i = 0; i < np && !v; i++) {
+    bdev_t *s = bdev_slice(b, parts[i].offset, parts[i].size);
+    if(!s) continue;
+    if(!part_is_ntfs(s)) { bdev_close(s); continue; }
+    ntfs_vol_t *nv = NULL;
+    char merr[160] = "";
+    if(ntfs_mount(s, &nv, merr, sizeof(merr)) != 0) {
+      PS5TM_WARN("ntfs_mount_failed", "NTFS: Abbild %.200s, Partition %d ließ sich nicht lesen: %.120s", path, parts[i].index, merr);
+      snprintf(msg, n, "Das NTFS in diesem Abbild lässt sich nicht lesen (beschädigt oder unvollständig).");
+      bdev_close(s);
+      continue;
+    }
+    ntfs_info_t info;
+    ntfs_get_info(nv, &info);
+    v = calloc(1, sizeof(*v));
+    if(v) v->image = strdup(path);
+    if(!v || !v->image) { free(v); v = NULL; ntfs_umount(nv); snprintf(msg, n, "Zu wenig Speicher."); break; }
+    v->ntfs = nv;
+    /* not the serial number of the drive it was made from: that one may be plugged in too, and the two are not the same place */
+    v->serial = info.serial;
+    for(const unsigned char *c = (const unsigned char *)path; *c; c++) v->serial = (v->serial ^ *c) * 1099511628211ull;
+    v->size = info.total_bytes;
+    v->part = parts[i].index;
+    v->watch = -1;
+    v->refs = 1;
+    snprintf(v->label, sizeof(v->label), "%s", info.label);
+  }
+  bdev_close(b);
+  return v;
+}
+
+int
+ps5tm_ntfs_image_open(const char *path, char name[8], char *msg, size_t n) {
+  name[0] = 0;
+  struct stat st;
+  if(stat(path, &st) != 0) { snprintf(msg, n, "Die Datei gibt es nicht (mehr)."); return 404; }
+  if(!S_ISREG(st.st_mode)) { snprintf(msg, n, "Das ist keine gewöhnliche Datei."); return 400; }
+  int http = 0;
+  pthread_mutex_lock(&g_scan);                      /* one at a time, and not beside a look */
+  pthread_mutex_lock(&g_lock);
+  int k0 = -1, closing = g_closing || g_stopping;
+  for(int k = 0; k < PS5TM_NTFS_MAX; k++) {
+    if(!g_vol[k]) k0 = k;
+    else if(g_vol[k]->image && !strcmp(g_vol[k]->image, path)) snprintf(name, 8, "%s", g_vol[k]->name);
+  }
+  pthread_mutex_unlock(&g_lock);
+  if(!name[0]) {
+    ps5tm_ntfsvol_t *v = NULL;
+    if(closing) { http = 503; snprintf(msg, n, "Die App wird gerade beendet."); }
+    else if(k0 < 0) { http = 409; snprintf(msg, n, "Es sind schon %d NTFS-Laufwerke und Abbilder offen. Bitte zuerst eines schließen.", PS5TM_NTFS_MAX); }
+    else if(!(v = image_mount(path, msg, n))) http = 400;
+    if(v) {
+      /* the highest free name: ntfs0 upwards stay the drives' (a stick keeps its name when an image was opened meanwhile) */
+      pthread_mutex_lock(&g_lock);
+      snprintf(v->name, sizeof(v->name), "ntfs%d", k0);
+      g_vol[k0] = v;
+      g_freed[k0].at_ms = 0;
+      pthread_mutex_unlock(&g_lock);
+      snprintf(name, 8, "%s", v->name);
+      PS5TM_INFO("ntfs_image_open", "NTFS: Abbild %.200s als %s geöffnet (nur lesbar, %llu MB).", path, name, (unsigned long long)(v->size >> 20));
+    }
+  }
+  pthread_mutex_unlock(&g_scan);
+  return http;
+}
+
+int
+ps5tm_ntfs_image_close(const char *name, char *msg, size_t n) {
+  ps5tm_ntfsvol_t *v = NULL;
+  int http = 404;
+  snprintf(msg, n, "Dieses Abbild ist nicht (mehr) offen.");
+  pthread_mutex_lock(&g_scan);
+  pthread_mutex_lock(&g_lock);
+  for(int k = 0; k < PS5TM_NTFS_MAX; k++) {
+    if(!g_vol[k] || !g_vol[k]->image || strcmp(g_vol[k]->name, name)) continue;
+    if(g_vol[k]->refs > 1) { http = 409; snprintf(msg, n, "Das Abbild wird gerade gelesen (Kopieren, Herunterladen oder eine Liste). Bitte danach noch einmal."); break; }
+    v = unlist_locked(k);
+    g_freed[k].at_ms = 0;                           /* the name is free at once: no drive had it */
+    http = 0;
+  }
+  pthread_mutex_unlock(&g_lock);
+  if(v) {
+    PS5TM_INFO("ntfs_image_close", "NTFS: Abbild %s geschlossen (%.200s).", v->name, v->image);
+    vol_free(v);
+    msg[0] = 0;
+  }
+  pthread_mutex_unlock(&g_scan);
+  return http;
 }
 
 static void

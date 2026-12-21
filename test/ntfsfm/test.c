@@ -56,6 +56,17 @@ int ps5tm_path_drive_present(const char *path);   /* sysinfo.c in the app: the t
 int ps5tm_path_drive_present(const char *path) { (void)path; return 1; }
 int ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)self; (void)flags; (void)why; (void)n; return 0; }
 unsigned ps5tm_pkg_drives(ps5tm_pkgdrive_t *out, unsigned max) { (void)out; (void)max; return 0; }
+/* what a file is for (fm_open.inc, 21.12.2026): the work behind it is tested in test/paycopy and test/pkgadd; here only that the right file arrives */
+static char g_open_call[1400];
+static int g_open_status = 200;
+int ps5tm_payload_start_file(const char *dir, const char *name, ps5tm_payload_result_t *r) {
+  memset(r, 0, sizeof(*r)); snprintf(g_open_call, sizeof(g_open_call), "start|%s|%s", dir, name); r->bytes = 5; snprintf(r->code, sizeof(r->code), "busy"); return g_open_status;
+}
+int ps5tm_payload_copy_file(const char *dir, const char *name, int replace, ps5tm_payload_result_t *r) {
+  memset(r, 0, sizeof(*r)); snprintf(g_open_call, sizeof(g_open_call), "add|%s|%s|%d", dir, name, replace); r->bytes = 5; snprintf(r->code, sizeof(r->code), "exists"); return g_open_status;
+}
+int ps5tm_pkgscan_add(const char *path, char id[17], char *err, size_t n) { (void)err; (void)n; snprintf(g_open_call, sizeof(g_open_call), "pkg|%s", path); snprintf(id, 17, "0123456789abcdef"); return 0; }
+int ps5tm_pkgscan_find(const char *id, ps5tm_pkg_t *out) { (void)id; memset(out, 0, sizeof(*out)); out->icon_size = 9; return 0; }
 /* a job's thread calls this right after it pinned its drives (filemgr.c job_thread): the test holds a job there with g_gate, to hand the drives
    over at that very moment (19.12.2026) */
 static int g_gate;
@@ -556,6 +567,88 @@ main(int argc, char **argv) {
     ps5tm_ntfs_scan(1);
     callq("/api/v1/files/list", "path=%2Fntfs0");
     CHECK(g_status == 200 && !has("halb.bin"), "nothing of the stopped upload is on the stick");
+  }
+
+  /* "Als NTFS-Abbild öffnen (nur lesen)" (21.12.2026): the written disk image as a file on the console */
+  {
+    char cmd[2600], img[1200];
+    snprintf(img, sizeof(img), "%s/data/platte.img", ROOT);
+    ps5tm_ntfs_sync_idle();
+    snprintf(cmd, sizeof(cmd), "cp '%s' '%s' && chmod 644 '%s'", argv[3], img, img);
+    CHECK(system(cmd) == 0, "the image is there");
+    call("POST", "/api/v1/files/image", "{\"path\":\"/data/platte.img\",\"action\":\"open\"}");
+    CHECK(g_status == 200 && has("\"path\":\"/ntfs7\""), "the image opens as the highest free name");
+    call("POST", "/api/v1/files/image", "{\"path\":\"/data/platte.img\",\"action\":\"open\"}");
+    CHECK(g_status == 200 && has("\"path\":\"/ntfs7\""), "a second time: the same place");
+    callq("/api/v1/files/places", "");
+    CHECK(has("\"label\":\"Abbild: platte.img\"") && has("\"image\":true") && has("Ein Abbild wird nur gelesen."), "it is among the places, read-only");
+    CHECK(strstr(g_body, "Abbild: platte.img") && strstr(strstr(g_body, "Abbild: platte.img"), "\"ejectable\":false"), "it has no eject button");
+    callq("/api/v1/files/list", "path=%2Fntfs7%2FPartition");
+    CHECK(g_status == 200 && has("p.txt") && has("\"writable\":false"), "its folder is listed, not writable");
+    char got[600];
+    size_t n = fetch("/api/v1/files/download", "path=%2Fntfs7%2FPartition%2Fp.txt", got, sizeof(got) - 1);
+    got[n] = 0;
+    CHECK(strstr(got, "auf der Partition") != NULL, "a file of it is read");
+    call("POST", "/api/v1/files/mkdir", "{\"path\":\"/ntfs7\",\"name\":\"neu\"}");
+    CHECK(g_status == 403, "no folder is made in it");
+    call("POST", "/api/v1/files/delete/plan", "{\"paths\":[\"/ntfs7/Partition/p.txt\"]}");
+    CHECK(g_status == 403 || has("\"confirm\":\"\"") || g_status == 409, "nothing is deleted in it");
+    call("POST", "/api/v1/files/copy", "{\"paths\":[\"/ntfs7/Partition/p.txt\"],\"dest\":\"/ntfs0\"}");
+    CHECK(g_status == 200, "a copy from it to a stick starts");
+    for(int i = 0; i < 300 && ps5tm_filemgr_busy(); i++) usleep(10 * 1000);
+    callq("/api/v1/files/list", "path=%2Fntfs0");
+    CHECK(has("p.txt"), "and arrives there");
+    call("POST", "/api/v1/files/eject", "{\"path\":\"/ntfs7\"}");
+    CHECK(g_status == 404, "an image is not ejected");
+    ps5tm_ntfs_yield(1);
+    callq("/api/v1/files/places", "");
+    CHECK(has("\"path\":\"/ntfs7\"") && !has("\"path\":\"/ntfs0\""), "a Kraken Mount sent by hand takes the sticks, not the image");
+    callq("/api/v1/files/list", "path=%2Fntfs7");
+    CHECK(g_status == 200, "the image stays readable meanwhile");
+    ps5tm_ntfs_yield(0);
+    ps5tm_ntfs_scan(1);
+    call("POST", "/api/v1/files/image", "{\"path\":\"/ntfs0\",\"action\":\"close\"}");
+    CHECK(g_status == 404, "a stick is not closed as an image");
+    call("POST", "/api/v1/files/image", "{\"path\":\"/ntfs7\",\"action\":\"close\"}");
+    CHECK(g_status == 200, "closed");
+    callq("/api/v1/files/list", "path=%2Fntfs7");
+    CHECK(g_status == 404, "closed: its place is gone");
+    call("POST", "/api/v1/files/image", "{\"path\":\"/ntfs7\",\"action\":\"close\"}");
+    CHECK(g_status == 404, "closed twice: 404");
+    call("POST", "/api/v1/files/image", "{\"path\":\"/data/src/big.bin\",\"action\":\"open\"}");
+    CHECK(g_status == 400 && has("kein NTFS-Laufwerk"), "a file that is no NTFS image: 400");
+    call("POST", "/api/v1/files/image", "{\"path\":\"/data/src\",\"action\":\"open\"}");
+    CHECK(g_status == 400, "a folder: 400");
+    call("POST", "/api/v1/files/image", "{\"path\":\"/data/platte.img\",\"action\":\"open\"}");
+    CHECK(g_status == 200, "opened again");
+    unlink(img);
+    ps5tm_ntfs_scan(1);
+    callq("/api/v1/files/places", "");
+    CHECK(!has("Abbild: platte.img"), "its file deleted: it goes from the places");
+    /* a payload and a package: the right file arrives, none from an NTFS stick */
+    call("POST", "/api/v1/files/payload", "{\"path\":\"/data/src/big.bin\",\"action\":\"start\"}");
+    snprintf(cmd, sizeof(cmd), "start|%s/data/src|big.bin", ROOT);
+    CHECK(g_status == 200 && !strcmp(g_open_call, cmd), "start: %s", g_open_call);
+    call("POST", "/api/v1/files/payload", "{\"path\":\"/data/src/big.bin\",\"action\":\"add\",\"replace\":true}");
+    snprintf(cmd, sizeof(cmd), "add|%s/data/src|big.bin|1", ROOT);
+    CHECK(g_status == 200 && !strcmp(g_open_call, cmd), "add: %s", g_open_call);
+    g_open_status = 409;
+    call("POST", "/api/v1/files/payload", "{\"path\":\"/data/src/big.bin\",\"action\":\"add\"}");
+    CHECK(g_status == 409 && has("exists"), "a refusal comes through");
+    g_open_status = 200;
+    call("POST", "/api/v1/files/payload", "{\"path\":\"/data/src/big.bin\",\"action\":\"weg\"}");
+    CHECK(g_status == 400, "an unknown action: 400");
+    call("POST", "/api/v1/files/payload", "{\"path\":\"/data/../etc/x.elf\",\"action\":\"start\"}");
+    CHECK(g_status == 400, "a path with ..: 400");
+    call("POST", "/api/v1/files/payload", "{\"action\":\"start\"}");
+    CHECK(g_status == 400, "no path: 400");
+    call("POST", "/api/v1/files/package", "{\"path\":\"/data/src/big.bin\"}");
+    CHECK(g_status == 200 && has("0123456789abcdef") && has("\"has_icon\":true"), "package: its id");
+    g_open_call[0] = 0;
+    call("POST", "/api/v1/files/package", "{\"path\":\"/ntfs0/p.txt\"}");
+    CHECK(g_status == 409 && has("ntfs_copy_first") && !g_open_call[0], "a package on a stick with NTFS: copy it first");
+    call("POST", "/api/v1/files/payload", "{\"path\":\"/ntfs0/p.txt\",\"action\":\"start\"}");
+    CHECK(g_status == 409 && !g_open_call[0], "a payload there too");
   }
 
   /* eject: gone from the list and the places, not taken up again */

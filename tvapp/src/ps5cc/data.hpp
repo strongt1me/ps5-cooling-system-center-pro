@@ -882,6 +882,9 @@ struct FsPlace
     // stick can only be read (Windows did not close it cleanly ...)
     std::string fs;
     std::string read_only_why;
+    // an image of an NTFS drive the user opened (POST /api/v1/files/image, 21.12.2026): read-only,
+    // closed instead of ejected
+    bool image = false;
 };
 
 // A folder the user pinned among the places (GET /api/v1/files/places "bookmarks", POST
@@ -1013,6 +1016,33 @@ struct FsMade
     std::string name;
     std::string path; // the file made; "" when refused
     std::string error;
+};
+
+// The answer to what a file is for (21.12.2026): "payload" (POST files/payload, only when a file of
+// that name is among the payloads already, code "exists", or the file was added), "package" (POST
+// files/package and the plan of its install) or "image" (POST files/image: its place).
+struct FsOpen
+{
+    std::uint64_t seq = 0;
+    std::string kind;
+    std::string path; // the file it was asked for
+    bool ok = false;
+    std::string code;  // the console's word for a refusal
+    std::string error; // ... and its sentence
+    std::string place; // image: where it opened ("/ntfs7")
+    std::string id;    // package: for package_action
+    std::string name;
+    std::string title_id;
+    std::string version;
+    std::string type; // base, update, dlc
+    int plat = 0;
+    std::uint64_t size = 0;
+    int parts = 0;
+    int installed = -1; // 1 on the console, 0 not, -1 unknown
+    std::string installed_version;
+    bool can_install = false;
+    std::string blocked;
+    std::string warning;
 };
 
 // A picture shown whole (PNG and JPEG through GET /api/v1/files/view, 20.12.2026). The pixels are
@@ -1707,6 +1737,7 @@ struct Snapshot
     FsView fs_view;
     FsWrite fs_write;
     FsMade fs_made;
+    FsOpen fs_open;
     FsPicture fs_picture;
     FsSearch fs_search;
     FsResults fs_results;

@@ -4,6 +4,19 @@
 
 ## Unveröffentlicht
 
+### Dateimanager: Payloads, Pakete und NTFS-Abbilder direkt öffnen (21.12.2026)
+
+Dritte Stufe der Übernahme aus dem Dateimanager von BFpilot (ItsBlurf, MIT): nur die Funktionen, der Code ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.
+
+- **Payload starten** im Menü einer `.elf`, mit Rückfrage; auf Wunsch kommt sie vorher zu den Payloads. **Zu Payloads hinzufügen** kopiert sie nur; ist der Name dort vergeben, fragt die App vor dem Ersetzen.
+- **PKG-Infos** im Menü einer `.pkg` oder `.fpkg` an beliebiger Stelle: Bild, Name, Titel-ID, Art, Version, Größe und die installierte Version. **Installieren** nutzt die Warteschlange im Reiter Pakete; warten dort schon andere Pakete, wird die Datei nur dazugelegt.
+- **Als NTFS-Abbild öffnen** im Menü einer `.img`: Der Inhalt erscheint nur lesend unter den Orten als „Abbild: Name“, daneben „Schließen“.
+- Von einem NTFS-Laufwerk oder aus einem Abbild geht das nicht direkt; die App bittet dann, die Datei zuerst auf die Konsole zu kopieren.
+- **Schnittstelle:** neu `POST /api/v1/files/payload`, `POST /api/v1/files/package`, `POST /api/v1/files/image`; `files/places` mit `image`.
+- **Tests:** neuer Host-Test `test/pkgadd`; `test/ntfsfm` und `test/paycopy` erweitert; neue Unit-Tests der Vollbild-App und Vorschaubilder in der Tour.
+- Texte in allen sechs Übersetzungen beider Oberflächen, Handbuch und FAQ in sieben Sprachen, `docs/HANDBUCH.md`, `docs/API.md`.
+- **An einer PS5 Slim geprüft (Browser und Schnittstelle):** Payload starten, hinzufügen und ersetzen; PKG-Infos und Installieren eines Testpakets; ein NTFS-Abbild und ein Abbild einer ganzen Platte öffnen, daraus herunterladen und kopieren (bytegleich), schließen; die Ablehnungen. Die Vollbild-App hat der User am Fernseher geprüft.
+
 ### App-Aktualisierung: ältere Kopien im Autoloader und im Payload Manager mit ersetzen (21.12.2026)
 
 Wunsch aus dem Forum: Wer die App mit einem Autoloader (Ordner `ps5_autoloader` auf einem USB-Stick oder unter `/data`) oder mit dem Payload Manager startet, bekam nach einer Aktualisierung beim nächsten Jailbreak wieder die alte Version.
@@ -18,7 +31,7 @@ Wunsch aus dem Forum: Wer die App mit einem Autoloader (Ordner `ps5_autoloader` 
 - **Schnittstelle:** `GET /api/v1/update` mit `copies`, `copies_target`, `copies_pending`, `copies_scanning`, `copies_job`, `self_size`, `self_kept`; `POST` `install` mit `copies` und `skip`, neu `copies_scan`, `copies_replace`, `copies_skip`.
 - **Tests:** neuer Host-Test `test/selfcopies` (Versionsmarke, neuer Name, Zeilen in `autoload.txt`, Ersetzen in Testordnern, Antworten des Payload Managers nachgestellt), `test/selfupdate` erweitert; Unit-Tests der Vollbild-App für das Lesen der Antwort, die Zeilen, die Anfragen und die Kästchen des Dialogs; neue Vorschaubilder in der Tour.
 - Texte in allen sechs Übersetzungen beider Oberflächen, Handbuch und FAQ („Nach der Aktualisierung startet beim nächsten Jailbreak wieder die alte Version – warum?“) in sieben Sprachen, `docs/HANDBUCH.md`, `docs/API.md`.
-- **An einer PS5 Slim geprüft:** Suche, Hinweis im Browser und das Ersetzen einer v2.10.0 auf einem USB-Stick (Prüfsumme gleich der Release-Datei, in `autoload.txt` nur die eine Zeile geändert). Ebenso das Ersetzen einer von Hand hinzugefügten v2.10.0 im Payload Manager. Noch nicht an einer Konsole geprüft: die Wahl vor dem Update, eine Kopie, die schon aus einer Quelle stammt, und das Weitermachen nach einem Abbruch.
+- **An einer PS5 Slim geprüft:** Suche, Hinweis im Browser und das Ersetzen einer v2.10.0 auf einem USB-Stick (Prüfsumme gleich der Release-Datei, in `autoload.txt` nur die eine Zeile geändert). Ebenso das Ersetzen einer von Hand hinzugefügten v2.10.0 im Payload Manager. Mit einem Testbau in einem eigenen Ordner unter `/data`: die gespeicherte Wahl nach dem Start (angehakte Kopie ersetzt, abgewählte bleibt und wird nicht erneut angeboten) und das Weitermachen aus einem nachgestellten Abbruch samt Aufräumen der Reste. Noch nicht an einer Konsole geprüft: die Wahl im Fenster vor einem echten Update und eine Kopie, die schon aus einer Quelle stammt; beides braucht eine neuere Release.
 
 ### Dateimanager: „Ganzes System“ heißt jetzt „Systembereich“ (20.12.2026)
 

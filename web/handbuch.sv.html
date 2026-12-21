@@ -630,6 +630,14 @@ Under <code>/system_data</code> och <code>/user</code> ligger konsolens database
 <p><b>Ta bort</b> frågar alltid först: fönstret nämner namn, typ och storlek, för mappar även antalet filer. Först <b>Ta bort</b> i fönstret tar bort slutgiltigt; <b>Avbryt</b> (där ligger fokus) lämnar allt som det var.</p>
 <div class='tip'>
 Skyddat: länkar följs aldrig, kopiering och borttagning går aldrig över till en annan enhet. Tar du bort en monterad enhet som helhet töms den, mappen finns kvar; med NTFS vägrar appen.</div>
+<h3>Öppna en payload, ett paket eller en NTFS-avbild direkt</h3>
+<p>Menyn <b>⋯</b> för en fil (helskärmsappen: Fyrkant-knappen) erbjuder mer beroende på filändelsen:</p>
+<ul>
+<li><b>.elf – Starta payload</b> frågar först och skickar sedan filen till konsolens payload-laddare. En payload körs med fullständiga rättigheter: starta bara filer från en säker källa. <b>Lägg till bland payloads</b> lägger en kopia i det interna minnet; den visas sedan på sidan Payloads. Finns namnet redan där frågar appen innan den ersätter.</li>
+<li><b>.pkg och .fpkg – PKG-info …</b> visar bild, namn, titel-ID, typ, version, storlek och om det redan är installerat. <b>Installera</b> lämnar filen till kön på fliken <b>Paket</b> (samma väg, samma kontroller). Väntar andra paket redan där läggs den bara till.</li>
+<li><b>.img – Öppna som NTFS-avbild</b> visar innehållet i en NTFS-avbild bland platserna som ”Avbild: namn”. Den läses bara: visa, ladda ner och kopiera ut går, ändra går inte. <b>Stäng</b> bredvid (helskärmsappen: Triangel-knappen → <b>Stäng avbilden</b>) stänger den; filen förblir som den är.</li>
+</ul>
+<p>Ligger filen på en NTFS-enhet eller i en avbild, kopiera den först till konsolen.</p>
 <h3>Hämta, resultat, största filerna</h3>
 <ul>
 <li><b>Hämta …</b> (urvalsfältet, i webbläsaren på mobil eller dator): en enskild fil hämtas direkt. Flera poster kommer <b>som en TAR-fil</b> (allt i en fil, mappar med allt innehåll, okomprimerat; Windows 11, macOS och 7-Zip öppnar den) eller <b>en i taget</b> (bara när ingen mapp är vald). Konsolen bygger TAR-filen medan den skickas och behöver inget utrymme för den. En remsa ovanför listan visar förloppet, med <b>Avbryt</b>. Medan den hämtas matar appen inte ut enheten. Länkar och andra enheter längre ner kommer inte med i filen. Konsolens egen webbläsare har ingen sådan knapp, där går inget att spara.</li>
