@@ -511,6 +511,7 @@ src/gamemove.c      Verschieben und Entpacken über ShadowMountPlus; scheitert d
 src/gamedelete.c    Spiele und Sicherungen löschen: Plan mit Einmal-Kennwort, Deinstallation über die Konsole (Helfer), ShadowMountPlus abmelden + Abbild löschen, Spiele von Kraken Mount über Kraken Mount, alte PS4Mount-Anmeldungen entfernen (die Pakete bleiben), Sicherungen; löscht nie über Verknüpfungen, Laufwerksgrenzen oder außerhalb von /mnt/usb*, /mnt/ext*, /data
 src/filemgr.c       Dateimanager: ansehen, laden, hochladen, kopieren, verschieben, umbenennen, löschen; ändern nur unter den Laufwerken und /data, nie über Verknüpfungen
 src/smbvol.c        Netzwerkfreigaben (SMB 2 und 3) über libsmb2, nur lesend: Verbindungen, gespeicherte Freigaben, Ordner und Dateien; src/fm_net.inc hat die Route (Host-Test test/smb)
+src/ftpvol.c        FTP-Server, eigener Client, nur lesend (MLSD oder LIST, EPSV/PASV, REST); smbvol.c führt die Verbindungen beider Arten (Host-Test test/ftp)
 src/fm_ntfs.inc     NTFS-Laufwerke im Dateimanager (in filemgr.c eingebunden): Knoten Konsole/NTFS, Liste, Ansicht, Hochladen, Kopieren/Verschieben/Löschen, Auswerfen; nie ersetzen oder umbenennen
 src/fm_search.inc   Suche des Dateimanagers (eigener Thread, auch auf NTFS)
 src/fm_title.inc    Spieltitel zu Einträgen, die nach einer Titel-ID heißen (Ordnerliste und Suche)

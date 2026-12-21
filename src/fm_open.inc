@@ -14,7 +14,7 @@ static int
 open_file_path(int fd, const cJSON *b, char *real, size_t rn, char *dir, size_t dn, const char **name, const char *ntfs_msg) {
   const char *p = jstr(b, "path");
   if(!p || !path_plain(p) || !strcmp(p, "/")) { ps5tm_http_send_error(fd, 400, "bad_path", "Ungültiger Pfad."); return -1; }
-  if(smb_refused(fd, p, FM_SMB_COPY_FIRST)) return -1;
+  if(smb_refused(fd, p, net_copy_first(p))) return -1;
   if(ps5tm_ntfs_path(p)) { ps5tm_http_send_error(fd, 409, "ntfs_copy_first", ntfs_msg); return -1; }
   struct stat st;
   if(real_path(p, real, rn) != 0 || lstat(real, &st) != 0) { ps5tm_http_send_error(fd, 404, "not_found", "Die Datei gibt es nicht (mehr)."); return -1; }

@@ -629,10 +629,11 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>Entpacken</b> schlägt einen Ordner mit dem Namen des Archivs daneben vor; das Ziel lässt sich ändern. Du siehst vorher, wie groß alles entpackt ist und wie viel Platz frei ist. Bei <b>Vorhandene Namen</b> wählst du erfragen, beide behalten, überspringen oder ersetzen. <b>Archiv danach löschen</b> entfernt das Archiv erst, wenn alles daraus fertig entpackt ist.</li>
 </ul>
 <p>Entpacken läuft als Auftrag weiter, auch wenn du die Seite verlässt; <b>Abbrechen</b> geht jederzeit. War der Zielordner neu, wird er beim Abbrechen oder bei einem Fehler wieder entfernt. Mehrteilige Archive: alle Teile in denselben Ordner legen und einen davon wählen. Nicht möglich sind Archive mit Kennwort und RAR-Archive. Verknüpfungen im Archiv werden ausgelassen.</p>
-<h3>Netzwerkfreigaben (PC oder NAS)</h3>
-<p>Der Dateimanager kann Freigaben eines PCs oder NAS im Heimnetz öffnen (SMB 2 und 3). Browser: <b>+ Netzwerk</b> am Ende der Orte. Vollbild-App: bei den Orten die Dreieck-Taste, dann <b>Netzwerk verbinden …</b></p>
+<h3>Netzwerkfreigaben und FTP-Server</h3>
+<p>Der Dateimanager kann Freigaben eines PCs oder NAS im Heimnetz öffnen (SMB 2 und 3), ebenso FTP-Server. Browser: <b>+ Netzwerk</b> am Ende der Orte. Vollbild-App: bei den Orten die Dreieck-Taste, dann <b>Netzwerk verbinden …</b></p>
 <ul>
 <li><b>Verbinden:</b> Adresse des PCs oder NAS eingeben (zum Beispiel <code>192.168.178.20</code>), dazu Benutzer und Kennwort. <b>Freigaben suchen</b> zeigt, was es dort gibt; danach <b>Speichern und öffnen</b>. Ohne Benutzer meldet sich die App als Gast an. Bis zu 16 Freigaben sind möglich.</li>
+<li><b>FTP-Server:</b> bei <b>Art</b> „FTP“ wählen, dann die Adresse eingeben (mit Port, wenn es nicht 21 ist: <code>192.168.178.20:2121</code>). Statt der Freigabe gibt es den <b>Startordner</b>; leer beginnt die App im obersten Ordner. Ohne Benutzer meldet sie sich als „anonymous“ an. FTP überträgt Kennwort und Dateien unverschlüsselt: nur im Heimnetz benutzen. Verschlüsseltes FTP (FTPS) geht nicht.</li>
 <li><b>Kennwort:</b> Ohne <b>Kennwort auf der Konsole merken</b> fragt die App nach jedem ihrer Neustarts wieder danach. Ein gemerktes Kennwort liegt unverschlüsselt auf der Konsole. Nimm am besten einen eigenen Benutzer, der nur lesen darf.</li>
 <li><b>Geht:</b> Ordner öffnen, ansehen, suchen, herunterladen, Größe berechnen und auf die Konsole kopieren.</li>
 <li><b>Geht nicht:</b> Auf der Freigabe ändert die App nichts. Payloads, Pakete, Archive und Abbilder zuerst auf die Konsole kopieren. Spiele starten nicht von einer Freigabe.</li>

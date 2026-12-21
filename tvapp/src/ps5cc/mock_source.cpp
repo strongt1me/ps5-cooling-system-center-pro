@@ -33,6 +33,7 @@ namespace
 {
 
 constexpr const char *kSmbReadOnly = "Von einer Netzwerkfreigabe wird nur gelesen.";
+constexpr const char *kFtpReadOnly = "Vom Server wird nur gelesen.";
 
 // the reason the second NTFS stick of the pictures can only be read (as ntfsvol.c words it)
 // The common case for a USB stick (the one about hibernation exists only on a disk Windows starts
@@ -2269,18 +2270,18 @@ class MockSource final : public Source
             // everything may be changed since 11.12.2026 but an NTFS stick Windows left half
             // closed; the system area is marked, the page warns there
             l.writable =
-                path.rfind("/ntfs1", 0) != 0 && path.rfind("/ntfs7", 0) != 0 && !is_smb_path(path);
+                path.rfind("/ntfs1", 0) != 0 && path.rfind("/ntfs7", 0) != 0 && !is_net_path(path);
             l.system = fs_system_path(path);
             // "/" itself lies on a small, nearly full system area (804 KB free on a user's console)
             l.free_bytes = path == "/" ? 823296 : static_cast<std::int64_t>(247e9);
             const std::size_t slash = path.find_last_of('/');
             l.parent = path == "/" ? "" : slash == 0 ? "/" : path.substr(0, slash);
-            if (is_smb_path(path))
+            if (is_net_path(path))
             {
-                l.fs = "smb";
+                l.fs = net_kind_of(path);
                 l.free_bytes = -1;
-                l.read_only_why = kSmbReadOnly;
-                if (path == "/smb/" + smb_name_of(path))
+                l.read_only_why = l.fs == "smb" ? kSmbReadOnly : kFtpReadOnly;
+                if (path == "/" + l.fs + "/" + net_name_of(path))
                     l.parent = "";
             }
             if (is_ntfs_path(path))
@@ -2781,6 +2782,8 @@ class MockSource final : public Source
                 return cJSON_IsString(v) ? std::string(v->valuestring) : std::string();
             };
             n.action = text("action");
+            if (const std::string kind = text("kind"); !kind.empty())
+                n.kind = kind;
             n.name = text("name");
             n.server = text("server");
             n.share = text("share");
@@ -2788,19 +2791,24 @@ class MockSource final : public Source
             old = text("old");
             cJSON_Delete(req);
         }
-        const std::string gone = "/smb/" + (n.action == "remove" ? n.name : old);
+        const std::string who = n.action == "save" || n.action == "shares" ? old : n.name;
+        std::string gone;
+        for (const FsPlace &p : data_.fs_places)
+            if (is_net_path(p.path) && net_name_of(p.path) == who)
+                gone = p.path;
         n.ok = true;
         if (n.action == "read")
         {
-            n.path = "/smb/" + n.name;
-            n.server = "192.168.0.20";
-            n.share = "Spiele";
+            n.path = gone;
+            n.kind = net_kind_of(gone);
+            n.server = n.kind == "ftp" ? "192.168.0.20:2121" : "192.168.0.20";
+            n.share = n.kind == "ftp" ? "/Sicherung" : "Spiele";
             n.user = "spieler";
             n.remember = n.has_password = true;
         }
         else if (n.action == "remove")
             std::erase_if(data_.fs_places, [&](const FsPlace &p) { return p.path == gone; });
-        else if (n.user.empty())
+        else if (n.user.empty() && n.kind == "smb")
         {
             n.ok = false;
             n.code = "smb_login";
@@ -2812,23 +2820,25 @@ class MockSource final : public Source
         {
             if (n.name.empty())
                 n.name = n.server;
-            n.path = "/smb/" + n.name;
+            n.path = "/" + n.kind + "/" + n.name;
             fs_tree_[n.path] = fs_tree_["/smb/NAS"];
             std::erase_if(data_.fs_places,
                           [&](const FsPlace &p) { return p.path == gone || p.path == n.path; });
-            data_.fs_places.insert(data_.fs_places.end() - 1, mock_share(n.name, n.share));
+            data_.fs_places.insert(data_.fs_places.end() - 1, mock_share(n.name, n.share, n.kind));
         }
         n.seq = data_.fs_net.seq + 1;
         data_.fs_net = std::move(n);
     }
 
-    static FsPlace mock_share(const std::string &name, const std::string &share)
+    static FsPlace mock_share(const std::string &name, const std::string &share,
+                              const std::string &kind = "smb")
     {
         FsPlace p;
-        p.label = name + " (SMB · " + share + ")";
-        p.path = "/smb/" + name;
-        p.fs = "smb";
-        p.read_only_why = kSmbReadOnly;
+        const std::string what = kind == "smb" ? "SMB" : "FTP";
+        p.label = name + " (" + what + (share.empty() ? "" : " · " + share) + ")";
+        p.path = "/" + kind + "/" + name;
+        p.fs = kind;
+        p.read_only_why = kind == "smb" ? kSmbReadOnly : kFtpReadOnly;
         return p;
     }
 

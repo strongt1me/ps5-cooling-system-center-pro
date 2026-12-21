@@ -882,10 +882,9 @@ struct FsPlace
     // stick can only be read (Windows did not close it cleanly ...)
     std::string fs;
     std::string read_only_why;
-    // "smb" for a network share (/smb/<name>, 21.12.2026): only read, its connection is changed or
-    // removed in its menu (files_net.hpp)
-    // an image of an NTFS drive the user opened (POST /api/v1/files/image, 21.12.2026): read-only,
-    // closed instead of ejected
+    // "smb" for a network share (/smb/<name>, 21.12.2026), "ftp" for a server: only read, its
+    // connection is changed or removed in its menu (files_net.hpp) an image of an NTFS drive the
+    // user opened (POST /api/v1/files/image, 21.12.2026): read-only, closed instead of ejected
     bool image = false;
 };
 
@@ -941,7 +940,7 @@ struct FsList
     std::int64_t free_bytes = -1;
     int total = 0;
     bool truncated = false;
-    std::string fs;            // "ntfs" on an NTFS stick, "smb" on a network share
+    std::string fs;            // "ntfs" on an NTFS stick, "smb", "ftp" on the network
     std::string read_only_why; // why it can only be read (both)
     // the console's system area (all but /data, USB, M.2, NTFS): changes are allowed there since
     // 11.12.2026, and the page warns
@@ -1086,6 +1085,7 @@ struct FsNet
     bool ok = false;
     std::string code; // "smb_login": the user or the password
     std::string error;
+    std::string kind = "smb"; // or "ftp"
     std::string name;
     std::string path;
     std::string server;

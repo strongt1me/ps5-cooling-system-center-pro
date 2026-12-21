@@ -21,7 +21,7 @@ clang -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DPS5TM_H
   -DFM_ROOT="\"$work/root\"" -I"$repo/src" -I"$repo/src/third_party" -I"$repo/src/third_party/miniz" -I"$repo/test/include" $SMB_INC \
   "$here/test.c" "$repo/src/filemgr.c" "$repo/src/ntfsvol.c" "$repo/src/third_party/cJSON.c" \
   "$nb/ntfs.c" "$nb/ntfs_write.c" "$nb/bdev.c" "$nb/part.c" "$nb/utf.c" \
-  "$repo/src/archive.c" "$repo/src/arcstream.c" "$repo/src/smbvol.c" $ARC_OBJS $SMB_OBJS -lpthread -o "$work/test"
+  "$repo/src/archive.c" "$repo/src/arcstream.c" "$repo/src/smbvol.c" "$repo/src/ftpvol.c" $ARC_OBJS $SMB_OBJS -lpthread -o "$work/test"
 
 img="$work/ntfs.img"
 ro="$work/ro.img"

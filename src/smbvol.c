@@ -25,6 +25,7 @@
 #include <smb2/libsmb2-dcerpc-srvsvc.h>
 
 #include "cJSON.h"
+#include "ftpvol.h"
 #include "ps5tm.h"
 
 #ifndef PS5TM_SMB_FILE
@@ -46,7 +47,9 @@
 #define SV_NAME_CHARS      40
 
 struct ps5tm_smbses {
-  struct smb2_context *c;
+  struct smb2_context *c;                /* smb; else NULL */
+  ps5tm_ftp_t         *ftp;              /* ftp; else NULL */
+  char                 start[128];       /* ftp: the folder the connection starts in */
   unsigned             rev;              /* the connection's revision it was made for */
   uint64_t             used_ms;
   int                  bad;              /* broken: never kept */
@@ -55,6 +58,7 @@ struct ps5tm_smbses {
 struct ps5tm_smbfile {
   ps5tm_smbses_t *s;
   struct smb2fh  *fh;
+  ps5tm_ftpfile_t *ff;
 };
 
 typedef struct { ps5tm_smbconn_t c; unsigned rev; } sv_rec_t;
@@ -82,20 +86,24 @@ ps5tm_smb_words(int e) {
   switch(e) {
     case PS5TM_SMB_E_LOGIN:    return "Anmeldung abgelehnt: Benutzer oder Kennwort stimmt nicht.";
     case PS5TM_SMB_E_GUEST:    return "Der Server lässt keine Gäste zu. Bitte Benutzer und Kennwort eintragen.";
-    case PS5TM_SMB_E_PASSWORD: return "Für diese Netzwerkfreigabe fehlt das Kennwort. Bitte noch einmal eingeben.";
+    case PS5TM_SMB_E_PASSWORD: return "Für diese Verbindung fehlt das Kennwort. Bitte noch einmal eingeben.";
     case PS5TM_SMB_E_ACCOUNT:  return "Der Server lässt dieses Benutzerkonto nicht zu (gesperrt, deaktiviert oder Kennwort abgelaufen).";
-    case PS5TM_SMB_E_SERVER:   return "Der PC oder das NAS antwortet nicht. Ist er eingeschaltet, und stimmt die Adresse?";
+    case PS5TM_SMB_E_SERVER:   return "Der Server antwortet nicht. Ist er eingeschaltet, und stimmt die Adresse?";
     case PS5TM_SMB_E_NAME:     return "Dieser Name ist im Netzwerk nicht bekannt. Bitte die IP-Adresse eingeben.";
     case PS5TM_SMB_E_PROTO:    return "Der Server hat die Verbindung sofort beendet. Gebraucht wird SMB 2 oder 3; SMB 1 geht nicht.";
-    case PS5TM_SMB_E_ODD:      return "Der PC oder das NAS hat die Verbindung mit einem unbekannten Fehler abgelehnt.";
+    case PS5TM_SMB_E_ODD:      return "Der Server hat die Verbindung mit einem unbekannten Fehler abgelehnt.";
     case PS5TM_SMB_E_SHARE:    return "Diese Freigabe gibt es auf dem Server nicht.";
     case PS5TM_SMB_E_DENIED:   return "Der Server erlaubt diesem Benutzer den Zugriff nicht.";
     case PS5TM_SMB_E_LOCKED:   return "Die Datei ist auf dem Server gerade von einem anderen Programm gesperrt.";
-    case PS5TM_SMB_E_LOST:     return "Die Verbindung zur Netzwerkfreigabe ist abgebrochen.";
+    case PS5TM_SMB_E_LOST:     return "Die Verbindung zum Server ist abgebrochen.";
     case PS5TM_SMB_E_BIG:      return "In diesem Ordner liegen zu viele Einträge (über 100.000).";
     case PS5TM_SMB_E_BUSY:     return "Zu viele Verbindungen gleichzeitig. Bitte gleich noch einmal.";
-    case PS5TM_SMB_E_GONE:     return "Diese Netzwerkfreigabe gibt es nicht (mehr).";
-    default:                   return "Fehler der Netzwerkfreigabe.";
+    case PS5TM_SMB_E_GONE:     return "Diese Verbindung gibt es nicht (mehr).";
+    case PS5TM_SMB_E_START:    return "Den Startordner gibt es auf dem Server nicht.";
+    case PS5TM_SMB_E_NOFTP:    return "Unter dieser Adresse antwortet kein FTP-Server.";
+    case PS5TM_SMB_E_TLS:      return "Der Server verlangt eine verschlüsselte Verbindung (FTPS). Das kann die App nicht.";
+    case PS5TM_SMB_E_DATA:     return "Die Anmeldung klappt, aber der Server öffnet keine Verbindung für Daten. Bitte seine Firewall prüfen (passiver Modus).";
+    default:                   return "Netzwerkfehler.";
   }
 }
 
@@ -164,29 +172,51 @@ sv_trim(char *s) {
   s[n - a] = 0;
 }
 
+/* "Spiele\\alt/", "//Spiele/alt" -> "/Spiele/alt"; "/" -> "". 0, or -1 for a path with "." or "..". */
+static int
+sv_start_folder(char *s, size_t n) {
+  char out[sizeof(((ps5tm_smbconn_t *)0)->share) + 2];
+  size_t l = 0;
+  for(const char *p = s; *p;) {
+    const size_t skip = strspn(p, "/"), part = strcspn(p + skip, "/");
+    p += skip;
+    if(!part) break;
+    if((part == 1 && p[0] == '.') || (part == 2 && !strncmp(p, "..", 2)) || l + 1 + part >= n) return -1;
+    out[l++] = '/';
+    memcpy(out + l, p, part);
+    l += part;
+    p += part;
+  }
+  memcpy(s, out, l);
+  s[l] = 0;
+  return 0;
+}
+
 int
 ps5tm_smb_tidy(ps5tm_smbconn_t *c) {
+  const int ftp = c->kind == PS5TM_NET_FTP;
   char *s = c->server;
   sv_trim(s);
   sv_trim(c->share);
   sv_trim(c->user);
   sv_trim(c->name);
   for(char *p = s; *p; p++) if(*p == '\\') *p = '/';
-  size_t skip = !strncasecmp(s, "smb://", 6) ? 6 : 0;
+  size_t skip = !strncasecmp(s, ftp ? "ftp://" : "smb://", 6) ? 6 : 0;
   while(s[skip] == '/') skip++;
   memmove(s, s + skip, strlen(s + skip) + 1);
   char *slash = strchr(s, '/');
   if(slash) {
     *slash++ = 0;
-    slash[strcspn(slash, "/")] = 0;
+    if(!ftp) slash[strcspn(slash, "/")] = 0;
     if(!c->share[0] && strlen(slash) < sizeof(c->share)) snprintf(c->share, sizeof(c->share), "%s", slash);
   }
   for(char *p = c->share; *p; p++) if(*p == '\\') *p = '/';
-  skip = strspn(c->share, "/");
+  if(ftp && sv_start_folder(c->share, sizeof(c->share)) != 0) return -2;
+  skip = ftp ? 0 : strspn(c->share, "/");
   memmove(c->share, c->share + skip, strlen(c->share + skip) + 1);
   size_t n = strlen(c->share);
   while(n && c->share[n - 1] == '/') c->share[--n] = 0;
-  if(!s[0] || strchr(c->share, '/') || !sv_text_ok(c->share) || !sv_text_ok(c->user) || !sv_text_ok(c->password)) return -1;
+  if(!s[0] || (!ftp && strchr(c->share, '/')) || !sv_text_ok(c->share) || !sv_text_ok(c->user) || !sv_text_ok(c->password)) return -1;
   for(const char *p = s; *p; p++)
     if((unsigned char)*p <= ' ' || *p == 0x7f || strchr("\"'<>|?*#@%&;,=()", *p)) return -1;
   const char *port = s[0] == '[' ? strchr(s, ']') : s;
@@ -251,6 +281,10 @@ sv_load_locked(void) {
     if(g_n >= PS5TM_SMB_MAX) break;
     ps5tm_smbconn_t *c = &g_rec[g_n].c;
     memset(c, 0, sizeof(*c));
+    char kind[8];
+    sv_get(e, "kind", kind, sizeof(kind));        /* not there: smb */
+    c->kind = kind[0] ? ps5tm_net_kind_of(kind) : PS5TM_NET_SMB;
+    if(c->kind < 0) continue;                     /* of a later version */
     sv_get(e, "name", c->name, sizeof(c->name));
     sv_get(e, "server", c->server, sizeof(c->server));
     sv_get(e, "share", c->share, sizeof(c->share));
@@ -263,7 +297,7 @@ sv_load_locked(void) {
       scrub(pw->valuestring, strlen(pw->valuestring));
     }
     if(!c->user[0]) c->has_password = 1;
-    if(ps5tm_smb_tidy(c) != 0 || !c->share[0] || !sv_name_ok(c->name) || sv_find(c->name, strlen(c->name)) >= 0) { scrub(c, sizeof(*c)); continue; }
+    if(ps5tm_smb_tidy(c) != 0 || (c->kind == PS5TM_NET_SMB && !c->share[0]) || !sv_name_ok(c->name) || sv_find(c->name, strlen(c->name)) >= 0) { scrub(c, sizeof(*c)); continue; }
     g_rec[g_n++].rev = ++g_rev;
   }
   cJSON_Delete(root);
@@ -277,6 +311,7 @@ sv_write_locked(void) {
   for(unsigned i = 0; i < g_n; i++) {
     const ps5tm_smbconn_t *c = &g_rec[i].c;
     cJSON *o = cJSON_CreateObject();
+    if(c->kind) cJSON_AddStringToObject(o, "kind", ps5tm_net_kind(c->kind));
     cJSON_AddStringToObject(o, "name", c->name);
     cJSON_AddStringToObject(o, "server", c->server);
     cJSON_AddStringToObject(o, "share", c->share);
@@ -336,7 +371,7 @@ ps5tm_smb_fill_password(const char *name, ps5tm_smbconn_t *c) {
   sv_load_locked();
   const int i = name ? sv_find(name, strlen(name)) : -1;
   /* only for the server it was entered for: a changed address must not be sent another server's password */
-  if(i >= 0 && g_rec[i].c.has_password && !strcasecmp(g_rec[i].c.server, c->server) && !strcmp(g_rec[i].c.user, c->user)) {
+  if(i >= 0 && g_rec[i].c.kind == c->kind && g_rec[i].c.has_password && !strcasecmp(g_rec[i].c.server, c->server) && !strcmp(g_rec[i].c.user, c->user)) {
     memcpy(c->password, g_rec[i].c.password, sizeof(c->password));
     c->has_password = 1;
   }
@@ -348,6 +383,14 @@ ps5tm_smb_fill_password(const char *name, ps5tm_smbconn_t *c) {
 static void
 sv_end(ps5tm_smbses_t *s) {
   if(!s) return;
+  if(s->ftp) {
+    ps5tm_ftp_close(s->ftp);
+    pthread_mutex_lock(&g_ctx_lock);
+    g_ctx_n--;
+    pthread_mutex_unlock(&g_ctx_lock);
+    free(s);
+    return;
+  }
   if(!s->bad) {
     smb2_set_timeout(s->c, 2);
     (void)smb2_disconnect_share(s->c);
@@ -399,7 +442,29 @@ sv_try(const ps5tm_smbconn_t *c, const char *share, const char *user, const char
 }
 
 static int
+sv_connect_ftp(const ps5tm_smbconn_t *c, ps5tm_smbses_t **out) {
+  if(c->user[0] && !c->has_password) return PS5TM_SMB_E_PASSWORD;
+  ps5tm_smbses_t *s = calloc(1, sizeof(*s));
+  if(!s) return ENOMEM;
+  pthread_mutex_lock(&g_ctx_lock);
+  int e = g_ctx_n >= SV_SESSIONS ? PS5TM_SMB_E_BUSY : 0;
+  if(!e) g_ctx_n++;
+  pthread_mutex_unlock(&g_ctx_lock);
+  if(!e && (e = ps5tm_ftp_open(c->server, c->user, c->password, &s->ftp)) != 0) {
+    pthread_mutex_lock(&g_ctx_lock);
+    g_ctx_n--;
+    pthread_mutex_unlock(&g_ctx_lock);
+  }
+  if(e) { free(s); return e; }
+  snprintf(s->start, sizeof(s->start), "%s", c->share);
+  s->used_ms = ps5tm_mono_ms();
+  *out = s;
+  return 0;
+}
+
+static int
 sv_connect(const ps5tm_smbconn_t *c, const char *share, ps5tm_smbses_t **out) {
+  if(c->kind == PS5TM_NET_FTP) return sv_connect_ftp(c, out);
   if(!c->user[0]) {
     /* as a guest: by name with an empty password (Samba's "map to guest", Windows' guest account), then without any name */
     int e = sv_try(c, share, "Guest", "", "", out);
@@ -440,7 +505,24 @@ sv_sweep(void) {
   while(n) sv_end(old[--n]);
 }
 
-int ps5tm_smb_path(const char *p) { return p && !strncmp(p, "/smb", 4) && (p[4] == 0 || p[4] == '/'); }
+static const char *const g_kind[PS5TM_NET_KINDS] = { "smb", "ftp" };
+
+const char *ps5tm_net_kind(int kind) { return kind >= 0 && kind < PS5TM_NET_KINDS ? g_kind[kind] : ""; }
+
+int
+ps5tm_net_kind_of(const char *s) {
+  for(int i = 0; i < PS5TM_NET_KINDS; i++) if(!strcmp(s, g_kind[i])) return i;
+  return -1;
+}
+
+int
+ps5tm_net_path_kind(const char *p) {
+  for(int i = 0; p && i < PS5TM_NET_KINDS; i++)
+    if(p[0] == '/' && !strncmp(p + 1, g_kind[i], 3) && (p[4] == 0 || p[4] == '/')) return i;
+  return -1;
+}
+
+int ps5tm_smb_path(const char *p) { return ps5tm_net_path_kind(p) >= 0; }
 
 int
 ps5tm_smb_open(const char *p, ps5tm_smbses_t **out, const char **rest) {
@@ -456,7 +538,8 @@ ps5tm_smb_open(const char *p, ps5tm_smbses_t **out, const char **rest) {
   unsigned rev = 0;
   pthread_mutex_lock(&g_lock);
   sv_load_locked();
-  const int i = sv_find(name, l);
+  int i = sv_find(name, l);
+  if(i >= 0 && g_rec[i].c.kind != ps5tm_net_path_kind(p)) i = -1;
   if(i >= 0) {
     *c = g_rec[i].c;
     rev = g_rec[i].rev;
@@ -465,7 +548,9 @@ ps5tm_smb_open(const char *p, ps5tm_smbses_t **out, const char **rest) {
   }
   pthread_mutex_unlock(&g_lock);
   int e = i < 0 ? PS5TM_SMB_E_GONE : 0;
-  if(s && ps5tm_mono_ms() - s->used_ms > SV_ECHO_MS) {
+  if(s && s->ftp && ps5tm_mono_ms() - s->used_ms > SV_ECHO_MS) {
+    if(!ps5tm_ftp_alive(s->ftp)) { sv_end(s); s = NULL; }
+  } else if(s && ps5tm_mono_ms() - s->used_ms > SV_ECHO_MS) {
     smb2_set_timeout(s->c, 3);
     if(smb2_echo(s->c) != 0) { s->bad = 1; sv_end(s); s = NULL; }
     else smb2_set_timeout(s->c, PS5TM_SMB_REPLY_S);
@@ -484,6 +569,7 @@ void
 ps5tm_smb_close(ps5tm_smbses_t *s) {
   if(!s) return;
   s->used_ms = ps5tm_mono_ms();
+  if(s->ftp && ps5tm_ftp_broken(s->ftp)) s->bad = 1;
   if(!s->bad) {
     pthread_mutex_lock(&g_lock);
     int known = 0;
@@ -505,6 +591,16 @@ sv_inside(const char *path) {
   return strpbrk(path, "\\:") ? NULL : path;
 }
 
+/* The same path on an FTP server, below the folder the connection starts in: to be freed, NULL: no memory. */
+static char *
+sv_ftp_path(const ps5tm_smbses_t *s, const char *path) {
+  const size_t n = strlen(s->start) + strlen(path) + 2;
+  char *p = malloc(n);
+  while(path[0] == '/' && path[1] == '/') path++;
+  if(p) snprintf(p, n, "%s%s", s->start, strcmp(path, "/") || !s->start[0] ? path : "");
+  return p;
+}
+
 static void
 sv_fill(ps5tm_smbstat_t *st, const struct smb2_stat_64 *x) {
   memset(st, 0, sizeof(*st));
@@ -516,6 +612,13 @@ sv_fill(ps5tm_smbstat_t *st, const struct smb2_stat_64 *x) {
 
 int
 ps5tm_smb_stat(ps5tm_smbses_t *s, const char *path, ps5tm_smbstat_t *st) {
+  if(s->ftp) {
+    if(!strcmp(path, "/")) { memset(st, 0, sizeof(*st)); st->type = 'd'; return 0; }        /* listing it says whether it is there */
+    char *fp = sv_ftp_path(s, path);
+    const int e = fp ? ps5tm_ftp_stat(s->ftp, fp, st) : ENOMEM;
+    free(fp);
+    return e;
+  }
   const char *p = sv_inside(path);
   struct smb2_stat_64 x;
   if(!p) return ENOENT;
@@ -531,6 +634,12 @@ ps5tm_smb_stat(ps5tm_smbses_t *s, const char *path, ps5tm_smbstat_t *st) {
 
 int
 ps5tm_smb_list(ps5tm_smbses_t *s, const char *path, int (*cb)(void *ctx, const char *name, const ps5tm_smbstat_t *st), void *ctx) {
+  if(s->ftp) {
+    char *fp = sv_ftp_path(s, path);
+    const int e = fp ? ps5tm_ftp_list(s->ftp, fp, cb, ctx) : ENOMEM;
+    free(fp);
+    return e == ENOENT && !strcmp(path, "/") ? PS5TM_SMB_E_START : e;
+  }
   const char *p = sv_inside(path);
   if(!p) return ENOENT;
   if(s->bad) return PS5TM_SMB_E_LOST;
@@ -551,6 +660,16 @@ ps5tm_smb_list(ps5tm_smbses_t *s, const char *path, int (*cb)(void *ctx, const c
 
 int
 ps5tm_smb_fopen(ps5tm_smbses_t *s, const char *path, ps5tm_smbfile_t **out, uint64_t *size) {
+  if(s->ftp) {
+    char *fp = sv_ftp_path(s, path);
+    ps5tm_smbfile_t *x = calloc(1, sizeof(*x));
+    int e = fp && x ? ps5tm_ftp_fopen(s->ftp, fp, &x->ff, size) : ENOMEM;
+    free(fp);
+    if(e) { free(x); x = NULL; }
+    else x->s = s;
+    *out = x;
+    return e;
+  }
   const char *p = sv_inside(path);
   *out = NULL;
   if(!p) return ENOENT;
@@ -580,6 +699,7 @@ ssize_t
 ps5tm_smb_pread(ps5tm_smbfile_t *f, void *buf, size_t len, uint64_t off) {
   if(!len) return 0;
   if(f->s->bad) return -PS5TM_SMB_E_LOST;
+  if(f->ff) return ps5tm_ftp_pread(f->ff, buf, len, off);
   sv_fresh(f->s);
   const int rc = smb2_pread(f->s->c, f->fh, buf, len > SV_READ_MAX ? SV_READ_MAX : (uint32_t)len, off);
   return rc >= 0 ? rc : -(ssize_t)sv_error(f->s, rc);
@@ -588,6 +708,7 @@ ps5tm_smb_pread(ps5tm_smbfile_t *f, void *buf, size_t len, uint64_t off) {
 void
 ps5tm_smb_fclose(ps5tm_smbfile_t *f) {
   if(!f) return;
+  if(f->ff) { ps5tm_ftp_fclose(f->ff); free(f); return; }
   /* on a broken connection the handle goes with the session */
   if(!f->s->bad && smb2_close(f->s->c, f->fh) != 0) f->s->bad = 1;
   free(f);
@@ -638,27 +759,31 @@ ps5tm_smb_shares(const ps5tm_smbconn_t *c, int (*cb)(void *ctx, const char *name
 
 /* The host without port and domain as a name ("192.168.1.20" stays whole). */
 static void
-sv_default_name(const char *server, char *out, size_t n) {
+sv_default_name(int kind, const char *server, char *out, size_t n) {
   char h[256];
   snprintf(h, sizeof(h), "%s", server[0] == '[' ? server + 1 : server);
   h[strcspn(h, server[0] == '[' ? "]" : ":")] = 0;
   const size_t digits = strspn(h, "0123456789.");
   if(h[digits] && server[0] != '[') h[strcspn(h, ".")] = 0;
-  if(!sv_name_ok(h)) snprintf(h, sizeof(h), "%s", "Freigabe");
+  if(!sv_name_ok(h)) snprintf(h, sizeof(h), "%s", kind == PS5TM_NET_FTP ? "FTP" : "Freigabe");
   snprintf(out, n, "%.60s", h);
   for(unsigned k = 2; sv_find(out, strlen(out)) >= 0 && k < 100; k++) snprintf(out, n, "%.60s (%u)", h, k);
 }
 
+static int sv_any(void *ctx, const char *name, const ps5tm_smbstat_t *st) { (void)ctx; (void)name; (void)st; return -1; }
+
 int
 ps5tm_smb_save(const char *old, ps5tm_smbconn_t *c) {
-  if(!c->share[0]) return PS5TM_SMB_E_SHARE;
+  if(c->kind == PS5TM_NET_SMB && !c->share[0]) return PS5TM_SMB_E_SHARE;
   if(c->name[0] && !sv_name_ok(c->name)) return EINVAL;
   if(!c->user[0]) { scrub(c->password, sizeof(c->password)); c->remember = 0; c->has_password = 1; }
   ps5tm_smbses_t *s = NULL;
   int e = sv_connect(c, c->share, &s);
   if(e) return e;
   ps5tm_smbstat_t st;
-  e = ps5tm_smb_stat(s, "/", &st);                /* the login alone does not say that this user may look inside */
+  e = s->ftp ? ps5tm_smb_list(s, "/", sv_any, NULL) : ps5tm_smb_stat(s, "/", &st);
+  if(e == -1) e = 0;
+  /* the login alone does not say that this user may look inside */
   sv_end(s);
   if(e) return sv_no_disk(e);
   pthread_mutex_lock(&g_lock);
@@ -666,7 +791,7 @@ ps5tm_smb_save(const char *old, ps5tm_smbconn_t *c) {
   const int at = old && old[0] ? sv_find(old, strlen(old)) : -1;
   if(!c->name[0]) {
     if(at >= 0) snprintf(c->name, sizeof(c->name), "%s", g_rec[at].c.name);
-    else sv_default_name(c->server, c->name, sizeof(c->name));
+    else sv_default_name(c->kind, c->server, c->name, sizeof(c->name));
   }
   const int twin = sv_find(c->name, strlen(c->name));
   if(old && old[0] && at < 0) e = PS5TM_SMB_E_GONE;

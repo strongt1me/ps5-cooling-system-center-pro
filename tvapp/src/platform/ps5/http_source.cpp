@@ -15,6 +15,7 @@
 #include "ps5cc/covers.hpp"
 #include "ps5cc/credits.hpp"
 #include "ps5cc/file_picture.hpp"
+#include "ps5cc/files_net.hpp"
 #include "ps5cc/i18n.hpp"
 #include "ps5cc/save_auto.hpp"
 #include "ps5cc/self_copies.hpp"
@@ -5482,6 +5483,8 @@ void HttpSource::ask_network(const std::string &json)
         }
         if (n.ok)
         {
+            if (const std::string kind = str(from, "kind"); !kind.empty())
+                n.kind = kind;
             n.name = str(from, "name");
             n.path = str(from, "path");
             n.server = str(from, "server");
@@ -5615,7 +5618,7 @@ void HttpSource::poll_fs_list(const std::string &path)
         int status = 0;
         std::string body;
         const std::string route = "/api/v1/files/list?path=" + url_encoded(path);
-        const int wait = path.rfind("/smb/", 0) == 0 ? 60 : 30; // a share may be slow
+        const int wait = is_net_path(path) ? 60 : 30; // a share or a server may be slow
         const Net net = exchange("GET", route.c_str(), {}, &status, &body, wait);
         cJSON *root = net == Net::ok && status == 200 ? cJSON_Parse(body.c_str()) : nullptr;
         if (root == nullptr)

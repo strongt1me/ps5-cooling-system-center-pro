@@ -318,6 +318,7 @@ enum MenuTag
     kNetNew = 170,
     kNetEdit,
     kNetRemove,
+    kNetKind,
     kNetServer,
     kNetName,
     kNetUser,
@@ -677,7 +678,7 @@ class FilesPage final : public Page
             {
                 if (!net_remove_.empty())
                 {
-                    leave_drive("/smb/" + net_remove_);
+                    leave_drive(net_path_);
                     source().files_post("network", "{\"action\":\"remove\",\"name\":" +
                                                        json_text(net_remove_) + "}");
                 }
@@ -977,8 +978,9 @@ class FilesPage final : public Page
         else if (pl != nullptr && pl->image)
             y = note_card(canvas, paint, card, y, "Abbild schließen",
                           "Quadrat-Taste · die Datei bleibt, wie sie ist", kBlue);
-        else if (pl != nullptr && pl->fs == "smb")
-            y = note_card(canvas, paint, card, y, "Netzwerkfreigabe",
+        else if (pl != nullptr && is_net_path(pl->path))
+            y = note_card(canvas, paint, card, y,
+                          pl->fs == "smb" ? "Netzwerkfreigabe" : "FTP-Server",
                           "Quadrat-Taste · Verbindung bearbeiten oder entfernen", kBlue);
         else if (pl != nullptr && pl->ejectable && pl->fs == "ntfs")
             y = note_card(canvas, paint, card, y, "Sicher auswerfen",
@@ -1307,7 +1309,7 @@ class FilesPage final : public Page
                 out[n++] = {ui::Button::square, "Auswerfen"};
             else if (p->image)
                 out[n++] = {ui::Button::square, "Schließen"};
-            else if (p->fs == "smb")
+            else if (is_net_path(p->path))
                 out[n++] = {ui::Button::square, "Verbindung"};
         }
         else if (focused_bookmark() != nullptr)
@@ -1679,7 +1681,7 @@ class FilesPage final : public Page
                 show_menu(feedback);
                 return;
             }
-            if (const FsPlace *p = focused_place(); p != nullptr && p->fs == "smb")
+            if (const FsPlace *p = focused_place(); p != nullptr && is_net_path(p->path))
             {
                 net_path_ = p->path;
                 menu_.set_items({item("Verbindung bearbeiten …", kNetEdit),
@@ -2201,6 +2203,7 @@ class FilesPage final : public Page
         case kNetNew:
         case kNetEdit:
         case kNetRemove:
+        case kNetKind:
         case kNetServer:
         case kNetName:
         case kNetUser:
@@ -2514,11 +2517,20 @@ class FilesPage final : public Page
             open_net_menu(net_focus_, feedback);
             break;
         case kNetRemove:
-            net_remove_ = smb_name_of(net_path_);
+            net_remove_ = net_name_of(net_path_);
             ask_.open("Verbindung entfernen?", {DeleteAsk::line(net_remove_)},
-                      {"Auf dem PC oder NAS ändert sich nichts."}, feedback,
-                      "Diese Verbindung wird entfernt, mit ihrem gemerkten Kennwort:", {},
+                      {net_kind_of(net_path_) == "smb" ? "Auf dem PC oder NAS ändert sich nichts."
+                                                       : "Auf dem Server ändert sich nichts."},
+                      feedback, "Diese Verbindung wird entfernt, mit ihrem gemerkten Kennwort:", {},
                       "Entfernen");
+            break;
+        case kNetKind:
+            net_focus_ = tag;
+            net_.kind = net_next_kind(net_.kind);
+            net_.share = net_.kind == net_.saved_kind ? net_.saved_share : "";
+            net_.asked = false;
+            net_.error.clear();
+            open_net_menu(tag, feedback);
             break;
         case kNetFind:
             net_focus_ = tag;
@@ -2554,7 +2566,8 @@ class FilesPage final : public Page
     void read_net(const std::string &path, const std::string &error)
     {
         net_ = NetForm{};
-        net_.old = net_.name = smb_name_of(path);
+        net_.old = net_.name = net_name_of(path);
+        net_.kind = net_.saved_kind = net_kind_of(path);
         net_.go = path.substr(std::min(path.size(), net_.old.size() + 5));
         net_.error = error;
         net_.busy = "Wird gelesen …";
@@ -2601,11 +2614,17 @@ class FilesPage final : public Page
     std::vector<ui::MenuItem> net_items() const
     {
         std::vector<ui::MenuItem> items;
+        const bool smb = net_.kind == "smb";
+        items.push_back(
+            item(std::string("Art: ") + net_kind_label(net_.kind), kNetKind, !net_.busy.empty()));
+        items.back().shortcut = "ändern";
         items.push_back(net_row("Adresse: ", net_.server, "–", kNetServer));
         items.push_back(net_row("Name: ", net_.name, "–", kNetName));
-        items.push_back(net_row("Benutzer: ", net_.user, "Gast", kNetUser));
+        items.push_back(net_row("Benutzer: ", net_.user, smb ? "Gast" : "anonymous", kNetUser));
         items.push_back(net_row("Kennwort: ", "", net_password_text(net_).c_str(), kNetPassword));
-        if (!net_.asked)
+        if (!smb)
+            items.push_back(net_row("Startordner: ", net_.share, "/", kNetShare));
+        else if (!net_.asked)
             items.push_back(net_row("Freigabe: ", net_.share, "–", kNetShare));
         ui::MenuItem keep =
             item("Kennwort auf der Konsole merken", kNetRemember, !net_.busy.empty());
@@ -2636,13 +2655,16 @@ class FilesPage final : public Page
                 items.push_back(item("Weitere Freigaben …", kNetMore));
             return items;
         }
-        items.push_back(item("Freigaben suchen", kNetFind, net_.server.empty()));
-        items.push_back(
-            item("Speichern und öffnen", kNetSave, net_.server.empty() || net_.share.empty()));
+        if (smb)
+            items.push_back(item("Freigaben suchen", kNetFind, net_.server.empty()));
+        items.push_back(item("Speichern und öffnen", kNetSave,
+                             net_.server.empty() || (smb && net_.share.empty())));
         items.push_back(separator());
         sentence(items,
-                 "Von der Freigabe wird nur gelesen. Ein gemerktes Kennwort liegt unverschlüsselt "
-                 "auf der Konsole.",
+                 smb ? "Von der Freigabe wird nur gelesen. Ein gemerktes Kennwort liegt "
+                       "unverschlüsselt auf der Konsole."
+                     : "Kennwort und Dateien gehen unverschlüsselt durchs Netz: nur im Heimnetz "
+                       "benutzen. Vom Server wird nur gelesen.",
                  false);
         return items;
     }
@@ -2698,6 +2720,7 @@ class FilesPage final : public Page
             net_.user = n.user;
             net_.remember = n.remember;
             // refused or not kept: the old one is of no use
+            net_.kind = net_.saved_kind = n.kind;
             net_.has_password = n.has_password && !n.user.empty() && net_.error.empty();
         }
         else if (n.action == "shares")
@@ -2751,7 +2774,7 @@ class FilesPage final : public Page
             open_path_ = path_of(menu_entry_);
             pl_then_start_ = false;
             // not from an NTFS stick, an image or a share: the console says to copy it first
-            if (is_ntfs_path(open_path_) || is_smb_path(open_path_))
+            if (is_ntfs_path(open_path_) || is_net_path(open_path_))
                 send_payload("start");
             else
                 open_start_menu(feedback);
@@ -3566,16 +3589,19 @@ class FilesPage final : public Page
         case kArcDest:
             return base_of(arc_path_) + sep + "fehlt der Ordner, wird er angelegt";
         case kNetServer:
-            return "zum Beispiel 192.168.178.20 oder der Name des Geräts";
+            return net_.kind == "smb" ? "zum Beispiel 192.168.178.20 oder der Name des Geräts"
+                                      : "zum Beispiel 192.168.178.20 oder 192.168.178.20:2121";
         case kNetName:
             return "zum Beispiel NAS; leer: wie die Adresse";
         case kNetUser:
-            return "leer: Anmeldung als Gast";
+            return net_.kind == "smb" ? "leer: Anmeldung als Gast"
+                                      : "leer: Anmeldung als „anonymous“";
         case kNetPassword:
             return net_.has_password && !net_.typed_password ? "leer: das bisherige bleibt"
                                                              : "das Kennwort dieses Benutzers";
         case kNetShare:
-            return "der Name der Freigabe, wie ihn der PC oder das NAS zeigt";
+            return net_.kind == "smb" ? "der Name der Freigabe, wie ihn der PC oder das NAS zeigt"
+                                      : "zum Beispiel /Spiele; leer: der oberste Ordner";
         case kBmRename:
             return "Ordner: " + bm_path_ + sep + "h\xC3\xB6" + "chstens 40 Zeichen";
         default:
@@ -4532,7 +4558,7 @@ class FilesPage final : public Page
             // did not close is read-only (audit 23.11.2026)
             const bool ntfs = is_ntfs_path(full);
             rows.push_back(
-                {"Ändern", !e->writable ? (ntfs || is_smb_path(full) ? "nur lesbar" : "nur ansehen")
+                {"Ändern", !e->writable ? (ntfs || is_net_path(full) ? "nur lesbar" : "nur ansehen")
                            : ntfs && e->type == "file" ? "nur löschen"
                                                        : "erlaubt"});
         }
@@ -4682,7 +4708,7 @@ class FilesPage final : public Page
                 const std::string part = folder_.path.substr(
                     from, to == std::string::npos ? std::string::npos : to - from);
                 // a share stands beside the console's folders: "Orte > NAS"
-                if (!part.empty() && !(from == 1 && is_smb_path(folder_.path)))
+                if (!part.empty() && !(from == 1 && is_net_path(folder_.path)))
                     parts.push_back(part);
                 if (to == std::string::npos)
                     break;

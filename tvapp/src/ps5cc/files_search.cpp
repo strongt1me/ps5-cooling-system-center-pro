@@ -157,7 +157,7 @@ bool fs_system_path(std::string_view path)
         return k == path.size() || path[k] == '/';
     };
     return !(under("/data", false) || under("/mnt/usb", true) || under("/mnt/ext", true) ||
-             under("/ntfs", true) || under("/smb", false));
+             under("/ntfs", true) || under("/smb", false) || under("/ftp", false));
 }
 
 std::string fs_mode_text(int mode)

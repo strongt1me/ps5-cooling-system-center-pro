@@ -1,6 +1,5 @@
-// ps5cc - Network shares in the file manager (21.12.2026): what the window for one holds and sends.
-// Copyright (C) 2026 strongt1me
-// SPDX-License-Identifier: GPL-3.0-or-later
+// ps5cc - Network shares and servers in the file manager (21.12.2026): what the window for one
+// holds and sends. Copyright (C) 2026 strongt1me SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
 
@@ -10,22 +9,31 @@
 namespace hui::ps5cc
 {
 
-// A share's path (/smb/<name> and below): the app only reads there.
-bool is_smb_path(const std::string &path);
+// A path on a share or a server (/smb/<name>, /ftp/<name> and below): the app only reads there.
+bool is_net_path(const std::string &path);
+
+// "smb" or "ftp"; "" for any other path.
+std::string net_kind_of(const std::string &path);
 
 // "/smb/NAS/Filme" -> "NAS"; "" for any other path.
-std::string smb_name_of(const std::string &path);
+std::string net_name_of(const std::string &path);
+
+// The kinds in the order the window goes through them, and what it calls them.
+std::string net_next_kind(const std::string &kind);
+const char *net_kind_label(const std::string &kind);
 
 // The window "Netzwerk verbinden": what was typed, and what the console said.
 struct NetForm
 {
+    std::string kind = "smb";
     std::string old; // the saved connection that is changed; "" for a new one
     std::string go;  // the folder opened afterwards, below the share ("/Filme")
     std::string server;
     std::string name;
     std::string user;
     std::string password;
-    std::string share;
+    std::string share; // ftp: the folder it starts in
+    std::string saved_kind;
     std::string saved_server; // as the connection was, to know whether `go` is still in it
     std::string saved_share;
     bool typed_password = false; // else the console keeps using the one it knows

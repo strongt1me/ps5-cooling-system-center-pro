@@ -155,12 +155,12 @@ typedef struct {
   int      del_after;
 } fm_args_t;
 
-/* NTFS drives (/ntfsN/..., 23.11.2026) and network shares (/smb/<name>/..., 21.12.2026): fm_ntfs.inc, included further down where the job's
+/* NTFS drives (/ntfsN/..., 23.11.2026) and network shares and FTP servers (/smb/<name>/..., /ftp/<name>/..., 21.12.2026): fm_ntfs.inc, included further down where the job's
    parts are defined; the connections themselves: fm_net.inc. */
 static int  fmn_away_path(const char *p);
 static int  smb_refused(int fd, const char *p, const char *what);
-#define FM_SMB_READONLY   "Von einer Netzwerkfreigabe wird nur gelesen."
-#define FM_SMB_COPY_FIRST "Von einer Netzwerkfreigabe geht das nicht direkt. Bitte die Datei zuerst auf die Konsole kopieren."
+static const char *net_read_only(const char *p);  /* the sentence for a share or a server */
+static const char *net_copy_first(const char *p);
 static void fmnet_places(cJSON *arr);
 static void fmn_places(cJSON *arr);
 static void fmn_handle_list(int fd, const char *p);
@@ -304,7 +304,7 @@ write_root(const char *p) {
   return "/";
 }
 
-/* The system area: everything but /data, the USB and M.2 drives, the NTFS sticks and the network shares. Changes there are allowed (since 11.12.2026), and both
+/* The system area: everything but /data, the USB and M.2 drives, the NTFS sticks, the network shares and the servers. Changes there are allowed (since 11.12.2026), and both
    pages warn while such a folder is open ("system" in files/list). */
 static int
 system_area(const char *p) {
@@ -1460,7 +1460,7 @@ upload_names(const char *query, up_ask_t *a, up_reply_t *rep) {
     up_err(rep, 400, "bad_name", "Ungültiger Ordner oder Dateiname.");
     return -1;
   }
-  if(ps5tm_smb_path(a->dir)) { up_err(rep, 403, "smb_read_only", FM_SMB_READONLY); return -1; }
+  if(ps5tm_smb_path(a->dir)) { up_err(rep, 403, "smb_read_only", net_read_only(a->dir)); return -1; }
   /* What to do about a name already taken: "" asks, or "replace", "keep", "skip". Anything else is refused, not taken as "ask"
      (audit 30.11.2026). */
   if(query_value(query, "conflict", a->conflict, sizeof(a->conflict)) != 0 && query_has(query, "conflict"))

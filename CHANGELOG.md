@@ -4,6 +4,19 @@
 
 ## Unveröffentlicht
 
+### Dateimanager: FTP-Server (21.12.2026)
+
+Sechste Stufe der Übernahme aus dem Dateimanager von BFpilot (ItsBlurf, MIT): nur die Funktion, der Code der App ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.
+
+- **Verbinden:** im Fenster „Netzwerk verbinden“ steht jetzt oben die „Art“: SMB (Windows-Freigabe, NAS) oder FTP. Bei FTP gibt es statt der Freigabe einen Startordner. Der Server steht danach unter den Orten; bearbeiten und entfernen geht wie bei einer Freigabe.
+- **Nur lesend:** Ordner öffnen, ansehen, suchen, herunterladen, Größe berechnen und auf die Konsole kopieren. Payloads, Pakete, Archive und Abbilder zuerst auf die Konsole kopieren.
+- **Unverschlüsselt:** FTP überträgt Kennwort und Dateien offen; beide Oberflächen weisen darauf hin. Verschlüsseltes FTP (FTPS) geht nicht. Ohne Benutzer meldet sich die App als „anonymous“ an.
+- **Server:** neue mit `MLSD`, ältere mit `LIST` (Unix und Windows). Kein neuer Fremdbaustein.
+- **Schnittstelle:** `GET` und `POST /api/v1/files/network` mit `kind`; `files/places` mit `fs: "ftp"`. Gespeicherte Freigaben bleiben gültig.
+- **Tests:** neuer Host-Test `test/ftp`; Unit-Tests der Vollbild-App und Vorschaubild in der Tour.
+- **Geprüft an der Slim** über die Schnittstelle der App mit ihrem eigenen FTP-Server (ftpsrv): ansehen, suchen, herunterladen, 125 Dateien mit 210 MB kopieren (Inhalt Byte für Byte gleich), Kopieren abbrechen, Schreiben wird abgelehnt. Bedienung im Browser und in der Vollbild-App an der Konsole ausprobiert. Nicht geprüft: FTP-Server auf NAS oder PC.
+- Texte in allen sechs Übersetzungen beider Oberflächen, Handbuch und FAQ in sieben Sprachen, `docs/HANDBUCH.md`, `docs/API.md`.
+
 ### Dateimanager: Netzwerkfreigaben von PC oder NAS (21.12.2026)
 
 Fünfte Stufe der Übernahme aus dem Dateimanager von BFpilot (ItsBlurf, MIT): nur die Funktion, der Code der App ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.

@@ -4,6 +4,7 @@
 
 #include "ps5cc/files_net.hpp"
 
+#include <array>
 #include <cstddef>
 
 namespace hui::ps5cc
@@ -11,6 +12,9 @@ namespace hui::ps5cc
 
 namespace
 {
+
+// each of three letters: a name begins at the same place in every path
+constexpr std::array<const char *, 2> kKinds = {"smb", "ftp"};
 
 std::string quoted(const std::string &s)
 {
@@ -27,14 +31,38 @@ std::string quoted(const std::string &s)
 
 } // namespace
 
-bool is_smb_path(const std::string &path)
+std::string net_kind_of(const std::string &path)
 {
-    return path == "/smb" || path.compare(0, 5, "/smb/") == 0;
+    for (const char *kind : kKinds)
+    {
+        const std::string root = std::string("/") + kind;
+        if (path == root || path.compare(0, 5, root + "/") == 0)
+            return kind;
+    }
+    return {};
 }
 
-std::string smb_name_of(const std::string &path)
+bool is_net_path(const std::string &path)
 {
-    if (path.compare(0, 5, "/smb/") != 0)
+    return !net_kind_of(path).empty();
+}
+
+std::string net_next_kind(const std::string &kind)
+{
+    for (std::size_t i = 0; i < kKinds.size(); ++i)
+        if (kind == kKinds[i])
+            return kKinds[(i + 1) % kKinds.size()];
+    return kKinds[0];
+}
+
+const char *net_kind_label(const std::string &kind)
+{
+    return kind == "ftp" ? "FTP" : "SMB (Windows-Freigabe, NAS)";
+}
+
+std::string net_name_of(const std::string &path)
+{
+    if (path.size() < 6 || !is_net_path(path))
         return {};
     const std::size_t end = path.find('/', 5);
     return path.substr(5, end == std::string::npos ? end : end - 5);
@@ -42,9 +70,10 @@ std::string smb_name_of(const std::string &path)
 
 std::string net_request(const NetForm &form, const std::string &action)
 {
-    std::string out = "{\"action\":" + quoted(action) + ",\"old\":" + quoted(form.old) +
-                      ",\"server\":" + quoted(form.server) + ",\"name\":" + quoted(form.name) +
-                      ",\"user\":" + quoted(form.user) + ",\"share\":" + quoted(form.share) +
+    std::string out = "{\"action\":" + quoted(action) + ",\"kind\":" + quoted(form.kind) +
+                      ",\"old\":" + quoted(form.old) + ",\"server\":" + quoted(form.server) +
+                      ",\"name\":" + quoted(form.name) + ",\"user\":" + quoted(form.user) +
+                      ",\"share\":" + quoted(form.share) +
                       ",\"remember\":" + (form.remember ? "true" : "false");
     if (form.typed_password || !form.has_password)
         out += ",\"password\":" + quoted(form.password);
@@ -74,7 +103,8 @@ std::string net_typing_text(const std::string &password)
 
 std::string net_target(const NetForm &form, const std::string &path)
 {
-    const bool same = form.server == form.saved_server && form.share == form.saved_share;
+    const bool same = form.kind == form.saved_kind && form.server == form.saved_server &&
+                      form.share == form.saved_share;
     return same ? path + form.go : path;
 }
 

@@ -187,7 +187,7 @@ fmu_dest(const char *dest, char *have, size_t hn, uint64_t *room, char *err, siz
   fmn_st_t st;
   int rc = 0;
   snprintf(have, hn, "%s", dest);
-  if(ps5tm_smb_path(dest)) { snprintf(err, en, "%s", FM_SMB_READONLY); return 403; }
+  if(ps5tm_smb_path(dest)) { snprintf(err, en, "%s", net_read_only(dest)); return 403; }
   for(;;) {
     rc = fmn_make(have, &n);
     if(rc) break;
@@ -574,7 +574,7 @@ static void
 handle_archive(int fd, const ps5tm_request_t *req) {
   char p[FM_PATH], dest[FM_PATH], have[FM_PATH], dir[FM_PATH], stem[FM_NAME], lim[16], err[600] = "", why[600] = "";
   if(query_value(req->query, "path", p, sizeof(p)) != 0 || !path_plain(p) || !strcmp(p, "/")) { ps5tm_http_send_error(fd, 400, "bad_path", "Ungültiger Pfad."); return; }
-  if(smb_refused(fd, p, FM_SMB_COPY_FIRST)) return;
+  if(smb_refused(fd, p, net_copy_first(p))) return;
   const int asked = query_value(req->query, "dest", dest, sizeof(dest)) == 0 && dest[0];
   if(asked && !path_plain(dest)) { ps5tm_http_send_error(fd, 400, "bad_path", "Ungültiger Zielordner."); return; }
   long limit = query_value(req->query, "limit", lim, sizeof(lim)) == 0 ? strtol(lim, NULL, 10) : FMU_SHOW;
@@ -646,7 +646,7 @@ handle_unpack(int fd, const ps5tm_request_t *req) {
   int http = 0;
   if(!a || !(a->src = calloc(1, FM_PATH))) { http = 500; snprintf(err, sizeof(err), "Kein Speicher."); }
   else if(!p || !path_plain(p) || !strcmp(p, "/")) { http = 400; snprintf(err, sizeof(err), "Ungültiger Pfad."); }
-  else if(ps5tm_smb_path(p)) { http = 409; snprintf(err, sizeof(err), "%s", FM_SMB_COPY_FIRST); }
+  else if(ps5tm_smb_path(p)) { http = 409; snprintf(err, sizeof(err), "%s", net_copy_first(p)); }
   else if(!dest || !path_plain(dest) || !strcmp(dest, "/")) { http = 400; snprintf(err, sizeof(err), "Ungültiger Zielordner."); }
   else {
     snprintf(a->src[0], FM_PATH, "%s", p);

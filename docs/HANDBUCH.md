@@ -1425,17 +1425,21 @@ Das Entpacken ist ein Auftrag wie das Kopieren. Bei Abbruch oder Fehler wird ein
 bleibt, was bis dahin entpackt war. Prüfsummen werden beim Entpacken geprüft. Archive mit Kennwort, RAR und Archive mit Namen, die aus dem
 Ziel hinausführen (`..`), lehnt die App ab. Verknüpfungen werden ausgelassen.
 
-### Netzwerkfreigaben (PC oder NAS)
+### Netzwerkfreigaben und FTP-Server
 
-Der Dateimanager öffnet Freigaben im Heimnetz über SMB 2 und 3, nur lesend. Browser: **+ Netzwerk** am Ende der Orte; Vollbild-App: bei den
+Der Dateimanager öffnet Freigaben im Heimnetz über SMB 2 und 3 und FTP-Server, nur lesend. Browser: **+ Netzwerk** am Ende der Orte; Vollbild-App: bei den
 Orten Dreieck-Taste → **Netzwerk verbinden …** (`GET`/`POST /api/v1/files/network`).
 
 - **Verbinden:** Adresse, Benutzer, Kennwort; **Freigaben suchen** listet die Freigaben, **Speichern und öffnen** prüft die Verbindung und legt
-  den Ort `/smb/<Name>` an. Ohne Benutzer: Anmeldung als Gast. Höchstens 16 Freigaben. SMB 1 geht nicht.
+  den Ort `/smb/<Name>` an. Ohne Benutzer: Anmeldung als Gast. Höchstens 16 Verbindungen. SMB 1 geht nicht.
+- **FTP-Server:** Art „FTP“, Adresse mit Port, wenn es nicht 21 ist (`192.168.178.20:2121`). Statt der Freigabe der **Startordner** (leer: der
+  oberste Ordner), Ort `/ftp/<Name>`. Ohne Benutzer: „anonymous“. Kennwort und Dateien gehen unverschlüsselt durchs Netz, nur im Heimnetz
+  benutzen. Der Server muss den passiven Modus können (der übliche). FTPS (verschlüsselt) geht nicht. Server ohne `MLSD` listet die App über
+  `LIST`; deren Uhrzeiten sind dann die des Servers.
 - **Kennwort:** nur mit **Kennwort auf der Konsole merken** gespeichert, dann unverschlüsselt in `files-network.json` im Datenordner der App;
   sonst nur im Arbeitsspeicher, bis die App neu startet. Am besten einen eigenen Benutzer nehmen, der nur lesen darf.
 - **Geht:** Ordner öffnen, ansehen, suchen, herunterladen, Größe berechnen, auf die Konsole kopieren.
-- **Geht nicht:** Ändern auf der Freigabe (`smb_read_only`). Payloads, Pakete, Archive und Abbilder zuerst auf die Konsole kopieren
+- **Geht nicht:** Ändern auf der Freigabe oder dem Server (`smb_read_only`). Payloads, Pakete, Archive und Abbilder zuerst auf die Konsole kopieren
   (`smb_copy_first`). Spiele starten nicht von einer Freigabe.
 - **Bearbeiten und Entfernen:** im Browser neben der geöffneten Freigabe, in der Vollbild-App Quadrat-Taste auf dem Ort.
 

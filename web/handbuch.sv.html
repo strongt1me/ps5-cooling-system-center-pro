@@ -645,10 +645,11 @@ Skyddat: länkar följs aldrig, kopiering och borttagning går aldrig över till
 <li><b>Packa upp</b> föreslår en mapp med arkivets namn bredvid; målet går att ändra. Du ser i förväg hur stort allt blir och hur mycket utrymme som är ledigt. Under <b>Befintliga namn</b> väljer du fråga, behåll båda, hoppa över eller ersätt. <b>Ta bort arkivet efteråt</b> tar bort arkivet först när allt i det är uppackat.</li>
 </ul>
 <p>Uppackningen fortsätter som ett jobb även om du lämnar sidan; <b>Avbryt</b> går när som helst. Var målmappen ny tas den bort igen om du avbryter eller om något går fel. Arkiv i flera delar: lägg alla delar i samma mapp och välj en av dem. Arkiv med lösenord och RAR-arkiv går inte. Länkar i arkivet utelämnas.</p>
-<h3>Nätverksdelningar (dator eller NAS)</h3>
-<p>Filhanteraren kan öppna delningar på en dator eller NAS i hemnätverket (SMB 2 och 3). Webbläsare: <b>+ Nätverk</b> sist bland platserna. Helskärmsappen: triangelknappen vid platserna och sedan <b>Anslut nätverk …</b></p>
+<h3>Nätverksdelningar och FTP-servrar</h3>
+<p>Filhanteraren kan öppna delningar på en dator eller NAS i hemnätverket (SMB 2 och 3), och även FTP-servrar. Webbläsare: <b>+ Nätverk</b> sist bland platserna. Helskärmsappen: triangelknappen vid platserna och sedan <b>Anslut nätverk …</b></p>
 <ul>
 <li><b>Ansluta:</b> ange datorns eller NAS-enhetens adress (till exempel <code>192.168.178.20</code>) med användare och lösenord. <b>Sök delningar</b> visar vad som finns; sedan <b>Spara och öppna</b>. Utan användare loggar appen in som gäst. Upp till 16 delningar är möjliga.</li>
+<li><b>FTP-server:</b> välj ”FTP” vid <b>Typ</b> och ange sedan adressen (med port om den inte är 21: <code>192.168.178.20:2121</code>). I stället för delningen finns <b>Startmapp</b>; lämnas den tom börjar appen i den översta mappen. Utan användare loggar den in som ”anonymous”. FTP överför lösenord och filer okrypterat: använd det bara i hemnätverket. Krypterad FTP (FTPS) fungerar inte.</li>
 <li><b>Lösenord:</b> utan <b>Kom ihåg lösenordet på konsolen</b> frågar appen efter det igen efter varje omstart av appen. Ett sparat lösenord ligger okrypterat på konsolen. Använd helst en egen användare som bara får läsa.</li>
 <li><b>Går:</b> öppna mappar, visa, söka, hämta, beräkna storlek och kopiera till konsolen.</li>
 <li><b>Går inte:</b> appen ändrar ingenting på delningen. Kopiera först payloads, paket, arkiv och avbilder till konsolen. Spel startar inte från en delning.</li>

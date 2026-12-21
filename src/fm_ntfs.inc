@@ -563,7 +563,7 @@ fmn_handle_list(int fd, const char *p) {
   if(d.n) qsort(d.e, d.n, sizeof(fmn_ent_t), fmn_ent_cmp);
   char why[PS5TM_NTFS_WHY] = "";                   /* the longest reason is 221 bytes (audit 23.11.2026: 200 cut it) */
   int here = n.ntfs && ps5tm_ntfs_writable(n.vol, why, sizeof(why));
-  if(n.smb) snprintf(why, sizeof(why), "%s", FM_SMB_READONLY);
+  if(n.smb) snprintf(why, sizeof(why), "%s", net_read_only(p));
   uint64_t fr = 0;
   int have_free = fmn_free_space(&n, &fr) == 0;
   cJSON *o = cJSON_CreateObject();
@@ -572,7 +572,7 @@ fmn_handle_list(int fd, const char *p) {
   char parent[FM_PATH];
   dir_name(p, parent, sizeof(parent));
   cJSON_AddStringToObject(o, "parent", strcmp(n.p, "/") ? parent : "");   /* the drive's root has no folder above it */
-  cJSON_AddStringToObject(o, "fs", n.smb ? "smb" : "ntfs");
+  cJSON_AddStringToObject(o, "fs", n.smb ? ps5tm_net_kind(ps5tm_net_path_kind(p)) : "ntfs");
   cJSON_AddBoolToObject(o, "writable", here);
   cJSON_AddBoolToObject(o, "renamable", 0);
   if(!here) cJSON_AddStringToObject(o, "read_only_why", why);
@@ -1423,9 +1423,9 @@ fmn_ntfs_inside(fmn_node_t *t, uint64_t ino) {
 static int
 fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64_t *files, char *err, size_t en) {
   fmn_node_t t;
-  if(ps5tm_smb_path(a->dest)) { snprintf(err, en, "%s", FM_SMB_READONLY); return 403; }
+  if(ps5tm_smb_path(a->dest)) { snprintf(err, en, "%s", net_read_only(a->dest)); return 403; }
   for(unsigned i = 0; move && i < a->n; i++)
-    if(ps5tm_smb_path(a->src[i])) { snprintf(err, en, "%s Kopieren geht, Verschieben nicht.", FM_SMB_READONLY); return 403; }
+    if(ps5tm_smb_path(a->src[i])) { snprintf(err, en, "%s Kopieren geht, Verschieben nicht.", net_read_only(a->src[i])); return 403; }
   int rc = fmn_make(a->dest, &t);
   if(rc) { snprintf(err, en, "%s", rc == ENODEV ? ntfs_words(rc) : "Ungültiger Zielordner."); return rc == ENODEV ? 404 : 400; }
   fmn_st_t dst;
@@ -1507,7 +1507,7 @@ fmn_delete_check(const fm_args_t *a, int count, uint64_t deadline_ms, int *parti
   for(unsigned i = 0; i < a->n; i++) {
     fmn_node_t n;
     fmn_st_t st;
-    if(ps5tm_smb_path(a->src[i])) { snprintf(err, en, "%s Löschen geht dort nicht.", FM_SMB_READONLY); return 403; }
+    if(ps5tm_smb_path(a->src[i])) { snprintf(err, en, "%s Löschen geht dort nicht.", net_read_only(a->src[i])); return 403; }
     int rc = fmn_make(a->src[i], &n);
     if(rc == ENODEV) { snprintf(err, en, "%s", ntfs_words(rc)); return 404; }
     if(rc) { snprintf(err, en, "Ein ausgewählter Pfad ist ungültig."); return 400; }

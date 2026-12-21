@@ -1,5 +1,6 @@
 /* Network shares (SMB 2 and 3) for the file manager (21.12.2026, wish of the user, after BFpilot): the connections the user saved, and reading
  * from them. Nothing is ever written to a share: this module has no function for it. The protocol is libsmb2 (src/third_party/libsmb2).
+ * Since the same day a connection can also be an FTP server (ftpvol.c): path /ftp/<name>, `share` is then the folder it starts in.
  *
  * A share is the path /smb/<name>, its folders /smb/<name>/... A session (one connection to the server) belongs to one thread from
  * ps5tm_smb_open to ps5tm_smb_close; a few healthy ones are kept for a moment, so that the next folder needs no new login.
@@ -31,15 +32,22 @@ enum {
   PS5TM_SMB_E_BIG,                       /* a folder with too many entries */
   PS5TM_SMB_E_BUSY,                      /* too many connections at once */
   PS5TM_SMB_E_GONE,                      /* no connection of that name */
+  PS5TM_SMB_E_START,                     /* the folder an FTP connection starts in is not there */
+  PS5TM_SMB_E_NOFTP,                     /* something answers there, but no FTP server */
+  PS5TM_SMB_E_TLS,                       /* the FTP server wants an encrypted connection */
+  PS5TM_SMB_E_DATA,                      /* FTP: logged in, but no data connection (a firewall) */
   PS5TM_SMB_E_END
 };
 
 /* What one connection is. The password never leaves the module: ps5tm_smb_conns blanks it. */
+enum { PS5TM_NET_SMB = 0, PS5TM_NET_FTP = 1, PS5TM_NET_KINDS };
+
 typedef struct {
+  int  kind;                             /* PS5TM_NET_* */
   char name[128];                        /* the place's name, at most 40 characters */
-  char server[256];                      /* host or address, with :port when it is not 445 */
-  char share[128];
-  char user[128];                        /* "" = guest; "DOMAIN\user" */
+  char server[256];                      /* host or address, with :port when it is not the usual one */
+  char share[128];                       /* ftp: "/Folder/below", "" = the top one */
+  char user[128];                        /* "" = guest (ftp: anonymous); "DOMAIN\user" */
   char password[256];
   int  remember;                         /* the password is kept in the file */
   int  has_password;                     /* it is known (kept, or entered since the app started); always 1 for a guest */
@@ -55,13 +63,17 @@ typedef struct {
   uint64_t id;
 } ps5tm_smbstat_t;
 
-int         ps5tm_smb_path(const char *p);                   /* "/smb" or "/smb/..." */
+int         ps5tm_smb_path(const char *p);                   /* "/smb", "/ftp" or below */
+const char *ps5tm_net_kind(int kind);                        /* "smb", "ftp" */
+int         ps5tm_net_kind_of(const char *s);                /* the kind of that name, -1: none */
+int         ps5tm_net_path_kind(const char *p);              /* the kind of a page path, -1: none */
 int         ps5tm_smb_is_error(int e);                       /* one of PS5TM_SMB_E_* */
 const char *ps5tm_smb_words(int e);
 
 unsigned    ps5tm_smb_conns(ps5tm_smbconn_t *out, unsigned max);
 /* c->server as people type it ("\\NAS\Spiele", "smb://nas/Spiele", "nas/Spiele"): the host to c->server, a share to c->share when that is
    empty. 0, or -1 when it is no address. */
+/* For ftp the rest of an address like "ftp://nas/Spiele/alt" becomes the start folder; -2: such a folder cannot be. */
 int         ps5tm_smb_tidy(ps5tm_smbconn_t *c);
 /* The password of the saved connection `name` into c, when c still means the same server and user. */
 void        ps5tm_smb_fill_password(const char *name, ps5tm_smbconn_t *c);

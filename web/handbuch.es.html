@@ -629,10 +629,11 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <li><b>Extraer</b> propone al lado una carpeta con el nombre del archivo comprimido; el destino se puede cambiar. Antes ves cuánto ocupa todo una vez extraído y cuánto espacio queda libre. En <b>Nombres existentes</b> eliges preguntar, conservar ambos, omitir o reemplazar. <b>Eliminar después el archivo comprimido</b> lo borra solo cuando se ha extraído todo.</li>
 </ul>
 <p>La extracción sigue como tarea aunque salgas de la página; <b>Cancelar</b> funciona en cualquier momento. Si la carpeta de destino era nueva, se elimina al cancelar o si hay un error. Archivos en varias partes: pon todas las partes en la misma carpeta y elige una de ellas. No se admiten archivos con contraseña ni RAR. Los enlaces del archivo comprimido se omiten.</p>
-<h3>Recursos compartidos de red (PC o NAS)</h3>
-<p>El gestor de archivos puede abrir recursos compartidos de un PC o NAS de la red doméstica (SMB 2 y 3). Navegador: <b>+ Red</b> al final de los lugares. App a pantalla completa: en los lugares, el botón triángulo y después <b>Conectar red …</b></p>
+<h3>Recursos compartidos de red y servidores FTP</h3>
+<p>El gestor de archivos puede abrir recursos compartidos de un PC o NAS de la red doméstica (SMB 2 y 3), y también servidores FTP. Navegador: <b>+ Red</b> al final de los lugares. App a pantalla completa: en los lugares, el botón triángulo y después <b>Conectar red …</b></p>
 <ul>
 <li><b>Conectar:</b> introduce la dirección del PC o NAS (por ejemplo <code>192.168.178.20</code>), con usuario y contraseña. <b>Buscar recursos</b> muestra lo que hay; después, <b>Guardar y abrir</b>. Sin usuario, la app entra como invitado. Se admiten hasta 16 recursos.</li>
+<li><b>Servidor FTP:</b> elige «FTP» en <b>Tipo</b> e introduce la dirección (con el puerto si no es el 21: <code>192.168.178.20:2121</code>). En lugar del recurso está la <b>Carpeta inicial</b>; si se deja vacía, la app empieza en la carpeta superior. Sin usuario entra como «anonymous». FTP transmite la contraseña y los archivos sin cifrar: úsalo solo en la red doméstica. El FTP cifrado (FTPS) no funciona.</li>
 <li><b>Contraseña:</b> sin <b>Recordar la contraseña en la consola</b>, la app la vuelve a pedir tras cada reinicio suyo. Una contraseña recordada se guarda sin cifrar en la consola. Lo mejor es un usuario propio que solo pueda leer.</li>
 <li><b>Se puede:</b> abrir carpetas, ver, buscar, descargar, calcular el tamaño y copiar a la consola.</li>
 <li><b>No se puede:</b> la app no cambia nada en el recurso. Copia primero a la consola los payloads, paquetes, archivos comprimidos e imágenes. Los juegos no se inician desde un recurso compartido.</li>

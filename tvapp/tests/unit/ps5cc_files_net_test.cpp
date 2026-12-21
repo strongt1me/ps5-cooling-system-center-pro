@@ -1,6 +1,5 @@
-// ps5cc - Tests of the network shares in the file manager (21.12.2026): window, answers, menu.
-// Copyright (C) 2026 strongt1me
-// SPDX-License-Identifier: GPL-3.0-or-later
+// ps5cc - Tests of the network shares and servers in the file manager (21.12.2026): window,
+// answers, menu. Copyright (C) 2026 strongt1me SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ps5cc/files_net.hpp"
 #include "ps5cc/files_search.hpp"
@@ -127,13 +126,13 @@ const char *const kRead = "files_post|network|{\"action\":\"read\",\"name\":\"NA
 
 TEST(FilesNet, Paths)
 {
-    EXPECT_TRUE(is_smb_path("/smb/NAS"));
-    EXPECT_TRUE(is_smb_path("/smb/NAS/a"));
-    EXPECT_FALSE(is_smb_path("/smbx/NAS"));
-    EXPECT_FALSE(is_smb_path("/data/smb/NAS"));
-    EXPECT_EQ(smb_name_of("/smb/Mein NAS/a/b"), "Mein NAS");
-    EXPECT_EQ(smb_name_of("/smb/NAS"), "NAS");
-    EXPECT_EQ(smb_name_of("/data"), "");
+    EXPECT_TRUE(is_net_path("/smb/NAS"));
+    EXPECT_TRUE(is_net_path("/smb/NAS/a"));
+    EXPECT_FALSE(is_net_path("/smbx/NAS"));
+    EXPECT_FALSE(is_net_path("/data/smb/NAS"));
+    EXPECT_EQ(net_name_of("/smb/Mein NAS/a/b"), "Mein NAS");
+    EXPECT_EQ(net_name_of("/smb/NAS"), "NAS");
+    EXPECT_EQ(net_name_of("/data"), "");
     EXPECT_FALSE(fs_system_path("/smb/NAS/a"));
     EXPECT_TRUE(fs_system_path("/smbx"));
 }
@@ -169,6 +168,7 @@ TEST(FilesNet, BackToTheFolderOnlyInTheSameShare)
 {
     NetForm f;
     f.go = "/Filme";
+    f.kind = f.saved_kind = "smb";
     f.server = f.saved_server = "nas";
     f.share = f.saved_share = "a";
     EXPECT_EQ(net_target(f, "/smb/B"), "/smb/B/Filme");
@@ -188,7 +188,8 @@ TEST(FilesNet, EditFindChoose)
     rig.down(6); // over the fields and the checkbox to "Freigaben suchen"
     rig.press(Action::confirm);
     EXPECT_EQ(rig.posted(),
-              "files_post|network|{\"action\":\"shares\",\"old\":\"NAS\",\"server\":\"10.0.0.2\","
+              "files_post|network|{\"action\":\"shares\",\"kind\":\"smb\",\"old\":\"NAS\","
+              "\"server\":\"10.0.0.2\","
               "\"name\":\"NAS\",\"user\":\"ich\",\"share\":\"Spiele\",\"remember\":false}");
     rig.answer("shares");
     rig.down(5); // five shares, then "Weitere Freigaben …"
@@ -257,6 +258,51 @@ TEST(FilesNet, MissingPasswordAsks)
     rig.answer("save");
     // the server of the answer to "read" is the saved one: the folder from before
     EXPECT_EQ(rig.spy.last("files_open"), "files_open|/smb/NAS/Filme");
+}
+
+// "Art" goes on to FTP: no shares to look for, and a start folder that may stay empty.
+TEST(FilesNet, FtpServer)
+{
+    Rig rig;
+    rig.choose(0);
+    rig.answer("read");
+    hui::InputFrame up;
+    up.nav = Direction::up;
+    rig.step(up, 0.2f); // from "Adresse" to "Art"
+    rig.press(Action::confirm);
+    rig.down(7); // server, name, user, password, folder, checkbox, "Speichern und öffnen"
+    rig.press(Action::confirm);
+    EXPECT_NE(rig.posted().find("\"action\":\"save\",\"kind\":\"ftp\",\"old\":\"NAS\""),
+              std::string::npos)
+        << rig.posted();
+    EXPECT_NE(rig.posted().find("\"share\":\"\""), std::string::npos); // a share is no folder
+    rig.data.fs_net = FsNet{};
+    rig.data.fs_net.seq = ++rig.seq;
+    rig.data.fs_net.action = "save";
+    rig.data.fs_net.ok = true;
+    rig.data.fs_net.path = "/ftp/NAS";
+    rig.tell();
+    EXPECT_EQ(rig.spy.last("files_open"), "files_open|/ftp/NAS");
+}
+
+TEST(FilesNet, Kinds)
+{
+    EXPECT_EQ(net_kind_of("/ftp/Keller/a"), "ftp");
+    EXPECT_EQ(net_kind_of("/smb"), "smb");
+    EXPECT_EQ(net_kind_of("/ftpx/a"), "");
+    EXPECT_EQ(net_kind_of("/data"), "");
+    EXPECT_EQ(net_name_of("/ftp/Keller/a"), "Keller");
+    EXPECT_EQ(net_name_of("/ftp"), "");
+    EXPECT_EQ(net_next_kind("smb"), "ftp");
+    EXPECT_EQ(net_next_kind("ftp"), "smb");
+    EXPECT_EQ(net_next_kind("?"), "smb");
+    EXPECT_FALSE(fs_system_path("/ftp/Keller"));
+    EXPECT_TRUE(fs_system_path("/ftpx"));
+    NetForm f;
+    f.kind = "ftp";
+    f.saved_kind = "smb";
+    f.go = "/Filme";
+    EXPECT_EQ(net_target(f, "/ftp/B"), "/ftp/B"); // another kind: the old folder is not in it
 }
 
 // "Verbindung entfernen" asks first and deletes no file.
