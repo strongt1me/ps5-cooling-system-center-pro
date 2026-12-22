@@ -196,6 +196,11 @@ static const struct { uint16_t fw; uint32_t off; } k_pagertab[] = {
   { 0x1340, 0xE03910 },
   { 0x1342, 0xE03910 },
   { 0x1360, 0xE03910 },
+  { 0x1400, 0xE13E00 },
+  { 0x1410, 0xE13E00 },
+  { 0x1420, 0xE13E00 },
+  { 0x1422, 0xE13E00 },
+  { 0x1423, 0xE13E00 },
 };
 #define PAGERTAB_N (sizeof(k_pagertab) / sizeof(k_pagertab[0]))
 
