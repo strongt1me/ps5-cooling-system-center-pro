@@ -5907,6 +5907,8 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
       if(!strcmp(wh, "perf")) PS5TM_INFO("ui_perf", "Messung in der Weboberfläche (%s): %s", req->peer, msg);
       /* the Circle button of the console's browser reports how a press arrived (keyup, repeats): a measurement, not an error */
       else if(!strcmp(wh, "otaste")) PS5TM_INFO("ui_otaste", "O-Taste in der Weboberfläche (%s): %s", req->peer, msg);
+      /* the first arrivals of the pointer that the page guides with the d-pad (web/app.js, padStage) */
+      else if(!strcmp(wh, "steuerkreuz")) PS5TM_INFO("ui_steuerkreuz", "Steuerkreuz in der Weboberfläche (%s): %s", req->peer, msg);
       else PS5TM_WARN("ui_error", "Fehler in der Weboberfläche (%s, %s): %s", req->peer, wh, msg);
     }
     cJSON_Delete(b);

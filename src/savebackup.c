@@ -22,7 +22,7 @@
  *
  * ── A backup
  *
- *   <drive>/PS5-Sicherung/Spielstaende/<date>/
+ *   <drive>/PS5-Sicherung/Spielstände/<date>/   (until 2.15 "Spielstaende": still read, renamed after a restore from it)
  *       manifest.json          every file with its size and SHA-256
  *       pruefsummen.sha256     the same, in the format of sha256sum
  *       home/<user>/…          the files, below the same names they have on the console
@@ -114,7 +114,10 @@
 #define PS5TM_SAVE_SYS  "/system_data/savedata"
 #endif
 
-#define SV_DIR        "PS5-Sicherung/Spielstaende"
+#define SV_DIR        "PS5-Sicherung/Spielst\xc3\xa4nde"   /* "Spielstände" (UTF-8), since 21.12.2026: the user's wish, the name as it is written */
+#define SV_DIR_OLD    "PS5-Sicherung/Spielstaende"        /* the name until 2.15: its backups are listed and put back; after a restore from it it
+                                                             becomes SV_DIR (sv_old_move) */
+static const char *const k_sv_dirs[2] = { SV_DIR, SV_DIR_OLD };
 #define SV_ZIPDIR     "PS5-Sicherung/Spielstand-ZIP"   /* on a drive: the ZIPs of saves that travel by drive (the fullscreen app, no PC) */
 #define SV_MARK       ".ps5cc-unfertig"
 #define SV_MANIFEST   "manifest.json"
@@ -1048,6 +1051,17 @@ name_shown(cJSON *map, const char *id, char *out, size_t out_len) {
   pthread_mutex_unlock(&g_names_lock);
 }
 
+/* The name of a game as the saves know it (installed, remembered or from appmeta), for the file manager: a folder named after a title ID of
+   a game that is not installed (a save backup) showed only the ID (user, 22.12.2026). 0 with the name in out, -1 when none is known. */
+int
+ps5tm_saves_title_name(const char *tid, char *out, size_t n) {
+  if(!out || !n) return -1;
+  out[0] = 0;
+  if(!tid || !tid[0]) return -1;
+  name_shown(NULL, tid, out, n);
+  return out[0] ? 0 : -1;
+}
+
 /* Builds the list of what goes in. */
 static int
 bk_collect(bk_t *b) {
@@ -1244,7 +1258,9 @@ bk_write(bk_t *b, const char *tag, const char *phase, char *err, size_t err_len)
       cJSON_AddStringToObject(tj, "uid", s->uid);
       cJSON_AddStringToObject(tj, "id", s->id);
       cJSON_AddStringToObject(tj, "platform", k_area[s->area].plat);
-      cJSON_AddStringToObject(tj, "name", s->area == SV_PE_AREA ? "ProsperoEden" : name_of(names, s->id));
+      char shown[160] = "ProsperoEden";
+      if(s->area != SV_PE_AREA) name_shown(names, s->id, shown, sizeof(shown));   /* also a game that is not installed now (22.12.2026) */
+      cJSON_AddStringToObject(tj, "name", shown);
       char pre_d[SV_REL_MAX], pre_m[SV_REL_MAX];
       snprintf(pre_d, sizeof(pre_d), "home/%s/%s/%s/", s->uid, k_area[s->area].data, s->id);
       snprintf(pre_m, sizeof(pre_m), "home/%s/%s/%s/", s->uid, k_area[s->area].meta, s->id);
@@ -1479,27 +1495,74 @@ backup_path_resolve(const char *path, drive_t *drive_out, char *dir_out, size_t 
   if(!path || !*path) return -1;
   drive_t dr[16];
   unsigned nd = drives_get(dr, 16);
-  for(unsigned d = 0; d < nd; d++) {
-    char root[PATH_MAX];
-    snprintf(root, sizeof(root), "%s/%s", dr[d].base, SV_DIR);
-    DIR *dp = opendir(root);
-    if(!dp) continue;
-    struct dirent *e;
-    while((e = readdir(dp)) != NULL) {
-      if(e->d_name[0] == '.') continue;
-      char full[PATH_MAX];
-      if(snprintf(full, sizeof(full), "%s/%s", root, e->d_name) >= (int)sizeof(full)) continue;
-      if(strcmp(full, path)) continue;
-      struct stat st;
-      if(lstat(full, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
-      snprintf(dir_out, dir_len, "%s", full);
-      if(drive_out) *drive_out = dr[d];
+  for(unsigned d = 0; d < nd; d++)
+    for(int r = 0; r < 2; r++) {
+      char root[PATH_MAX];
+      snprintf(root, sizeof(root), "%s/%s", dr[d].base, k_sv_dirs[r]);
+      DIR *dp = opendir(root);
+      if(!dp) continue;
+      struct dirent *e;
+      while((e = readdir(dp)) != NULL) {
+        if(e->d_name[0] == '.') continue;
+        char full[PATH_MAX];
+        if(snprintf(full, sizeof(full), "%s/%s", root, e->d_name) >= (int)sizeof(full)) continue;
+        if(strcmp(full, path)) continue;
+        struct stat st;
+        if(lstat(full, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        snprintf(dir_out, dir_len, "%s", full);
+        if(drive_out) *drive_out = dr[d];
+        closedir(dp);
+        return 0;
+      }
       closedir(dp);
-      return 0;
     }
-    closedir(dp);
-  }
   return -1;
+}
+
+/* After a restore from the folder of the old name (until 2.15: PS5-Sicherung/Spielstaende) it gets the new one, as the user wished
+   (21.12.2026). Is there no folder of the new name on the drive yet, the old one is renamed as a whole; else each backup in it moves
+   over, unless a folder of its name is there already (then it stays, and so does the old folder). A rename on the same drive copies
+   nothing. Done under the drive's gate: an eject waits. */
+static void
+sv_old_move(const char *base) {
+  char old[PATH_MAX], neu[PATH_MAX];
+  if(snprintf(old, sizeof(old), "%s/%s", base, SV_DIR_OLD) >= (int)sizeof(old) ||
+     snprintf(neu, sizeof(neu), "%s/%s", base, SV_DIR) >= (int)sizeof(neu)) return;
+  const int gate = ps5tm_drive_enter(base);
+  if(gate == 0) return;
+  struct stat st;
+  if(lstat(neu, &st) != 0 && errno == ENOENT) {
+    if(rename(old, neu) == 0) {
+      PS5TM_INFO("saves_folder_renamed", "Spielstände: Ordner %s in %s umbenannt.", old, neu);
+      ps5tm_drive_leave(gate);
+      return;
+    }
+  }
+  /* the names first: renaming while readdir walks the folder can skip entries */
+  enum { MAXN = 4096 };
+  char (*names)[256] = malloc(MAXN * sizeof(*names));
+  unsigned n = 0, moved = 0, left = 0;
+  DIR *d = names ? opendir(old) : NULL;
+  if(d) {
+    struct dirent *e;
+    while((e = readdir(d)) != NULL && n < MAXN) {
+      if(!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || strlen(e->d_name) >= sizeof(names[0])) continue;
+      snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
+    }
+    closedir(d);
+  }
+  for(unsigned i = 0; i < n; i++) {
+    char a[PATH_MAX], b[PATH_MAX];
+    if(snprintf(a, sizeof(a), "%s/%s", old, names[i]) >= (int)sizeof(a) || snprintf(b, sizeof(b), "%s/%s", neu, names[i]) >= (int)sizeof(b)) { left++; continue; }
+    if(lstat(b, &st) == 0 || rename(a, b) != 0) { left++; continue; }
+    moved++;
+  }
+  free(names);
+  const int gone = n && !left && rmdir(old) == 0;
+  if(moved || n)
+    PS5TM_INFO("saves_folder_moved", "Spielstände: %u Sicherung(en) aus %s nach %s verschoben, %u geblieben%s.", moved, old, neu, left,
+               gone ? ", alter Ordner entfernt" : "");
+  ps5tm_drive_leave(gate);
 }
 
 static int
@@ -2665,6 +2728,11 @@ restore_main(void *arg) {
   g_job.ok_files = (unsigned)nfiles;
   pthread_mutex_unlock(&g_lock);
   PS5TM_INFO("saves_restore_done", "Spielstände: Titel %s zurückgespielt, %zu Dateien geschrieben, zurückgelesen und geprüft.", a->id, nfiles);
+  {
+    char oldroot[PATH_MAX];
+    const int ol = snprintf(oldroot, sizeof(oldroot), "%s/%s/", dr.base, SV_DIR_OLD);
+    if(ol > 0 && ol < (int)sizeof(oldroot) && !strncmp(dir, oldroot, (size_t)ol)) sv_old_move(dr.base);
+  }
   job_state(J_DONE);
 
 out:
@@ -4158,7 +4226,7 @@ measure_title(const char *uid, int area, const char *id, uint64_t *bytes, unsign
 }
 
 /* Backup folders are named by their UTC stamp: the larger name is the newer one. */
-typedef struct { char name[64]; unsigned d; } bname_t;
+typedef struct { char name[64]; unsigned d; unsigned char r; } bname_t;   /* r: index in k_sv_dirs */
 
 static int
 cmp_bname_newest_first(const void *x, const void *y) {
@@ -4668,15 +4736,16 @@ sa_prune(const char *base, const char *id, int keep, const char *just, char (*us
   /* the emulator runs as PPSA99008 or as its mirror PPSA99016; its backups hold SV_PE_ID either way and count as one series */
   const int pe = !strcmp(id, SV_PE_ID) || !strcmp(id, SV_PE_MIRROR);
   char root[PATH_MAX], tag[24], tag2[24];
-  snprintf(root, sizeof(root), "%s/%s", base, SV_DIR);
   snprintf(tag, sizeof(tag), "_auto_%s", pe ? SV_PE_ID : id);
   snprintf(tag2, sizeof(tag2), "_auto_%s", pe ? SV_PE_MIRROR : id);
-  DIR *d = opendir(root);
-  if(!d) return 0;
   sa_old_t *v = malloc(256 * sizeof(*v));
   unsigned n = 0;
+  for(int r = 0; r < 2 && v; r++) {                    /* the folder of today's name and the old one: both hold automatic backups */
+  snprintf(root, sizeof(root), "%s/%s", base, k_sv_dirs[r]);
+  DIR *d = opendir(root);
+  if(!d) continue;
   struct dirent *e;
-  while(v && (e = readdir(d)) != NULL && n < 256) {
+  while((e = readdir(d)) != NULL && n < 256) {
     if(e->d_name[0] == '.' || (!strstr(e->d_name, tag) && !strstr(e->d_name, tag2))) continue;
     char full[PATH_MAX];
     if(snprintf(full, sizeof(full), "%s/%s", root, e->d_name) >= (int)sizeof(full)) continue;
@@ -4702,6 +4771,7 @@ sa_prune(const char *base, const char *id, int keep, const char *just, char (*us
     cJSON_Delete(m);
   }
   closedir(d);
+  }
   unsigned gone = 0;
   if(v) {
     qsort(v, n, sizeof(*v), sa_cmp_old);
@@ -4914,8 +4984,9 @@ ps5tm_saves_json(void) {
     cJSON_AddNumberToObject(dj, "free_bytes", (double)dr[d].free_bytes);
     cJSON_AddItemToArray(drives, dj);
 
+    for(int r = 0; r < 2; r++) {                      /* today's folder and the one of the old name (until 2.15) */
     char rootdir[PATH_MAX];
-    snprintf(rootdir, sizeof(rootdir), "%s/%s", dr[d].base, SV_DIR);
+    snprintf(rootdir, sizeof(rootdir), "%s/%s", dr[d].base, k_sv_dirs[r]);
     DIR *dp = opendir(rootdir);
     if(!dp) continue;
     struct dirent *e;
@@ -4929,15 +5000,17 @@ ps5tm_saves_json(void) {
       } else nbn++;
       snprintf(bn[at].name, sizeof(bn[at].name), "%s", e->d_name);
       bn[at].d = d;
+      bn[at].r = (unsigned char)r;
     }
     closedir(dp);
+    }
   }
   if(bn) qsort(bn, nbn, sizeof(*bn), cmp_bname_newest_first);
   cJSON *found[2 * SV_MAX_BACKUPS];
   unsigned nfound = 0, nauto = 0, nhand = 0;
   for(unsigned i = 0; bn && i < nbn; i++) {
     char full[PATH_MAX];
-    if(snprintf(full, sizeof(full), "%s/%s/%s", dr[bn[i].d].base, SV_DIR, bn[i].name) >= (int)sizeof(full)) continue;
+    if(snprintf(full, sizeof(full), "%s/%s/%s", dr[bn[i].d].base, k_sv_dirs[bn[i].r], bn[i].name) >= (int)sizeof(full)) continue;
     struct stat st;
     if(stat(full, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
     if(!backup_complete(full)) { unfinished++; continue; }
@@ -4945,6 +5018,20 @@ ps5tm_saves_json(void) {
     if((is_auto ? nauto : nhand) >= SV_MAX_BACKUPS || nfound >= 2 * SV_MAX_BACKUPS) continue;
     cJSON *m = backup_summary(full);
     if(!m) continue;
+    {
+      /* a game that was not installed when it was backed up has no name in the manifest: the one this console knows now (user, 22.12.2026:
+         "PPSA25872" said nothing) */
+      cJSON *tt;
+      cJSON_ArrayForEach(tt, cJSON_GetObjectItem(m, "titles")) {
+        const cJSON *id = cJSON_GetObjectItem(tt, "id"), *nm = cJSON_GetObjectItem(tt, "name");
+        if(!cJSON_IsString(id) || (cJSON_IsString(nm) && nm->valuestring[0])) continue;
+        char shown[160];
+        name_shown(names, id->valuestring, shown, sizeof(shown));
+        if(!shown[0]) continue;
+        if(nm) cJSON_ReplaceItemInObject(tt, "name", cJSON_CreateString(shown));
+        else cJSON_AddStringToObject(tt, "name", shown);
+      }
+    }
     if(is_auto) nauto++;
     else nhand++;
     const drive_t *dd = &dr[bn[i].d];

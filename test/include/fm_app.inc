@@ -15,6 +15,10 @@ int ps5tm_title_installed(const char *title_id, char *name, size_t name_len) {
   snprintf(name, name_len, "%s", strcmp(title_id, "PPSA01325") ? "" : "Lantern Pass");
   return name[0] ? 0 : -1;
 }
+int ps5tm_saves_title_name(const char *title_id, char *name, size_t name_len) {
+  snprintf(name, name_len, "%s", strcmp(title_id, "PPSA25872") ? "" : "Nicht installiert");
+  return name[0] ? 0 : -1;
+}
 int ps5tm_drive_enter(const char *path) { (void)path; return -1; }
 void ps5tm_drive_leave(int token) { (void)token; }
 /* imgundo.c (tested itself in test/imgjournal): the .undo beside a .ffpfs is the whole image, taking the change back puts it in place */

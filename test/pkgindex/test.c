@@ -1,0 +1,61 @@
+/* Host test (21.12.2026): index_size of src/pkgparse.c. A PS5 package is a FIH header, the image, the container (CNT) and, in a very big one, an index
+ * behind it; the container says at 0x428 where it ends. The sizes of the first case are those of a real package of 212 GB. */
+#include "../../src/pkgparse.c"
+
+int  ps5tm_drive_enter(const char *path) { (void)path; return 1; }
+void ps5tm_drive_leave(int gate) { (void)gate; }
+
+static uint64_t g_cnt, g_end;
+static const char *g_magic;
+
+static void
+put_be(uint8_t *p, uint64_t v, int n) { for(int i = n - 1; i >= 0; i--, v >>= 8) p[i] = (uint8_t)v; }
+
+/* the package: zeros, but for the header, the start of the container and one table entry */
+static int
+rd(void *ctx, void *buf, size_t n, uint64_t off) {
+  static uint8_t head[0x200], cnt[0x1000];
+  const uint64_t total = *(uint64_t *)ctx;
+  if(off + n > total) return -1;
+  memset(head, 0, sizeof(head));
+  memset(cnt, 0, sizeof(cnt));
+  memcpy(head, g_magic, 4);
+  for(int i = 0; i < 8; i++) head[0x58 + i] = (uint8_t)(g_cnt >> (8 * i));
+  memcpy(cnt, "\x7f" "CNT", 4);
+  put_be(cnt + 0x10, 1, 4);
+  put_be(cnt + 0x18, 0x800, 4);
+  put_be(cnt + 0x428, g_end, 8);
+  if(!strcmp(g_magic, "\x7f" "CNT")) memcpy(head, cnt, sizeof(head));
+  for(size_t i = 0; i < n; i++) {
+    const uint64_t at = off + i;
+    ((uint8_t *)buf)[i] = at < sizeof(head) ? head[at] : at >= g_cnt && at - g_cnt < sizeof(cnt) ? cnt[at - g_cnt] : 0;
+  }
+  return 0;
+}
+
+static int g_ok, g_fail;
+
+static void
+is(const char *what, const char *magic, uint64_t total, uint64_t cnt, uint64_t end, uint64_t want) {
+  static ps5tm_pkg_t p;
+  g_magic = magic;
+  g_cnt = cnt;
+  g_end = end;
+  (void)ps5tm_pkg_parse_reader(rd, &total, total, "a.pkg", &p);
+  if(p.index_size == want) g_ok++;
+  else { g_fail++; printf("FAIL %s: %llu, not %llu\n", what, (unsigned long long)p.index_size, (unsigned long long)want); }
+}
+
+int
+main(void) {
+  const char *fih = "\x7f" "FIH";
+  is("212 GB", fih, 212315237113u, 211780829184u, 211933528064u, 381709049u);
+  is("a small package ends with the container", fih, 107544576u, 81854464u, 107544576u, 0);
+  is("the field is empty", fih, 107544576u, 81854464u, 0, 0);
+  is("it points in front of the container", fih, 107544576u, 81854464u, 81854464u, 0);
+  is("it points behind the package", fih, 107544576u, 81854464u, 107544577u, 0);
+  is("the package ends inside the container's head", fih, 81854464u + 0x100, 81854464u, 81854464u + 0x80, 0);
+  is("a PS4 package has none", "\x7f" "CNT", 107544576u, 0, 90000000u, 0);
+  printf("pkgindex: %d ok, %d failed\n", g_ok, g_fail);
+  return g_fail != 0;
+}

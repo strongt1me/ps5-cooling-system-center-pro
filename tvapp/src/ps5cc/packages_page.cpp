@@ -23,6 +23,15 @@
 namespace hui::ps5cc
 {
 
+int install_percent(const PackageInstall &j)
+{
+    if (j.state == "preparing" || j.state == "starting")
+        return j.index_total > 0.0
+                   ? std::min(99, static_cast<int>(j.index_read * 100.0 / j.index_total))
+                   : -1;
+    return j.bytes_total > 0.0 ? j.percent : -1;
+}
+
 namespace
 {
 
@@ -124,6 +133,8 @@ const char *install_state(const PackageInstall &j)
 {
     if (j.cancelling)
         return "wird abgebrochen …";
+    if (j.state == "starting" && j.index_total > 0.0)
+        return "wird eingelesen";
     if (j.state == "preparing" || j.state == "starting")
         return "wird vorbereitet …";
     if (j.state == "installing")
@@ -222,7 +233,8 @@ class PackagesPage final : public Page
                            std::to_string(split_.parts);
         split_bar_.label = split_label;
         split_bar_.set_value(std::clamp(static_cast<float>(split_.percent) / 100.0f, 0.0f, 1.0f));
-        const bool known = job_.bytes_total > 0.0 && job_.percent >= 0;
+        const int percent = install_percent(job_);
+        const bool known = percent >= 0;
         bar_.style.mode =
             job_.active && !known ? ui::ProgressMode::indeterminate : ui::ProgressMode::determinate;
         bar_.style.percent = known;
@@ -238,13 +250,16 @@ class PackagesPage final : public Page
         std::string label =
             "„" + job_.name + "“ " + std::string(gfx::filter_text(install_state(job_)));
         const std::string remain = job_.active ? remain_text(job_.remain_s) : std::string();
+        if (job_.state == "starting" && job_.index_total > 0.0 && !job_.cancelling)
+            label +=
+                " · " + format_bytes(job_.index_read) + " von " + format_bytes(job_.index_total);
         if (!remain.empty())
             label += " · " + remain;
         // no network: the console reads the package itself and shows how far it is only in its own
         // notifications (pkginstall.c, 30.11.2026); said in the line below the bar (draw), which
         // stays empty while the job runs: at the bar it was cut off (audit 30.11.2026 abends)
         bar_.label = label;
-        bar_.set_value(known ? std::clamp(static_cast<float>(job_.percent) / 100.0f, 0.0f, 1.0f)
+        bar_.set_value(known ? std::clamp(static_cast<float>(percent) / 100.0f, 0.0f, 1.0f)
                              : (job_.state == "done" ? 1.0f : 0.0f));
     }
 

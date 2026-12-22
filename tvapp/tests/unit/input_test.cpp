@@ -132,6 +132,20 @@ TEST(Input, FocusLostFiresOnceWhileOverlayOwnsInput)
     EXPECT_TRUE(tracker.update(overlay, 4000).focus_lost);
 }
 
+TEST(Input, HeldStickStopsNavigatingWhileOverlayOwnsInput)
+{
+    InputTracker tracker;
+    const std::vector<PadSample> down = {sample(0, 128, 255)};
+    EXPECT_EQ(tracker.update(down, 0).nav, Direction::down);
+    EXPECT_EQ(tracker.update(down, 400000).nav, Direction::down) << "held: it repeats";
+    const std::vector<PadSample> overlay = {sample(bits::kIntercepted, 128, 255)};
+    EXPECT_EQ(tracker.update(overlay, 1000000).nav, Direction::none);
+    EXPECT_EQ(tracker.update(overlay, 2000000).nav, Direction::none);
+    const std::vector<PadSample> idle = {sample(0)};
+    EXPECT_EQ(tracker.update(idle, 3000000).nav, Direction::none);
+    EXPECT_EQ(tracker.update(down, 3100000).nav, Direction::down);
+}
+
 TEST(Input, AnalogTriggersMapToJumps)
 {
     PadSample s = sample(0);

@@ -216,6 +216,13 @@ class Form
     // Moves the focus without sound; snap skips the glide (use it on open).
     void set_focus(int index, bool snap = true);
     void focus_row(int id, bool snap = true);
+    // For a form built anew under the person's hands: scroll_offset() before clear(), and this
+    // after the focus is back, keep the view where it was (as far as the focused row allows).
+    float scroll_offset() const
+    {
+        return scroll_.position.target;
+    }
+    void restore_scroll(float offset);
     // The id of the row the last changed or activated event was about.
     int changed_id() const
     {

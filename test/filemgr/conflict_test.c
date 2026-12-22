@@ -49,6 +49,10 @@ int ps5tm_title_installed(const char *title_id, char *name, size_t name_len) {
   snprintf(name, name_len, "%s", strcmp(title_id, "PPSA06240") ? "" : "Iron Tide");
   return name[0] ? 0 : -1;
 }
+int ps5tm_saves_title_name(const char *title_id, char *name, size_t name_len) {
+  snprintf(name, name_len, "%s", strcmp(title_id, "PPSA25872") ? "" : "Nicht installiert");
+  return name[0] ? 0 : -1;
+}
 /* the drive gate (drivegate.c): the places count their statvfs through it; here: refused for the drive that is being ejected, counted in g_gate_in otherwise */
 static int g_gate_in, g_gate_out;
 int ps5tm_drive_enter(const char *path) {
@@ -1004,6 +1008,11 @@ main(void) {
     CHECK(g_status == 200 && strstr(g_body, "\"name\":\"PPSA04933\",\"type\":\"dir\"") != NULL, "list of the games: %s", g_body);
     CHECK(strstr(g_body, "\"title\":\"Lantern Pass\"") != NULL, "a dump folder names its game: %s", g_body);
     CHECK(strstr(g_body, "\"title\":\"Iron Tide\"") != NULL, "an image names the installed game: %s", g_body);
+    /* a folder of a save backup of a game that is not installed: the name the saves remember (22.12.2026) */
+    put("/data/t/PPSA25872/sdimg_SLOT0", "13");
+    callq("/api/v1/files/list", "path=%2Fdata%2Ft");
+    CHECK(g_status == 200 && strstr(g_body, "\"title\":\"Nicht installiert\"") != NULL, "a game that is not installed is named by its saves: %s", g_body);
+    callq("/api/v1/files/list", "path=%2Fdata%2Fs%2FSpiele");
     { const char *x = strstr(g_body, "PPSA012345.txt"); const char *e = x ? strchr(x, '}') : NULL;
       CHECK(x && e && !memmem(x, (size_t)(e - x), "title", 5), "no title ID, no title: %s", g_body); }
     call("POST", "/api/v1/files/search", "{\"path\":\"/data/s\",\"q\":\"PPSA?????\"}");

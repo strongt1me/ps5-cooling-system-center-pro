@@ -557,11 +557,17 @@ struct PackageInstall
     std::string note;
     double bytes_total = 0.0;
     double bytes_done = 0.0;
+    double index_total = 0.0; // read before the console accepts the package; 0: not known
+    double index_read = 0.0;
     int percent = -1;      // -1 unknown
     int remain_s = -1;     // -1 unknown
     bool direct = false;   // no network: the console reads the package itself, no figures, no stop
     bool verified = false; // done: the console itself confirmed the end
 };
+
+// The bar while the package installs: percent of the package, or, before the console has accepted
+// it, of the index it reads first (hundreds of MB of a very big one); -1 while neither is known.
+int install_percent(const PackageInstall &j); // packages_page.cpp
 
 struct PackageQueueItem
 {

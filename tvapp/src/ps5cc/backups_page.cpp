@@ -170,6 +170,19 @@ class BackupsPage final : public Page
                               card.x + 30.0f, y, card.w - 60.0f, kWarning, 4) +
                     12.0f;
         }
+        if (backups_.loaded && backups_.error.empty() && backups_.backups.empty())
+        {
+            y = paragraph(canvas,
+                          "Hier stehen ganze Spiele: Kopien und Konvertierungen mit dem Ziel "
+                          "„Sicherung“ (Ordner PS5-Sicherung/Spiele).",
+                          card.x + 30.0f, y, card.w - 60.0f, kMuted, 4) +
+                12.0f;
+            paragraph(canvas,
+                      "Gesicherte Spielstände stehen im Reiter „Spielstände“ und lassen sich dort "
+                      "zurückspielen.",
+                      card.x + 30.0f, y, card.w - 60.0f, kMuted, 4);
+            return;
+        }
         paragraph(canvas,
                   "Sicherungen der App (Ordner PS5-Sicherung/Spiele). Die Quadrat-Taste löscht "
                   "eine nach einer Rückfrage; die "
@@ -270,7 +283,7 @@ class BackupsPage final : public Page
         {
             ui::ListItem n;
             n.title = !backups_.loaded         ? "Wird eingelesen …"
-                      : backups_.error.empty() ? "Keine Sicherungen gefunden"
+                      : backups_.error.empty() ? "Noch keine Spiele gesichert"
                                                : backups_.error;
             n.disabled = true;
             n.tag = -1;
@@ -288,9 +301,10 @@ class BackupsPage final : public Page
         if (key != key_)
         {
             key_ = std::move(key);
-            const int keep = list_.focus();
+            const int keep = refocus_by(list_, next, [](const ui::ListItem &i)
+                                        { return i.tag < 0 ? "" : i.title + '\t' + i.subtitle; });
             list_.set_items(next);
-            list_.set_focus(std::clamp(keep, 0, std::max(static_cast<int>(next.size()) - 1, 0)));
+            list_.set_focus(keep);
         }
         refresh_info();
     }

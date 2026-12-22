@@ -179,6 +179,7 @@ void GameExtras::open_game(const Game &game, ui::Feedback &feedback)
     game_ = game;
     extras_ = ExtrasState{};
     view_ = kMain;
+    main_focus_ = 0;
     key_.clear();
     form_.clear();
     source().extras_open(game.id);
@@ -281,7 +282,8 @@ static std::string lz4_shape(const std::string &json)
 // focus).
 void GameExtras::build()
 {
-    const int keep = form_.focus_id();
+    int keep = form_.focus_id();
+    float scroll = form_.scroll_offset();
     // each view only by what it shows: the LZ4 settings keep their choices while the plan comes and
     // goes
     std::string key = std::to_string(view_);
@@ -323,8 +325,54 @@ void GameExtras::build()
         return;
     }
     form_.set_active(true);
+    if (view_ == kMain && main_focus_ > 0 && form_.focus() >= 0)
+    {
+        // back from the versions or the packing: the row that led there
+        keep = main_focus_;
+        scroll = main_scroll_;
+        main_focus_ = 0;
+    }
+    else if (view_ == kVersions && versions_fresh_ && !version_names_.empty())
+    {
+        // the list came after the window: the focus stood on the first button below it
+        versions_fresh_ = false;
+        if (keep == kInstall)
+        {
+            keep = version_row();
+            scroll = 0.0f;
+        }
+    }
     if (keep > 0 && form_.row(keep) != nullptr)
+    {
         form_.focus_row(keep);
+        form_.restore_scroll(scroll);
+    }
+}
+
+// The version the game has, or the first one that can go in.
+int GameExtras::version_row() const
+{
+    int first = 0;
+    for (std::size_t i = 0; i < version_names_.size(); ++i)
+    {
+        const int id = kVersion + static_cast<int>(i);
+        const ui::FormRow *row = form_.row(id);
+        if (row == nullptr || row->disabled)
+            continue;
+        if (static_cast<int>(i) == version_here_)
+            return id;
+        if (first == 0)
+            first = id;
+    }
+    return first;
+}
+
+// Into a view of its own (versions, packing): the way back leads to the same row.
+void GameExtras::leave_main(View view)
+{
+    main_focus_ = form_.focus_id();
+    main_scroll_ = form_.scroll_offset();
+    view_ = view;
 }
 
 void GameExtras::build_main()
@@ -597,6 +645,7 @@ void GameExtras::build_versions()
     const bool packed = yes(emu.root, "packed");
     const bool packed_zstd = yes(emu.root, "packed_zstd"); // only AMPR EMU NG reads zstd packs
     version_names_.clear();
+    version_here_ = -1;
     version_ng_.clear();
     // the answer of the app says whether ShadowMountPlus refreshes the fakelib (update_emulators,
     // on by default), which line of its config.ini the app changes (update_emulators;
@@ -663,7 +712,10 @@ void GameExtras::build_versions()
                 continue;
             std::string label = str(e, "label");
             if (!sha.empty() && str(e, "sha256") == sha)
+            {
                 label += " (eingebaut)";
+                version_here_ = i;
+            }
             ui::FormRow &r = form_.add_action(kVersion + i, label.empty() ? str(e, "name") : label);
             std::string about;
             if (yes(e, "ng"))
@@ -992,7 +1044,8 @@ void GameExtras::activate(int id, ui::Feedback &feedback)
     case kEmuPlaygo:
         lib_ = id == kEmuAmpr ? "ampr" : "playgo";
         place_backport_ = false;
-        view_ = kVersions;
+        leave_main(kVersions);
+        versions_fresh_ = true;
         versions_ = ExtrasVersions{};
         key_.clear();
         source().extras_versions(lib_);
@@ -1004,7 +1057,7 @@ void GameExtras::activate(int id, ui::Feedback &feedback)
     case kLz4Pack:
     case kZstPack:
         zstd_ = id == kZstPack;
-        view_ = kLz4;
+        leave_main(kLz4);
         plan_ = ExtrasLz4Plan{};
         key_.clear();
         build();

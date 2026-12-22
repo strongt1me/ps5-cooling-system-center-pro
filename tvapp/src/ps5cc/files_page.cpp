@@ -4466,9 +4466,17 @@ class FilesPage final : public Page
         if (key != key_)
         {
             key_ = std::move(key);
-            const int keep = list_.focus();
+            // the places keep the focus on their row when a drive comes or goes above it
+            const int keep =
+                refocus_by(list_, next,
+                           [](const ui::ListItem &i)
+                           {
+                               if (i.tag < kPlaceTag || i.tag >= kEntryTag)
+                                   return std::string();
+                               return i.title + '\t' + i.subtitle.substr(0, i.subtitle.find(" · "));
+                           });
             list_.set_items(next);
-            list_.set_focus(std::clamp(keep, 0, std::max(static_cast<int>(next.size()) - 1, 0)));
+            list_.set_focus(keep);
             focus_came_from();
         }
         refresh_info();

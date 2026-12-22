@@ -346,7 +346,7 @@ class PayloadsPage final : public Page
                 draft_.name = trimmed;
                 naming_ = false;
                 feedback.play(audio::Cue::select);
-                rebuild(true);
+                rebuild(false); // the focus stays on "Name ändern …"
             }
             return;
         }
@@ -1051,6 +1051,17 @@ class PayloadsPage final : public Page
         return out;
     }
 
+    // The profile editor stays by place, but its buttons ("Pause hinzufügen", "Name ändern …") by
+    // what they are: a new entry goes in above them (21.12.2026).
+    int editor_focus(const std::vector<ui::ListItem> &next) const
+    {
+        const int tag = focused_tag();
+        for (std::size_t i = 0; tag < 0 && i < next.size(); ++i)
+            if (!next[i].header && next[i].tag == tag)
+                return static_cast<int>(i);
+        return list_.focus();
+    }
+
     // Rebuilt only when what the list shows changed: a refill restarts its animation.
     void rebuild(bool switched)
     {
@@ -1071,18 +1082,19 @@ class PayloadsPage final : public Page
         const bool by_row =
             !switched && !editing_ && (view_ == kRunning || view_ == kFiles || view_ == kProfiles);
         const int keep =
-            switched ? focus_[static_cast<std::size_t>(view_)]
-            : by_row ? refocus_by(list_, next,
-                                  [this](const ui::ListItem &i)
-                                  {
+            switched   ? focus_[static_cast<std::size_t>(view_)]
+            : by_row   ? refocus_by(list_, next,
+                                    [this](const ui::ListItem &i)
+                                    {
                                       if (i.header || (i.tag < 0 && i.tag != kNewProfile))
                                           return std::string();
                                       return i.title + '\t' +
                                              (view_ == kRunning
-                                                  ? i.subtitle.substr(0, i.subtitle.find(" · "))
-                                                  : i.subtitle);
+                                                    ? i.subtitle.substr(0, i.subtitle.find(" · "))
+                                                    : i.subtitle);
                                   })
-                     : list_.focus();
+            : editing_ ? editor_focus(next)
+                       : list_.focus();
         // profiles and their entries have no picture: no empty column for one
         list_.style.leading_width = view_ == kProfiles ? 0.0f : 72.0f;
         list_.set_items(next);
@@ -1387,10 +1399,17 @@ class PayloadsPage final : public Page
             const std::size_t i = static_cast<std::size_t>(edit_index_);
             if (i >= draft_.items.size())
                 return;
+            int moved = 0; // the focus goes with the entry
             if (tag == kMenuUp && i > 0)
+            {
                 std::swap(draft_.items[i], draft_.items[i - 1]);
+                moved = -1;
+            }
             else if (tag == kMenuDown && i + 1 < draft_.items.size())
+            {
                 std::swap(draft_.items[i], draft_.items[i + 1]);
+                moved = 1;
+            }
             else if (tag == kMenuRemove)
                 draft_.items.erase(draft_.items.begin() + static_cast<std::ptrdiff_t>(i));
             else if (tag == kMenuPause1 || tag == kMenuPause2 || tag == kMenuPause5 ||
@@ -1405,6 +1424,8 @@ class PayloadsPage final : public Page
             else
                 feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
             rebuild(false);
+            if (moved != 0)
+                list_.set_focus(list_.focus() + moved, false);
             return;
         }
         const auto it =

@@ -213,6 +213,7 @@ class SettingsPage final : public Page
                 active_rule_ = data.active_rule;
                 rules_loaded_ = data.rules_loaded;
                 const int keep = form_.focus_id();
+                const float scroll = form_.scroll_offset();
                 build(data.config);
                 applied_.clear();
                 if (keep >= 0 && form_.row(keep) != nullptr)
@@ -229,6 +230,7 @@ class SettingsPage final : public Page
                     form_.focus_row(rules_.empty()
                                         ? kRuleSave
                                         : kRuleBase + static_cast<int>(rules_.size()) - 1);
+                form_.restore_scroll(scroll);
             }
         }
         // a save has come back: the form shows what holds now. After a refused one that is the

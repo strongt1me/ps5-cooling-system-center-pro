@@ -401,6 +401,15 @@ class PlaytimePage final : public Page
         return out;
     }
 
+    // What a row is, whatever comes in above it (a game that starts adds two rows at the top). The
+    // rows "Mehr anzeigen" stay by place: the first new row takes theirs.
+    static std::string row_name(const ui::ListItem &i)
+    {
+        if (i.tag >= kSessionTag)
+            return "s" + i.title + '\t' + i.subtitle;
+        return i.tag >= kRankTag ? "r" + i.title : i.tag == kLiveTag ? "live" : "";
+    }
+
     // Rebuilt only when what the list shows changed: a refill restarts its animation.
     void rebuild()
     {
@@ -412,7 +421,7 @@ class PlaytimePage final : public Page
             return;
         key_ = std::move(key);
         const int count = static_cast<int>(next.size());
-        int focus = std::clamp(list_.focus(), 0, std::max(count - 1, 0));
+        int focus = refocus_by(list_, next, row_name);
         while (focus < count && next[static_cast<std::size_t>(focus)].header)
             ++focus;
         list_.set_items(next);

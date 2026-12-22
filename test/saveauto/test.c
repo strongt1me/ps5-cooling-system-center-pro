@@ -670,7 +670,7 @@ main(int argc, char **argv) {
   snprintf(INT_, sizeof(INT_), "%s/int", ROOT);
   snprintf(PE, sizeof(PE), "%s/pe", ROOT);
   snprintf(PESAVE, sizeof(PESAVE), "%s/user/nand/user/save/0000000000000000", PE);
-  snprintf(BK, sizeof(BK), "%s/PS5-Sicherung/Spielstaende", INT_);
+  snprintf(BK, sizeof(BK), "%s/PS5-Sicherung/Spielst\xc3\xa4nde", INT_);   /* "Spielstände"; until 2.15 "Spielstaende" */
   rmtree(ROOT);
   char p[800], err[800], state[24], path[700], res[24];
 
@@ -911,6 +911,45 @@ main(int argc, char **argv) {
 
   /* a path outside the emulator's folder is not taken from a backup: the user 00000000 only has PPSA99008 */
   CHECK(ps5tm_saves_restore_start(pe_bk, "00000000", "PPSA04242", err, sizeof(err)) != 200);
+
+  /* ---- the folder of the old name (until 2.15: PS5-Sicherung/Spielstaende): its backups are listed and put back, and after a restore from it
+     they move to the new folder; one whose name the new folder has already stays, and with it the old folder */
+  {
+    char old[500], moved[800], same[800], same2[800];
+    const char *nm = strrchr(pe_bk, '/');
+    snprintf(old, sizeof(old), "%s/PS5-Sicherung/Spielstaende", INT_);
+    snprintf(moved, sizeof(moved), "%s%s", old, nm);
+    snprintf(same, sizeof(same), "%s/zz-beide", old);
+    snprintf(same2, sizeof(same2), "%s/zz-beide", BK);
+    mkdirs(same); mkdirs(same2);
+    CHECK(rename(pe_bk, moved) == 0);
+    char *s = backups_text();
+    CHECK(s && strstr(s, moved));
+    free(s);
+    CHECK(ps5tm_saves_restore_start(moved, "00000000", "PPSA99008", err, sizeof(err)) == 200);
+    wait_job(state, sizeof(state), NULL, 0);
+    CHECK(!strcmp(state, "done"));
+    CHECK(exists(pe_bk) && !exists(moved));
+    CHECK(exists(same) && exists(same2));                          /* both stay where they were */
+    rmtree(same); rmtree(same2);
+    /* no folder of the new name on the drive: the old one is renamed as a whole */
+    char newname[500];
+    snprintf(newname, sizeof(newname), "%s", BK);
+    rmtree(old);
+    CHECK(rename(newname, old) == 0);
+    snprintf(moved, sizeof(moved), "%s%s", old, nm);
+    sleep(1);                                                      /* the copy of the state before is named by the second */
+    CHECK(ps5tm_saves_restore_start(moved, "00000000", "PPSA99008", err, sizeof(err)) == 200);
+    wait_job(state, sizeof(state), NULL, 0);
+    CHECK(!strcmp(state, "done"));
+    CHECK(exists(pe_bk) && !exists(old));
+    if(exists(old)) {                                              /* what stayed, said */
+      DIR *d = opendir(old);
+      struct dirent *e;
+      while(d && (e = readdir(d)) != NULL) if(e->d_name[0] != '.') printf("  im alten Ordner geblieben: %s\n", e->d_name);
+      if(d) closedir(d);
+    }
+  }
 
   /* the emulator as PPSA99008 and as its mirror PPSA99016 is one series for "keep": with keep 1 the mirror's backup goes */
   CHECK(count_dirs("_auto_PPSA99016") == 1);

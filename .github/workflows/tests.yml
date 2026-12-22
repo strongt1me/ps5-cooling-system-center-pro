@@ -28,7 +28,7 @@ jobs:
         run: |
           # every test runs even when an earlier one failed; the step fails at the end if any did
           failed=""
-          for t in account archive bgpause chives configoverheat configserial coolsuggest cvname cvpack cvsample convpfs dfcheck dlclist drivegate driveholders drivetemp dumpdest dumpdir dumplib dumpself dumpunpkg ejectmark emustore emuzip emuupdate filemgr fpkgdup fpkgprogress fsign fskind ftp dav fwimports httpserve imgjournal imgwalk indexlimit instlock jobreg klog krakenboot krakenampr krakenmig krakensmp loaderretry lz4pack ngkeep paycopy ntfsfm origafter paystore pkgerr pngcheck probefail progressnote ps4old reqstats sandboxrest saveauto savebackup savedb saveimport savesfo savexport savezip selfupdate sha256 smpcfg smb smphold smpunreg tilekeep tvname ufs2plan unjail unpackfb upddns usbeject vercmp webfull zstdpack; do
+          for t in account archive bgpause chives configoverheat configserial coolsuggest cvname cvpack cvsample convpfs dfcheck dlclist drivegate driveholders drivetemp dumpdest dumpdir dumplib dumpself dumpunpkg ejectmark emustore emuzip emuupdate filemgr fpkgdup fpkgprogress fsign fskind ftp dav fwimports httpserve imgjournal imgwalk indexlimit instlock jobreg klog krakenboot krakenampr krakenmig krakensmp loaderretry lz4pack ngkeep paycopy ntfsfm origafter paystore pkgadd pkgerr pkgindex pkgwait pngcheck probefail progressnote ps4old reqstats sandboxrest saveauto savebackup savedb saveimport savesfo savexport savezip selfupdate sha256 smpcfg smb smphold smpunreg tilekeep tvname ufs2plan unjail unpackfb upddns usbeject vercmp webfull zstdpack; do
             echo "::group::test/$t"
             if sh "test/$t/run.sh"; then echo "ok: $t"; else echo "::error::test/$t failed"; failed="$failed $t"; fi
             echo "::endgroup::"
@@ -62,6 +62,13 @@ jobs:
             echo "check $f"
             node --check "$f"
           done
+      - name: D-pad in the browser interface (test/padnav)
+        run: |
+          node test/padnav/run.mjs --only layers
+          node test/padnav/run.mjs --only fields
+          node test/padnav/run.mjs --only cooling,games,emulators,files,payloads,system,profile,log,credits
+      - name: Messages that hide themselves, bar while a package is read in (test/webcards)
+        run: node test/webcards/run.mjs
       - name: Load JSON files (docs_src.*.json, web/lang/*.json)
         run: |
           python3 - <<'PY'

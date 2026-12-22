@@ -764,6 +764,7 @@ bool GameTools::visible() const
 
 void GameTools::build_form(int keep_focus)
 {
+    const float scroll = form_.scroll_offset();
     form_.clear();
     op_index_.clear();
     if (!plan_.ok)
@@ -987,6 +988,7 @@ void GameTools::build_form(int keep_focus)
     {
         // built anew under the person's hands: the same row, no entrance
         form_.focus_row(keep_focus);
+        form_.restore_scroll(scroll);
         return;
     }
     form_.focus_row(first);
@@ -1761,10 +1763,9 @@ void GameTools::rebuild_queue()
                                                   : "FEHLER";
             items.push_back(item);
         }
-        const int focus = queue_list_.focus();
+        const int focus = refocus(queue_list_, items);
         queue_list_.set_items(items);
-        queue_list_.set_focus(std::clamp(focus, 0, std::max(static_cast<int>(items.size()) - 1, 0)),
-                              true);
+        queue_list_.set_focus(focus, true);
     }
     // The words under the names change every second while a conversion runs: written in place, so
     // the list does not start over.

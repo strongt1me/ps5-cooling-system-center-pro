@@ -392,6 +392,64 @@ TEST_F(ComponentsNavigation, MenuFlipsAndMovesToStayInsideItsBounds)
     EXPECT_TRUE(inside(menu_.panel_rect()));
 }
 
+TEST_F(ComponentsNavigation, MenuTallerThanItsBoundsScrollsToTheFocus)
+{
+    const Rect screen{48.0f, 40.0f, 1776.0f, 920.0f};
+    menu_.set_bounds(screen);
+    std::vector<MenuItem> many;
+    for (int i = 0; i < 41; ++i)
+    {
+        many.emplace_back();
+        many.back().label = "Row " + std::to_string(i);
+    }
+    menu_.set_items(many);
+    menu_.open({600.0f, 300.0f, 200.0f, 60.0f}, feedback_);
+    const auto in_view = [&]
+    {
+        const Rect panel = menu_.panel_rect();
+        const Rect row = menu_.row_rect(menu_.focus());
+        return panel.y >= screen.y - 0.5f && panel.y + panel.h <= screen.y + screen.h + 0.5f &&
+               row.y >= panel.y - 0.5f && row.y + row.h <= panel.y + panel.h + 0.5f;
+    };
+    EXPECT_FLOAT_EQ(menu_.scroll_offset(), 0.0f);
+    for (int i = 1; i < 41; ++i)
+    {
+        EXPECT_EQ(send(menu_, nav(Direction::down)), Event::moved);
+        settle(menu_, 60);
+        EXPECT_EQ(menu_.focus(), i);
+        EXPECT_TRUE(in_view()) << i;
+    }
+    EXPECT_GT(menu_.scroll_offset(), 0.0f);
+    hui::ui::Canvas target = canvas();
+    menu_.draw(target);
+    expect_drawn("a menu that scrolls");
+    send(menu_, nav(Direction::down)); // wraps to the first
+    settle(menu_, 90);
+    EXPECT_EQ(menu_.focus(), 0);
+    EXPECT_TRUE(in_view());
+    send(menu_, nav(Direction::up)); // ... and back to the last
+    settle(menu_, 90);
+    EXPECT_EQ(menu_.focus(), 40);
+    EXPECT_TRUE(in_view());
+    menu_.open({600.0f, 300.0f, 200.0f, 60.0f}, feedback_);
+    EXPECT_TRUE(in_view()) << "opens at its first row again";
+}
+
+TEST_F(ComponentsNavigation, MenuOpensOnTheFirstUsableHarmlessItem)
+{
+    std::vector<MenuItem> items(4);
+    items[0].disabled = true;
+    items[1].separator = true;
+    items[2].danger = true;
+    menu_.set_items(items);
+    menu_.open({600.0f, 300.0f, 200.0f, 60.0f}, feedback_);
+    EXPECT_EQ(menu_.focus(), 3);
+    items[3].disabled = true;
+    menu_.set_items(items);
+    menu_.open({600.0f, 300.0f, 200.0f, 60.0f}, feedback_);
+    EXPECT_EQ(menu_.focus(), 0) << "nothing usable: the first item, as before";
+}
+
 TEST_F(ComponentsNavigation, DrawsInEveryThemeAndVariant)
 {
     using hui::ui::HighlightKind;

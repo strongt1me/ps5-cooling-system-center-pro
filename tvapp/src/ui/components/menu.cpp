@@ -50,6 +50,7 @@ void Menu::set_items(std::vector<MenuItem> items)
     focus_ = std::clamp(focus_, 0, std::max(static_cast<int>(items_.size()) - 1, 0));
     if (!items_.empty() && items_[static_cast<std::size_t>(focus_)].separator)
         focus_ = std::max(step(-1, 1), 0);
+    scroll_.position.snap(0.0f);
     retarget(true);
 }
 
@@ -66,7 +67,8 @@ void Menu::open(const Rect &anchor, Feedback &feedback)
     anchor_ = anchor;
     open_ = true;
     age_ = 0.0f;
-    focus_ = std::max(step(-1, 1), 0);
+    focus_ = first_choice();
+    scroll_.position.snap(0.0f);
     retarget(true);
     danger_.snap(!items_.empty() && items_[static_cast<std::size_t>(focus_)].danger ? 1.0f : 0.0f);
     play_cue(feedback, style, style.sounds.open, anchor.cx());
@@ -113,6 +115,25 @@ int Menu::step(int from, int direction) const
     return -1;
 }
 
+// Where the focus starts: the first item that does something and destroys nothing. In a menu
+// without one it is the first item.
+int Menu::first_choice() const
+{
+    for (std::size_t i = 0; i < items_.size(); ++i)
+    {
+        const MenuItem &item = items_[i];
+        if (!item.separator && !item.disabled && !item.danger)
+            return static_cast<int>(i);
+    }
+    return std::max(step(-1, 1), 0);
+}
+
+// The panel is never taller than its bounds: a longer menu scrolls inside it.
+float Menu::view_height() const
+{
+    return std::max(std::min(content_height(), bounds_.h - 2.0f * style.padding), 0.0f);
+}
+
 void Menu::retarget(bool snap)
 {
     if (items_.empty())
@@ -120,8 +141,13 @@ void Menu::retarget(bool snap)
     const Rect target{0.0f, item_top(focus_), style.width - 2.0f * style.padding,
                       item_height(focus_)};
     highlight_.target(target);
+    scroll_.reveal(target.y, target.y + target.h, view_height(), style.row_height * 0.5f,
+                   content_height());
     if (snap)
+    {
         highlight_.snap(target);
+        scroll_.position.snap(scroll_.position.target);
+    }
 }
 
 // Where the panel goes: on the wanted side of the anchor, on the opposite one
@@ -132,7 +158,7 @@ Menu::Placement Menu::place() const
 {
     Placement out;
     const float w = style.width;
-    const float h = content_height() + 2.0f * style.padding;
+    const float h = view_height() + 2.0f * style.padding;
     const float reach = style.pointer_size + style.offset;
     const float right = bounds_.x + bounds_.w;
     const float bottom = bounds_.y + bounds_.h;
@@ -184,6 +210,12 @@ Menu::Placement Menu::place() const
 Rect Menu::panel_rect() const
 {
     return place().panel;
+}
+
+Rect Menu::row_rect(int index) const
+{
+    const Rect in = place().panel.inset(style.padding);
+    return {in.x, in.y - scroll_.offset() + item_top(index), in.w, item_height(index)};
 }
 
 MenuSide Menu::side() const
@@ -256,6 +288,7 @@ void Menu::update(float dt)
         amount_.update(dt, omega * 1.5f, 1.0f);
 
     highlight_.update(dt, style);
+    scroll_.update(dt, omega);
     press_.update(dt, 10.0f);
     const bool on_danger = !items_.empty() && items_[static_cast<std::size_t>(focus_)].danger;
     danger_.target = on_danger ? 1.0f : 0.0f;
@@ -387,7 +420,12 @@ void Menu::draw(Canvas &canvas) const
         look.color = gfx::mix(base, theme.danger, danger_.value);
     }
     look.grow -= 2.0f * press_.value;
-    list.push_transform(1.0f, 0.0f, 0.0f, in.x, in.y);
+    const float content = content_height();
+    const bool overflow = content > in.h + 0.5f;
+    const float scroll = overflow ? scroll_.offset() : 0.0f;
+    if (overflow)
+        list.push_clip({panel.x, in.y, panel.w, in.h});
+    list.push_transform(1.0f, 0.0f, 0.0f, in.x, in.y - scroll);
     highlight_.draw(canvas, style, look, 1.0f);
     list.pop_transform();
     const Color on_plate = Highlight::text_color(style, look, 1.0f);
@@ -397,7 +435,12 @@ void Menu::draw(Canvas &canvas) const
     for (int i = 0; i < count; ++i)
     {
         const MenuItem &item = items_[static_cast<std::size_t>(i)];
-        const Rect row{in.x, in.y + item_top(i), in.w, item_height(i)};
+        const Rect row{in.x, in.y - scroll + item_top(i), in.w, item_height(i)};
+        if (overflow && (row.y + row.h < in.y || row.y > in.y + in.h))
+        {
+            row_index += item.separator ? 0 : 1;
+            continue;
+        }
         if (item.separator)
         {
             list.rounded_rect({row.x + 10.0f, row.cy() - 0.75f, row.w - 20.0f, 1.5f}, 0.0f,
@@ -453,6 +496,17 @@ void Menu::draw(Canvas &canvas) const
         paint.label(fit_label(paint, item.label, style.text_size, std::max(right - left, 40.0f)),
                     left, cy + style.text_size * 0.35f, style.text_size, ink);
         list.pop_opacity();
+    }
+    if (overflow)
+    {
+        list.pop_clip();
+        // how far down the list is, in the room between the rows and the panel's edge
+        const float track = in.h - 16.0f;
+        const float size = std::max(track * in.h / content, 36.0f);
+        const float at = tween::clamp01(scroll / std::max(content - in.h, 1.0f));
+        list.rounded_rect({in.x + in.w + style.padding * 0.5f - 2.0f,
+                           in.y + 8.0f + (track - size) * at, 4.0f, size},
+                          2.0f, theme.text_muted.with_alpha(0.7f));
     }
 
     list.pop_transform();

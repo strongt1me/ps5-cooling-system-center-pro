@@ -698,48 +698,34 @@
             </article>
           </div>
 
-          <div id="gm-pane-saves" hidden>
-            <article class="card">
-              <div class="card-head">
-                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-save"/></svg></span><div class="ck-text"><h2>Spielstände sichern</h2><p class="sub" id="sv-sub">wird gelesen …</p></div></div>
-                <div class="row-gap">
-                  <button class="btn ghost" id="sv-reload" type="button">Aktualisieren</button>
+          <!-- Spielstände (Entwurf D, Wunsch des Users 22.12.2026): vier große Felder als Start und darunter die letzten Sicherungen;
+               jedes Feld führt in seinen Teil (data-sv-view), „Zur Übersicht“ und die O-Taste zurück. -->
+          <div id="gm-pane-saves" data-view="home" hidden>
+            <div class="sv-bar">
+              <button class="btn ghost" type="button" data-sv-go="home" id="sv-back">Zur Übersicht</button>
+              <span class="sv-bar-gap"></span>
+              <button class="btn ghost" id="sv-reload" type="button">Aktualisieren</button>
+            </div>
+            <div class="pt-note" id="sv-game" hidden></div>
+            <div data-sv-view="home">
+              <div class="sv-tiles">
+                <button type="button" class="sv-tile" data-sv-go="backup"><span class="sv-tile-ic sv-ic-backup" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-save"/></svg></span>
+                  <b>Jetzt sichern</b><span class="muted" id="sv-tile-backup">wird gelesen …</span><span class="btn primary">Spiele auswählen</span></button>
+                <button type="button" class="sv-tile" data-sv-go="restore"><span class="sv-tile-ic sv-ic-restore" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-undo"/></svg></span>
+                  <b>Zurückspielen</b><span class="muted" id="sv-tile-restore">wird gelesen …</span><span class="btn primary">Stand auswählen</span></button>
+                <button type="button" class="sv-tile" data-sv-go="auto"><span class="sv-tile-ic sv-ic-auto" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-clock"/></svg></span>
+                  <b>Automatisch sichern <span class="badge" id="sv-tile-auto-badge"></span></b><span class="muted" id="sv-tile-auto">wird gelesen …</span><span class="btn">Einstellen</span></button>
+                <button type="button" class="sv-tile" data-sv-go="other"><span class="sv-tile-ic sv-ic-other" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-transfer"/></svg></span>
+                  <b>Andere Konsole</b><span class="muted" id="sv-tile-other">Spielstand als ZIP-Datei mitnehmen oder von dort einspielen. Nicht für diese Konsole.</span><span class="btn">Öffnen</span></button>
+              </div>
+              <article class="card">
+                <div class="card-head">
+                  <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-history"/></svg></span><div class="ck-text"><h2>Zuletzt gesichert</h2><p class="sub">Jede Sicherung zeigt alle ihre Spiele</p></div></div>
+                  <div class="row-gap"><button class="btn ghost" type="button" data-sv-go="restore" id="sv-recent-all">Alle anzeigen</button></div>
                 </div>
-              </div>
-              <p class="muted sv-intro">Kopiert die Spielstände genau so, wie die Konsole sie ablegt: verschlüsselt,
-                nichts wird entschlüsselt oder verändert, und nichts wird ins Internet geschickt. Eine Sicherung passt
-                zu dieser Konsole und ihren Benutzern; auf einer anderen ließe sie sich nicht öffnen. Gesichert und
-                zurückgespielt wird nur, wenn kein Spiel läuft, auch kein pausiertes.</p>
-              <div class="pt-note" id="sv-game" hidden></div>
-              <div id="sv-users"></div>
-              <p class="cp-step">Wohin soll gesichert werden?</p>
-              <div class="cp-list" id="sv-drives"></div>
-              <div class="cp-actions sv-actions">
-                <p class="muted sv-hint" id="sv-hint"></p>
-                <button type="button" class="btn primary" id="sv-start" disabled>Spielstände sichern</button>
-              </div>
-            </article>
-
-            <article class="card" id="sv-auto-card">
-              <div class="card-head">
-                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-save"/></svg></span><div class="ck-text"><h2>Automatisch sichern</h2><p class="sub" id="sv-auto-sub">wird gelesen …</p></div></div>
-                <div class="row-gap">
-                  <label class="xswitch" for="sv-auto-on" title="Sichert die Spielstände eines Spiels, sobald es beendet ist.">
-                    <span>Einschalten</span>
-                    <span class="switch"><input type="checkbox" id="sv-auto-on"><i></i></span>
-                  </label>
-                </div>
-              </div>
-              <p class="muted sv-intro">Ist ein Spiel beendet, sichert die App seine Spielstände von selbst, aber nur, wenn sie sich geändert haben.
-                Sie wartet dafür 20 Sekunden nach dem Ende, damit das Spiel fertig speichern kann. Es ist dieselbe Sicherung wie oben
-                (verschlüsselt, zurückgelesen und geprüft). Sie erscheint unten in der Liste und lässt sich genauso zurückspielen.</p>
-              <div class="dm-two">
-                <label class="dm-field"><span>Ziel</span><select id="sv-auto-target"></select></label>
-                <label class="dm-field"><span>Behalten je Spiel</span><input type="number" id="sv-auto-keep" min="0" max="100" step="1">
-                  <small>Nur die neuesten automatischen Sicherungen eines Spiels bleiben, ältere löscht die App. 0 = alle behalten. Von Hand angelegte Sicherungen bleiben immer.</small></label>
-              </div>
-              <p class="muted sv-hint" id="sv-auto-state"></p>
-            </article>
+                <div id="sv-recent"></div>
+              </article>
+            </div>
 
             <article class="card" id="sv-job-card" hidden>
               <div class="card-head">
@@ -751,26 +737,70 @@
               <div id="sv-job"></div>
             </article>
 
-            <article class="card">
+            <article class="card" data-sv-view="backup">
               <div class="card-head">
-                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-archive"/></svg></span><div class="ck-text"><h2>Sicherungen</h2><p class="sub" id="sv-bk-sub"></p></div></div>
+                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-save"/></svg></span><div class="ck-text"><h2>Jetzt sichern</h2><p class="sub" id="sv-sub">wird gelesen …</p></div></div>
               </div>
+              <p class="muted sv-intro">Kopiert die Spielstände genau so, wie die Konsole sie ablegt: verschlüsselt,
+                nichts wird entschlüsselt oder verändert, und nichts wird ins Internet geschickt. Eine Sicherung passt
+                zu dieser Konsole und ihren Benutzern; auf einer anderen ließe sie sich nicht öffnen. Gesichert und
+                zurückgespielt wird nur, wenn kein Spiel läuft, auch kein pausiertes.</p>
+              <p class="cp-step">Welche Spiele?</p>
+              <div id="sv-users"></div>
+              <p class="cp-step">Wohin soll gesichert werden?</p>
+              <div class="cp-list" id="sv-drives"></div>
+              <div class="cp-actions sv-actions">
+                <p class="muted sv-hint" id="sv-hint"></p>
+                <button type="button" class="btn primary" id="sv-start" disabled>Spielstände sichern</button>
+              </div>
+            </article>
+
+            <article class="card" id="sv-auto-card" data-sv-view="auto">
+              <div class="card-head">
+                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-save"/></svg></span><div class="ck-text"><h2>Automatisch sichern</h2><p class="sub" id="sv-auto-sub">wird gelesen …</p></div></div>
+                <div class="row-gap">
+                  <label class="xswitch" for="sv-auto-on" title="Sichert die Spielstände eines Spiels, sobald es beendet ist.">
+                    <span>Einschalten</span>
+                    <span class="switch"><input type="checkbox" id="sv-auto-on"><i></i></span>
+                  </label>
+                </div>
+              </div>
+              <p class="muted sv-intro">Ist ein Spiel beendet, sichert die App seine Spielstände von selbst, aber nur, wenn sie sich geändert haben.
+                Sie wartet dafür 20 Sekunden nach dem Ende, damit das Spiel fertig speichern kann. Es ist dieselbe Sicherung wie oben
+                (verschlüsselt, zurückgelesen und geprüft). Sie erscheint unter „Zurückspielen“ und lässt sich genauso zurückspielen.</p>
+              <div class="dm-two">
+                <label class="dm-field"><span>Ziel</span><select id="sv-auto-target"></select></label>
+                <label class="dm-field"><span>Behalten je Spiel</span><input type="number" id="sv-auto-keep" min="0" max="100" step="1">
+                  <small>Nur die neuesten automatischen Sicherungen eines Spiels bleiben, ältere löscht die App. 0 = alle behalten. Von Hand angelegte Sicherungen bleiben immer.</small></label>
+              </div>
+              <p class="muted sv-hint" id="sv-auto-state"></p>
+            </article>
+
+            <article class="card" data-sv-view="restore">
+              <div class="card-head">
+                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-undo"/></svg></span><div class="ck-text"><h2>Zurückspielen</h2><p class="sub" id="sv-bk-sub"></p></div></div>
+              </div>
+              <p class="muted sv-intro">Jedes Spiel einer Sicherung hat seinen eigenen Knopf. Der jetzige Stand wird vorher gesichert;
+                zurückgespielt wird nur, wenn kein Spiel läuft.</p>
               <div id="sv-backups"></div>
               <p class="muted sv-hint sv-unfinished" id="sv-unfinished" hidden></p>
             </article>
 
-            <article class="card" id="sv-tr-card">
+            <article class="card" id="sv-tr-card" data-sv-view="other">
               <div class="card-head">
-                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-archive"/></svg></span><div class="ck-text"><h2>Auf eine andere Konsole übertragen</h2><p class="sub" id="sv-tr-sub"></p></div></div>
+                <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-transfer"/></svg></span><div class="ck-text"><h2>Andere Konsole</h2><p class="sub" id="sv-tr-sub"></p></div></div>
               </div>
-              <p class="muted sv-intro">Eine Sicherung oben passt nur zu dieser Konsole. Um einen Spielstand (PS5 oder PS4) auf einer zweiten
-                Konsole zu benutzen, liest die Konsole ihn mit ihren eigenen Mitteln aus und die App packt die Dateien in eine ZIP-Datei:
-                beim Titel oben auf „Als ZIP“ drücken. Die Datei erscheint hier zum Herunterladen. Sie ist nicht verschlüsselt:
-                Behandle sie wie den Spielstand selbst und gib sie nur weiter, wenn du es willst. Nichts wird ins Internet geschickt;
-                ausgelesen wird nur, wenn kein Spiel läuft.</p>
+              <p class="pt-note sv-not-here">Nicht für diese Konsole: Zum Sichern für diese Konsole nimm „Jetzt sichern“ in der Übersicht.</p>
+              <p class="muted sv-intro">Um einen Spielstand (PS5 oder PS4) auf einer zweiten Konsole zu benutzen, liest die Konsole ihn mit ihren
+                eigenen Mitteln aus und die App packt die Dateien in eine ZIP-Datei: beim Titel auf „Für andere Konsole auslesen“ drücken.
+                Die Datei erscheint darunter zum Herunterladen. Sie ist nicht verschlüsselt: Behandle sie wie den Spielstand selbst und gib
+                sie nur weiter, wenn du es willst. Nichts wird ins Internet geschickt; ausgelesen wird nur, wenn kein Spiel läuft.</p>
+              <p class="cp-step">Spielstand auslesen</p>
+              <div id="sv-tr-titles"></div>
+              <p class="cp-step">Bereit zum Herunterladen</p>
               <div id="sv-exports"></div>
               <p class="cp-step">Spielstand einspielen</p>
-              <p class="muted sv-intro">Hier kommt ein Spielstand (PS5 oder PS4) an, der auf einer anderen Konsole ausgelesen wurde (mit „Als ZIP“ oder mit Garlic SaveMgr). Du wählst die
+              <p class="muted sv-intro">Hier kommt ein Spielstand (PS5 oder PS4) an, der auf einer anderen Konsole ausgelesen wurde (mit „Für andere Konsole auslesen“ oder mit Garlic SaveMgr). Du wählst die
                 ZIP-Datei am Rechner; die App prüft sie, bevor sie etwas ändert. Dann wählst du den Benutzer dieser Konsole, dem der Spielstand gehören soll. Die Konsole legt
                 dafür ein neues, eigenes Abbild an; ein vorhandener Spielstand desselben Titels wird vorher gesichert. Eingespielt wird nur, wenn kein Spiel läuft.</p>
               <div class="row-gap">

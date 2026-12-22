@@ -1,6 +1,6 @@
 /* The games of entries named after a title ID (25.11.2026, wish of the user): "PPSA01325" alone says nothing, so the folder list and the
  * search name the game ("title"). For a folder its own sce_sys/param.json (PS5) or sce_sys/param.sfo (PS4) comes first (a dump), then the
- * system's records of installed and registered titles (gamestate.c). Images (.exfat, .ffpfsc) are not mounted for it: they get a title only
+ * system's records of installed and registered titles (gamestate.c), then the names the saves remember (savebackup.c: games not installed now). Images (.exfat, .ffpfsc) are not mounted for it: they get a title only
  * when the system knows the game. On NTFS sticks and for links only the system's records are asked (nothing below a link is read).
  * Answers are kept (found for 10 minutes, not found for 1 minute), so a big folder costs one read per game and not one per visit.
  * Included by filemgr.c before the folder list. */
@@ -72,6 +72,7 @@ fmt_title(const char *real_dir, const char *tid, char *out, size_t n) {
     }
   }
   if(rc != 0 && !system_miss) rc = ps5tm_title_installed(tid, name, sizeof(name));
+  if(rc != 0 && !system_miss) rc = ps5tm_saves_title_name(tid, name, sizeof(name));   /* not installed: the name the saves remember (22.12.2026) */
   /* as long as the entries it is copied to: name_for_json never splits a character, a snprintf into a shorter buffer afterwards would (a title of more
      than 127 bytes then ended in half a character and the list was no valid UTF-8 any more; audit 26.11.2026) */
   char clean[FMT_TITLE] = "";

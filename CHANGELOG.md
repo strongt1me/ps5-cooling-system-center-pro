@@ -4,6 +4,52 @@
 
 ## Unveröffentlicht
 
+### Spielstände: einfachere Seite (22.12.2026)
+
+- **Vier Felder zum Start:** „Jetzt sichern“, „Zurückspielen“, „Automatisch sichern“ und „Andere Konsole“. Jedes öffnet nur seinen Teil; „Zur Übersicht“ führt zurück, in der Vollbild-App die Kreis-Taste. Auf jedem Feld steht, was dahinter ist (Zahl der Titel und Ziel, Zahl der Sicherungen und die neueste, An/Aus, Zahl der ZIP-Dateien).
+- **Zuletzt gesichert:** Unter den Feldern stehen die drei neuesten Sicherungen mit allen ihren Spielen. Ein Druck darauf führt zum Zurückspielen aus dieser Sicherung.
+- **Alle Spiele einer Sicherung:** Eine Sicherung zeigt jetzt alle ihre Spiele, nicht mehr die ersten und „+1“. Jedes Spiel hat seinen eigenen Knopf „Zurückspielen“; der Zwischenschritt „Titel anzeigen“ fällt weg.
+- **„Als ZIP“ heißt jetzt „Für andere Konsole auslesen“** und steht nur noch im Feld „Andere Konsole“, mit dem Hinweis, dass das keine Sicherung für diese Konsole ist. In der Vollbild-App heißt der Menüpunkt „Auslesen auf …“.
+- **Dateimanager:** Ordner, die nach der Titel-ID eines nicht mehr installierten Spiels heißen (etwa Spielstand-Ordner), zeigen jetzt auch den Namen des Spiels. Er kommt aus den Namen, die sich die Seite „Spielstände“ gemerkt hat. In den Spielstand-Sicherungen bekommen Titel ohne Namen ihn auf demselben Weg.
+- **Tests:** `test/filemgr` (Name eines nicht installierten Spiels), Unit-Tests der Vollbild-App (vier Felder, Kreis-Taste zurück) und Vorschaubilder in der Tour.
+- Texte in allen sechs Übersetzungen beider Oberflächen, Handbuch und FAQ in sieben Sprachen, `docs/HANDBUCH.md`.
+
+### Steuerkreuz im Browser der Konsole (21.12.2026)
+
+- **Von einer leeren Stelle aus:** Steht der Zeiger nach dem Stick auf einer leeren Stelle, geht das Steuerkreuz jetzt zum nächsten Ziel in der gedrückten Richtung. Vorher blieb er stehen, wenn auf seiner Höhe nichts lag, und man musste erst mit dem Stick weiter. Test `padnav --only empty`.
+- **Fenster und Menüs halten den Zeiger fest:** Ist ein Fenster offen, holt der erste Druck auf das Steuerkreuz den Zeiger hinein, und dort bleibt er, bis es geschlossen ist. Vorher lief er dahinter auf Knöpfe der Seite. Fenster stehen immer in der Mitte; das Menü mit den drei Punkten öffnet sich mit seiner ersten Zeile unter dem Zeiger. Der Infokasten einer Spielkarte hält den Zeiger ab dem ersten Druck fest.
+- **Alle Seiten:** Hoch und Runter gehen Reihe für Reihe durch eine Karte und danach zur nächsten, statt zwischen nebeneinanderliegenden Karten zu springen. Links führt zur Seitenleiste auf den offenen Bereich. Über langen Text rollt die Seite, statt weit zu springen, und unsichtbare Knöpfe in zugeklappten Kästen werden übersprungen.
+- **Felder:** Ein Auswahl- oder Textfeld gibt das Steuerkreuz wieder frei. Am Regler ändern links und rechts den Wert, hoch und runter gehen weiter.
+- **Behoben:** Beim Öffnen eines Fensters rutschte die Seitenleiste nach oben weg.
+- **Technik:** Der Browser der Konsole setzt den Zeiger bei jeder Pfeiltaste selbst; die Seite gibt ihm jetzt das Ziel vor. Kommt der Zeiger dreimal nicht an, schaltet sich das ab, und der Browser geht wie bisher. Am PC und Handy ändert sich nichts.
+- **Tests:** neuer Test `test/padnav` (Verhalten des Browsers nachgebildet, jedes Bedienelement aller Seiten in alle vier Richtungen).
+
+### Steuerkreuz in der Vollbild-App (21.12.2026)
+
+- **Lange Menüs rollen:** Ein Menü mit mehr Zeilen, als auf den Schirm passen, lief unten hinaus und die Markierung war nicht mehr zu sehen. Jetzt rollt es mit und zeigt rechts, wie weit es ist.
+- **Menüs beginnen auf einer brauchbaren Zeile:** nicht mehr auf einer grauen und auch nicht auf einer roten, solange es eine andere gibt.
+- **Spiel-Extras:** Bei „Version wählen …“ steht die Markierung auf der eingebauten oder der ersten passenden Version statt auf dem Knopf darunter. Zurück führt wieder zu der Zeile, von der man kam.
+- **Payload-Profile:** Beim Verschieben geht die Markierung mit dem Eintrag mit. „Pause hinzufügen“ und „Name ändern …“ behalten sie.
+- **Listen halten ihre Zeile:** Kommt während der Bedienung etwas dazu oder fällt weg (Sicherung, Laufwerk, laufendes Spiel, Protokolldatei, Auftrag), bleibt die Markierung auf demselben Eintrag. Einstellungen und Dialoge springen beim Auffrischen nicht mehr.
+- **Linker Stick:** Er blättert nicht weiter, solange ein Menü der Konsole darüber liegt.
+
+### Meldungen im Browser gehen von selbst weg (21.12.2026)
+
+- **Fertige Meldungen** mit dem Knopf „Ausblenden“ verschwinden nach 5 Sekunden: Kopieren, Verschieben, Löschen, Hochladen und Herunterladen im Dateimanager, Spielstände, Paket installieren und aufteilen. Gezählt wird nur, solange die Meldung zu sehen ist. Beim nächsten Öffnen der Seite kommt sie nicht wieder.
+- **Stehen bleiben** Fehler, Warnungen und Meldungen, an denen noch ein Knopf hängt (Herunterladen einer fertigen ZIP-Datei).
+- **Reiter „Sicherungen“ ohne Sicherung:** Dort stand nur „Keine Sicherungen gefunden“, auch wenn Spielstände gesichert waren. Jetzt steht dort, dass der Reiter ganze Spiele zeigt (Kopien und Konvertierungen mit dem Ziel „Sicherung“) und dass gesicherte Spielstände im Reiter „Spielstände“ stehen und sich dort zurückspielen lassen. Im Browser und in der Vollbild-App.
+- **Ordner „Spielstände“:** Neue Spielstand-Sicherungen liegen in `PS5-Sicherung/Spielstände` statt `PS5-Sicherung/Spielstaende`. Sicherungen im alten Ordner stehen weiter in der Liste und lassen sich zurückspielen. Nach dem ersten Zurückspielen daraus benennt die App den alten Ordner um; gibt es den neuen schon, zieht sie die Sicherungen einzeln hinüber (auf demselben Laufwerk, ohne Kopieren). Eine Sicherung, deren Name im neuen Ordner schon vorkommt, bleibt im alten. Das Aufräumen der automatischen Sicherungen zählt beide Ordner. Test in `test/saveauto`.
+- **Schwedisch:** Zwei Hinweise nannten den Ordner der Spielstand-Sicherungen mit übersetztem Namen; jetzt steht dort der echte Name.
+- **Tests:** neuer Test `test/webcards` (auch für den Reiter „Sicherungen“).
+
+### Sehr große Pakete lassen sich installieren (21.12.2026)
+
+- **Fehler:** bei einem Paket mit 212 GB brach die App mit „Die Konsole hat das Paket nicht innerhalb von 120 Sekunden angenommen“ ab, obwohl die Konsole noch las. Bevor sie ein Paket annimmt, liest sie dessen Verzeichnis, hier 382 MB; das dauerte länger als die feste Grenze.
+- **Jetzt** wartet die App, solange die Konsole weiterliest. Erst wenn zwei Minuten lang nichts mehr geholt wird, gilt der Aufruf als gescheitert. Ohne Netzwerkverbindung (die Konsole liest dann selbst vom Laufwerk) wächst die Wartezeit mit der Paketgröße. Abbrechen geht jederzeit.
+- **Fortschritt beim Einlesen:** Der Balken zeigt jetzt, wie viel von diesem Verzeichnis gelesen ist, mit Tempo und Restzeit; vorher stand dort minutenlang „0 %“. Die Größe steht im Paket. Kleine Pakete haben kein solches Verzeichnis, dort steht nur der Schritt ohne Prozent. Im Browser und in der Vollbild-App.
+- **Schnittstelle:** `packages/install/job` mit `index_total` und `index_read`.
+- **Tests:** neue Host-Tests `test/pkgwait` und `test/pkgindex`.
+
 ### Dateimanager: WebDAV-Server (21.12.2026)
 
 Siebte und letzte Stufe der Übernahme aus dem Dateimanager von BFpilot (ItsBlurf, MIT): nur die Funktion, der Code der App ist neu geschrieben. Alles gibt es im Browser und in der Vollbild-App.

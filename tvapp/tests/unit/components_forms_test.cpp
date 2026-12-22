@@ -253,6 +253,30 @@ TEST_F(ComponentsForms, ScrollKeepsTheFocusedRowInsideAndHelpFollowsIt)
     EXPECT_GT(form_.row_rect(form_.focus()).h, form_.row_rect(2).h);
 }
 
+TEST_F(ComponentsForms, RebuiltFormKeepsItsScrollAndItsRow)
+{
+    const auto fill = [this]
+    {
+        for (int i = 1; i <= 20; ++i)
+            form_.add_toggle(i, "Row " + std::to_string(i), false);
+    };
+    form_.clear();
+    fill();
+    form_.focus_row(20);
+    form_.focus_row(16); // near the top of the view now
+    const float scroll = form_.scroll_offset();
+    const float y = form_.row_rect(form_.focus()).y;
+    form_.clear();
+    fill();
+    form_.focus_row(16);
+    EXPECT_NE(form_.scroll_offset(), scroll) << "without help the view jumps";
+    form_.restore_scroll(scroll);
+    EXPECT_FLOAT_EQ(form_.scroll_offset(), scroll);
+    EXPECT_FLOAT_EQ(form_.row_rect(form_.focus()).y, y);
+    form_.restore_scroll(0.0f); // the focused row wins over a scroll that would hide it
+    EXPECT_LE(form_.row_rect(form_.focus()).y + form_.row_rect(form_.focus()).h, 360.5f);
+}
+
 TEST_F(ComponentsForms, StandaloneStepper)
 {
     Stepper stepper;

@@ -67,7 +67,8 @@ struct MenuStyle : ComponentStyle
 
 // A popover menu anchored to a rectangle (a row, a card, a tab). It opens with
 // a spring from the anchor, points at it, and moves or flips to stay inside
-// its bounds, which are the part of the screen it may use.
+// its bounds, which are the part of the screen it may use. A menu taller than
+// its bounds scrolls inside them and keeps the focused item in view.
 //
 //   ui::Menu menu;
 //   menu.style.theme = theme;
@@ -117,7 +118,8 @@ class Menu
         return bounds_;
     }
 
-    // Opens at an anchor with the open cue; the focus starts on the first item.
+    // Opens at an anchor with the open cue; the focus starts on the first item that is
+    // neither disabled nor destructive (on the first one when there is none).
     void open(const gfx::Rect &anchor, Feedback &feedback);
     // Closes with the close cue. handle() calls it on back.
     void close(Feedback &feedback);
@@ -144,6 +146,12 @@ class Menu
     // Where the panel is, and the side of the anchor it ended up on.
     gfx::Rect panel_rect() const;
     MenuSide side() const;
+    // How far a menu taller than its bounds is scrolled, and where a row stands with it.
+    float scroll_offset() const
+    {
+        return scroll_.offset();
+    }
+    gfx::Rect row_rect(int index) const;
 
     Event handle(const InputFrame &input, Feedback &feedback);
     void update(float dt);
@@ -162,6 +170,8 @@ class Menu
     float item_top(int index) const;
     float content_height() const;
     int step(int from, int direction) const;
+    int first_choice() const;
+    float view_height() const;
     void retarget(bool snap);
     void draw_pointer(Canvas &canvas, const Placement &at) const;
 
@@ -175,6 +185,7 @@ class Menu
     tween::Bounce amount_; // 0 closed .. 1 open
     tween::Spring danger_; // 1 while the focus is on a destructive item
     Highlight highlight_;
+    Scroller scroll_;
     Pulse press_;
 };
 

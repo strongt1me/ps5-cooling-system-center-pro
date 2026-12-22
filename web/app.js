@@ -7335,7 +7335,25 @@
   /* Fortschritt mit Knöpfen: Der Text wird bei jedem Takt neu geschrieben, die Knöpfe nur, wenn sie sich ändern.
      Vorher ersetzte jeder Takt (alle 0,8–1 s, beim Hochladen viel öfter) auch die Knöpfe, und ein Klick auf
      „Abbrechen“, der gerade in so einen Wechsel fiel, ging verloren. */
+  /* Eine fertige Meldung geht nach 5 Sekunden von selbst weg (Wunsch des Users, 21.12.2026). Gezählt wird nur, solange man sie sehen kann. Fehler,
+     Warnungen und Meldungen mit einem weiteren Knopf (Herunterladen) bleiben, bis man sie ausblendet. hide null: Der Vorgang läuft (wieder). */
+  const autoHide = (box, key, hide) => {
+    const had = box.__ah;
+    if (had && hide && had.key === key) { had.hide = hide; return; }
+    if (had) { clearInterval(had.timer); box.__ah = null; }
+    if (!hide || box.querySelector(".cp-err, .cp-warn, .pq-why.bad, a.btn")) return;
+    const me = box.__ah = { key, hide, left: 5, timer: 0 };
+    me.timer = setInterval(() => {
+      const gone = !box.isConnected || box.hidden;
+      if (!gone && (document.hidden || !box.offsetParent)) return;
+      if (!gone && --me.left > 0) return;
+      clearInterval(me.timer);
+      if (box.__ah === me) box.__ah = null;
+      if (!gone) me.hide();
+    }, 1000);
+  };
   const paintJob = (box, main, actions) => {
+    autoHide(box, "", null);
     let c = box.__cp;
     if (!c || c.m.parentNode !== box || c.a.parentNode !== box) {
       box.innerHTML = '<div class="cp-main"></div><div class="cp-actions"></div>';
@@ -12751,6 +12769,9 @@
     if (active !== !!fm.jobActive) { fm.jobActive = active; if (fm.clip && fm.clip.pasted) fmRenderBars(); }
     const box = $("#fm-job");
     if (!j || (!j.active && j.state === "idle")) { box.hidden = true; return; }
+    /* „fertig“ und schon ausgeblendet: bleibt weg, auch wenn man auf die Seite zurückkommt */
+    if (!j.active && fm.jobHiddenAt && Date.now() - j.finished_ago_s * 1000 <= fm.jobHiddenAt + 1000) { fm.jobSeenAgo = j.finished_ago_s; box.hidden = true; return; }
+    fm.jobHiddenAt = 0;
     box.hidden = false;
     const what = FM_KIND[j.kind] || "Vorgang";
     /* Kopieren und Verschieben zählen zuerst im Auftrag, was sie mitnehmen (12.12.2026: 205.000 Dateien auf einem USB-Stick brauchten
@@ -12806,6 +12827,7 @@
     box.innerHTML = `<p class="${j.state === "failed" ? "cp-err" : "dl-done"}">${msg}</p>
       ${j.error ? `<p class="cp-err">${esc(j.error)}</p>` : ""}${j.note ? `<p class="muted">${esc(j.note)}</p>` : ""}
       <div class="cp-actions"><button type="button" class="btn ghost" id="fm-jobhide">Ausblenden</button></div>`;
+    autoHide(box, `${j.kind}|${j.state}|${my}`, fmJobHide);
     /* Einmal je fertigem Auftrag neu laden, nicht bei jeder Abfrage seiner letzten fünf Sekunden. Ein neues Ende zeigt sich an einem kleineren
        „fertig seit“ als dem zuletzt gesehenen: Ein schneller Auftrag ist oft schon vorbei, bevor die Seite ihn je als laufend sieht. */
     const seenAgo = fm.jobSeenAgo === undefined ? Infinity : fm.jobSeenAgo;
@@ -12821,6 +12843,8 @@
     if (fresh && j.finished_ago_s < 5) fmLoad(fm.want || fm.path, true);
     if (j.finished_ago_s >= 0) fm.jobSeenAgo = j.finished_ago_s;
   };
+
+  const fmJobHide = () => { fm.jobHiddenAt = Date.now(); $("#fm-job").hidden = true; };
 
   const fmPaste = async () => {
     const c = fm.clip;
@@ -13305,6 +13329,7 @@
     li.dataset.upKey = fmUpRowKey(j);
     return li;
   };
+  const fmUpHide = () => { if (!fm.upBusy) { fm.upJobs = []; fmUpRender(); } };
   const fmUpRender = () => {
     const box = $("#fm-uploads");
     if (!box) return;
@@ -13342,6 +13367,7 @@
     bar.parentNode.setAttribute("aria-valuenow", head.pc);
     const prog = fm.upCur && box.querySelector(`[data-up-prog="${fm.upCur.id}"]`);
     if (prog) prog.innerHTML = fmUpProg(fm.upCur);
+    autoHide(box, fm.upJobs.map((j) => j.id).join(","), fm.upBusy ? null : fmUpHide);
   };
   /* Fortschritt meldet der Browser viel öfter als nötig: höchstens viermal je Sekunde zeichnen. */
   const fmUpTick = () => { if (Date.now() - fmUpPainted >= 250) fmUpRender(); };
@@ -13663,6 +13689,7 @@
       ${s.error && s.state !== "cancelled" ? `<p class="cp-err">${esc(s.error)}</p>` : ""}${s.note ? `<p class="muted">${esc(s.note)}</p>` : ""}
       ${s.state === "done" ? '<p class="muted">Gespeichert hat der Browser (meist im Ordner „Downloads“).</p>' : ""}
       <div class="cp-actions"><button type="button" class="btn ghost" id="fm-dlhide">Ausblenden</button></div>`;
+    autoHide(box, id, () => { box.hidden = true; });
     box.__cp = null;
     fmDl.id = "";
   };
@@ -13915,7 +13942,7 @@
     else if (t.id === "fm-del") fmDelete();
     else if (t.id === "fm-selnone") { fm.sel.clear(); fmRender(); }
     else if (t.id === "fm-cancel") { api("/api/v1/files/job/cancel", { method: "POST", body: "{}" }).catch((er) => toast(er.message, "error")); }
-    else if (t.id === "fm-jobhide") $("#fm-job").hidden = true;
+    else if (t.id === "fm-jobhide") fmJobHide();
     else if (d.upCancel !== undefined) fmUpCancel(+d.upCancel);
     else if (d.upRemove !== undefined) {               /* ein wartender Eintrag geht aus der Warteschlange; gelöscht wird nichts */
       fm.upJobs = fm.upJobs.filter((j) => !(j.id === +d.upRemove && j.state === "wait"));
@@ -13924,7 +13951,7 @@
       fm.upJobs.forEach((j) => { if (j.state === "wait") j.state = "cancel"; });
       if (fm.upCur) fmUpCancel(fm.upCur.id);
       fmUpRender();
-    } else if (t.id === "fm-uphide") { if (!fm.upBusy) { fm.upJobs = []; fmUpRender(); } }
+    } else if (t.id === "fm-uphide") fmUpHide();
   });
   $("#page-files").addEventListener("change", (e) => {
     const c = e.target;
@@ -14006,7 +14033,12 @@
     const total = bk.list.reduce((s, x) => s + (x.size_bytes > 0 ? x.size_bytes : 0), 0);
     $("#bk-sub").textContent = bk.list.length
       ? `${bk.list.length} ${bk.list.length === 1 ? "Sicherung" : "Sicherungen"}, zusammen ${bytes(total)} (Ordner PS5-Sicherung/Spiele)`
-      : "Keine Sicherungen gefunden (Ordner PS5-Sicherung/Spiele auf der internen SSD und den Laufwerken).";
+      : "Noch keine Spiele gesichert";
+    if (!bk.list.length) {
+      $("#bk-list").innerHTML = `<p class="muted">${esc("Hier stehen ganze Spiele: Kopien und Konvertierungen mit dem Ziel „Sicherung“ (Ordner PS5-Sicherung/Spiele).")}</p>
+        <p class="muted">${esc("Gesicherte Spielstände stehen im Reiter „Spielstände“ und lassen sich dort zurückspielen.")}</p>`;
+      return;
+    }
     $("#bk-list").innerHTML = bk.list.map((x, i) => {
       const when = x.modified ? new Date(x.modified * 1000).toLocaleDateString(LOCALE) : "";
       return `<div class="bk-row">
@@ -14080,7 +14112,7 @@
    * Klicks auf denselben Knopf (wie das Löschen anderswo hier), und die Anfrage trägt
    * "confirm": true — die Konsole nimmt sie sonst nicht an. */
   const sv = { data: null, error: "", loaded: false, sel: new Set(), drive: "",
-               open: new Set(), timer: 0, polling: false, job: null, dismissed: "" };
+               open: new Set(), timer: 0, polling: false, job: null, dismissed: "", view: "home" };
 
   const svWhen = (sec) => (sec > 0
     ? new Date(sec * 1000).toLocaleString(LOCALE, { day: "2-digit", month: "2-digit", year: "numeric",
@@ -14091,7 +14123,8 @@
     ? new Date(sec * 1000).toLocaleString(LOCALE, { day: "2-digit", month: "2-digit", year: "numeric",
                                                       hour: "2-digit", minute: "2-digit", second: "2-digit" })
     : "—");
-  const svName = (t) => t.name || t.id;
+  /* the name of a title; a backup that has none for it (a game that was not installed then) takes the one this console knows now */
+  const svName = (t) => t.name || ((sv.data && sv.data.users) || []).reduce((n, u) => n || ((u.titles || []).find((x) => x.id === t.id && x.name) || {}).name, "") || t.id;
   const svActive = () => !!(sv.job && sv.job.active);
   const SV_KIND = { backup: "Sicherung", auto: "Automatische Sicherung", verify: "Prüfung", restore: "Zurückspielen", delete: "Löschen", export: "Auslesen", import: "Einspielen" };
   /* PS5 und PS4 getrennt, Spiele und Apps getrennt (YouTube & Co. sind keine Spiele). */
@@ -14138,10 +14171,7 @@
         return `<h4 class="sv-group">${esc(label)} <span class="muted">${esc(String(list.length))}</span></h4>`
           + list.map((t) => {
             const k = `${u.uid}/${t.id}`;
-            /* saves (PS5 and PS4) can be read out as ZIP files of plain files for another console: one button per title, the app reads out every slot the game keeps (no choice to make) */
-            const slots = Array.isArray(t.slots) ? t.slots : [];
-            const zips = slots.length ? `<button type="button" class="btn ghost sv-zip" data-sv-export="${esc(k)}" data-name="${esc(svName(t))}"
-              aria-label="${esc(svName(t))} als ZIP-Datei auslesen">Als ZIP</button>` : "";
+            /* reading out for another console is in its own part ("Andere Konsole", svRenderTransfer): here it looked like a kind of backup (user, 22.12.2026) */
             /* ProsperoEden keeps plain files: backed up and put back here, deleted or moved to another console in the file manager (the console refuses the rest) */
             if (t.emulator) return `<div class="sv-title-row"><label class="sv-title"><input type="checkbox" data-sv-title="${esc(k)}"${sv.sel.has(k) ? " checked" : ""}>
           <span class="sv-t-name"><b>${esc(svName(t))}</b>
@@ -14152,7 +14182,6 @@
           <span class="sv-t-name"><b>${esc(svName(t))}</b>
             <small>${esc(t.id)} · ${esc(t.platform)}${t.kind === "app" ? " · App" : ""}${t.installed ? "" : " · nicht installiert"}</small></span>
           <span class="sv-t-size">${esc(bytes(t.bytes))}<small>${t.mtime ? esc(svWhen(t.mtime)) : ""}</small></span></label>
-          ${zips}
           <button type="button" class="btn ghost sv-del" data-sv-delete="${esc(k)}" data-name="${esc(svName(t))}" aria-label="${esc(svName(t))} löschen">Löschen</button></div>`;
           }).join("");
       }).join("")}</div>`).join("");
@@ -14268,11 +14297,6 @@
     svAutoSet({ keep: n });
   });
 
-  /* the games of a backup, for its heading: the first three, then "+N" (the list said only when, not which game) */
-  const svBkGames = (b) => {
-    const names = (b.titles || []).map((t) => svName(t));
-    return names.slice(0, 3).join(", ") + (names.length > 3 ? ` +${names.length - 3}` : "");
-  };
   const svRenderBackups = () => {
     const list = Array.isArray(sv.data.backups) ? sv.data.backups : [];
     txt("#sv-bk-sub", list.length ? `${list.length} ${list.length === 1 ? "Sicherung" : "Sicherungen"}, die neueste zuerst` : "");
@@ -14282,24 +14306,25 @@
     note.textContent = un
       ? `${un} ${un === 1 ? "unfertige Sicherung liegt" : "unfertige Sicherungen liegen"} auf den Laufwerken (zum Beispiel nach einem Stromausfall mitten im Sichern). `
         + "Sie sind unbrauchbar und belegen Platz; die App zeigt und löscht sie nicht. Zu erkennen sind sie an der Datei .ps5cc-unfertig "
-        + "im Ordner unter PS5-Sicherung/Spielstaende; am PC oder per FTP lassen sie sich entfernen."
+        + "im Ordner unter PS5-Sicherung/Spielstände; am PC oder per FTP lassen sie sich entfernen."
       : "";
     $("#sv-backups").innerHTML = list.length ? list.map((b) => {
-      const open = sv.open.has(b.path);
-      return `<div class="sv-bk">
+      const n = (b.titles || []).length;
+      /* every game of the backup with its own "Zurückspielen", without opening anything first (Wunsch des Users 22.12.2026: "Titel anzeigen"
+         hid the button, and a heading with "+1" looked as if not all were backed up) */
+      return `<div class="sv-bk" data-sv-bk="${esc(b.path)}">
         <div class="sv-bk-head">
-          <div class="sv-bk-main"><b>${esc(svBkGames(b) || svWhen(b.created))}</b>
+          <div class="sv-bk-main"><b>${esc(b.kind === "undo" ? "Stand vom " + svWhen(b.created) : "Sicherung vom " + svWhen(b.created))}</b>
             ${b.kind === "undo" ? `<span class="badge quiet" title="So war der Stand, bevor ein Titel zurückgespielt wurde.">Stand vor dem Zurückspielen</span>` : ""}
             ${b.kind === "auto" ? `<span class="badge quiet" title="Nach dem Ende des Spiels von selbst angelegt.">automatisch</span>` : ""}
             ${b.this_console ? "" : `<span class="badge warn" title="Diese Sicherung stammt von einer anderen Konsole und lässt sich hier nicht zurückspielen.">andere Konsole</span>`}
-            <small>${esc(svWhen(b.created))} · ${esc(b.label)} · ${esc(String((b.titles || []).length))} Titel · ${esc(bytes(b.bytes))}
+            <small>${esc(b.label)} · ${esc(String(n))} Titel · ${esc(bytes(b.bytes))}
               · ${esc(String(b.users.length))} Benutzer</small></div>
           <div class="row-gap">
             <button type="button" class="btn ghost" data-sv-verify="${esc(b.path)}" aria-label="${b.kind === "undo" ? "Stand vor dem Zurückspielen" : "Sicherung"} vom ${esc(svWhenSec(b.created))} prüfen">Prüfen</button>
-            <button type="button" class="btn ghost" data-sv-open="${esc(b.path)}" aria-expanded="${open ? "true" : "false"}">${open ? "Titel ausblenden" : "Titel anzeigen"}</button>
           </div>
         </div>
-        <div class="sv-bk-titles"${open ? "" : " hidden"}>${b.titles.map((t) => {
+        <div class="sv-bk-titles">${b.titles.map((t) => {
           const u = b.users.find((x) => x.uid === t.uid);
           return `<div class="sv-bk-row">
             <span class="sv-t-name"><b>${esc(svName(t))}</b><small>${esc(t.id)} · ${esc(t.platform)}${u && b.users.length > 1 ? " · " + esc(u.name) : ""}</small></span>
@@ -14309,7 +14334,70 @@
           </div>`;
         }).join("")}</div>
       </div>`;
-    }).join("") : `<p class="pt-empty">Noch keine Sicherung. Wähle oben aus, was gesichert werden soll, und wohin.</p>`;
+    }).join("") : `<p class="pt-empty">Noch keine Sicherung. Unter „Jetzt sichern“ in der Übersicht legst du die erste an.</p>`;
+  };
+
+  /* Die Übersicht (Entwurf D, Wunsch des Users 22.12.2026): vier Felder, darunter die neuesten drei Sicherungen mit allen ihren Spielen. */
+  const svKindText = (b) => (!b.this_console ? "andere Konsole" : b.kind === "undo" ? "Stand vor dem Zurückspielen" : b.kind === "auto" ? "automatisch" : "von Hand");
+  const svRenderHome = () => {
+    const d = sv.data;
+    const titles = d.users.reduce((n, u) => n + u.titles.length, 0);
+    const drive = d.drives.find((x) => x.mount === sv.drive);
+    txt("#sv-tile-backup", `${titles} Titel mit Spielstand · Ziel: ${drive ? drive.label : "kein Laufwerk"}`);
+    const list = Array.isArray(d.backups) ? d.backups : [];
+    txt("#sv-tile-restore", list.length
+      ? `${list.length} ${list.length === 1 ? "Sicherung" : "Sicherungen"} · die neueste vom ${svWhen(list[0].created)}`
+      : "Noch keine Sicherung");
+    const a = d.auto;
+    const badge = $("#sv-tile-auto-badge");
+    badge.textContent = a ? (a.enabled ? "AN" : "AUS") : "";
+    badge.className = `badge ${a && a.enabled ? "ok" : "quiet"}`;
+    txt("#sv-tile-auto", !a ? "Nicht verfügbar"
+      : a.enabled ? `Nach jedem Spielende · ${a.keep ? `die neuesten ${a.keep} je Spiel` : "alle behalten"}` : "Aus: Nur von Hand gesicherte Stände");
+    const ex = (d.exports || []).length;
+    txt("#sv-tile-other", ex
+      ? `${ex} ${ex === 1 ? "ZIP-Datei" : "ZIP-Dateien"} bereit. Spielstand mitnehmen oder von dort einspielen. Nicht für diese Konsole.`
+      : "Spielstand als ZIP-Datei mitnehmen oder von dort einspielen. Nicht für diese Konsole.");
+    $("#sv-recent-all").hidden = list.length <= 3;
+    txt("#sv-recent-all", `Alle ${list.length} anzeigen`);
+    $("#sv-recent").innerHTML = list.length ? `<div class="sv-bk">${list.slice(0, 3).map((b) => `<div class="sv-rc-row">
+        <span class="sv-rc-main"><b>${esc(svWhen(b.created))}</b><small>${esc(b.label)} · ${esc(svKindText(b))}</small>
+          <span class="sv-rc-games">${esc((b.titles || []).map((t) => svName(t)).join(", "))}</span></span>
+        <button type="button" class="btn ghost" data-sv-show="${esc(b.path)}">${b.this_console ? "Zurückspielen …" : "Ansehen …"}</button>
+      </div>`).join("")}</div>`
+      : `<p class="pt-empty">Noch keine Sicherung. Mit „Jetzt sichern“ legst du die erste an.</p>`;
+  };
+
+  /* Andere Konsole: je Titel ein Knopf zum Auslesen als ZIP-Datei (die App liest jeden Spielstand des Spiels aus, ohne Wahl). */
+  const svRenderTransfer = () => {
+    const d = sv.data;
+    const users = d.users.map((u) => ({ u, list: u.titles.filter((t) => !t.emulator && Array.isArray(t.slots) && t.slots.length) }))
+      .filter((x) => x.list.length);
+    $("#sv-tr-titles").innerHTML = users.length ? users.map(({ u, list }) => `${d.users.length > 1 ? `<h4 class="sv-group">${esc(u.name)}</h4>` : ""}
+      <div class="sv-bk">${list.map((t) => `<div class="sv-tr-row">
+        <span class="sv-t-name"><b>${esc(svName(t))}</b><small>${esc(t.id)} · ${esc(t.platform)}${t.slots.length > 1 ? ` · ${esc(String(t.slots.length))} Spielstände` : ""}</small></span>
+        <span class="sv-t-size">${esc(bytes(t.bytes))}</span>
+        <button type="button" class="btn ghost" data-sv-export="${esc(`${u.uid}/${t.id}`)}" data-name="${esc(svName(t))}"
+          aria-label="${esc(svName(t))} für eine andere Konsole auslesen">Für andere Konsole auslesen</button></div>`).join("")}</div>`).join("")
+      : `<p class="pt-empty">Kein Spielstand zum Auslesen gefunden.</p>`;
+  };
+
+  /* In einen Teil der Seite und zurück; die O-Taste führt zur Übersicht zurück. */
+  const svGo = (view, path) => {
+    const from = sv.view;
+    sv.view = view;
+    svPane.dataset.view = view;
+    if (view !== "home" && from === "home")
+      oPush(() => sv.view !== "home", () => svGo("home"), () => $(`#gm-pane-saves .sv-tile[data-sv-go="${view}"]`));
+    const box = path ? $(`#gm-pane-saves .sv-bk[data-sv-bk="${CSS.escape(path)}"]`) : null;
+    if (box) {
+      box.scrollIntoView({ block: "center" });
+      box.classList.remove("sv-flash");
+      void box.offsetWidth;
+      box.classList.add("sv-flash");
+    } else {
+      svPane.scrollIntoView({ block: "start" });
+    }
   };
 
   /* The ZIPs that are ready to be downloaded (and the ones to be deleted again). */
@@ -14321,7 +14409,7 @@
         <a class="btn ghost" href="/api/v1/saves/export/download?name=${encodeURIComponent(x.name)}" download>Herunterladen</a>
         <button type="button" class="btn ghost" data-sv-exdel="${esc(x.name)}" aria-label="${esc(x.name)} löschen">Löschen</button>
       </div>`).join("")
-      : `<p class="pt-empty">Noch keine ZIP-Datei. Drücke oben bei einem Titel auf „Als ZIP“.</p>`;
+      : `<p class="pt-empty">Noch keine ZIP-Datei. Drücke oben bei einem Titel auf „Für andere Konsole auslesen“.</p>`;
   };
 
 
@@ -14431,6 +14519,7 @@
     for (const name of names) { try { await api("/api/v1/saves/import/discard", { method: "POST", body: JSON.stringify({ name }) }); } catch { /* weg oder nie da */ } }
   };
 
+  const svJobHide = () => { sv.dismissed = `${sv.job.kind}|${sv.job.path}|${sv.job.state}`; svRenderJob(); };
   const svRenderJob = () => {
     const j = sv.job, card = $("#sv-job-card");
     const recent = j && j.state !== "idle" && (j.active || (j.finished_ago_s >= 0 && j.finished_ago_s < 900));
@@ -14493,6 +14582,7 @@
       }
     }
     $("#sv-job").innerHTML = body;
+    autoHide(card, `${j.kind}|${j.path}|${j.state}`, j.active ? null : svJobHide);
   };
 
   const svRender = () => {
@@ -14500,7 +14590,11 @@
     if (!sv.data) {
       txt("#sv-sub", "nicht verfügbar");
       $("#sv-users").innerHTML = `<p class="pt-empty">Die Spielstände ließen sich nicht lesen: ${esc(sv.error)}</p>`;
-      ["#sv-drives", "#sv-backups", "#sv-exports", "#sv-auto-target"].forEach((s) => { $(s).innerHTML = ""; });
+      ["#sv-drives", "#sv-backups", "#sv-exports", "#sv-auto-target", "#sv-tr-titles"].forEach((s) => { $(s).innerHTML = ""; });
+      $("#sv-recent").innerHTML = `<p class="pt-empty">Die Spielstände ließen sich nicht lesen: ${esc(sv.error)}</p>`;
+      ["#sv-tile-backup", "#sv-tile-restore", "#sv-tile-auto"].forEach((s) => txt(s, "nicht verfügbar"));
+      txt("#sv-tile-auto-badge", "");
+      $("#sv-recent-all").hidden = true;
       txt("#sv-auto-sub", "");
       txt("#sv-auto-state", "");
       txt("#sv-tr-sub", "");
@@ -14523,6 +14617,8 @@
     svRenderAuto();
     svRenderBackups();
     svRenderExports();
+    svRenderTransfer();
+    svRenderHome();
     svImRender();
     svRenderJob();
   };
@@ -14622,6 +14718,7 @@
     } else if (t.name === "sv-drive") {
       sv.drive = t.value;
       svRenderStart();
+      svRenderHome();
       svImRender();
     } else if (t.id === "sv-im-file") {
       const f = Array.from(t.files || []);
@@ -14646,6 +14743,8 @@
   svPane.addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.svGo) { svGo(b.dataset.svGo); return; }
+    if (b.dataset.svShow) { svGo("restore", b.dataset.svShow); return; }
     if (b.id === "sv-start") { svStart(); return; }
     if (b.id === "sv-im-go") { svImGo(); return; }
     if (b.dataset.svImdrop !== undefined) { svImDrop(); return; }
@@ -14654,21 +14753,8 @@
       if (svActive()) {
         try { svStarted(await api("/api/v1/saves/cancel", { method: "POST" })); } catch (err) { toast(err.message, "error"); }
       } else if (sv.job) {
-        sv.dismissed = `${sv.job.kind}|${sv.job.path}|${sv.job.state}`;
-        svRenderJob();
+        svJobHide();
       }
-      return;
-    }
-    if (b.dataset.svOpen) {
-      const path = b.dataset.svOpen;
-      const open = !sv.open.has(path);
-      if (open) sv.open.add(path); else sv.open.delete(path);
-      b.setAttribute("aria-expanded", open ? "true" : "false");
-      b.textContent = open ? "Titel ausblenden" : "Titel anzeigen";
-      const box = b.closest(".sv-bk").querySelector(".sv-bk-titles");
-      if (box) box.hidden = !open;
-      if (open) oPush(() => sv.open.has(path), () => { const x = $(`[data-sv-open="${CSS.escape(path)}"]`); if (x) x.click(); },
-        () => $(`[data-sv-open="${CSS.escape(path)}"]`));
       return;
     }
     if (b.dataset.svVerify) {
@@ -15686,6 +15772,24 @@
     window.addEventListener("beforeunload", (e) => { if (lv.active && lv.installing) { e.preventDefault(); e.returnValue = ""; } });
   };
 
+  const pkiHide = () => {
+    const j = pk.ijob;
+    pk.idismissed = `${j.name}|${j.state}|${j.finished_ago_s >= 0 || j.state === "lost" ? "end" : ""}`;
+    pkiRenderJob();
+  };
+  /* Bevor die Konsole ein Paket annimmt, liest sie dessen Verzeichnis, bei sehr großen Paketen Hunderte MB (gemessen 21.12.2026: 382 MB bei 212 GB).
+     Bis dahin zeigt der Balken das; die Größe steht im Paket. Fehlt sie, steht nur der Schritt da, kein „0 %“. */
+  const pkiFigures = (j) => {
+    if (j.state === "preparing" || j.state === "starting") {
+      if (!(j.index_total > 0)) return null;
+      const rate = j.elapsed_s > 3 ? j.index_read / j.elapsed_s : 0;
+      return { pc: Math.min(99, Math.floor((j.index_read * 100) / j.index_total)), text: `${j.index_read > 0 ? bytes(j.index_read) : "0 B"} von ${bytes(j.index_total)} eingelesen`,
+               rate, remain: rate > 0 && j.elapsed_s >= 10 ? Math.round((j.index_total - j.index_read) / rate) : 0 };
+    }
+    return { pc: Math.max(0, Math.min(100, Number.isFinite(j.percent) ? j.percent : 0)), text: `${j.bytes_done > 0 ? bytes(j.bytes_done) : "0 B"} von ${bytes(j.bytes_total)}`,
+             rate: j.elapsed_s > 3 ? j.bytes_sent / j.elapsed_s : 0, remain: j.remain_s };
+  };
+
   const pkiRenderJob = () => {
     const j = pk.ijob, card = $("#pk-inst-card");
     /* Eine Installation, die die Warteschlange gestartet hat, zeigt sich in deren Zeile, nicht noch einmal hier. */
@@ -15703,16 +15807,18 @@
       txt("#pk-inst-title", j.cancelling ? "Installieren wird abgebrochen" : "Paket wird installiert");
       /* ohne Netzwerkverbindung: die Konsole liest selbst, ohne Zahlen und ohne Abbrechen (pkginstall.c, 30.11.2026) */
       cancel.hidden = !!j.direct && !j.can_cancel && !j.cancelling;
-      const pc = Math.max(0, Math.min(100, Number.isFinite(j.percent) ? j.percent : 0));
+      const f = pkiFigures(j), pc = f ? f.pc : 0;
       const sys = j.system_status ? ` · Konsole: ${esc(pkiSysWord(j.system_status))}` : "";
-      const remain = j.remain_s > 0 && j.remain_s < 30 * 86400 && pc < 100 ? " · noch etwa " + esc(ptDur(j.remain_s)) : "";
+      const remain = f && f.remain > 0 && f.remain < 30 * 86400 && pc < 100 ? " · noch etwa " + esc(ptDur(f.remain)) : "";
       const stale = pk.ipollFail >= 3 ? `<p class="cp-warn">Die Seite erreicht die App gerade nicht. Die Anzeige kann veraltet sein; die Installation läuft auf der Konsole weiter.</p>` : "";
       body = j.direct && !(j.bytes_done > 0)
         ? `<p class="cp-num"><b>${esc(j.cancelling ? "Wird abgebrochen …" : j.phase)}</b></p>
         <p class="muted cp-cur">${esc("Den Fortschritt zeigen die Benachrichtigungen der PS5.")}${j.elapsed_s > 0 ? " · " + esc("seit " + ptDur(j.elapsed_s)) : ""}</p>${stale}${note}`
+        : !f ? `<p class="cp-num"><b>${esc(j.cancelling ? "Wird abgebrochen …" : j.phase)}</b></p>
+        ${j.elapsed_s > 0 ? `<p class="muted cp-cur">${esc("seit " + ptDur(j.elapsed_s))}</p>` : ""}${stale}${note}`
         : `<p class="cp-num"><b>${esc(j.cancelling ? "Wird abgebrochen …" : j.phase)}</b> · ${esc(String(Math.round(pc)))} %</p>
         <div class="cp-bar" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><div style="width:${pc}%"></div></div>
-        <p class="muted cp-cur">${esc(bytes(j.bytes_done))} von ${esc(bytes(j.bytes_total))}${sys}${j.attempt > 1 ? ` · Versuch ${esc(String(j.attempt))}` : ""}${j.elapsed_s > 0 ? " · seit " + esc(ptDur(j.elapsed_s)) : ""}${remain}</p>${stale}${note}`;
+        <p class="muted cp-cur">${esc(f.text)}${sys}${j.attempt > 1 ? ` · Versuch ${esc(String(j.attempt))}` : ""}${j.elapsed_s > 0 ? " · seit " + esc(ptDur(j.elapsed_s)) : ""}${remain}</p>${stale}${note}`;
       cancel.textContent = j.cancelling ? "Wird abgebrochen …" : "Abbrechen";
       cancel.disabled = !!j.cancelling;
     } else {
@@ -15748,6 +15854,7 @@
       }
     }
     $("#pk-inst").innerHTML = body;
+    autoHide(card, key, j.active ? null : pkiHide);
   };
 
   const pkRenderList = () => {
@@ -15769,6 +15876,7 @@
     if (pk.open) pkPanelUpdate();
   };
 
+  const pkJobHide = () => { const j = pk.job; pk.dismissed = `${j.file}|${j.state}|${j.finished_ago_s >= 0 ? "end" : ""}`; pkRenderJob(); };
   const pkRenderJob = () => {
     const j = pk.job, card = $("#pk-job-card");
     const recent = j && j.state !== "idle" && (j.active || (j.finished_ago_s >= 0 && j.finished_ago_s < 900));
@@ -15799,6 +15907,7 @@
       }
     }
     $("#pk-job").innerHTML = body;
+    autoHide(card, `${j.file}|${j.state}`, j.active ? null : pkJobHide);
   };
 
   const pkRender = () => {
@@ -15834,14 +15943,18 @@
       return `<div class="pq-prog"><p class="cp-num"><b>${esc(d.cancelling ? "Wird abgebrochen …" : j.phase)}</b></p>
         <p class="muted cp-cur">${esc("Den Fortschritt zeigen die Benachrichtigungen der PS5.")}${j.elapsed_s > 0 ? " · " + esc("seit " + ptDur(j.elapsed_s)) : ""}</p>
         ${j.note ? `<p class="cp-warn">${esc(j.note)}</p>` : ""}</div>`;
-    const pc = Math.max(0, Math.min(100, Number.isFinite(j.percent) ? j.percent : 0));
-    const rate = j.elapsed_s > 3 ? j.bytes_sent / j.elapsed_s : 0;
-    const remain = j.remain_s > 0 && j.remain_s < 30 * 86400 && pc < 100 ? " · noch etwa " + ptDur(j.remain_s) : "";
-    const speed = rate > 0 ? ` · etwa ${bytes(rate)}/s` : "";
+    const f = pkiFigures(j);
+    if (!f)
+      return `<div class="pq-prog"><p class="cp-num"><b>${esc(d.cancelling ? "Wird abgebrochen …" : j.phase)}</b></p>
+        ${j.elapsed_s > 0 ? `<p class="muted cp-cur">${esc("seit " + ptDur(j.elapsed_s))}</p>` : ""}
+        ${j.note ? `<p class="cp-warn">${esc(j.note)}</p>` : ""}</div>`;
+    const pc = f.pc;
+    const remain = f.remain > 0 && f.remain < 30 * 86400 && pc < 100 ? " · noch etwa " + ptDur(f.remain) : "";
+    const speed = f.rate > 0 ? ` · etwa ${bytes(f.rate)}/s` : "";
     const sys = j.system_status ? ` · Konsole: ${pkiSysWord(j.system_status)}` : "";
     return `<div class="pq-prog"><p class="cp-num"><b>${esc(d.cancelling ? "Wird abgebrochen …" : j.phase)}</b> · ${esc(String(Math.round(pc)))} %</p>
       <div class="cp-bar" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><div style="width:${pc}%"></div></div>
-      <p class="muted cp-cur">${esc(bytes(j.bytes_done))} von ${esc(bytes(j.bytes_total))}${esc(speed)}${esc(sys)}${esc(remain)}</p>
+      <p class="muted cp-cur">${esc(f.text)}${esc(speed)}${esc(sys)}${esc(remain)}</p>
       ${j.note ? `<p class="cp-warn">${esc(j.note)}</p>` : ""}</div>`;
   };
 
@@ -16059,7 +16172,7 @@
   $("#pk-cancel").addEventListener("click", async () => {
     const j = pk.job;
     if (!j) return;
-    if (!j.active) { pk.dismissed = `${j.file}|${j.state}|${j.finished_ago_s >= 0 ? "end" : ""}`; pkRenderJob(); return; }
+    if (!j.active) { pkJobHide(); return; }
     try {
       pk.job = await api("/api/v1/packages/cancel", { method: "POST" });
       pkRenderJob();
@@ -16070,7 +16183,7 @@
   $("#pk-inst-cancel").addEventListener("click", async () => {
     const j = pk.ijob;
     if (!j) return;
-    if (!j.active) { pk.idismissed = `${j.name}|${j.state}|${j.finished_ago_s >= 0 || j.state === "lost" ? "end" : ""}`; pkiRenderJob(); return; }
+    if (!j.active) { pkiHide(); return; }
     if (j.cancelling) return;
     pk.igen++;                                   /* Antworten, die vor dem Abbrechen abgeschickt wurden, gelten nicht mehr */
     j.cancelling = true;                         /* die Karte sagt es sofort; die Konsole bestätigt es mit der Antwort */
@@ -16485,6 +16598,275 @@
     const t = box || window;
     try { t.scrollBy({ top, behavior: "smooth" }); } catch { t.scrollBy(0, top); }
   };
+  /* ── Steuerkreuz am Browser der Konsole (21.12.2026, Wunsch des Users) ──
+     Der Browser der PS5 sucht auf jede Pfeiltaste, die die Seite nicht abfängt, selbst ein Ziel und setzt den sichtbaren Zeiger
+     darauf: das nächste Element, das Fokus nehmen kann, gesehen vom Punkt unter dem Zeiger. Was ein Fenster verdeckt, zählt für ihn
+     mit (auch „inert“ hilft nicht, gelesen in der WebKit-Bibliothek der FW 12.00). So lief der Zeiger aus Fenstern und Menüs heraus.
+     Ein Skript darf den Zeiger nicht versetzen. Deshalb wählt die Seite das Ziel und zeigt dem Browser für diesen einen Tastendruck
+     nur dieses: Über allem liegt kurz eine unsichtbare Fläche (padStage) mit einem Startpunkt und einem Ziel von 4 × 4 Punkten in der
+     gedrückten Richtung. Der Browser setzt den echten Zeiger dorthin, und ✕ klickt an der richtigen Stelle.
+     Kommt der Zeiger nicht an (eine andere Firmware), schaltet sich das ab, und der Browser geht wieder selbst. */
+  const pad = { x: 0, y: 0, known: false, want: null, ok: 0, miss: 0, off: !onPs5, layer: null, from: null, col: null, logs: 5 };
+  const PAD_DIR = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+  const PAD_ITEMS = "a[href], button, input, select, textarea, summary, [role=\"button\"], [tabindex]:not([tabindex='-1'])";
+  const PAD_GROUPS = ".gm-card, .fm-row, .card, .cp-dialog, .gm-overlay-box, .fm-menu, .gm-pop, .topbar, .side, .page";
+  const padLog = (msg) => {
+    if (pad.logs-- <= 0) return;
+    try { fetch("/api/v1/log/client", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ msg, where: "steuerkreuz" }) }).catch(() => {}); } catch { /* egal */ }
+  };
+  const padBox = (o) => o.querySelector(OV_BOX) || o;
+  /* worin sich das Steuerkreuz gerade bewegt: das oberste Fenster, das Menü einer Datei, ein Infokasten – oder null: die Seite */
+  const padLayer = () => {
+    const o = openOverlay();
+    if (o) return padBox(o);
+    if (fmMenuEl && fmMenuEl.isConnected) return fmMenuEl;
+    return gmPop && gmPop.isConnected ? gmPop : null;
+  };
+  const padUsable = (el) => {
+    if (el.disabled || el.type === "hidden") return false;
+    const r = el.getBoundingClientRect(), H = window.innerHeight;
+    if (r.width < 6 || r.height < 6 || r.bottom < -H || r.top > 2 * H) return false;   /* was weiter weg ist, kommt durch Rollen heran */
+    if (getComputedStyle(el).visibility === "hidden") return false;
+    /* in einem zugeklappten Kasten (Höhe 0, etwa „Doppelte Abbilder“) hat ein Knopf seine Größe, ist aber nicht zu sehen */
+    return !padShut(el.parentElement);
+  };
+  let padShutSeen = new Map();                                           /* je Tastendruck: viele Knöpfe haben dieselben Eltern */
+  const padShut = (p) => {
+    if (!p || p === document.body) return false;
+    if (!padShutSeen.has(p)) padShutSeen.set(p, (p.clientHeight < 2 && getComputedStyle(p).overflowY !== "visible") || padShut(p.parentElement));
+    return padShutSeen.get(p);
+  };
+  /* Lange Dateiliste: nur die Zeilen in der Nähe messen (gesucht wird die erste durch Halbieren, die Zeilen stehen der Reihe nach) */
+  const padNearRows = (scope) => {
+    const rows = scope.querySelectorAll(".fm-row"), H = window.innerHeight;
+    if (rows.length < 150) return null;
+    let lo = 0, hi = rows.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (rows[m].getBoundingClientRect().bottom < -H) lo = m + 1; else hi = m; }
+    const near = new Set();
+    for (let i = lo; i < rows.length && rows[i].getBoundingClientRect().top <= 2 * H; i++) near.add(rows[i]);
+    return near;
+  };
+  const padItems = (scope) => {
+    padShutSeen = new Map();
+    const near = padNearRows(scope);
+    return [...scope.querySelectorAll(PAD_ITEMS)].filter((el) => {
+      if (near) { const row = el.closest(".fm-row"); if (row && !near.has(row)) return false; }
+      return padUsable(el);
+    });
+  };
+  const padRect = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; };
+  const padGap = (a0, a1, b0, b1) => Math.max(0, b0 - a1, a0 - b1);      /* Lücke zwischen zwei Strecken, 0: sie überlappen */
+  const padInView = (r) => r.b > 0 && r.t < window.innerHeight && r.r > 0 && r.l < window.innerWidth;
+  const padMain = (c, r, dx, dy) => (dy > 0 ? c.t - r.b : dy < 0 ? r.t - c.b : dx > 0 ? c.l - r.r : r.l - c.r);
+  /* Hoch/Runter: die nächste Reihe, darin das Element in der Spalte, aus der man kommt */
+  const padPickRow = (list, r, dy, col) => {
+    const ahead = list.filter((c) => padMain(c.r, r, 0, dy) >= -4 && (c.r.y - r.y) * dy > 0);
+    if (!ahead.length) return null;
+    const first = ahead.reduce((a, b) => (padMain(b.r, r, 0, dy) < padMain(a.r, r, 0, dy) ? b : a));
+    const row = ahead.filter((c) => (dy > 0 ? c.r.t < first.r.b - 4 : c.r.b > first.r.t + 4));
+    const off = (c) => padGap(c.r.l, c.r.r, col, col) * 4 + Math.abs(c.r.x - col) * .2 + padMain(c.r, r, 0, dy);
+    return row.reduce((a, b) => (off(b) < off(a) ? b : a));
+  };
+  /* Links/Rechts: das nächste in derselben Reihe; "loose": der Nachbar des ganzen Kastens, auf etwa gleicher Höhe */
+  const padPickCol = (list, r, dx, loose) => {
+    const ahead = list.filter((c) => padMain(c.r, r, dx, 0) >= -4 && (c.r.x - r.x) * dx > 0 &&
+      (loose ? padGap(c.r.t, c.r.b, loose.t, loose.b) === 0 : padGap(c.r.t, c.r.b, r.t, r.b) === 0));
+    if (!ahead.length) return null;
+    const off = (c) => (loose ? Math.abs(c.r.y - r.y) + padMain(c.r, r, dx, 0) * .3 : padMain(c.r, r, dx, 0) + Math.abs(c.r.y - r.y) * .3);
+    return ahead.reduce((a, b) => (off(b) < off(a) ? b : a));
+  };
+  /* Von innen nach außen: erst im selben Kasten (Spielkarte, Karte, Fenster), dann in dem darum. So wird jede Reihe einer Karte
+     besucht, bevor es zur nächsten geht, und Hoch/Runter wechselt nicht zwischen nebeneinanderliegenden Karten hin und her. */
+  const padNext = (scope, items, cur, r, dx, dy, layer, at) => {
+    const all = items.filter((el) => el !== cur && !(cur && (cur.contains(el) || el.contains(cur)))).map((el) => ({ el, r: padRect(el) }));
+    const side = (cur || at) && (cur || at).closest(".side");           /* at: was unter dem Zeiger liegt, wenn er auf keinem Ziel steht */
+    const pool = layer ? all : all.filter((c) => !c.el.closest(".side") === !side);
+    const col = pad.col === null ? r.x : pad.col;
+    const levels = [];
+    for (let g = cur && cur.closest(PAD_GROUPS); g && scope.contains(g) && g !== scope; g = g.parentElement && g.parentElement.closest(PAD_GROUPS)) levels.push(g);
+    levels.push(scope);
+    let inner = null, hit = null;
+    for (const g of levels) {
+      const list = pool.filter((c) => g.contains(c.el));
+      const box = inner ? padRect(inner) : null;
+      if (dy) {
+        if (box) hit = padPickRow(list.filter((c) => padGap(c.r.l, c.r.r, box.l, box.r) === 0), r, dy, col);
+        hit = hit || ((!box || g === scope) ? padPickRow(list, r, dy, col) : null);
+      } else hit = padPickCol(list, r, dx, null) || (box ? padPickCol(list, r, dx, box) : null);
+      if (hit) return hit;
+      inner = g;
+    }
+    if (layer || !dx) return null;
+    /* zwischen Inhalt und Seitenleiste: nach links auf den Bereich, der offen ist, nach rechts auf das Nächste, das zu sehen ist */
+    const other = all.filter((c) => (side ? !c.el.closest(".side") : !!c.el.closest(".side")) && padInView(c.r) && (c.r.x - r.x) * dx > 0);
+    if (!other.length) return null;
+    return (!side && other.find((c) => c.el.matches(".tab.active"))) ||
+      other.reduce((a, b) => (Math.abs(b.r.y - r.y) + padMain(b.r, r, dx, 0) * .3 < Math.abs(a.r.y - r.y) + padMain(a.r, r, dx, 0) * .3 ? b : a));
+  };
+  /* Der Zeiger steht auf einer leeren Stelle (mit dem Stick dorthin gebracht): Reihe und Spalte gibt es dort nicht, also das nächste
+     sichtbare Ziel in der gedrückten Richtung. Vorher blieb der Zeiger stehen, wenn auf seiner Höhe nichts lag (Meldung des Users 21.12.2026). */
+  const padLoose = (items, r, dx, dy) => {
+    const v = items.map((el) => ({ el, r: padRect(el) })).filter((c) => padInView(c.r) && (dx ? (c.r.x - r.x) * dx > 0 : (c.r.y - r.y) * dy > 0));
+    if (!v.length) return null;
+    const cost = (c) => Math.max(0, padMain(c.r, r, dx, dy)) + 2 * (dx ? padGap(c.r.t, c.r.b, r.y, r.y) : padGap(c.r.l, c.r.r, r.x, r.x));
+    return v.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+  };
+  /* der Kasten um el, der in dieser Richtung noch rollen kann (el selbst zählt mit); null: keiner innerhalb von scope */
+  const padScroller = (el, dy, scope) => {
+    for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (p.scrollHeight > p.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(p).overflowY) &&
+        (dy < 0 ? p.scrollTop > 1 : p.scrollTop + p.clientHeight < p.scrollHeight - 2)) return p;
+      if (p === scope) break;
+    }
+    return null;
+  };
+  let padStage = null;
+  const padShowStage = (q, dx, dy) => {
+    if (!padStage) {
+      padStage = document.createElement("div");
+      padStage.className = "pad-stage"; padStage.setAttribute("aria-hidden", "true");
+      padStage.innerHTML = `<div class="pad-long"></div><div class="pad-to" tabindex="-1"></div><div class="pad-at" tabindex="-1"><i></i></div>`;
+      document.body.appendChild(padStage);
+    }
+    const put = (el, x, y) => { el.style.left = `${Math.round(x) - 2}px`; el.style.top = `${Math.round(y) - 2}px`; };
+    put(padStage.querySelector(".pad-to"), q.x, q.y);
+    put(padStage.querySelector(".pad-at"), q.x - dx * 16, q.y - dy * 16);
+    padStage.style.display = "block";
+    padStage.scrollTop = 0;
+    setTimeout(() => { padStage.style.display = "none"; }, 0);      /* der Browser sucht noch im selben Tastendruck, danach ist sie weg */
+  };
+  /* ein Punkt auf el, der zu sehen und nicht verdeckt ist */
+  const padPoint = (el) => {
+    const on = (p) => { const h = document.elementFromPoint(p.x, p.y); return !!h && (el.contains(h) || h.contains(el) || (!!h.closest("label") && h.closest("label").contains(el))); };
+    const mid = () => {
+      const c = el.getClientRects(), r = el.tagName === "A" && c.length > 1 ? c[0] : el.getBoundingClientRect();
+      return { x: Math.min(window.innerWidth - 4, Math.max(4, (Math.max(0, r.left) + Math.min(window.innerWidth, r.right)) / 2)),
+        y: Math.min(window.innerHeight - 4, Math.max(4, (Math.max(0, r.top) + Math.min(window.innerHeight, r.bottom)) / 2)) };
+    };
+    let p = mid();
+    if (!on(p)) { el.scrollIntoView({ block: "center", inline: "nearest" }); p = mid(); }
+    return p;
+  };
+  const PAD_KEEPS = (t) => !!t && (t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable ||
+    (t.tagName === "INPUT" && !/^(checkbox|button|submit|reset|file)$/.test(t.type)));    /* nehmen Pfeiltasten für sich */
+  const padGo = (el, dx, dy, layer) => {
+    const r = padRect(el), edge = layer ? 0 : 70;
+    if (r.t < edge || r.b > window.innerHeight - edge) {
+      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const n = padRect(el);
+      if (!layer && n.b - n.t < window.innerHeight - 2 * edge) window.scrollBy(0, n.t < edge ? n.t - edge : n.b > window.innerHeight - edge ? n.b - window.innerHeight + edge : 0);
+    } else if (layer) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const q = padPoint(el);
+    const a = document.activeElement;
+    if (PAD_KEEPS(el)) { if (a && a !== document.body) a.blur(); }       /* Felder nur zeigen: mit Fokus fingen sie die nächste Taste ab */
+    else { try { el.focus({ preventScroll: true }); } catch { el.focus(); } }
+    if (dx || pad.col === null) pad.col = q.x;
+    if (pad.known && Math.abs(q.x - pad.x) < 4 && Math.abs(q.y - pad.y) < 4) return false;
+    padShowStage(q, dx, dy);
+    const want = { x: q.x, y: q.y, t: Date.now() };
+    pad.want = want;
+    pad.x = q.x; pad.y = q.y; pad.known = true;
+    setTimeout(() => {
+      if (pad.want !== want) return;
+      pad.want = null;
+      pad.miss++;
+      padLog(`Zeiger kam nicht an (${pad.miss}. Mal, angekommen ${pad.ok})`);
+      if (!pad.ok && pad.miss >= 3) { pad.off = true; padLog("Führung aus, der Browser geht selbst"); }
+    }, 700);
+    return true;
+  };
+  window.addEventListener("mousemove", (e) => {
+    const w = pad.want;
+    if (w && Math.abs(e.clientX - w.x) < 9 && Math.abs(e.clientY - w.y) < 9) {
+      pad.want = null; pad.ok++;
+      if (pad.ok === 1) padLog(`Zeiger angekommen nach ${Date.now() - w.t} ms`);
+    } else if (!w) { pad.col = null; pad.from = null; }                  /* mit dem Stick bewegt: von dort geht es weiter */
+    if (!w || !pad.want) { pad.x = e.clientX; pad.y = e.clientY; pad.known = true; }
+  }, { passive: true, capture: true });
+  window.addEventListener("click", (e) => { if (e.isTrusted && (e.clientX || e.clientY)) { pad.x = e.clientX; pad.y = e.clientY; pad.known = true; } }, true);
+  window.addEventListener("keydown", (e) => {
+    const d = PAD_DIR[e.key];
+    if (pad.off || !d || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const [dx, dy] = d, t = e.target;
+    const layer = padLayer(), scope = layer || document.body;
+    if (PAD_KEEPS(t)) {
+      /* ein Feld mit Fokus: links/rechts gehören im Text und am Regler ihm; sonst gibt es ihn ab, und der nächste Druck geht weiter */
+      if (dx && !/^(radio|number)$/.test(t.type) && t.tagName !== "SELECT") return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      pad.from = t;
+      t.blur();
+      return;
+    }
+    e.stopImmediatePropagation();
+    const items = padItems(scope);
+    const under = pad.known ? document.elementFromPoint(pad.x, pad.y) : null;
+    let cur = under && scope.contains(under) ? items.filter((el) => el.contains(under)).pop() || null : null;
+    const act = document.activeElement;
+    const fresh = layer !== pad.layer;
+    const closed = fresh && !layer;
+    pad.layer = layer;
+    if (fresh) pad.col = null;
+    if (pad.from && items.includes(pad.from)) cur = pad.from;
+    else if (closed && !cur && items.includes(act)) cur = act;           /* Fenster eben geschlossen: weiter bei dem Knopf, der es geöffnet hat */
+    pad.from = null;
+    let go = null;
+    if (layer && !cur && (fresh || !under || !scope.contains(under))) {
+      /* noch nicht darin: auf das, was das Fenster vorgewählt hat, sonst auf das Erste */
+      go = items.includes(act) ? act : items.find((x) => !x.matches(".cp-x, .gm-pop-x")) || items[0] || null;
+    } else {
+      if (dx && cur && cur.type === "range") {
+        e.preventDefault();
+        const old = cur.value;
+        if (dx > 0) cur.stepUp(); else cur.stepDown();
+        if (cur.value !== old) ["input", "change"].forEach((n) => cur.dispatchEvent(new Event(n, { bubbles: true })));
+        return;
+      }
+      const r = cur ? padRect(cur) : { l: pad.x, t: pad.y, r: pad.x, b: pad.y, x: pad.x, y: pad.y };
+      const hit = padNext(scope, items, cur, r, dx, dy, layer, under) || (!cur && pad.known ? padLoose(items, r, dx, dy) : null);
+      if (dy) {
+        /* eine Liste mit eigenem Rollbalken erst zu Ende rollen; auf der Seite: über langen Text rollen statt weit zu springen */
+        const sc = padScroller(cur || under, dy, scope);
+        const far = hit && padMain(hit.r, r, 0, dy) > window.innerHeight * .7;
+        if (sc && sc !== scope && !(hit && sc.contains(hit.el) && !far)) { e.preventDefault(); sc.scrollBy(0, dy * Math.round(sc.clientHeight * .6)); return; }
+        if (!hit || far) {
+          const box = layer || document.scrollingElement, was = box.scrollTop;
+          box.scrollBy(0, dy * Math.round((layer ? box.clientHeight : window.innerHeight) * .6));
+          if (box.scrollTop !== was) { e.preventDefault(); return; }
+        }
+      }
+      go = hit ? hit.el : null;
+      if (!go && !pad.known && !layer) { const v = items.map((el) => ({ el, r: padRect(el) })).filter((c) => padInView(c.r)); go = v.length ? v.reduce((a, b) => (Math.hypot(b.r.x - r.x, b.r.y - r.y) < Math.hypot(a.r.x - r.x, a.r.y - r.y) ? b : a)).el : null; }
+    }
+    if (!go || !padGo(go, dx, dy, layer)) e.preventDefault();            /* am Rand bleibt der Zeiger, wo er ist */
+  }, true);
+  /* nach der Wahl gibt ein Feld den Fokus ab, sonst finge es die nächste Pfeiltaste ab */
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (pad.off || !e.isTrusted || !t || !(t.tagName === "SELECT" || /^(range|radio)$/.test(t.type || "")) || document.activeElement !== t) return;
+    setTimeout(() => { if (document.activeElement === t) { pad.from = t; t.blur(); } }, 0);
+  });
+  /* Das Menü mit den drei Punkten öffnet sich mit seiner ersten Zeile unter dem Zeiger. Fenster stehen immer in der Mitte (Wunsch des Users,
+     21.12.2026: „wandern“ sollen sie nicht); den Zeiger holt der erste Druck auf das Steuerkreuz hinein, versetzen kann ihn die Seite sonst nicht. */
+  const padMenuNear = (box) => {
+    if (pad.off || !pad.known) return;
+    const b = box.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, m = 14;
+    if (!b.width) return;
+    let x = pad.x < b.left + m ? pad.x - b.left - m : pad.x > b.right - m ? pad.x - b.right + m : 0;
+    x = Math.max(8 - b.left, Math.min(x, W - 8 - b.right));
+    const y = Math.max(8 - b.top, Math.min(pad.y - b.top - 20, H - 8 - b.bottom));
+    box.style.transform = x || y ? `translate(${Math.round(x)}px, ${Math.round(y)}px)` : "";
+  };
+  if (onPs5) {
+    let shown = null;
+    const see = () => {
+      const l = padLayer();
+      if (l === shown) return;
+      if (shown) shown.style.transform = "";
+      shown = l;
+      if (l && l.classList.contains("fm-menu")) padMenuNear(l);
+    };
+    new MutationObserver(see).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  }
   /* Der Stick der Konsole kommt als Pfeiltaste an. Auf einer Auswahlliste, einem Optionsknopf oder einem Zahlenfeld
      änderten Hoch/Runter sonst still den gewählten Wert (Reiter Disc, 28.10.2026), statt weiterzugehen; dort gehen sie
      zum vorigen/nächsten Bedienelement. Gewählt wird nur mit ✕ (die Liste öffnet sich) – ein Schieberegler behält

@@ -1020,15 +1020,22 @@ nicht dazu. **Apps** (YouTube und andere) stehen nicht in der Liste und werden n
 eingespielt (die Schnittstelle antwortet 403). Als App gilt, was die Konsole so beschreibt: bei PS5 `applicationCategoryType`
 ungleich 0, bei PS4 eine `CATEGORY`, die nicht mit „g“ beginnt, und die System-Anwendungen `NPXS…`.
 
+**Aufbau (seit 22.12.2026).** Die Seite beginnt mit vier Feldern: **Jetzt sichern**, **Zurückspielen**, **Automatisch
+sichern** und **Andere Konsole**. Jedes öffnet seinen Teil; „Zur Übersicht“ führt zurück (Vollbild-App: Kreis-Taste). Darunter
+zeigt „Zuletzt gesichert“ die drei neuesten Sicherungen mit allen ihren Spielen (Browser: „Alle N anzeigen“ öffnet
+„Zurückspielen“); ein Druck auf eine Sicherung führt zum Zurückspielen aus ihr. Die Auftragskarte steht in jedem Teil.
+
 **Was kopiert wird.** Die Dateien der Spielstände so, wie sie sind (verschlüsselt, unverändert): PS4 (`savedata`), PS5
 (`savedata_prospero` mit der Sicherungsdatei der Konsole) und die Begleitdateien (Bild, Beschreibung). Dazu die
 Spielstand-Datenbank der gewählten Benutzer (`savedata.db`, `game_setting.dat`) – nur aufbewahrt, nie zurückgespielt. Die Liste
 steht je Benutzer (bis 16) getrennt nach PS5- und PS4-Spielen, mit Name, Größe und Datum; dazu, falls vorhanden, die
 Spielstände des Emulators ProsperoEden (unten).
 
-**Sichern.** Titel wählen (alle vorgewählt), Ziel wählen (vorgewählt ein Stick oder eine Platte, sonst die interne SSD) und
-„Spielstände sichern“. Die Sicherung liegt in `PS5-Sicherung/Spielstaende/<Datum_Uhrzeit>` (UTC im Namen, Ortszeit in der
+**Sichern** (Feld „Jetzt sichern“). Titel wählen (alle vorgewählt), Ziel wählen (vorgewählt ein Stick oder eine Platte, sonst die interne SSD) und
+„Spielstände sichern“. Die Sicherung liegt in `PS5-Sicherung/Spielstände/<Datum_Uhrzeit>` (UTC im Namen, Ortszeit in der
 Anzeige), mit denselben strengen Rechten wie auf der Konsole. Auf dem Ziel müssen 64 MB mehr frei bleiben, als sie braucht.
+Sicherungen aus dem alten Ordner `PS5-Sicherung/Spielstaende` (bis Version 2.15) erscheinen weiter in der Liste; nach dem
+ersten Zurückspielen daraus zieht die App sie in den neuen Ordner um (ohne Kopieren, auf demselben Laufwerk).
 
 - **Geprüft wird jede Datei:** nach dem Schreiben zurückgelesen; die SHA-256 kommt in `manifest.json` und
   `pruefsummen.sha256` (am PC: `sha256sum -c pruefsummen.sha256`). Ein Fehler bricht ab und räumt auf; solange geschrieben
@@ -1042,7 +1049,7 @@ Anzeige), mit denselben strengen Rechten wie auf der Konsole. Auf dem Ziel müss
   (außer älteren automatischen, wenn „Behalten je Spiel“ es verlangt, siehe unten): Das geht am PC, per FTP oder im
   Dateimanager.
 
-**Zurückspielen** (unter „Titel anzeigen“, beim ersten Klick):
+**Zurückspielen** (Feld „Zurückspielen“; jede Sicherung zeigt alle ihre Spiele, jedes mit eigenem Knopf):
 
 1. Die Sicherung wird ganz geprüft; ist eine Datei des Titels beschädigt, wird nichts geändert.
 2. Der jetzige Stand wird als eigene Sicherung abgelegt (`…_vor-Zurueckspielen_<Titel-ID>`), die sich ebenso zurückspielen lässt.
@@ -1108,25 +1115,26 @@ die Sicherung ohne sie, und das Protokoll sagt es). Sie trägt die Marke
 - Die wartenden Spiele stehen in `/data/PS5-Cooling-Center/saves-auto-pending.json`: Wird die App in den 20 s nach dem
   Spielende neu gestartet (eine neue ELF, ein Absturz), holt sie die Sicherung nach; jedes Spiel wartet dann noch einmal 20 s.
 - Einstellung in `/data/PS5-Cooling-Center/saves-auto.json`; Schnittstelle `GET/POST /api/v1/saves/auto` (siehe `docs/API.md`).
-- **Vollbild-App:** Zeile „Nach dem Spielende sichern“ über den Sicherungen; die X-Taste schaltet sie an oder aus, die
-  Quadrat-Taste öffnet Ziel und „Je Spiel“.
+- **Vollbild-App:** Feld „Automatisch sichern“ der Übersicht; die X-Taste öffnet das Menü mit An/Aus, Ziel und
+  „Je Spiel“.
 
 ### ProsperoEden-Spielstände
 
 Ist der Emulator ProsperoEden (`PPSA99008`, auch unter `PPSA99016`) auf der Konsole und hat er seinen Spielstand-Ordner
 (`/data/prosperoeden/user/nand/user/save/0000000000000000`) angelegt, erscheint er als eigener Eintrag „ProsperoEden“ mit der
 Gruppe „ProsperoEden-Spiele“. Sichern, Prüfen, Zurückspielen und das automatische Sichern gehen wie bei den anderen
-Spielen; zurückgespielte Dateien bekommen die Rechte, die der Emulator braucht. Es sind gewöhnliche Dateien: **Löschen, „Als
-ZIP“ und Einspielen** gibt es dafür nicht (die Schnittstelle antwortet 403) – das geht im Dateimanager.
+Spielen; zurückgespielte Dateien bekommen die Rechte, die der Emulator braucht. Es sind gewöhnliche Dateien: **Löschen, „Für andere
+Konsole auslesen“ und Einspielen** gibt es dafür nicht (die Schnittstelle antwortet 403) – das geht im Dateimanager.
 
-### Auf eine andere Konsole übertragen (ZIP)
+### Auf eine andere Konsole übertragen (Feld „Andere Konsole“)
 
-**Als ZIP** (bei jedem Titel) liest alle Spielstände des Titels aus, eine ZIP-Datei je Spielstand
-(`<Titel-ID>_<Spielstand>_<Zeit>.zip` in `/data/PS5-Cooling-Center/savexport`). Die Konsole hängt dafür eine **Kopie** des
-Abbilds ein und liest es mit eigenen Mitteln im Klartext; die App entschlüsselt nichts selbst, das Original wird nie eingehängt.
+**Für andere Konsole auslesen** (im Feld „Andere Konsole“ bei jedem Titel; bis 21.12.2026 „Als ZIP“) liest alle
+Spielstände des Titels aus, eine ZIP-Datei je Spielstand (`<Titel-ID>_<Spielstand>_<Zeit>.zip` in
+`/data/PS5-Cooling-Center/savexport`). Die Konsole hängt dafür eine **Kopie** des Abbilds ein und liest es mit eigenen Mitteln im Klartext; die App entschlüsselt nichts selbst, das Original wird nie eingehängt.
 Die ZIP-Datei (gespeichert, nicht komprimiert) enthält die Dateien, das echte `sce_sys/param.sfo` und bei PS5 `chives.json`
-(Größe und Aufbau des Abbilds, Besitzer und Rechte jeder Datei). Die Karte **Auf eine andere Konsole übertragen** listet die
-Dateien (die neuesten 60) zum Herunterladen und Löschen.
+(Größe und Aufbau des Abbilds, Besitzer und Rechte jeder Datei). Darunter listet „Bereit zum Herunterladen“ die
+Dateien (die neuesten 60) zum Herunterladen und Löschen. Das ist keine Sicherung für diese Konsole; dafür gibt es „Jetzt
+sichern“.
 
 - Die ZIP-Datei ist **nicht verschlüsselt**. `ACCOUNT_ID` steht darin als Null; die übrigen Besitzerangaben (`PARAMS`) bleiben,
   weil das Einspielen sie braucht – nur weitergeben, wem man das zutraut.
@@ -1162,8 +1170,9 @@ etwas zu ändern**. Dann den Benutzer wählen:
   übernimmt ihn aus einem vorhandenen Spielstand desselben Benutzers an dieser Konsole (über eine eingehängte **Kopie**;
   bevorzugt gleicher Titel). Gibt es keinen, wird trotzdem eingespielt, und der Auftrag warnt, dass das Spiel ihn vielleicht
   nicht annimmt.
-- **Vollbild-App:** Im Menü eines Spiels (Quadrat-Taste) schreibt „ZIP auslesen auf …“ die Dateien nach
-  `PS5-Sicherung/Spielstand-ZIP` des gewählten Laufwerks; an der anderen Konsole listet „ZIP-DATEIEN“ diesen Ordner, die X-Taste
+- **Vollbild-App:** Im Teil „Andere Konsole“ öffnet die X-Taste auf einem Spiel das Menü; „Auslesen auf …“ schreibt die
+  Dateien nach `PS5-Sicherung/Spielstand-ZIP` des gewählten Laufwerks; an der anderen Konsole listet dort „ZIP-DATEIEN ZUM
+  EINSPIELEN“ diesen Ordner, die X-Taste
   prüft eine Datei, danach „Für <Benutzer> einspielen“ (bzw. „… alle N Spielstände einspielen“). Dateinamen nur aus
   Buchstaben, Ziffern, `_`, `-` und `.`.
 
@@ -1351,7 +1360,9 @@ Umlauten); mit `*` und `?` muss der ganze Name passen (`*.pkg`, `PPSA?????`). **
 darunter (`/api/v1/files/search`): höchstens 2.000 Treffer und 1 Million geprüfte Einträge, ohne Verknüpfungen, ohne andere
 Laufwerke, nicht in `/`. **Ordner öffnen** springt zum Treffer. **Spieltitel:** Ordner und Abbilder, deren Name mit einer
 Titel-ID beginnt, zeigen den Titel des Spiels (aus `param.json`/`param.sfo` oder den Spielen der Konsole; Abbilder werden nicht
-eingehängt); die Suche findet sie auch über den Titel.
+eingehängt); die Suche findet sie auch über den Titel. Ist ein Spiel nicht mehr installiert (etwa bei Spielstand-Ordnern
+unter `/user/home/<Benutzer>/savedata_prospero`), nimmt die App den Namen, den sie sich gemerkt hat (`title-names.json`, wie
+die Seite „Spielstände“; seit 22.12.2026).
 
 **Kopieren und Verschieben.** Einträge ankreuzen (oder Menü „⋯“) und **Kopieren nach** / **Verschieben nach** wählen, im
 Zielfenster den Ordner wählen und **Hierhin kopieren/verschieben**; oder über die Ablage (Kopieren/Ausschneiden, Zielordner,

@@ -4534,6 +4534,8 @@ void HttpSource::poll_package_install()
     j.note = str(root, "note");
     j.bytes_total = num(root, "bytes_total");
     j.bytes_done = num(root, "bytes_done");
+    j.index_total = num(root, "index_total");
+    j.index_read = num(root, "index_read");
     j.percent = static_cast<int>(num(root, "percent", -1));
     j.remain_s = static_cast<int>(num(root, "remain_s", -1));
     j.direct = flag(root, "direct");
@@ -4547,7 +4549,7 @@ void HttpSource::poll_package_install()
         o.name == j.name && o.percent == j.percent && o.bytes_done == j.bytes_done &&
         o.error == j.error && o.remain_s == j.remain_s && o.direct == j.direct &&
         o.can_cancel == j.can_cancel && o.note == j.note && o.bytes_total == j.bytes_total &&
-        o.verified == j.verified)
+        o.verified == j.verified && o.index_total == j.index_total && o.index_read == j.index_read)
         return;
     // A run that ended: the library may have a new game now.
     if (o.active && !j.active)

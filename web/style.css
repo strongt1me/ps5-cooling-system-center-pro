@@ -977,8 +977,17 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 .gm-overlay[hidden] { display: none; }
 /* While a window is open the page behind it stands still (Wunsch 06.10.2026: the right stick moved the page
    behind the dimmed background); only the window itself scrolls. app.js sets the class. */
-html.modal-open, html.modal-open body { overflow: hidden; }
+html.modal-open { overflow: hidden; }   /* nur html: mit body verlöre die feststehende Seitenleiste ihren Halt und rutschte weg (21.12.2026) */
 .gm-overlay { overscroll-behavior: contain; }
+/* Steuerkreuz am Browser der Konsole (app.js, padStage): für einen Tastendruck die einzige Fläche, auf der er ein Ziel findet. Sie muss
+   rollbar sein, sonst sucht er in der ganzen Seite. */
+.pad-stage { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 2147483000; opacity: 0;
+  overflow-x: hidden; overflow-y: auto; }
+.pad-stage::-webkit-scrollbar { display: none; }
+.pad-long { width: 1px; height: 300vh; }
+.pad-to, .pad-at { position: absolute; width: 4px; height: 4px; outline: none; }
+.pad-at { z-index: 1; }
+.pad-at i { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; }
 .gm-overlay-box { max-width: 460px; padding: 26px 28px; border-radius: var(--r-lg);
   border: 1px solid rgba(12,163,12,.55); background: var(--surface-1); text-align: center; }
 .gm-overlay-box b { display: block; font-size: 19px; margin-bottom: 8px; }
@@ -1941,6 +1950,46 @@ html.i18n-wait body { visibility: hidden; }
 .sv-ex-row .btn { padding: 7px 12px; font-size: 12.5px; }
 .sv-ex-row a.btn { text-decoration: none; }
 .sv-job-dl { display: inline-block; margin-top: 6px; text-decoration: none; }
+
+/* Spielstände nach Entwurf D (22.12.2026): vier Felder als Start, jedes führt in seinen Teil (#gm-pane-saves[data-view]) */
+#gm-pane-saves [data-sv-view] { display: none; }
+#gm-pane-saves[data-view="home"] [data-sv-view="home"], #gm-pane-saves[data-view="backup"] [data-sv-view="backup"],
+#gm-pane-saves[data-view="restore"] [data-sv-view="restore"], #gm-pane-saves[data-view="auto"] [data-sv-view="auto"],
+#gm-pane-saves[data-view="other"] [data-sv-view="other"] { display: block; }
+#gm-pane-saves [data-sv-view][hidden] { display: none; }
+#gm-pane-saves[data-view="home"] #sv-back { display: none; }
+.sv-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+.sv-bar-gap { flex: 1; }
+.sv-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+.sv-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 20px 22px; text-align: left;
+  color: var(--ink); font: inherit; cursor: pointer; border: 1px solid var(--edge); border-radius: 18px;
+  background: linear-gradient(160deg, #13224a, #080f24); box-shadow: var(--card-glow); }
+.sv-tile:hover, .sv-tile:focus-visible { border-color: rgba(120,170,255,.8); box-shadow: 0 0 0 2px rgba(59,130,246,.35), 0 0 18px rgba(var(--glow-rgb),.25); }
+.sv-tile b { font-size: 19px; font-weight: 800; letter-spacing: -.01em; }
+.sv-tile b .badge { margin-left: 6px; vertical-align: 2px; }
+.sv-tile b .badge:empty { display: none; }
+.sv-tile > .muted { font-size: 13px; line-height: 1.45; }
+.sv-tile > .btn { margin-top: 8px; pointer-events: none; }
+.sv-tile-ic { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 13px; margin-bottom: 6px; }
+.sv-tile-ic svg { width: 26px; height: 26px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sv-ic-backup { background: #2c72d2; }
+.sv-ic-restore { background: #18916a; }
+.sv-ic-auto { background: #a8781a; }
+.sv-ic-other { background: #7d52d6; }
+.sv-rc-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--hairline); }
+.sv-rc-row:first-child { border-top: 0; }
+.sv-rc-main { flex: 1; min-width: 0; }
+.sv-rc-main b { display: block; font-size: 15px; }
+.sv-rc-main small { display: block; color: var(--ink-muted); font-size: 12px; }
+.sv-rc-games { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.sv-rc-row .btn { flex: none; padding: 7px 12px; font-size: 12.5px; }
+.sv-bk.sv-flash { animation: fm-flash 2.4s ease-out 1; }
+.sv-not-here { margin-top: 0; }
+.sv-tr-row { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--hairline); }
+.sv-tr-row:first-child { border-top: 0; }
+.sv-tr-row .sv-t-name { flex: 1; min-width: 0; }
+.sv-tr-row .btn { flex: none; padding: 7px 12px; font-size: 12.5px; }
+@media (max-width: 720px) { .sv-tiles { grid-template-columns: 1fr; } }
 .sv-im-card { margin-top: 12px; padding: 14px; border: 1px solid var(--hairline); border-radius: 12px; }
 .sv-im-card .cp-actions { flex-wrap: wrap; gap: 10px; }
 /* Paket vom PC */

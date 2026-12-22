@@ -319,10 +319,15 @@ class LogsPage final : public Page
     void rebuild_saved()
     {
         std::vector<ui::ListItem> items;
+        // the title is not drawn (draw_line writes the row): it names the row for refocus_by, so a
+        // new file does not push the focus off "Ordner leeren"
         const auto row = [&](int tag)
         {
             ui::ListItem item;
             item.tag = tag;
+            item.title = tag >= 0 && static_cast<std::size_t>(tag) < files_.size()
+                             ? files_[static_cast<std::size_t>(tag)].name
+                             : "\t" + std::to_string(tag);
             items.push_back(item);
         };
         row(kRowSave);
@@ -331,9 +336,9 @@ class LogsPage final : public Page
         if (files_.empty())
             row(kRowEmpty);
         row(kRowClear);
-        const int keep = list_.focus();
+        const int keep = refocus_by(list_, items, [](const ui::ListItem &i) { return i.title; });
         list_.set_items(items);
-        list_.set_focus(std::clamp(keep, 0, last()));
+        list_.set_focus(keep);
     }
 
     void rebuild()

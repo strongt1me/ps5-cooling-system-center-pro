@@ -309,6 +309,29 @@ TEST(PackagesPage, FocusStaysOnThePackageOverANewSearch)
     EXPECT_EQ(rig.spy.last("package_action"), "package_action|install|7");
 }
 
+// Before the console accepts a very big package it reads the package's index, for minutes: the bar
+// shows how much of it is there, and none of it is taken for the package itself (21.12.2026).
+TEST(PackagesPage, TheBarShowsTheReadingBeforeTheInstallation)
+{
+    PackageInstall j;
+    j.state = "starting";
+    j.active = true;
+    j.bytes_total = 212315237113.0;
+    j.percent = 0;
+    EXPECT_EQ(install_percent(j), -1); // nothing known: no "0 %"
+    j.index_total = 381709049.0;
+    EXPECT_EQ(install_percent(j), 0);
+    j.index_read = 190854525.0;
+    EXPECT_EQ(install_percent(j), 50);
+    j.index_read = j.index_total;
+    EXPECT_EQ(install_percent(j), 99); // not done before the console says so
+    j.state = "installing";
+    j.percent = 12;
+    EXPECT_EQ(install_percent(j), 12);
+    j.bytes_total = 0.0;
+    EXPECT_EQ(install_percent(j), -1);
+}
+
 // "Alle … Pakete dieses Titels in die Warteschlange", as on the web page: the game, its updates
 // with the older first, then the add-ons; packages of other titles and incomplete ones stay out.
 TEST(PackagesPage, AllPackagesOfATitleGoIntoTheQueue)
@@ -475,6 +498,10 @@ TEST(SavesPage, AnAnswerFromAnEarlierVisitOpensNoMenu)
     rig.data.saves.plan = SaveImportPlan();
     rig.data.saves.job = SaveJob();
     rig.open();
+    // the ZIP files are in the part "Andere Konsole" (22.12.2026): the fourth row of the start
+    for (int i = 0; i < 3; ++i)
+        rig.nav(Direction::down, 0.1f);
+    rig.press(Action::confirm);
     ASSERT_TRUE(rig.down_to("Ansehen und einspielen"));
     rig.press(Action::confirm);
     ASSERT_EQ(rig.spy.count("saves_post"), 1);
@@ -509,8 +536,9 @@ TEST(SavesPage, AnAnswerFromAnEarlierVisitOpensNoMenu)
     EXPECT_EQ(rig.spy.count("saves_post"), 2);
 }
 
-// The automatic backup after a game ends (07.12.2026): X on its row switches it at once (nothing is
-// confirmed twice), Square sets how many of a game's automatic backups stay, and "all" sends 0.
+// The automatic backup after a game ends (07.12.2026): its row on the start opens its menu (since
+// 22.12.2026, as "Einstellen" in the web app); on or off goes at once (nothing is confirmed twice),
+// and the last of the counts that stay sends 0 ("all").
 TEST(SavesPage, TheAutomaticBackupSwitchesAtOnceAndSetsWhatStays)
 {
     Rig rig(make_saves_page());
@@ -521,7 +549,9 @@ TEST(SavesPage, TheAutomaticBackupSwitchesAtOnceAndSetsWhatStays)
     rig.data.saves.automatic.keep = 10;
     rig.data.saves.automatic.keep_max = 100;
     rig.open();
-    ASSERT_TRUE(rig.down_to("Ausschalten"));
+    ASSERT_TRUE(rig.down_to("Einstellen"));
+    rig.press(Action::confirm);
+    ASSERT_TRUE(rig.page->modal());
     rig.press(Action::confirm);
     ASSERT_EQ(rig.spy.count("saves_post"), 1);
     EXPECT_EQ(rig.spy.last("saves_post"), "saves_post|auto|{\"enabled\":false}");
@@ -547,6 +577,7 @@ TEST(SavesPage, TheEmulatorsSavesHaveNoDeleteAndNoZip)
     Rig rig(make_saves_page());
     rig.data.saves.job = SaveJob();
     rig.open();
+    rig.press(Action::confirm); // "Jetzt sichern"
     bool found = false;
     for (int i = 0; i < 40 && !found; ++i)
     {
@@ -560,6 +591,36 @@ TEST(SavesPage, TheEmulatorsSavesHaveNoDeleteAndNoZip)
     EXPECT_EQ(rig.spy.count("saves_post"), 0);
     rig.press(Action::confirm);
     EXPECT_TRUE(rig.offers("Abwählen"));
+}
+
+// The start of the page (the user's draft D, 22.12.2026): X opens a part, O goes back to the start;
+// reading out a ZIP is offered in "Andere Konsole" only, not where this console's backups are made.
+TEST(SavesPage, TheStartOpensThePartsAndOGoesBack)
+{
+    Rig rig(make_saves_page());
+    rig.data.saves.job = SaveJob();
+    rig.open();
+    EXPECT_TRUE(rig.offers("Öffnen"));
+    EXPECT_FALSE(rig.offers("Zur Übersicht"));
+    rig.press(Action::confirm); // "Jetzt sichern": the games to pick
+    EXPECT_TRUE(rig.offers("Zur Übersicht"));
+    ASSERT_TRUE(rig.down_to("Aktionen"));
+    rig.press(Action::west);
+    ASSERT_TRUE(rig.page->modal());
+    rig.press(Action::back);
+    rig.press(Action::back); // to the start
+    EXPECT_FALSE(rig.offers("Zur Übersicht"));
+    EXPECT_TRUE(rig.offers("Öffnen"));
+    for (int i = 0; i < 3; ++i)
+        rig.nav(Direction::down, 0.1f);
+    rig.press(Action::confirm); // "Andere Konsole"
+    ASSERT_TRUE(rig.offers("Auslesen"));
+    rig.press(Action::confirm);
+    EXPECT_TRUE(rig.page->modal());
+    rig.press(Action::back);
+    rig.press(Action::back);
+    EXPECT_TRUE(rig.offers("Öffnen"));
+    EXPECT_EQ(rig.spy.count("saves_post"), 0);
 }
 
 // A game that lies on a drive twice (as a folder and as an image) has two rows with one title id.

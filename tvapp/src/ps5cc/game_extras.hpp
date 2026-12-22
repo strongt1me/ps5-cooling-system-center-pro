@@ -55,6 +55,8 @@ class GameExtras
     void build_library();
     void activate(int id, ui::Feedback &feedback);
     void close(ui::Feedback &feedback);
+    void leave_main(View view);
+    int version_row() const;
     void ask_plan();
     void ask_switch(ui::Feedback &feedback); // "ShadowMountPlus umstellen?"
     void apply_version(const std::string &name);
@@ -81,6 +83,10 @@ class GameExtras
     bool place_backport_ =
         false; // the file goes to the backport folder (the choice "Ablage", images only)
     std::vector<std::string> version_names_;
+    int version_here_ = -1;       // the one in the game, an index into version_names_
+    bool versions_fresh_ = false; // the list was asked for and has not been shown yet
+    int main_focus_ = 0;          // the row of the first page that led to the versions or packing
+    float main_scroll_ = 0.0f;
     std::vector<bool> version_ng_; // and whether each is a build of AMPR EMU NG
     bool smp_update_on_ =
         false; // ShadowMountPlus replaces the fakelib files at the start of a game

@@ -4981,7 +4981,7 @@ class MockSource final : public Source
         s.drives = {usb, ssd};
         SaveBackup b;
         b.created = p.now - 3 * 86400;
-        b.path = "/mnt/usb0/PS5-Sicherung/Spielstaende/2026-10-26_1830";
+        b.path = "/mnt/usb0/PS5-Sicherung/Spielstände/2026-10-26_1830";
         b.mount = "/mnt/usb0";
         b.label = "usb0";
         b.kind = "backup";
@@ -5001,7 +5001,7 @@ class MockSource final : public Source
         }
         SaveBackup au = b;
         au.created = p.now - 1800;
-        au.path = "/mnt/usb0/PS5-Sicherung/Spielstaende/2026-10-29_1800_auto_PPSA04311";
+        au.path = "/mnt/usb0/PS5-Sicherung/Spielstände/2026-10-29_1800_auto_PPSA04311";
         au.kind = "auto";
         au.titles.erase(au.titles.begin());
         au.titles.resize(1);
@@ -5012,14 +5012,14 @@ class MockSource final : public Source
         {
             SaveBackup older = au;
             older.created = au.created - i * 86400;
-            older.path = "/mnt/usb0/PS5-Sicherung/Spielstaende/2026-10-2" + std::to_string(9 - i) +
+            older.path = "/mnt/usb0/PS5-Sicherung/Spielstände/2026-10-2" + std::to_string(9 - i) +
                          "_1800_auto_PPSA04311";
             s.backups.push_back(older);
         }
         s.backups.push_back(b);
         SaveBackup undo = b;
         undo.created = p.now - 9 * 86400;
-        undo.path = "/mnt/usb0/PS5-Sicherung/Spielstaende/2026-10-20_2110-vorher";
+        undo.path = "/mnt/usb0/PS5-Sicherung/Spielstände/2026-10-20_2110-vorher";
         undo.kind = "undo";
         undo.titles.resize(1);
         undo.bytes = undo.titles[0].bytes;

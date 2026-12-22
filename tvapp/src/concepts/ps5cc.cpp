@@ -1466,8 +1466,8 @@ class Ps5cc final : public app::Concept
             {0.8f, 0, Direction::none, "extras-ng-frage"},
             {0.3f, action_bit(Action::confirm)},
             {1.0f, 0, Direction::none, "extras-ng-hinweis"},
-            // the settings of the zstd packs (AMPR EMU NG): the sixth action of the page
-            {0.2f, 0, Direction::down},
+            // the settings of the zstd packs (AMPR EMU NG): the sixth action of the page, and the
+            // focus came back to the second one
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
@@ -1500,18 +1500,21 @@ class Ps5cc final : public app::Concept
             {1.0f, 0, Direction::none, "spielzeit"},
             // the history asks before it goes
             {0.4f, action_bit(Action::north)},
+            {0.2f, 0, Direction::up}, // the menu opens on "Neu laden", below the red row
             {0.3f, action_bit(Action::confirm)},
             {0.8f, 0, Direction::none, "spielzeit-loeschen"},
             {0.4f, action_bit(Action::back)},
             {0.5f, action_bit(Action::jump_next)},
             {1.0f, 0, Direction::none, "spielstaende"},
-            // the menu of a game: a ZIP of each slot to the target drive (for the other console)
-            {0.4f, action_bit(Action::west)},
-            {0.7f, 0, Direction::none, "spielstaende-zip-auslesen"},
-            {0.3f, action_bit(Action::back)},
+            // the start (22.12.2026): four tiles, the newest backups. "Jetzt sichern": a game
+            // picked off with the X button, the triangle menu and its drive.
+            {0.3f, action_bit(Action::confirm)},
+            {0.7f, 0, Direction::none, "spielstaende-sichern"},
             {0.3f, action_bit(Action::confirm)},
             {0.4f, action_bit(Action::north)},
             {0.7f, 0, Direction::none, "spielstaende-menue"},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
             {0.7f, 0, Direction::none, "spielstaende-ziel"},
@@ -1520,28 +1523,47 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
-            // the emulator's saves (ProsperoEden), the row of the automatic backup and its menu
-            // with the choice of how many stay, then a backup it made (07.12.2026)
+            // the emulator's saves (ProsperoEden), then back to the start
             {0.6f, 0, Direction::none, "spielstaende-emulator"},
+            {0.3f, action_bit(Action::back)},
+            // the automatic backup: its menu with the choice of how many stay (07.12.2026)
+            {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.6f, 0, Direction::none, "spielstaende-automatik"},
-            {0.4f, action_bit(Action::west)},
+            {0.4f, action_bit(Action::confirm)},
             {0.7f, 0, Direction::none, "spielstaende-automatik-menue"},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
             {0.7f, 0, Direction::none, "spielstaende-automatik-behalten"},
             {0.3f, action_bit(Action::back)},
+            // the newest backup on the start and its menu (each game put back on its own)
             {0.2f, 0, Direction::down},
-            {0.6f, 0, Direction::none, "spielstaende-auto-sicherung"},
             {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.6f, 0, Direction::none, "spielstaende-sicherung"},
+            {0.6f, 0, Direction::none, "spielstaende-zuletzt"},
             {0.3f, action_bit(Action::confirm)},
             {0.7f, 0, Direction::none, "spielstaende-zurueck"},
             {0.3f, action_bit(Action::back)},
-            // the ZIP files of the drives: look at one (✕), the menu with the users, then one the
-            // console cannot take (the card says why)
+            // "Zurückspielen": every backup
+            {0.2f, 0, Direction::up},
+            {0.2f, 0, Direction::up},
+            {0.2f, 0, Direction::up},
+            {0.3f, action_bit(Action::confirm)},
+            {0.7f, 0, Direction::none, "spielstaende-sicherungen"},
+            {0.3f, action_bit(Action::back)},
+            // "Andere Konsole": a game read out as ZIP files, then the ZIP files of the drives:
+            // look at one (✕), the menu with the users, one the console turns into the classic
+            // layout, one it cannot take (the card says why)
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.3f, action_bit(Action::confirm)},
+            {0.7f, 0, Direction::none, "spielstaende-andere-konsole"},
+            {0.4f, action_bit(Action::confirm)},
+            {0.7f, 0, Direction::none, "spielstaende-zip-auslesen"},
+            {0.3f, action_bit(Action::back)},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
+            {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.6f, 0, Direction::none, "spielstaende-zip"},
@@ -1558,8 +1580,9 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
             {0.9f, 0, Direction::none, "spielstaende-zip-abgelehnt"},
-            // its menu offers only "ZIP-Datei löschen": closed here, else the next tab press goes
-            // to the menu
+            // its menu offers only "ZIP-Datei löschen": closed here, then back to the start, else
+            // the next tab press goes to the menu
+            {0.3f, action_bit(Action::back)},
             {0.3f, action_bit(Action::back)},
             // Spiele → Pakete: the list, an install started with ✕, one more into the queue with □,
             // the △ menu.
@@ -1762,13 +1785,6 @@ class Ps5cc final : public app::Concept
             {0.3f, action_bit(Action::north)},
             {0.5f},
             {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
             {0.7f, 0, Direction::none, "dateien-netz-mehr"},
             {0.3f, action_bit(Action::confirm)},
             {0.5f},
@@ -1870,6 +1886,8 @@ class Ps5cc final : public app::Concept
             {0.9f},
             {0.7f, 0, Direction::none, "dateien-abbild-offen"},
             {0.4f, action_bit(Action::north)},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
             {0.15f, 0, Direction::up},
             {0.15f, 0, Direction::up},
             {0.15f, 0, Direction::up},

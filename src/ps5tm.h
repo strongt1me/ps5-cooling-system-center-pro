@@ -768,6 +768,7 @@ uint64_t ps5tm_gamestate_age_ms(void);
    registered titles by its id. 0 when found (gamestate.c; for the file manager, 25.11.2026). */
 int ps5tm_title_from_param(const char *path, char *name, size_t name_len);
 int ps5tm_title_installed(const char *title_id, char *name, size_t name_len);
+int ps5tm_saves_title_name(const char *title_id, char *name, size_t name_len);   /* savebackup.c: also games not installed now */
 
 /* The games on the home screen, read from the system's app database — see
    library.c. The JSON is the caller's to free; the cover path is one of the
@@ -2219,6 +2220,7 @@ typedef struct {
   uint32_t data_off;             /* parts: where the slice begins in this file */
   uint64_t data_size, part_off;  /* parts: its size, and where it begins in the whole package */
   uint64_t icon_off;             /* where icon0.png lies in this file */
+  uint64_t index_size;           /* what follows the container of a PS5 package: the console reads it whole before it accepts the package; 0: none */
   uint32_t icon_size;
   uint32_t sdk;                  /* PS5 packages: the SDK version the executable was built with (0x05000033 = 5.xx), else 0 */
 } ps5tm_pkg_t;

@@ -68,7 +68,13 @@ extern const unsigned long ps5tm_pkginst_helper_raw_len;
 #define PI_READY_MS     30000                /* the helper initialises the system library */
 #endif
 #ifndef PI_INSTALL_MS
-#define PI_INSTALL_MS   120000               /* the call that starts an installation */
+#define PI_INSTALL_MS   120000               /* the call that starts an installation: this long without the console reading on */
+#endif
+#ifndef PI_INSTALL_SLICE_MS
+#define PI_INSTALL_SLICE_MS 1000
+#endif
+#ifndef PI_INSTALL_PER_GB_MS
+#define PI_INSTALL_PER_GB_MS 5000            /* ... and this much more per GB when the console reads the package itself: nothing shows its progress then */
 #endif
 #ifndef PI_UNINSTALL_MS
 #define PI_UNINSTALL_MS 120000               /* the system's uninstall of a title (it may take its time) */
@@ -132,6 +138,7 @@ static struct {
   int      plat;
   char     phase[96];
   uint64_t total, downloaded, served;
+  uint64_t index_total, index_read;               /* what the console reads before it accepts the package, and how far it is (0: not known) */
   unsigned remain_s, promote;
   int      copy_pct;
   char     sys_status[17];
@@ -205,6 +212,15 @@ job_note(const char *fmt, ...) {
   va_start(ap, fmt);
   vsnprintf(g_job.note, sizeof(g_job.note), fmt, ap);
   va_end(ap);
+  pthread_mutex_unlock(&g_lock);
+}
+
+/* How far the console is with what it reads before it accepts the package. */
+static void
+job_index(const ps5tm_pkgstream_stats_t *st) {
+  pthread_mutex_lock(&g_lock);
+  g_job.served = st->served;
+  g_job.index_read = st->covered < g_job.index_total ? st->covered : g_job.index_total;
   pthread_mutex_unlock(&g_lock);
 }
 
@@ -611,6 +627,7 @@ evaluate(const char *id, eval_t *e) {
     if(strcmp(real.kind, p->kind))
       add_warn(e, "Der Kopf der Teile nennt die Art „%s“, das Paket darin ist aber „%s“. Es gilt, was im Paket steht.", p->kind, real.kind);
     snprintf(e->pkg.kind, sizeof(e->pkg.kind), "%s", real.kind);
+    e->pkg.index_size = real.index_size;
     if(real.version[0]) snprintf(e->pkg.version, sizeof(e->pkg.version), "%s", real.version);
     if(real.plat) e->pkg.plat = real.plat;
   }
@@ -914,6 +931,32 @@ helper_ask(helper_t *h, pkgi_request_t *req, pkgi_response_t *rsp, int timeout_m
   int rc = helper_send(h, req, honour_cancel);
   if(rc != 0) return rc;
   return helper_recv(h, rsp, timeout_ms, honour_cancel);
+}
+
+/* The call that starts an installation. The system answers only when it has read the package's own index, and that grows with the package: 153 MB for
+   one of 212 GB, more than two minutes (21.12.2026, the call was given up shortly before its end). So it may take as long as the console reads on;
+   quiet_ms: how long without a byte. *waited_ms: how long it took. */
+static int
+helper_install(helper_t *h, pkgi_request_t *req, pkgi_response_t *rsp, int64_t quiet_ms, int64_t *waited_ms) {
+  const int64_t begun = now_ms();
+  int64_t moved = begun;
+  uint64_t served = 0;
+  memset(rsp, 0, sizeof(*rsp));
+  int rc = helper_send(h, req, 1);
+  while(rc == 0) {
+    rc = helper_recv(h, rsp, PI_INSTALL_SLICE_MS, 1);
+    if(rc != PKGI_E_TIMEOUT) break;
+    ps5tm_pkgstream_stats_t st;
+    ps5tm_pkgstream_stats(&st);
+    if(st.served != served) {
+      served = st.served;
+      moved = now_ms();
+      job_index(&st);
+    }
+    if(now_ms() - moved < quiet_ms) rc = 0;
+  }
+  *waited_ms = now_ms() - begun;
+  return rc;
 }
 
 static void
@@ -1366,6 +1409,7 @@ install_run(void *arg) {
   for(unsigned attempt = 1; attempt <= PI_ATTEMPTS; attempt++) {
     pthread_mutex_lock(&g_lock);
     g_job.attempt = attempt;
+    g_job.index_read = 0;
     pthread_mutex_unlock(&g_lock);
     if(cancelled()) { result = J_CANCELLED; break; }
 
@@ -1409,10 +1453,11 @@ install_run(void *arg) {
     snprintf(req.uri, sizeof(req.uri), "%s", direct ? s0->path : uri);
     snprintf(req.name, sizeof(req.name), "%s", p->name);
     snprintf(req.icon_url, sizeof(req.icon_url), "%s", icon && !direct ? icon_url : "");
-    rc = helper_ask(&h, &req, &rsp, PI_INSTALL_MS, 1);
+    int64_t waited = 0;
+    rc = helper_install(&h, &req, &rsp, PI_INSTALL_MS + (direct ? (int64_t)(a->total / 1000000000u) * PI_INSTALL_PER_GB_MS : 0), &waited);
     if(rc == PKGI_E_CANCELED || cancelled()) { result = J_CANCELLED; break; }
     if(rc != 0) {
-      if(rc == PKGI_E_TIMEOUT) snprintf(why, sizeof(why), "Die Konsole hat das Paket nicht innerhalb von %d Sekunden angenommen. Einzelheiten stehen in %s.", PI_INSTALL_MS / 1000, "pkginst-helper.log");
+      if(rc == PKGI_E_TIMEOUT) snprintf(why, sizeof(why), "Die Konsole hat das Paket nicht innerhalb von %d Sekunden angenommen. Einzelheiten stehen in %s.", (int)(waited / 1000), "pkginst-helper.log");
       else describe_local(rc, why, sizeof(why));
       job_fail(rc, "%s", why);
       result = J_FAILED;
@@ -2002,6 +2047,7 @@ start_impl(const char *id, char *err, size_t err_len, int *transient, unsigned *
   snprintf(g_job.kind, sizeof(g_job.kind), "%s", a->pkg.kind);
   g_job.plat = a->pkg.plat;
   g_job.total = a->total;
+  g_job.index_total = a->pkg.index_size;
   g_job.started_ms = mono_ms();
   unsigned my_seq = g_job.seq;
   __atomic_store_n(&g_cancel, 0, __ATOMIC_RELEASE);
@@ -2137,6 +2183,8 @@ ps5tm_pkginst_job_json(void) {
   cJSON_AddNumberToObject(o, "bytes_total", (double)g_job.total);
   cJSON_AddNumberToObject(o, "bytes_done", (double)g_job.downloaded);
   cJSON_AddNumberToObject(o, "bytes_sent", (double)g_job.served);
+  cJSON_AddNumberToObject(o, "index_total", g_job.direct ? 0 : (double)g_job.index_total);   /* read before the package is accepted; 0: not known */
+  cJSON_AddNumberToObject(o, "index_read", (double)g_job.index_read);
   /* -1: not known (no network: the console reads the file itself and gives no figures) */
   cJSON_AddNumberToObject(o, "percent", g_job.direct && act && !g_job.downloaded ? -1
                                         : g_job.total ? (g_job.state == J_DONE ? 100 : (double)(g_job.downloaded * 100 / g_job.total)) : 0);

@@ -383,6 +383,12 @@ void Form::focus_row(int id, bool snap)
     }
 }
 
+void Form::restore_scroll(float offset)
+{
+    scroll_.position.snap(std::max(offset, 0.0f));
+    retarget(true);
+}
+
 int Form::focus_id() const
 {
     return focus_ >= 0 ? rows_[static_cast<std::size_t>(focus_)].id : -1;

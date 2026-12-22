@@ -20,6 +20,13 @@
 // automatic backups of a game stay), backups it made carry AUTOMATISCH, and the saves of the
 // emulator ProsperoEden are a user of their own: they are backed up and put back here; they
 // are plain files, so deleting them or carrying them to another console is the file manager's.
+//
+// Since 22.12.2026 (the user's draft D, as in the web app): the page starts with four rows, "Jetzt
+// sichern", "Zurückspielen", "Automatisch sichern" and "Andere Konsole", and the newest three
+// backups with all their games; X opens a part, O goes back to the start. Reading out a ZIP for
+// another console is in its own part, so it is not taken for a backup of this console; its menu
+// entry is now "Auslesen auf <drive>", and the ZIPs on the drives are listed as ZIP-DATEIEN ZUM
+// EINSPIELEN.
 
 #include "gfx/font.hpp"
 #include "ps5cc/look.hpp"
@@ -46,7 +53,17 @@ using gfx::Rect;
 constexpr int kTitleTag = 1000;  // + index into titles_
 constexpr int kBackupTag = 5000; // + index into the backups
 constexpr int kZipTag = 8000;    // + index into the ZIPs of the drives
-constexpr int kAutoTag = 9000;   // the row of the automatic backup
+constexpr int kAutoTag = 9000;   // the row of the automatic backup (on the start: its tile)
+constexpr int kGoTag = 9100;     // + View: a tile of the start that opens a part of the page
+
+// The parts of the page (22.12.2026): the start and what its tiles open.
+enum View
+{
+    kHome = 0,
+    kBackupView,
+    kRestoreView,
+    kOtherView,
+};
 
 enum MenuTag
 {
@@ -206,21 +223,51 @@ class SavesPage final : public Page
                 run(menu_.items()[static_cast<std::size_t>(menu_.focus())].tag, feedback);
             return;
         }
+        // O: back to the start, on the tile of the part that was open
+        if (input.is_pressed(Action::back) && view_ != kHome)
+        {
+            const int was = view_;
+            go(kHome);
+            for (std::size_t i = 0; i < list_.items().size(); ++i)
+            {
+                if (list_.items()[i].tag == kGoTag + was)
+                    list_.set_focus(static_cast<int>(i));
+            }
+            refresh_info();
+            feedback.play(audio::Cue::back);
+            return;
+        }
         const int before = list_.focus();
         const ui::Event event = list_.handle(input, feedback);
         if (list_.focus() != before)
             refresh_info();
+        const int tag = focused_tag();
+        if (tag > kGoTag && tag < kGoTag + 10)
+        {
+            if (event == ui::Event::activated)
+            {
+                feedback.play(audio::Cue::select);
+                go(tag - kGoTag);
+            }
+            else if (input.is_pressed(Action::north))
+                open_page_menu(feedback);
+            return;
+        }
         const SaveTitle *t = focused_title();
         const SaveBackup *b = focused_backup();
         if (focused_auto())
         {
-            // X switches it at once (nothing is confirmed twice), Square sets target and count
-            if (event == ui::Event::activated)
-                run(kAutoToggle, feedback);
-            else if (input.is_pressed(Action::west))
+            // X and Square: on or off, the drive and how many stay (nothing is confirmed twice)
+            if (event == ui::Event::activated || input.is_pressed(Action::west))
                 open_auto_menu(feedback);
             else if (input.is_pressed(Action::north))
                 open_page_menu(feedback);
+            return;
+        }
+        if (view_ == kOtherView && t != nullptr &&
+            (event == ui::Event::activated || input.is_pressed(Action::west)))
+        {
+            open_title_menu(*t, feedback);
             return;
         }
         if (event == ui::Event::activated)
@@ -280,23 +327,21 @@ class SavesPage final : public Page
         const SaveBackup *b = focused_backup();
         const SaveZip *z = focused_zip();
         const bool au = focused_auto();
+        const int go_to =
+            focused_tag() > kGoTag && focused_tag() < kGoTag + 10 ? focused_tag() - kGoTag : -1;
         const std::string title = t != nullptr   ? (t->name.empty() ? t->id : t->name)
                                   : b != nullptr ? backup_heading(*b)
                                   : z != nullptr ? zip_title(*z)
                                   : au           ? std::string("Automatisch sichern")
-                                                 : std::string("Spielstände");
+                                  : go_to >= 0   ? tile_title(go_to)
+                                                 : view_title();
         ui::text(list, fonts.display, ui::fit_label(paint, title, 32.0f, card.w - 60.0f),
                  card.x + 30.0f, card.y + 66.0f, 32.0f, kInk);
         if (t != nullptr || b != nullptr || z != nullptr || au)
             info_.draw(canvas);
         else
-            paragraph(canvas,
-                      "Sichert die Spielstände der Konsole verschlüsselt und unverändert, liest "
-                      "jede Kopie zurück und "
-                      "prüft sie. Zurückspielen geht nur auf dieser Konsole; der Stand davor wird "
-                      "vorher gesichert. Auf eine andere Konsole: ein Spiel → Aktionen → ZIP "
-                      "auslesen, das Laufwerk dort anstecken, in der Liste ZIP-DATEIEN einspielen.",
-                      card.x + 30.0f, card.y + 120.0f, card.w - 60.0f, kMuted, 7);
+            paragraph(canvas, part_text(go_to >= 0 ? go_to : view_), card.x + 30.0f,
+                      card.y + 120.0f, card.w - 60.0f, kMuted, 9);
 
         // the job, or what the next backup would be
         const float y = card.y + 420.0f;
@@ -361,6 +406,17 @@ class SavesPage final : public Page
                           say("Löschen oder auf eine andere Konsole bringen geht im Dateimanager."),
                       card.x + 30.0f, y + 84.0f, card.w - 60.0f, kMuted, 5);
         }
+        else if (b != nullptr)
+        {
+            // every game of the backup (user, 22.12.2026: "+1" in the heading looked as if not
+            // all were backed up)
+            ui::text(list, fonts.semibold,
+                     std::to_string(b->titles.size()) +
+                         (b->titles.size() == 1 ? " Spiel" : " Spiele"),
+                     card.x + 30.0f, y + 46.0f, 22.0f, kInk);
+            paragraph(canvas, backup_games(*b), card.x + 30.0f, y + 84.0f, card.w - 60.0f, kMuted,
+                      9);
+        }
         else if (z != nullptr)
         {
             const std::string text = zip_text(*z);
@@ -368,7 +424,7 @@ class SavesPage final : public Page
             paragraph(canvas, text, card.x + 30.0f, y + 84.0f, card.w - 60.0f,
                       zip_warns(*z) ? kWarning : kMuted, 5);
         }
-        else
+        else if (view_ == kBackupView)
         {
             ui::text(list, fonts.semibold, "Nächste Sicherung", card.x + 30.0f, y + 46.0f, 22.0f,
                      kInk);
@@ -391,12 +447,13 @@ class SavesPage final : public Page
     int hints(ui::Hint *out) const override
     {
         int n = 0;
-        if (focused_auto())
-        {
-            out[n++] = {ui::Button::cross,
-                        saves_.automatic.enabled ? "Ausschalten" : "Einschalten"};
-            out[n++] = {ui::Button::square, "Einstellungen"};
-        }
+        const int tag = focused_tag();
+        if (tag > kGoTag && tag < kGoTag + 10)
+            out[n++] = {ui::Button::cross, "Öffnen"};
+        else if (focused_auto())
+            out[n++] = {ui::Button::cross, "Einstellen"};
+        else if (view_ == kOtherView && focused_title() != nullptr)
+            out[n++] = {ui::Button::cross, "Auslesen"};
         else if (const SaveTitle *t = focused_title())
         {
             out[n++] = {ui::Button::cross,
@@ -404,32 +461,94 @@ class SavesPage final : public Page
             if (!t->emulator)
                 out[n++] = {ui::Button::square, "Aktionen"};
         }
-        else if (focused_backup() != nullptr)
-            out[n++] = {ui::Button::cross, "Aktionen"};
+        else if (const SaveBackup *b = focused_backup())
+            out[n++] = {ui::Button::cross, b->this_console ? "Zurückspielen …" : "Prüfen"};
         else if (focused_zip() != nullptr)
             out[n++] = {ui::Button::cross, "Ansehen und einspielen"};
+        if (view_ != kHome)
+            out[n++] = {ui::Button::circle, "Zur Übersicht"};
         out[n++] = {ui::Button::triangle, "Mehr"};
         return n;
     }
 
   private:
-    // The games a backup holds, for its heading: the first three names, then "+N"
-    // (user, 19.11.2026: the list said only when, not which game).
-    static std::string backup_games(const SaveBackup &b)
+    // Every game a backup holds (user, 19.11.2026: the list said only when, not which game; and
+    // 22.12.2026: the first three and "+1" looked as if not all were backed up). A game that was
+    // not installed then has its name from the console's list now.
+    std::string backup_games(const SaveBackup &b) const
     {
         std::string out;
-        for (std::size_t i = 0; i < b.titles.size() && i < 3; ++i)
-            out += (out.empty() ? "" : ", ") +
-                   (b.titles[i].name.empty() ? b.titles[i].id : b.titles[i].name);
-        if (b.titles.size() > 3)
-            out += " +" + std::to_string(b.titles.size() - 3);
+        for (const SaveTitle &t : b.titles)
+            out += (out.empty() ? "" : ", ") + (t.name.empty() ? name_of(t.id) : t.name);
         return out;
     }
 
     std::string backup_heading(const SaveBackup &b) const
     {
-        const std::string games = backup_games(b);
-        return games.empty() ? "Sicherung vom " + play_date(b.created, tz_) : games;
+        return play_date(b.created, tz_) + ", " + play_clock(b.created, tz_) + " Uhr";
+    }
+
+    std::string backup_kind(const SaveBackup &b) const
+    {
+        return !b.this_console    ? "andere Konsole"
+               : b.kind == "undo" ? "Stand vor dem Zurückspielen"
+               : b.kind == "auto" ? "automatisch"
+                                  : "von Hand";
+    }
+
+    // ---------------------------------------------------------------- the parts of the page
+
+    static std::string tile_title(int v)
+    {
+        return v == kBackupView    ? "Jetzt sichern"
+               : v == kRestoreView ? "Zurückspielen"
+               : v == kOtherView   ? "Andere Konsole"
+                                   : "Spielstände";
+    }
+
+    std::string view_title() const
+    {
+        return tile_title(view_);
+    }
+
+    // What a part is for, on the right while nothing else is focused there.
+    std::string part_text(int v) const
+    {
+        if (v == kBackupView)
+            return say("Mit der X-Taste die Spiele wählen, dann Mehr → Ausgewählte sichern.") +
+                   " " +
+                   say("Die Sicherung ist verschlüsselt und unverändert, wird zurückgelesen und "
+                       "geprüft. Sie passt nur zu dieser Konsole.");
+        if (v == kRestoreView)
+            return say("Die X-Taste öffnet eine Sicherung: Jedes ihrer Spiele lässt sich einzeln "
+                       "zurückspielen.") +
+                   " " + say("Der jetzige Stand wird vorher gesichert.");
+        if (v == kOtherView)
+            return say("Nicht für diese Konsole.") + " " +
+                   say("Ein Spiel als ZIP-Datei auf ein Laufwerk auslesen, das Laufwerk an der "
+                       "anderen Konsole anstecken und die Datei dort unter ZIP-DATEIEN ZUM "
+                       "EINSPIELEN wählen.");
+        return say("Sichert die Spielstände der Konsole verschlüsselt und unverändert und spielt "
+                   "sie zurück.") +
+               " " + say("Die X-Taste öffnet einen Teil, die O-Taste führt zurück.");
+    }
+
+    // Opens a part (or the start); the list begins at its first row.
+    void go(int v)
+    {
+        view_ = v;
+        key_.clear();
+        rebuild();
+        const auto &rows = list_.items();
+        for (std::size_t i = 0; i < rows.size(); ++i)
+        {
+            if (!rows[i].header && !rows[i].disabled)
+            {
+                list_.set_focus(static_cast<int>(i));
+                break;
+            }
+        }
+        refresh_info();
     }
 
     static std::string job_title(const SaveJob &j)
@@ -867,18 +986,26 @@ class SavesPage final : public Page
         std::vector<ui::MenuItem> items;
         // one action for the whole game: the app reads out every slot it keeps (SaveData,
         // sce_sdmemory ...), a ZIP each, to the drive that is the target (as for the backups); the
-        // person does not choose a slot (user, 19.11.2026)
-        if (t.slots.empty())
-            items.push_back(item("ZIP auslesen (kein Spielstand gefunden)", kExportSlot, true));
+        // person does not choose a slot (user, 19.11.2026). Only in "Andere Konsole" (22.12.2026).
+        if (view_ == kOtherView)
+        {
+            if (t.slots.empty())
+                items.push_back(item("Auslesen (kein Spielstand gefunden)", kExportSlot, true));
+            else
+                items.push_back(
+                    item("Auslesen auf " + (d != nullptr ? d->label : std::string("…")) +
+                             (t.slots.size() > 1
+                                  ? " (" + std::to_string(t.slots.size()) + " Spielstände)"
+                                  : std::string()),
+                         kExportSlot, busy || d == nullptr));
+            items.push_back(
+                item("Ziel wählen: " + (d != nullptr ? d->label : std::string("keins")) + " …",
+                     kTarget, saves_.drives.empty()));
+        }
         else
-            items.push_back(item(
-                "ZIP auslesen auf " + (d != nullptr ? d->label : std::string("…")) +
-                    (t.slots.size() > 1 ? " (" + std::to_string(t.slots.size()) + " Spielstände)"
-                                        : std::string()),
-                kExportSlot, busy || d == nullptr));
-        items.push_back(item(d != nullptr ? "Löschen (vorher nach " + d->label + " sichern)"
-                                          : "Löschen (ohne Sicherung)",
-                             kDelete, busy, true));
+            items.push_back(item(d != nullptr ? "Löschen (vorher nach " + d->label + " sichern)"
+                                              : "Löschen (ohne Sicherung)",
+                                 kDelete, busy, true));
         menu_.set_items(items);
         menu_.open({kRightX, kTop + 10.0f, kRightW, 80.0f}, feedback);
     }
@@ -959,13 +1086,17 @@ class SavesPage final : public Page
     {
         const SaveDrive *d = target();
         std::vector<ui::MenuItem> items;
-        items.push_back(item("Ausgewählte sichern (" + std::to_string(picked_.size()) + ")",
-                             kBackup, !blocked().empty()));
-        items.push_back(
-            item("Ziel wählen: " + (d != nullptr ? d->label : std::string("keins")) + " …", kTarget,
-                 saves_.drives.empty()));
-        items.push_back(item("Alle auswählen", kAll, titles_.empty()));
-        items.push_back(item("Keine auswählen", kNone, picked_.empty()));
+        if (view_ == kBackupView)
+        {
+            items.push_back(item("Ausgewählte sichern (" + std::to_string(picked_.size()) + ")",
+                                 kBackup, !blocked().empty()));
+            items.push_back(item("Alle auswählen", kAll, titles_.empty()));
+            items.push_back(item("Keine auswählen", kNone, picked_.empty()));
+        }
+        if (view_ == kBackupView || view_ == kOtherView)
+            items.push_back(
+                item("Ziel wählen: " + (d != nullptr ? d->label : std::string("keins")) + " …",
+                     kTarget, saves_.drives.empty()));
         if (saves_.job.active && saves_.job.can_cancel)
             items.push_back(item(job_title(saves_.job) + " abbrechen", kCancel, false, true));
         items.push_back(item("Neu laden", kReload));
@@ -1161,28 +1292,121 @@ class SavesPage final : public Page
         return h;
     }
 
+    ui::ListItem backup_item(const SaveBackup &b, std::size_t i) const
+    {
+        ui::ListItem item;
+        item.title = backup_heading(b);
+        item.subtitle = b.label + " · " + backup_kind(b) + " · " + backup_games(b);
+        item.value = format_bytes(b.bytes);
+        item.badge = b.kind == "undo"   ? "STAND VORHER"
+                     : !b.this_console  ? "ANDERE KONSOLE"
+                     : b.kind == "auto" ? "AUTOMATISCH"
+                                        : "";
+        item.tag = kBackupTag + static_cast<int>(i);
+        return item;
+    }
+
+    static ui::ListItem note(const std::string &text)
+    {
+        ui::ListItem n;
+        n.title = text;
+        n.disabled = true;
+        n.tag = -1;
+        return n;
+    }
+
+    // The start (22.12.2026): four tiles and the newest three backups with all their games.
+    void home_items(std::vector<ui::ListItem> &out) const
+    {
+        std::size_t count = 0;
+        for (const SaveUser &u : saves_.users)
+            count += u.titles.size();
+        const SaveDrive *d = target();
+        out.push_back(header("SPIELSTÄNDE"));
+        ui::ListItem go;
+        go.title = "Jetzt sichern";
+        go.subtitle = std::to_string(count) + " Titel mit Spielstand · Ziel: " +
+                      (d != nullptr ? d->label : std::string("kein Laufwerk"));
+        go.tag = kGoTag + kBackupView;
+        out.push_back(go);
+        go.title = "Zurückspielen";
+        go.subtitle = saves_.backups.empty()
+                          ? std::string("Noch keine Sicherung")
+                          : std::to_string(saves_.backups.size()) +
+                                (saves_.backups.size() == 1 ? " Sicherung" : " Sicherungen") +
+                                " · die neueste vom " + backup_heading(saves_.backups.front());
+        go.tag = kGoTag + kRestoreView;
+        out.push_back(go);
+        if (saves_.automatic.known)
+        {
+            const SaveAuto &a = saves_.automatic;
+            ui::ListItem item;
+            item.title = "Automatisch sichern";
+            item.subtitle = a.enabled ? "Nach jedem Spielende · " + auto_target_label() + " · " +
+                                            auto_keep_text(a.keep)
+                                      : std::string("Aus: nur von Hand gesicherte Stände");
+            item.badge = a.enabled ? "AN" : "AUS";
+            item.tag = kAutoTag;
+            out.push_back(item);
+        }
+        go.title = "Andere Konsole";
+        go.subtitle = "ZIP-Datei mitnehmen oder einspielen · nicht für diese Konsole";
+        go.badge = saves_.zips.empty() ? "" : std::to_string(saves_.zips.size()) + " ZIP";
+        go.tag = kGoTag + kOtherView;
+        out.push_back(go);
+        out.push_back(header("ZULETZT GESICHERT"));
+        for (std::size_t i = 0; i < saves_.backups.size() && i < 3; ++i)
+            out.push_back(backup_item(saves_.backups[i], i));
+        if (saves_.backups.empty())
+            out.push_back(note("Noch keine Sicherung: Jetzt sichern legt die erste an"));
+    }
+
     std::vector<ui::ListItem> items() const
     {
         std::vector<ui::ListItem> out;
         if (!saves_.loaded)
         {
-            ui::ListItem n;
-            n.title = "Wird gelesen …";
-            n.disabled = true;
-            n.tag = -1;
-            out.push_back(n);
+            out.push_back(note("Wird gelesen …"));
             return out;
         }
+        if (view_ == kHome)
+        {
+            home_items(out);
+            return out;
+        }
+        if (view_ == kRestoreView)
+        {
+            out.push_back(header("ZURÜCKSPIELEN · " + std::to_string(saves_.backups.size()) +
+                                 (saves_.backups.size() == 1 ? " SICHERUNG" : " SICHERUNGEN")));
+            for (std::size_t i = 0; i < saves_.backups.size(); ++i)
+                out.push_back(backup_item(saves_.backups[i], i));
+            if (saves_.backups.empty())
+                out.push_back(note("Noch keine Sicherung"));
+            return out;
+        }
+        const bool other = view_ == kOtherView;
         std::size_t index = 0;
+        std::size_t shown = 0;
         for (const SaveUser &u : saves_.users)
         {
             std::string head = u.name;
             for (char &c : head)
                 c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 32 : c);
-            out.push_back(header(head + " · " + std::to_string(u.titles.size()) + " TITEL · " +
-                                 format_bytes(u.bytes)));
+            bool headed = false;
             for (const SaveTitle &t : u.titles)
             {
+                const int tag = kTitleTag + static_cast<int>(index++);
+                // reading out for another console: the console's own saves only (ProsperoEden
+                // keeps plain files: that is the file manager's)
+                if (other && (t.emulator || t.slots.empty()))
+                    continue;
+                if (!headed)
+                {
+                    out.push_back(header(other ? "FÜR ANDERE KONSOLE AUSLESEN · " + head
+                                               : head + " · " + std::to_string(u.titles.size()) +
+                                                     " TITEL · " + format_bytes(u.bytes)));
+                    headed = true;
+                }
                 ui::ListItem item;
                 item.title = t.name.empty() ? t.id : t.name;
                 // the emulator's mirror: its header says ProsperoEden already, the count of files
@@ -1193,54 +1417,19 @@ class SavesPage final : public Page
                                 (t.installed ? "" : " · nicht installiert") + " · geändert " +
                                 play_date(t.mtime, tz_);
                 item.value = format_bytes(t.bytes);
-                item.badge = picked_.count(t.uid + "/" + t.id) ? "AUSGEWÄHLT" : "";
-                item.tag = kTitleTag + static_cast<int>(index);
+                item.badge = !other && picked_.count(t.uid + "/" + t.id) ? "AUSGEWÄHLT" : "";
+                item.tag = tag;
                 out.push_back(item);
-                ++index;
+                ++shown;
             }
         }
-        if (saves_.users.empty())
-        {
-            ui::ListItem n;
-            n.title = saves_.error.empty() ? "Keine Spielstände gefunden" : saves_.error;
-            n.disabled = true;
-            n.tag = -1;
-            out.push_back(n);
-        }
-        if (saves_.automatic.known)
-        {
-            const SaveAuto &a = saves_.automatic;
-            out.push_back(header("AUTOMATISCH SICHERN"));
-            ui::ListItem item;
-            item.title = "Nach dem Spielende sichern";
-            item.subtitle = a.enabled ? auto_target_label() + " · " + auto_keep_text(a.keep)
-                                      : std::string("Aus");
-            item.badge = a.enabled ? "AN" : "AUS";
-            item.tag = kAutoTag;
-            out.push_back(item);
-        }
-        if (!saves_.backups.empty())
-            out.push_back(header("SICHERUNGEN"));
-        for (std::size_t i = 0; i < saves_.backups.size(); ++i)
-        {
-            const SaveBackup &b = saves_.backups[i];
-            ui::ListItem item;
-            item.title = backup_heading(b);
-            std::string users;
-            for (const std::string &n : b.user_names)
-                users += (users.empty() ? "" : ", ") + n;
-            item.subtitle = play_date(b.created, tz_) + ", " + play_clock(b.created, tz_) +
-                            " Uhr · " + b.label + " · " + users;
-            item.value = format_bytes(b.bytes);
-            item.badge = b.kind == "undo"   ? "STAND VORHER"
-                         : !b.this_console  ? "ANDERE KONSOLE"
-                         : b.kind == "auto" ? "AUTOMATISCH"
-                                            : "";
-            item.tag = kBackupTag + static_cast<int>(i);
-            out.push_back(item);
-        }
-        if (!saves_.zips.empty())
-            out.push_back(header("ZIP-DATEIEN"));
+        if (shown == 0)
+            out.push_back(note(!saves_.error.empty() ? saves_.error
+                               : other               ? "Kein Spielstand zum Auslesen gefunden"
+                                                     : "Keine Spielstände gefunden"));
+        if (!other)
+            return out;
+        out.push_back(header("ZIP-DATEIEN ZUM EINSPIELEN"));
         for (std::size_t i = 0; i < saves_.zips.size(); ++i)
         {
             const SaveZip &z = saves_.zips[i];
@@ -1252,7 +1441,22 @@ class SavesPage final : public Page
             item.tag = kZipTag + static_cast<int>(i);
             out.push_back(item);
         }
+        if (saves_.zips.empty())
+            out.push_back(note("Keine ZIP-Datei auf den Laufwerken"));
         return out;
+    }
+
+    // What a row is, whatever comes in above it: a title by its name and id (its date moves), a
+    // backup or a ZIP by all its words.
+    static std::string row_name(const ui::ListItem &i)
+    {
+        if (i.tag < kTitleTag)
+            return {};
+        if (i.tag >= kGoTag)
+            return i.title;
+        if (i.tag < kBackupTag)
+            return i.title + '\t' + i.subtitle.substr(0, i.subtitle.find(" · "));
+        return i.tag == kAutoTag ? i.title : i.title + '\t' + i.subtitle;
     }
 
     void rebuild()
@@ -1265,7 +1469,7 @@ class SavesPage final : public Page
         {
             key_ = std::move(key);
             const int count = static_cast<int>(next.size());
-            int focus = std::clamp(list_.focus(), 0, std::max(count - 1, 0));
+            int focus = refocus_by(list_, next, row_name);
             while (focus < count && next[static_cast<std::size_t>(focus)].header)
                 ++focus;
             list_.set_items(next);
@@ -1340,6 +1544,7 @@ class SavesPage final : public Page
     std::string key_;
     std::string info_key_ = "\x01";
     Saves saves_;
+    int view_ = kHome;     // the part of the page that is open (22.12.2026)
     int auto_expect_ = -1; // the automatic backup was just switched to this (1 on, 0 off) and the
                            // app has not said so yet
     std::chrono::steady_clock::time_point auto_expect_until_{};

@@ -467,6 +467,15 @@ parse_container(const pkg_src_t *src, const uint8_t *hdr, size_t hr, ps5tm_pkg_t
   }
   if(!found) return -1;
 
+  /* Behind the container of a PS5 package may lie its index; the container says where it ends itself (measured 21.12.2026 with one of
+     212 GB: the console read exactly the 382 MB from there to the end before it accepted it, and a small package has nothing there). */
+  uint8_t ends[8];
+  if(!memcmp(hdr, "\x7f" "FIH", 4) && src_read(src, ends, sizeof(ends), cnt + 0x428) == 0) {
+    uint64_t end = 0;
+    for(unsigned i = 0; i < sizeof(ends); i++) end = end << 8 | ends[i];
+    if(end > cnt && end < out->size) out->index_size = out->size - end;
+  }
+
   uint8_t ch[0x80];
   if(src_read(src, ch, sizeof(ch), cnt) != 0 || memcmp(ch, "\x7f" "CNT", 4)) return -1;
   uint32_t type_magic = be32(ch + 4);
