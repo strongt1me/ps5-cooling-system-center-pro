@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.17.0 – 23.12.2026
 
 ### Fremdbausteine: Kraken Mount v0.6.2 und Dump Forge v0.7.2 (quer3q), ShadowMountPlus 1.7beta13b (drakmor), 23.12.2026
 
