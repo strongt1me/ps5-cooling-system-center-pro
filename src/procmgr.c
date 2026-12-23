@@ -11,6 +11,9 @@
  * ps5-payload-manager established: the process name ends in .elf and it has
  * no application id (games and system apps have one), with mini-syscore.elf
  * excluded by name because it satisfies both conditions and is essential.
+ * A payload may rename its process, though ("HomeScreenManager"), or carry a
+ * name the kernel cut off before the ending; those are told by who started
+ * them (is_renamed_payload).
  */
 
 #include <dlfcn.h>
@@ -81,6 +84,38 @@ is_payload(const char *name, uint32_t app_id, pid_t pid) {
 }
 
 
+/* What one reading of the process table says about the console as a whole; is_renamed_payload() needs it. */
+#define LOADERS_MAX  8
+typedef struct {
+  int       loader[LOADERS_MAX];   /* the pids of the payload loaders (elfldr.elf, pldmgr.elf) */
+  int       nloader;
+  int       ids_work;              /* some process has an application id: "no id" then means "no application", not "could not ask" */
+  long long core_start_us;         /* when SceSysCore.elf started, the parent of the system's programs; 0 unknown */
+} proc_ctx_t;
+
+/* True for a payload whose process name does not end in ".elf". Until 23.12.2026 such a one was missing from the list and could not be stopped:
+   Home Screen Manager renames its process, and the kernel keeps only the first 19 characters of a name.
+   A payload is a child of the loader, or of process 1 once the program that loaded it is gone (the Payload Manager's autoload), and has no
+   application id and no title. Read on a console with FW 12.00: the system's programs hang below SceSysCore.elf or process 1 and carry an id,
+   the kernel's own tasks hang below process 0. For a child of process 1 it must also have started after SceSysCore.elf, and nothing called
+   "Sce..." is ever taken, so that a firmware with one system program more does not put it up for killing. */
+static int
+is_renamed_payload(const char *name, uint32_t app_id, const char *title_id, int ppid, long long start_us, const proc_ctx_t *c) {
+  if(!name || !name[0] || !strncmp(name, "Sce", 3) || !strcmp(name, "mini-syscore.elf")) return 0;
+  if(!c->ids_work || app_id != 0 || (title_id && title_id[0])) return 0;
+  for(int i = 0; i < c->nloader; i++) if(ppid > 1 && ppid == c->loader[i]) return 1;
+  return ppid == 1 && c->core_start_us > 0 && start_us > c->core_start_us;
+}
+
+/* One process of the table, for the facts above. */
+static void
+proc_ctx_add(proc_ctx_t *c, const char *name, int pid, uint32_t app_id, long long start_us) {
+  if(app_id != 0) c->ids_work = 1;
+  if(!strcmp(name, "SceSysCore.elf")) c->core_start_us = start_us;
+  if(app_id == 0 && (!strcmp(name, "elfldr.elf") || !strcmp(name, "pldmgr.elf")) && c->nloader < LOADERS_MAX) c->loader[c->nloader++] = pid;
+}
+
+
 #ifndef PS5TM_HOST_TEST
 /* The whole process table: variable-size kinfo_proc records back to back, each
  * one carrying its own length in ki_structsize. The caller frees; NULL when the
@@ -113,6 +148,47 @@ read_proc_table(size_t *len_out) {
     free(buf);
   }
   return NULL;
+}
+
+/* The application id and title of a process; zeroes when the kernel names none. */
+static void
+app_info_of(pid_t pid, app_info_t *info) {
+  memset(info, 0, sizeof(*info));
+  if(p_sceKernelGetAppInfo && p_sceKernelGetAppInfo(pid, info) != 0) memset(info, 0, sizeof(*info));
+}
+
+static long long
+start_us_of(const struct kinfo_proc *ki) {
+  return (long long)ki->ki_start.tv_sec * 1000000 + (long long)ki->ki_start.tv_usec;
+}
+
+static void
+proc_ctx_read(proc_ctx_t *c, const void *buf, size_t len) {
+  memset(c, 0, sizeof(*c));
+  for(const char *p = buf; p < (const char *)buf + len; ) {
+    const struct kinfo_proc *ki = (const struct kinfo_proc *)p;
+    if(ki->ki_structsize == 0) break;
+    p += ki->ki_structsize;
+    app_info_t info;
+    app_info_of(ki->ki_pid, &info);
+    proc_ctx_add(c, ki->ki_comm, (int)ki->ki_pid, info.app_id, start_us_of(ki));
+  }
+}
+
+/* The state of the process (SSTOP, SZOMB, ...); -1 when it is gone or the table cannot be read. */
+static int
+proc_state(int pid) {
+  size_t len = 0;
+  void *buf = read_proc_table(&len);
+  int st = -1;
+  for(const char *p = buf; p && p < (const char *)buf + len; ) {
+    const struct kinfo_proc *ki = (const struct kinfo_proc *)p;
+    if(ki->ki_structsize == 0) break;
+    p += ki->ki_structsize;
+    if((int)ki->ki_pid == pid) { st = ki->ki_stat; break; }
+  }
+  free(buf);
+  return st;
 }
 #endif
 
@@ -356,6 +432,8 @@ ps5tm_procmgr_list(ps5tm_process_t *out, unsigned max) {
 
   unsigned n    = 0;
   pid_t    self = getpid();
+  proc_ctx_t ctx;
+  proc_ctx_read(&ctx, buf, need);
 
   for(char *p = buf; p < (char *)buf + need && n < max; ) {
     struct kinfo_proc *ki = (struct kinfo_proc *)p;
@@ -363,11 +441,10 @@ ps5tm_procmgr_list(ps5tm_process_t *out, unsigned max) {
     p += ki->ki_structsize;
 
     app_info_t info;
-    memset(&info, 0, sizeof(info));
-    if(p_sceKernelGetAppInfo && p_sceKernelGetAppInfo(ki->ki_pid, &info) != 0)
-      memset(&info, 0, sizeof(info));
+    app_info_of(ki->ki_pid, &info);
 
-    if(!is_payload(ki->ki_comm, info.app_id, ki->ki_pid)) continue;
+    if(!is_payload(ki->ki_comm, info.app_id, ki->ki_pid) &&
+       !is_renamed_payload(ki->ki_comm, info.app_id, info.title_id, (int)ki->ki_ppid, start_us_of(ki), &ctx)) continue;
 
     ps5tm_process_t *e = &out[n++];
     memset(e, 0, sizeof(*e));
@@ -792,7 +869,7 @@ ps5tm_procmgr_pid_by_name(const char *name) {
 }
 
 
-/* 1 when the process `pid` exists and passes the tests of the payload list (is_payload: a name ending in ".elf", not mini-syscore.elf, no app id) and is not this app; 0 when it is something else or gone; -1 when the
+/* 1 when the process `pid` exists and passes the strict test (is_payload: a name ending in ".elf", not mini-syscore.elf, no app id; a renamed payload is not taken here) and is not this app; 0 when it is something else or gone; -1 when the
    process table could not be read. main.c asks this before it signals a pid it was TOLD by a program on a port. */
 int
 ps5tm_procmgr_pid_is_payload(int pid) {
@@ -860,6 +937,16 @@ ps5tm_procmgr_kill(int pid, const char **why) {
 
   if(kill(pid, SIGKILL) != 0) {
     if(why) *why = "Der Prozess ließ sich nicht beenden.";
+    return -1;
+  }
+
+  /* A crashed payload can stay behind, stopped: the console keeps it, and SIGKILL is accepted without any effect (Home Screen Manager 2.4 on
+     23.12.2026; only a restart of the console removed it). "Beendet" would be wrong then. */
+  int st = proc_state(pid);
+  for(int i = 0; i < 15 && st >= 0 && st != SZOMB; i++) { usleep(100 * 1000); st = proc_state(pid); }
+  if(st == SSTOP) {
+    PS5TM_WARN("payload_stuck", "Payload %s (PID %d) hängt und ließ sich nicht beenden.", name, pid);
+    if(why) *why = "Das Programm hängt und die Konsole gibt es nicht frei. Erst ein Neustart der Konsole beendet es.";
     return -1;
   }
 
