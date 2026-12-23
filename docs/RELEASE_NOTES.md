@@ -56,7 +56,7 @@
 ## Notes
 - **Updating:** "Update now" in the app is enough (from v2.8.0 on). Otherwise send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that), then reload an open web page once.
 - **Network shares** are read-only. FTP and WebDAV over `http://` send passwords and files unencrypted; a password is stored only if you ask for it.
-- **Tried on a PS5 Slim (firmware 12.00):** every file manager stage, the package install, the D-pad in the browser, the saves page with the controller in both interfaces, Kraken Mount 0.6.1 with a started game, and an FPKG and an image with zstd packs built with Dump Forge 0.7.1. Not tried: a PS4 package with the new levels on the console (its contents were checked on the PC), SMB on Samba or a NAS, FTP servers on a NAS or PC, restoring or reading out several games at once on the console (tested on the PC).
+- **Tried on a PS5 Slim (firmware 12.00):** every file manager stage, the package install, the D-pad in the browser, the saves page with the controller in both interfaces, Kraken Mount 0.6.1 with a started game, an FPKG and an image with zstd packs built with Dump Forge 0.7.1, and a PS4 package at the level "Fast" (5.0 GB became 1.76 GB; it started through Kraken Mount without a trophy error). Not tried: the PS4 levels "Balanced" and "Smallest" on the console (checked on the PC), SMB on Samba or a NAS, FTP servers on a NAS or PC, restoring or reading out several games at once on the console (tested on the PC).
 
 ## Downloads
 | File | What it is for |

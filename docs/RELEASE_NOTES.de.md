@@ -56,7 +56,7 @@
 ## Hinweise
 - **Aktualisieren:** „Jetzt aktualisieren“ in der App genügt (ab v2.8.0). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
 - **Netzwerkfreigaben** sind nur lesend. FTP und WebDAV über `http://` übertragen Kennwort und Dateien unverschlüsselt; ein Kennwort wird nur auf Wunsch gespeichert.
-- **An einer PS5 Slim ausprobiert (Firmware 12.00):** jede Stufe des Dateimanagers, das Installieren von Paketen, das Steuerkreuz im Browser, die Spielstand-Seite mit dem Controller in beiden Oberflächen, Kraken Mount 0.6.1 mit einem gestarteten Spiel sowie ein FPKG und ein Abbild mit zstd-Packs, gebaut mit Dump Forge 0.7.1. Nicht ausprobiert: ein PS4-Paket mit den neuen Stufen an der Konsole (sein Inhalt ist am PC geprüft), SMB mit Samba oder einem NAS, FTP-Server auf einem NAS oder PC, mehrere Spiele auf einmal zurückspielen oder auslesen an der Konsole (am PC getestet).
+- **An einer PS5 Slim ausprobiert (Firmware 12.00):** jede Stufe des Dateimanagers, das Installieren von Paketen, das Steuerkreuz im Browser, die Spielstand-Seite mit dem Controller in beiden Oberflächen, Kraken Mount 0.6.1 mit einem gestarteten Spiel, ein FPKG und ein Abbild mit zstd-Packs, gebaut mit Dump Forge 0.7.1, sowie ein PS4-Paket in der Stufe „Schnell“ (aus 5,0 GB wurden 1,76 GB; es startete über Kraken Mount ohne Trophäen-Fehler). Nicht ausprobiert: die PS4-Stufen „Ausgewogen“ und „Kleinste“ an der Konsole (am PC geprüft), SMB mit Samba oder einem NAS, FTP-Server auf einem NAS oder PC, mehrere Spiele auf einmal zurückspielen oder auslesen an der Konsole (am PC getestet).
 
 ## Downloads
 | Datei | Wofür |
