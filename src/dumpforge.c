@@ -292,10 +292,12 @@ ps5tm_dumpforge_lacks_image_pack(int probe_running, char *ver, size_t vn) {
 }
 
 /* Whether the Dump Forge a job would use builds the PS4 package of a PS4 game with its trophies (op "ps4pkg", 14.12.2026). The built-in one does (our
-   build of 0.7.0 with the trophy entries, 19.12.2026; its /api/session says "ps4_pkg": true). One that runs says so itself (probe_running): a person's
-   own official 0.7.0 has the same version and writes PS4 packages without the trophies (the game then stops at start with NP-103284-8), older ones
+   build of 0.7.1 with the trophy entries, 22.12.2026; its /api/session says "ps4_pkg": true). One that runs says so itself (probe_running): a person's
+   own official 0.7.1 has the same version and writes PS4 packages without the trophies (the game then stops at start with NP-103284-8), older ones
    none; their session has no such field. A file that is not running: one of the built-in version is the built-in one (file_whole), a
-   newer one is let through (its job says it if it cannot). ver gets the version. */
+   newer one is let through (the job asks it again once it runs, gameconvert.c). ver gets the version.
+   1 yes, 0 no, -1 one runs that does not answer in time (busy): not known, and not taken for a yes (review 22.12.2026: it was, and the job went to
+   a Dump Forge that may write the package without the trophies). */
 int
 ps5tm_dumpforge_builds_ps4pkg(int probe_running, char *ver, size_t vn) {
   if(probe_running) {
@@ -303,6 +305,11 @@ ps5tm_dumpforge_builds_ps4pkg(int probe_running, char *ver, size_t vn) {
     size_t n = 0;
     int st = ps5tm_lhttp(DF_PORT, "GET", "/api/session", NULL, NULL, 0, 1500, &body, &n);
     int said = -1;
+    if(st == LHTTP_NO_ANSWER || st == LHTTP_TOO_BIG) {
+      free(body);
+      if(ver && vn) snprintf(ver, vn, "?");
+      return -1;
+    }
     if(st == 200 && body) {
       cJSON *j = cJSON_Parse((char *)body);
       const cJSON *app = j ? cJSON_GetObjectItem(j, "app") : NULL, *v = j ? cJSON_GetObjectItem(j, "version") : NULL;

@@ -18,6 +18,7 @@
 /* ---- stubs */
 #undef pthread_create
 int ps5tm_thread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *x) { return pthread_create(t, a, f, x); }
+void ps5tm_selfupdate_test_copies_job(const char *const *ids, int n);   /* selfupdate.c, host test only */
 ps5tm_config_t g_config;
 void ps5tm_config_lock(void) {}
 void ps5tm_config_unlock(void) {}
@@ -209,6 +210,61 @@ main(int argc, char **argv) {
     b = cJSON_Parse("{\"action\":\"install\",\"copies\":[]}");
     CHECK(ps5tm_selfupdate_action(b, m, sizeof m) == 409, "ohne neuere Version kein Update: %s", m);
     cJSON_Delete(b);
+  }
+
+  /* Chosen, and the search of the job does not find it (the stick is out): that is said, and the job does not end as done
+     (review 22.12.2026: it was left out without a word, and "none is there any more" covered a Payload Manager that answered late) */
+  {
+    static const char *const ids[] = { "/mnt/usb0/ps5_autoloader/alt.elf", "pldmgr:cooling" };
+    ps5tm_selfupdate_test_copies_job(ids, 2);
+    cJSON *o = ps5tm_selfupdate_json();
+    const cJSON *job = cJSON_GetObjectItem(o, "copies_job");
+    const char *st = job ? cJSON_GetStringValue(cJSON_GetObjectItem(job, "state")) : NULL, *msg = job ? cJSON_GetStringValue(cJSON_GetObjectItem(job, "message")) : NULL;
+    CHECK(st && !strcmp(st, "failed"), "nicht gefundene Kopien: der Auftrag endet nicht als fertig (%s)", st ? st : "-");
+    CHECK(msg && strstr(msg, "Nicht ersetzt: /mnt/usb0/ps5_autoloader/alt.elf (nicht gefunden)") && strstr(msg, "Nicht ersetzt: Payload Manager (nicht gefunden)"), "und nennt beide: %s", msg ? msg : "-");
+    CHECK(msg && !strstr(msg, "Ersetzt:") && !strstr(msg, "mehr da"), "ohne „Ersetzt“: %s", msg ? msg : "-");
+    cJSON_Delete(o);
+  }
+
+  /* Chosen on a page that was opened before the last replacing: the file is of this version by now. Nothing failed there. */
+  {
+    static char at[700];
+    snprintf(at, sizeof at, "%s/aktuell.elf", PS5TM_DATA_DIR);
+    FILE *f = fopen(at, "wb");
+    CHECK(f != NULL, "aktuell.elf ließ sich nicht anlegen");
+    if(f) {
+      static unsigned char blk[300 * 1024];
+      memcpy(blk, "\x7f" "ELF", 4);
+      snprintf((char *)blk + 1000, 64, "PS5CC-" "VERSION:%s:", PS5TM_VERSION);
+      fwrite(blk, 1, sizeof blk, f);
+      fclose(f);
+    }
+    const char *ids[] = { at };
+    ps5tm_selfupdate_test_copies_job(ids, 1);
+    cJSON *o = ps5tm_selfupdate_json();
+    const cJSON *job = cJSON_GetObjectItem(o, "copies_job");
+    const char *st = job ? cJSON_GetStringValue(cJSON_GetObjectItem(job, "state")) : NULL, *msg = job ? cJSON_GetStringValue(cJSON_GetObjectItem(job, "message")) : NULL;
+    CHECK(st && !strcmp(st, "done") && msg && strstr(msg, "Schon aktuell: /") && !strstr(msg, "Nicht ersetzt"), "eine Kopie dieser Version ist kein Fehler: %s, %s", st ? st : "-", msg ? msg : "-");
+    cJSON_Delete(o);
+    unlink(at);
+  }
+
+  /* "Nicht ersetzen", and the choice cannot be stored: the copies stay, and the answer says that the app will ask again */
+  {
+    char cmd[1400], m[400];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s/update/check.json' && mkdir -p '%s/update/check.json/x'", PS5TM_DATA_DIR, PS5TM_DATA_DIR);
+    CHECK(system(cmd) == 0, "check.json ließ sich nicht versperren");
+    cJSON *b = cJSON_Parse("{\"action\":\"copies_skip\"}");
+    CHECK(ps5tm_selfupdate_action(b, m, sizeof m) == 500 && strstr(m, "nicht speichern"), "Nicht ersetzen ohne Speichern: %s", m);
+    cJSON_Delete(b);
+    snprintf(cmd, sizeof cmd, "rm -rf '%s/update/check.json'", PS5TM_DATA_DIR);
+    CHECK(system(cmd) == 0, "check.json ließ sich nicht freigeben");
+    b = cJSON_Parse("{\"action\":\"copies_skip\"}");
+    CHECK(ps5tm_selfupdate_action(b, m, sizeof m) == 200, "und danach wieder: %s", m);
+    cJSON_Delete(b);
+    char p2[700];
+    snprintf(p2, sizeof p2, "%s/update/check.json", PS5TM_DATA_DIR);
+    CHECK(exists(p2), "check.json ist wieder eine Datei");
   }
 
   printf("%s (%d Fehler)\n", fails ? "FEHLER" : "ok", fails);

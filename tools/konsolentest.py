@@ -100,7 +100,7 @@ def check_result(con, op, path, size):
         if head != b"\x7fFIH":
             raise Fail(f"FPKG-Kopf falsch: {head!r}")
         say("   Kopf: FPKG (7F FIH)")
-    elif op == "ps4pkg":
+    elif op.startswith("ps4pkg"):
         head = con.ftp_read(path, 0, 32)
         if head[:4] != b"\x7fCNT":
             raise Fail(f"PS4-Paket-Kopf falsch: {head[:4]!r}")
@@ -132,7 +132,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("console", help="IP oder 52")
     ap.add_argument("--id", required=True, help="Titel-ID der Quelle")
-    ap.add_argument("--op", required=True, choices=["exfat", "ffpkg", "ffpfsc", "fpkg", "fpkg-bal", "fpkg-min", "fpkg-raw", "ps4pkg"])
+    ap.add_argument("--op", required=True, choices=["exfat", "ffpkg", "ffpfsc", "fpkg", "fpkg-bal", "fpkg-min", "fpkg-raw", "ps4pkg", "ps4pkg-bal", "ps4pkg-min", "ps4pkg-raw"])
     ap.add_argument("--drive", help="Laufwerk des Ziels: data (interne SSD), usb0, ext1 …; sonst das erste mit Platz")
     ap.add_argument("--keep", action="store_true", help="Ergebnis nicht löschen")
     ap.add_argument("--timeout", type=int, default=7200, help="Sekunden für den Auftrag (Vorgabe 7200)")
@@ -162,10 +162,11 @@ def main():
     if st != 200:
         say(f"Kein Plan für {a.id}: {plan.get('error') or plan.get('message') or st}")
         return 2
-    if a.op not in plan.get("ops", []):
+    offered = a.op.split("-")[0] if a.op.startswith(("fpkg", "ps4pkg")) else a.op      # der Plan nennt ein Paket ohne seine Stufen
+    if offered not in plan.get("ops", []):
         say(f"{a.op} wird für {a.id} nicht angeboten (angeboten: {', '.join(plan.get('ops', []))}).")
         return 2
-    why = plan.get("ffpkg_error") if a.op == "ffpkg" else plan.get("fpkg_error") if (a.op.startswith("fpkg") or a.op == "ps4pkg") else ""
+    why = plan.get("ffpkg_error") if a.op == "ffpkg" else plan.get("fpkg_error") if a.op.startswith(("fpkg", "ps4pkg")) else ""
     if why:
         say(f"{a.op} ist für {a.id} gesperrt: {why}")
         return 2

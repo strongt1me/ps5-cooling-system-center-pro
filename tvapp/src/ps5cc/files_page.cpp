@@ -544,6 +544,9 @@ class FilesPage final : public Page
                 search_sent_ = true;
                 source().files_search(folder_.path, search_q_);
             }
+            // a read that failed says nothing about the entries, and a cut list not everything
+            if (same && folder_.error.empty() && !folder_.truncated)
+                forget_gone_picks();
             sort_entries();
         }
         if (dialog_ == kEditor && edit_loading_ && data.fs_view.seq != view_seq_)
@@ -759,6 +762,7 @@ class FilesPage final : public Page
                     open_ask_ = kArcOut; // back to the menu it was typed for
                 if (net_field(name_mode_))
                     open_ask_ = kNetMenu;
+                forget_typed_password();
                 feedback.play(audio::Cue::back);
             }
             else if (event == ui::Event::activated)
@@ -1341,6 +1345,38 @@ class FilesPage final : public Page
     static const std::string &key_of(const FsEntry &e)
     {
         return e.full.empty() ? e.name : e.full;
+    }
+
+    // The same folder read again: an entry that went meanwhile (deleted or renamed by a job, at
+    // the PC) is no longer chosen. "3 ausgewählt" counted it, and the next copy or delete named
+    // it (review of 22.12.2026). The hits of a search in the folders below are paths: they go
+    // with their search.
+    void forget_gone_picks()
+    {
+        // "Mehrere auswählen" with nothing ticked yet is on by the person's wish: it stays
+        if (picked_.empty())
+            return;
+        for (auto it = picked_.begin(); it != picked_.end();)
+        {
+            const bool there = (!it->empty() && it->front() == '/') ||
+                               std::any_of(folder_.entries.begin(), folder_.entries.end(),
+                                           [&](const FsEntry &e) { return key_of(e) == *it; });
+            it = there ? std::next(it) : picked_.erase(it);
+        }
+        if (picked_.empty())
+            pick_mode_ = false;
+    }
+
+    // A password that was typed does not stay in the keyboard's line when the keyboard shuts: the
+    // next field starts from its own text, this one would lie there until then (review of
+    // 22.12.2026).
+    void forget_typed_password()
+    {
+        if (name_mode_ != kNetPassword)
+            return;
+        std::fill(name_.begin(), name_.end(), '\0');
+        name_.clear();
+        keys_.set_length(0);
     }
 
     // "Auch Unterordner" counts only where the console searches: never in "/" (the switch stays as
@@ -2420,7 +2456,12 @@ class FilesPage final : public Page
         ui::MenuItem dest = item("Ziel: " + shorten_path(arc_dest_), kArcDest);
         dest.shortcut = "ändern";
         items.push_back(dest);
-        ui::MenuItem del = item("Archiv danach löschen", kArcDel);
+        // what goes is named (every delete names it): the archive, with all its parts
+        const std::string arc_name = shorten_name(base_of(arc_path_));
+        ui::MenuItem del = item(arc_.parts > 1 ? "Archiv danach löschen: " + arc_name + " (alle " +
+                                                     std::to_string(arc_.parts) + " Teile)"
+                                               : "Archiv danach löschen: " + arc_name,
+                                kArcDel);
         del.checkable = true;
         del.checked = arc_del_;
         items.push_back(del);
@@ -2693,11 +2734,13 @@ class FilesPage final : public Page
                           : name_mode_ == kNetPassword ? net_.password
                                                        : net_.share;
         to = text;
+        std::fill(text.begin(), text.end(), '\0');
         if (name_mode_ != kNetName)
         {
             net_.asked = false;
             net_.error.clear();
         }
+        forget_typed_password();
         dialog_ = kNone;
         open_ask_ = kNetMenu;
         feedback.play(audio::Cue::select);
@@ -3487,6 +3530,21 @@ class FilesPage final : public Page
 
     // A path as one line of the delete question: too long a one keeps its beginning and, longer,
     // its end (the game's folder and the file's name tell which hit it is), with "…" between.
+    // A file's name in a menu row that says more than the name: its start and its end.
+    static std::string shorten_name(const std::string &name)
+    {
+        constexpr std::size_t kMax = 34;
+        if (name.size() <= kMax)
+            return name;
+        std::size_t head = 12;
+        std::size_t tail = name.size() - 20;
+        while (head > 0 && (static_cast<unsigned char>(name[head]) & 0xC0) == 0x80)
+            --head;
+        while (tail < name.size() && (static_cast<unsigned char>(name[tail]) & 0xC0) == 0x80)
+            ++tail;
+        return name.substr(0, head) + "\xE2\x80\xA6" + name.substr(tail);
+    }
+
     static std::string shorten_path(const std::string &path)
     {
         constexpr std::size_t kMax = 58;
@@ -3989,7 +4047,8 @@ class FilesPage final : public Page
                                   {ui::Button::square, "Einpassen"},
                                   {ui::Button::circle, "Schlie\xC3\x9F"
                                                        "en"}};
-        if (picture_info_.error.empty())
+        // ... and one that is still loading too (review of 22.12.2026)
+        if (picture_info_.error.empty() && ready)
             ui::draw_hints(list, fonts, glyphs, hints, 6, panel.x + 40.0f, false, layout);
         else
             ui::draw_hints(list, fonts, glyphs, hints + 5, 1, panel.x + 40.0f, false, layout);

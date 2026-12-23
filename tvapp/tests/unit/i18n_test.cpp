@@ -84,6 +84,31 @@ TEST(I18n, ValueNeverSpansASeparator)
     EXPECT_EQ(t.translate("12 Min."), "12 min");
 }
 
+// The notes of a job stand one after the other: each sentence reads as it does alone, whatever
+// short pattern would find a word in the middle (review of 22.12.2026).
+TEST(I18n, SentencesOfAChainAreLookedUpBeforeAPatternTakesAWord)
+{
+    Translator t;
+    t.load("en", std::vector<Entry>{
+                     {"{0} · {1} Einträge{2}", "{0} · {1} entries{2}"},
+                     {"{0} · {1} frei{2}", "{0} · {1} free{2}"},
+                     {"Seit dem Zählen fehlen Einträge; sie sind nicht in der Datei.",
+                      "Since counting, entries are missing; they are not in the file."},
+                     {"Bei {0} Spielen gab es keinen Stand.", "{0} games had no state."},
+                     {"Weitere Hinweise stehen im Protokoll.", "Further notes are in the log."},
+                 });
+    EXPECT_EQ(t.translate("Weitere Hinweise stehen im Protokoll. · Seit dem Zählen fehlen "
+                          "Einträge; sie sind nicht in der Datei."),
+              "Further notes are in the log. · Since counting, entries are missing; they are not "
+              "in the file.");
+    EXPECT_EQ(t.translate("Bei 2 Spielen gab es keinen Stand. · Weitere Hinweise stehen im "
+                          "Protokoll."),
+              "2 games had no state. · Further notes are in the log.");
+    // what such a pattern is for stays as it was
+    EXPECT_EQ(t.translate("usb0 · 12 Einträge"), "usb0 · 12 entries");
+    EXPECT_EQ(t.translate("usb0 · 30 GB frei"), "usb0 · 30 GB free");
+}
+
 TEST(I18n, Plurals)
 {
     Translator t = english();

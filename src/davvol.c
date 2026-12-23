@@ -30,6 +30,10 @@
 #define DC_LIST_MAX    100000u
 #define DC_FRESH_MS    5000              /* a listing answers for its files this long */
 #define DC_SKIP        (256u << 10)      /* read over rather than asked for anew */
+#define DC_LIST_S      180               /* a listing as a whole: a server that sends a byte now and then holds nobody for ever */
+#define DC_SLICE_MS    2000              /* a read hands over what it has after this long */
+#define DC_SKIP_MS     30000             /* reading over to a place further on (a server without Range): at least DC_SKIP_MIN in every such while */
+#define DC_SKIP_MIN    (1u << 20)
 
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
@@ -66,6 +70,7 @@ struct ps5tm_dav {
 struct ps5tm_davfile {
   ps5tm_dav_t *c;
   uint64_t     size;
+  int          sure;                     /* a GET named this size itself; else it is what the listing said */
   char         path[];
 };
 
@@ -812,7 +817,9 @@ dc_propfind(ps5tm_dav_t *c, const char *path, int depth, dc_xml_t **out) {
   int err = h && x ? dc_ask(c, "PROPFIND", path, depth > 0, depth, 0, h) : ENOMEM;
   if(!err && h->status != 207) err = dc_refused(c, h->status);
   else if(!err && h->coded) { dc_hangup(c); err = PS5TM_SMB_E_NODAV; }
+  const uint64_t all = dc_until(DC_LIST_S);
   while(!err && c->body != DC_NONE) {
+    if(ps5tm_mono_ms() > all) { err = dc_lost(c); break; }
     if(n == cap) {
       cap = cap ? cap * 2 : 65536;
       char *nb = cap > DC_LIST_BYTES ? NULL : realloc(b, cap);
@@ -975,16 +982,18 @@ ps5tm_dav_fopen(ps5tm_dav_t *c, const char *path, ps5tm_davfile_t **out, uint64_
   if(!f) return ENOMEM;
   f->c = c;
   f->size = st.size;
+  f->sure = 0;
   memcpy(f->path, path, l);
   if(!f->size) {                                  /* empty, or the server did not say: a file must not become an empty one by that */
     int known;
     uint64_t len = 0;
     e = dc_get(f, 0, &known, &len);
-    if(!e && known) f->size = len;
+    if(!e && known) { f->size = len; f->sure = 1; }
     else if(!e) {
       char one;
       const ssize_t k = dc_body(c, &one, 1);
-      if(k) { dc_hangup(c); e = EIO; }
+      if(k > 0) { dc_hangup(c); e = PS5TM_SMB_E_SIZE; }
+      else if(k < 0) e = dc_lost(c);
     }
     if(e) { free(f); return e; }
   }
@@ -1004,13 +1013,19 @@ dc_seek(ps5tm_davfile_t *f, uint64_t off) {
     if(e) return e;
     if(known && len != f->size) return dc_lost(c);                  /* another file than the one that was opened */
     if(c->cur != f) return dc_lost(c);
+    if(known) f->sure = 1;
   }
+  /* Reading over is not a wait for one byte after the other: a server that only trickles ends it (review 22.12.2026). */
   char skip[16384];
+  uint64_t until = ps5tm_mono_ms() + DC_SKIP_MS, got = 0;
   while(c->pos < off) {
     const uint64_t left = off - c->pos;
     const ssize_t k = dc_body(c, skip, left > sizeof(skip) ? sizeof(skip) : (size_t)left);
     if(k <= 0) return dc_lost(c);
     c->pos += (uint64_t)k;
+    got += (uint64_t)k;
+    if(got >= DC_SKIP_MIN) { got = 0; until = ps5tm_mono_ms() + DC_SKIP_MS; }
+    else if(ps5tm_mono_ms() > until) return dc_lost(c);
   }
   return 0;
 }
@@ -1024,18 +1039,25 @@ ps5tm_dav_pread(ps5tm_davfile_t *f, void *buf, size_t len, uint64_t off) {
   if(len > (1u << 20)) len = 1u << 20;
   const int e = dc_seek(f, off);
   if(e) return -e;
+  /* What came in during DC_SLICE_MS is handed over, len full or not: whoever reads asks between two calls whether to stop, and a
+     server that sends a byte every half minute held a job that could not be cancelled until len was full (review 22.12.2026). */
+  const uint64_t slice = ps5tm_mono_ms() + DC_SLICE_MS;
   size_t n = 0;
   while(n < len) {
     const ssize_t k = dc_body(c, (char *)buf + n, len - n);
     if(k <= 0) return -dc_lost(c);                /* shorter than it was said to be: never a whole file */
     n += (size_t)k;
     c->pos += (uint64_t)k;
+    if(ps5tm_mono_ms() >= slice) break;
   }
   if(c->pos == f->size) {
     char more;
     const ssize_t k = dc_body(c, &more, 1);       /* the end of the body: the connection is free again */
     if(k < 0) return -dc_lost(c);
-    if(k > 0) dc_hangup(c);                       /* it has grown since: cut here */
+    if(k > 0) {
+      dc_hangup(c);                               /* it has grown since the GET named its size: cut here */
+      if(!f->sure) return -PS5TM_SMB_E_SIZE;      /* no GET named one, and it is longer than its listing said: not cut and called whole */
+    }
   }
   return (ssize_t)n;
 }

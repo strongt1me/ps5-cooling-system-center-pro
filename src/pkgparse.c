@@ -30,6 +30,7 @@
 
 #include "pkginst.h"
 #include "ps5tm.h"
+#include "sfosafe.h"
 #include "third_party/cJSON.h"
 
 #define PKG_MAX_ENTRIES 2048
@@ -503,12 +504,16 @@ parse_container(const pkg_src_t *src, const uint8_t *hdr, size_t hr, ps5tm_pkg_t
   meta_t m;
   memset(&m, 0, sizeof(m));
   char sfo_title[160] = "";
-  int has_playgo = 0, has_delta = 0, has_base_meta = 0, sfo_category = 0, has_json = 0;
+  int has_playgo = 0, has_delta = 0, has_base_meta = 0, sfo_category = 0, has_json = 0, sfo_seen = 0, sfo_io = 0;
   for(uint32_t i = 0; i < count; i++) {
     const uint8_t *e = tab + (size_t)i * 32;
     uint32_t type = be32(e), fn = be32(e + 4), doff = be32(e + 16), dsz = be32(e + 20);
     const char *name = (names && fn < nsz) ? names + fn : "";
     int in_file = dsz > 0 && cnt + doff + dsz <= out->size;
+    /* the param.sfo that is judged (sfosafe.h): the first with the fixed id, not one that only has the name, and whether it can be read or not (a first
+       one that could not be read was passed over for a good second one) */
+    const int sfo_first = type == 0x1000 && !sfo_seen;
+    if(sfo_first) { sfo_seen = 1; out->sfo_bad = SFOSAFE_DAMAGED; }       /* until it has been read and found good: outside the file or too big, it stays so */
     if(type == 0x1008 || !strcmp(name, "app/playgo-chunk.dat")) has_playgo = 1;
     if(type == 0x0407 || type == 0x0408 || !strcmp(name, "target-deltainfo.dat") || !strcmp(name, "origin-deltainfo.dat")) has_delta = 1;
 
@@ -529,13 +534,19 @@ parse_container(const pkg_src_t *src, const uint8_t *hdr, size_t hr, ps5tm_pkg_t
         memset(&s, 0, sizeof(s));
         char stitle[160] = "";
         parse_param_sfo(b, dsz, &s, stitle);
+        if(sfo_first) {                              /* whether the console may be given it */
+          char cid[37];
+          memcpy(cid, ch + 0x40, 36);
+          cid[36] = 0;
+          out->sfo_bad = sfosafe_check(b, dsz, cid, out->sfo_field, sizeof(out->sfo_field));
+        }
         if(s.category[0] && !m.category[0]) { sfo_category = 1; SET(m.category, s.category); }
         if(!m.title_id[0] && s.title_id[0]) SET(m.title_id, s.title_id);
         if(!sfo_title[0] && stitle[0]) SET(sfo_title, stitle);
         if(!m.version[0] && s.version[0]) SET(m.version, s.version);
         for(size_t k = 0; k < s.nloc && m.nloc < sizeof(m.loc) / sizeof(m.loc[0]); k++) m.loc[m.nloc++] = s.loc[k];
         if(!m.default_lang[0] && s.nloc) SET(m.default_lang, "en-US");
-      }
+      } else if(sfo_first) sfo_io = 1;               /* no memory or a read error: nothing is known of it, and nothing is said (below) */
       free(b);
     }
     if((type == 0x1200 || !strcmp(name, "icon0.png")) && in_file && dsz < PKG_MAX_ICON) {
@@ -545,6 +556,9 @@ parse_container(const pkg_src_t *src, const uint8_t *hdr, size_t hr, ps5tm_pkg_t
   }
   free(tab);
   free(names);
+  /* The param.sfo is there and could not be read now: not "damaged", which the search would keep for this file until the app starts again
+     (review 22.12.2026), but a package that could not be read, which is looked at again the next time. */
+  if(sfo_io) return -1;
 
   int delta_type = ((type_magic & 0xFF) == 0x1E || (type_magic & 0xFF000000) == 0x41000000);
   uint32_t content_flags = be32(ch + 0x78);       /* 0x40000000 / 0x00100000: a patch, also when nothing else in the package says so */
@@ -577,6 +591,18 @@ parse_container(const pkg_src_t *src, const uint8_t *hdr, size_t hr, ps5tm_pkg_t
   pick_name(&m, sfo_title, out->name, sizeof(out->name));
   if(!out->name[0]) SET(out->name, out->title_id[0] ? out->title_id : "Unbekanntes Paket");
   out->plat = platform_of(out->title_id, has_json ? 5 : 4);
+  /* Only a game or update in a bare container is judged by its param.sfo (a PS5 package begins with another head). Whether it is a PS4 one is not asked
+     of the title id, which is read from the very file that is judged (a PS4 package need not be CUSA either), and not of a param.json, which anyone can
+     lay in: a param.sfo that is there is judged. Only where there is none does the param.json count: a PS5 package that keeps the container at the start
+     has nothing the console could stumble over (review 22.12.2026: it was called a damaged PS4 package), a container with neither is a PS4 package without
+     its param.sfo. What an add-on is, its content type says, as for Kraken Mount (scan.rs classify, install.rs), not kind and not the CATEGORY: kind calls
+     a package without a readable category a DLC, and it is just the one to look at. */
+  if(memcmp(hdr, "\x7f" "CNT", 4) || addon_type) {
+    out->sfo_bad = SFOSAFE_OK;
+    out->sfo_field[0] = 0;
+  } else if(!sfo_seen) {
+    out->sfo_bad = has_json ? SFOSAFE_OK : SFOSAFE_DAMAGED;
+  }
   if(!strncmp(out->title_id, "PPSA", 4)) {
     uint64_t start = image_start_of(src, hdr, cnt);
     if(start) out->sdk = read_sdk(src, start, cnt);

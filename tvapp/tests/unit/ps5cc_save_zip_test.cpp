@@ -9,6 +9,7 @@
 namespace
 {
 
+using hui::ps5cc::series_title;
 using hui::ps5cc::zip_slot;
 using hui::ps5cc::zip_stamp;
 using hui::ps5cc::zip_title_id;
@@ -20,6 +21,19 @@ TEST(Ps5ccSaveZip, TheNameOfTheAppSaysTitleAndSlot)
     EXPECT_EQ(zip_slot(name), "sce_sdmemory"); // a slot can hold "_"
     EXPECT_EQ(zip_title_id("CUSA03474_save_20261119-081130.zip"), "CUSA03474");
     EXPECT_EQ(zip_slot("CUSA03474_save_20261119-081130.zip"), "save");
+}
+
+// A job of several games names the game a sentence is about; anything else is no such sentence.
+TEST(Ps5ccSaveZip, ASentenceOfASeriesNamesItsGame)
+{
+    EXPECT_EQ(series_title("[PPSA19015] Die Sicherung ist beschädigt."), "PPSA19015");
+    EXPECT_EQ(series_title("[CUSA03474] x"), "CUSA03474");
+    EXPECT_EQ(series_title("Fertig sind 1 von 3 Spielen; die übrigen sind unverändert."), "");
+    EXPECT_EQ(series_title("[PPSA19015]"), ""); // no sentence behind it
+    EXPECT_EQ(series_title("[PPSA1901] zu kurz"), "");
+    EXPECT_EQ(series_title("[ppsa19015] klein"), "");
+    EXPECT_EQ(series_title("[PPSA1901x] kein Titel"), "");
+    EXPECT_EQ(series_title(""), "");
 }
 
 TEST(Ps5ccSaveZip, OtherNamesHaveNoTitle)

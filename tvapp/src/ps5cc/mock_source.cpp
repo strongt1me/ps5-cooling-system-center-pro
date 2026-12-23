@@ -312,8 +312,10 @@ class MockSource final : public Source
             failed.state = "failed";
             failed.output_bytes = 0;
             failed.elapsed_s = 0.0;
-            failed.message = "Die Quelle hat sich während des Konvertierens geändert: "
-                             "Data/pack01.bin. Das Ergebnis wurde nicht übernommen.";
+            failed.message =
+                "Die Quelle hat sich während des Konvertierens geändert (Dateien sind "
+                "gelöscht worden, oder Größe und Zeit stimmen nicht mehr). Das Ergebnis "
+                "wurde nicht übernommen.";
             QueueItem waiting = done;
             waiting.qid = 3;
             waiting.id = "PPSA08455";
@@ -473,6 +475,7 @@ class MockSource final : public Source
         tick_packages(dt);
         tick_selfupdate(dt);
         tick_handover(dt);
+        tick_saves(dt);
         if (pending_target_ > 0 && clock_ >= target_at_)
         {
             data_.status.target_c = pending_target_;
@@ -991,7 +994,7 @@ class MockSource final : public Source
             }
             std::string stem, err;
             expand_name(text("name"), g, stem, err);
-            const bool fpkg_item = item.op.rfind("fpkg", 0) == 0;
+            const bool fpkg_item = is_fpkg_op(item.op);
             item.target = item.mount +
                           (item.mode == "backup"                ? "/PS5-Sicherung/Spiele/"
                            : item.mode == "kraken" || fpkg_item ? "/Kraken-Games/"
@@ -1178,7 +1181,7 @@ class MockSource final : public Source
             if (mount == m.mount)
                 drive = &m;
         }
-        const bool fpkg = op.rfind("fpkg", 0) == 0;
+        const bool fpkg = is_fpkg_op(op);
         const char *ext = fpkg            ? ".pkg"
                           : op == "exfat" ? ".exfat"
                           : op == "ffpkg" ? ".ffpkg"
@@ -1187,8 +1190,8 @@ class MockSource final : public Source
         {
             if (data_.dumpforge.installed)
                 add("engine", "ok",
-                    packing ? "Dump Forge 0.6.3 schreibt das Abbild"
-                            : "Dump Forge 0.6.3 schreibt das Paket");
+                    packing ? "Dump Forge 0.7.1 schreibt das Abbild"
+                            : "Dump Forge 0.7.1 schreibt das Paket");
             else
                 add("engine", "error",
                     packing ? "Dump Forge, das die Abbilder packt, ist noch nicht da."
@@ -1711,9 +1714,9 @@ class MockSource final : public Source
     {
         data_.dumpforge.installed = true;
         data_.dumpforge.fetching = false;
-        data_.dumpforge.version = "0.6.3";
+        data_.dumpforge.version = "0.7.1";
         ++data_.dumpforge.epoch;
-        notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.6.4 ist geladen.");
+        notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.7.1 ist geladen.");
         changed();
     }
 
@@ -1730,7 +1733,7 @@ class MockSource final : public Source
             k.starting = false;
             k.version = "0.5.1";
             data_.ps4handover.kraken_running = true;
-            msg = "Kraken Mount 0.6.0 wird gestartet. Das dauert einige Sekunden.";
+            msg = "Kraken Mount 0.6.1 wird gestartet. Das dauert einige Sekunden.";
         }
         else if (has("\"stop\""))
         {
@@ -3163,7 +3166,23 @@ class MockSource final : public Source
             return;
         }
         SaveJob &j = data_.saves.job;
+        if (route == "cancel" && j.active && j.parts > 1)
+        {
+            // a job of several games stopped: the games before stay done, and the card says so
+            j.active = j.can_cancel = false;
+            j.state = "cancelled";
+            j.finished_ago_s = 0;
+            if (j.part > 1)
+                j.error = "Fertig sind " + std::to_string(j.part - 1) + " von " +
+                          std::to_string(j.parts) +
+                          (j.kind == "export"
+                               ? " Spielen; die ZIP-Dateien fertiger Spiele bleiben liegen."
+                               : " Spielen; die übrigen sind unverändert.");
+            changed();
+            return;
+        }
         j = SaveJob{};
+        sv_ids_.clear();
         j.active = j.can_cancel = route != "cancel";
         j.kind = route;
         j.state = route == "cancel" ? "cancelled" : "copying";
@@ -3173,7 +3192,59 @@ class MockSource final : public Source
         j.files_total = 40;
         j.current = "CUSA18842/savedata0/sce_sys/param.sfo";
         j.elapsed_s = 12;
-        (void)json;
+        // several games in one job: the first of them is under way
+        const std::size_t list = json.find("\"titles\":[");
+        if (list != std::string::npos)
+        {
+            const std::size_t end = json.find(']', list);
+            j.part = 1;
+            j.parts =
+                static_cast<int>(std::count(json.begin() + static_cast<std::ptrdiff_t>(list),
+                                            end == std::string::npos
+                                                ? json.end()
+                                                : json.begin() + static_cast<std::ptrdiff_t>(end),
+                                            '"')) /
+                    2 -
+                1; // the quotes of the key itself
+            // "uid/TITLEID": the titles in their order, the first one is under way
+            for (std::size_t at = json.find('/', list);
+                 at != std::string::npos && (end == std::string::npos || at < end) &&
+                 at + 10 <= json.size();
+                 at = json.find('/', at + 1))
+                sv_ids_.push_back(json.substr(at + 1, 9));
+            if (!sv_ids_.empty())
+                j.part_title = sv_ids_.front();
+            sv_left_ = 2.0f;
+        }
+        changed();
+    }
+
+    // A job of several games (PC preview): each game takes two seconds, then the job is done. The
+    // second game of a restore leaves a note, as the console's does.
+    void tick_saves(float dt)
+    {
+        SaveJob &j = data_.saves.job;
+        if (!j.active || j.parts < 2 || (sv_left_ -= dt) > 0.0f)
+            return;
+        sv_left_ = 2.0f;
+        if (j.part < j.parts)
+        {
+            ++j.part;
+            if (static_cast<std::size_t>(j.part) <= sv_ids_.size())
+                j.part_title = sv_ids_[static_cast<std::size_t>(j.part) - 1];
+            j.percent = 8;
+            j.files_done = 3;
+            changed();
+            return;
+        }
+        j.active = j.can_cancel = false;
+        j.state = "done";
+        j.percent = 100;
+        j.finished_ago_s = 0;
+        if (j.kind == "restore" && sv_ids_.size() > 1)
+            j.note = "[" + sv_ids_[1] +
+                     "] 2 Datei(en), die es in der Sicherung nicht gab, wurden entfernt; sie "
+                     "liegen in der Sicherung vor dem Zurückspielen.";
         changed();
     }
 
@@ -3813,8 +3884,11 @@ class MockSource final : public Source
                 cJSON_AddItemToArray(ops, cJSON_CreateString("ffpkg"));
                 cJSON_AddItemToArray(ops, cJSON_CreateString("exfat"));
             }
-            if (!ps4)
-                cJSON_AddItemToArray(ops, cJSON_CreateString("fpkg"));
+            // a PS4 game: the PS4 package with its trophies, at the same four levels (Dump Forge
+            // 0.7.1)
+            cJSON_AddItemToArray(ops, cJSON_CreateString(ps4 ? "ps4pkg" : "fpkg"));
+            if (ps4)
+                cJSON_AddBoolToObject(root, "ps4pkg_levels", 1);
             // DLC the game's dlc_emu.ini lists (gameconvert.c: dlc): two with data, one a licence
             // alone. A game in AMPR packs gets none, only the reason (the console does the same).
             if (!ps4 && !g->packing.empty())
@@ -3851,7 +3925,7 @@ class MockSource final : public Source
             cJSON *engine = cJSON_AddObjectToObject(root, "dumpforge");
             cJSON_AddBoolToObject(engine, "installed", data_.dumpforge.installed);
             if (data_.dumpforge.installed)
-                cJSON_AddStringToObject(engine, "version", "0.6.3");
+                cJSON_AddStringToObject(engine, "version", "0.7.1");
             cJSON_AddStringToObject(engine, "folder", "/data/PS5-Cooling-Center/dumpforge");
             cJSON_AddBoolToObject(engine, "running", 0);
             cJSON_AddBoolToObject(root, "busy", job_active(JobKind::convert));
@@ -5024,6 +5098,29 @@ class MockSource final : public Source
         undo.titles.resize(1);
         undo.bytes = undo.titles[0].bytes;
         s.backups.push_back(undo);
+        // the oldest one holds the whole console of that day: more games than the list shows at
+        // first, most of them no longer on the console
+        SaveBackup whole = b;
+        whole.created = p.now - 12 * 86400;
+        whole.path = "/mnt/usb0/PS5-Sicherung/Spielstände/2026-10-17_0915";
+        for (const char *more :
+             {"Glass Meridian", "Northwind Rally", "Salt and Ember", "Quiet Orbit", "Mossy Hollow",
+              "Neon Ferry", "Violet Engine", "Drift Signal", "Amber Vault", "Tidal Runner",
+              "Paper Comet", "Hollow Pines", "Signal Coast"})
+        {
+            SaveTitle st;
+            st.uid = "10000001";
+            st.id = "PPSA0" + std::to_string(5100 + 37 * static_cast<int>(whole.titles.size()));
+            st.name = more;
+            st.platform = "PS5";
+            st.installed = false;
+            st.bytes = static_cast<std::uint64_t>((4 + 3 * whole.titles.size()) * 1e6);
+            whole.titles.push_back(st);
+        }
+        whole.bytes = 0;
+        for (const SaveTitle &t : whole.titles)
+            whole.bytes += t.bytes;
+        s.backups.push_back(whole);
         s.auto_series = auto_series(s.backups);
         const struct
         {
@@ -5454,8 +5551,10 @@ class MockSource final : public Source
     std::vector<std::string> cj_ids_;    // the copies the running replacement takes
     int cj_step_ = 0;                    // 0 wait, 1 the app's file, 2 Payload Manager, 3 end
     float cj_left_ = 0.0f;
-    bool pm_tried_ = false;      // the Payload Manager is busy at its first try (PC preview)
-    float handover_left_ = 0.0f; // the next game the hand-over of the old PS4Mount games moves
+    bool pm_tried_ = false;           // the Payload Manager is busy at its first try (PC preview)
+    float handover_left_ = 0.0f;      // the next game the hand-over of the old PS4Mount games moves
+    float sv_left_ = 0.0f;            // the next game of a saves job of several games (PC preview)
+    std::vector<std::string> sv_ids_; // ... and the title ids of its games, in their order
     std::vector<std::string> handover_queue_; // title ids the running hand-over still takes
     float second_ = 0.0f;
     int pending_target_ = 0;

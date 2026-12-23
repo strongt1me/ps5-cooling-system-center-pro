@@ -19,12 +19,32 @@ typedef struct {
 int dimg_check(const char *base, const char *patch, dimg_info_t *info, char *err, size_t err_len);
 
 /* Writes the files the image gets beyond the dump into overlay_dir/sce_sys: the param.json ShadowMountPlus reads and, if
-   the dump's npbind.dat has a wrong SHA-1 footer, a repaired one. *npbind_repaired is 1 then. Replaces what an earlier run
-   of this left there; other files in the folder stay. 0 good, -1 with the reason in err. */
+   the dump's npbind.dat has a wrong SHA-1 footer, a repaired one. *npbind_repaired is 1 then. If the param.sfo has
+   malformed add-on service ids (sfosafe.h), one with those blanked; *sfo_blanked is their number. Replaces what an earlier
+   run of this left there; other files in the folder stay. 0 good; else the reason in err: DIMG_ERR_GAME when it lies in the dump's files (missing, damaged,
+   a field that cannot be blanked), DIMG_ERR_APP when the app could not write its own files (its folder, a full drive). */
+#define DIMG_ERR_GAME (-1)
+#define DIMG_ERR_APP  (-2)
 int dimg_write_overlay(const char *base, const char *patch, const char *overlay_dir, const dimg_info_t *info,
-                       int *npbind_repaired, char *err, size_t err_len);
+                       int *npbind_repaired, int *sfo_blanked, char *err, size_t err_len);
 
-/* Removes the files dimg_write_overlay made, and the folders if they are empty by then. */
+/* For a folder that has its own param.json: only the param.sfo with its malformed add-on service ids blanked, and only when there are any
+   (*sfo_blanked their number, else 0 and nothing is written). 0 good, also for a file that is damaged as a whole: nothing in it can be blanked, the
+   folder has its own param.json and was converted as it is before (dimg_sfo_odd_field says it for the log). DIMG_ERR_GAME with the reason in err: the
+   file cannot be read, or one of the fields cannot be blanked; DIMG_ERR_APP: the app could not write its copy. */
+int dimg_write_sfo_overlay(const char *base, const char *overlay_dir, int *sfo_blanked, char *err, size_t err_len);
+
+/* 1 and its name in field when an id or version field of the param.sfo that goes into the image has not the form the console's tools write (a title id
+   with a line break behind it, a version that is not 99.99): the installer refuses a package with such a file (sfosafe.h). No reason against an image,
+   whose file is as the dump has it, but said in the log. 2 (field "") when the file as a whole is damaged. 0 when all are as they should be or the file
+   cannot be read. */
+int dimg_sfo_odd_field(const char *base, const char *patch, char *field, size_t fn);
+
+/* 1 when the folder's param.sfo has a malformed add-on service id (one that would be blanked for an image, or one that cannot be), 0 when it has none, is
+   not there or cannot be read. For the image that Dump Forge writes from the folder as it is (with packs): nothing can be laid over that one. */
+int dimg_sfo_addcont_bad(const char *base);
+
+/* Removes the files dimg_write_overlay and dimg_write_sfo_overlay made, and the folders if they are empty by then. */
 void dimg_remove_overlay(const char *overlay_dir);
 
 

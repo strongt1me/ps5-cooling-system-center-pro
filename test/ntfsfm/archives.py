@@ -7,6 +7,7 @@ def z(name, entries, method=8):
         for n, b in entries: f.writestr(n, b)
 z("Sammlung.zip", [("Spiel/a.txt", "eins"), ("Spiel/tief/b.txt", "zwei"), ("Spiel/leer/", ""), ("c.txt", "drei"), ("Ünicode.txt", "vier")])
 z("zwei.zip", [("d.txt", "1"), ("D.txt", "2")])
+z("davor.zip", [("d", "datei"), ("d/e.txt", "innen"), ("x/y", "zuerst"), ("x", "danach")])      # a file before the folder of its name, and after it
 z("weg.zip", [("w.txt", "weg")])
 z("teil-kaputt.zip", [("gut.txt", "gut"), ("schlecht.txt", "x" * 400)], 0)
 p = os.path.join(d, "teil-kaputt.zip"); b = bytearray(open(p, "rb").read()); b[b.find(b"xxxx") + 9] ^= 1; open(p, "wb").write(b)

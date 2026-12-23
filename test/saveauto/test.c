@@ -474,6 +474,8 @@ rows_after_review(void) {
   wait_job(state, sizeof(state), NULL, 0);
   CHECK(!strcmp(state, "done") && savedb_has_slot(db, T, "A", err, sizeof(err)) == 1);
   snprintf(p, sizeof(p), "%s/sdimg_C", g); wfile(p, "c neu");                      /* a newer save the backup does not know */
+  /* the console's own copy of it: never in its list, so never "without an entry" (Slim, 22.12.2026: every save of the kind sce_sdmemory was called that) */
+  snprintf(p, sizeof(p), "%s/sdimg_sce_bu_C", g); wfile(p, "c kopie");
   db_exec(db, "INSERT INTO savedata (title_id, dir_name, main_title, mtime, game_title_id, blocks) VALUES ('PPSA06666','C','Stand C','2026-12-19T09:00:00.00Z','PPSA06666',30);");
   CHECK(ps5tm_saves_restore_start(undo, UID, T, err, sizeof(err)) == 200);         /* removes C and its row */
   wait_job(state, sizeof(state), NULL, 0);
@@ -1006,6 +1008,104 @@ main(int argc, char **argv) {
     if(f) fclose(f);
     CHECK(n > 0 && strstr(b, "\"PPSA99008\"") && strstr(b, "\"PPSA04242\""));
     free(b);
+  }
+
+  /* ---- several titles of one backup in one job (22.12.2026): both come back, the job says which one of how many; wrong lists start nothing */
+  {
+    char job_part[700];
+    const char *both[] = { "18161531/PPSA04242", "00000000/PPSA99008" };
+    const char *dup[] = { "18161531/PPSA04242", "18161531/PPSA04242" };
+    const char *bad[] = { "18161531-PPSA04242" };
+    const char *missing[] = { "18161531/PPSA04242", "18161531/PPSA00001" };
+    CHECK(ps5tm_saves_restore_many_start(path, dup, 2, err, sizeof(err)) == 400);
+    CHECK(ps5tm_saves_restore_many_start(path, bad, 1, err, sizeof(err)) == 400);
+    CHECK(ps5tm_saves_restore_many_start(path, both, 0, err, sizeof(err)) == 400);
+    CHECK(ps5tm_saves_restore_many_start(path, missing, 2, err, sizeof(err)) == 404 && !ps5tm_saves_busy());
+    snprintf(p, sizeof(p), "%s/sdimg_SLOT0", G1);
+    char before[64] = "";
+    {
+      FILE *f = fopen(p, "rb");
+      size_t n = f ? fread(before, 1, sizeof(before) - 1, f) : 0;
+      if(f) fclose(f);
+      before[n] = 0;
+    }
+    wfile(p, "geaendert");
+    snprintf(job_part, sizeof(job_part), "%s/0100ABCD00000000/1/save.bin", PESAVE);
+    wfile(job_part, "geaendert");
+    CHECK(ps5tm_saves_restore_many_start(path, both, 2, err, sizeof(err)) == 200);
+    wait_job(state, sizeof(state), NULL, 0);
+    CHECK(!strcmp(state, "done"));
+    CHECK(rfile_is(p, before) && !rfile_is(job_part, "geaendert"));
+    cJSON *j = ps5tm_saves_job_json();
+    CHECK(j && cJSON_GetObjectItem(j, "part")->valueint == 2 && cJSON_GetObjectItem(j, "parts")->valueint == 2);
+    CHECK(j && !strcmp(cJSON_GetObjectItem(j, "kind")->valuestring, "restore"));
+    cJSON_Delete(j);
+    CHECK(count_dirs("vor-Zurueckspielen_PPSA04242") >= 1 && count_dirs("vor-Zurueckspielen_PPSA99008") >= 1);   /* each its own copy before */
+    /* a finished series names no single copy of a state before (each game has its own), and the title that ran last */
+    {
+      char u[400], pt[32];
+      job_str("undo", u, sizeof(u));
+      job_str("part_title", pt, sizeof(pt));
+      CHECK(!u[0] && !strcmp(pt, "PPSA99008"));
+    }
+
+    /* the second title fails (its file in the backup is no longer what it was): the error names that game and says that one is done; the
+       copy of the first game's state before is not shown as this one's */
+    {
+      const char *rev[] = { "00000000/PPSA99008", "18161531/PPSA04242" };
+      char bf[900], e[900], u[400], pt[32];
+      snprintf(bf, sizeof(bf), "%s/home/18161531/savedata_prospero/PPSA04242/sdimg_SLOT0", path);
+      CHECK(exists(bf));
+      wfile(bf, "kaputt");
+      sleep(1);                                                    /* the copy of the state before is named by the second */
+      CHECK(ps5tm_saves_restore_many_start(path, rev, 2, err, sizeof(err)) == 200);
+      wait_job(state, sizeof(state), NULL, 0);
+      job_str("error", e, sizeof(e));
+      job_str("undo", u, sizeof(u));
+      job_str("part_title", pt, sizeof(pt));
+      CHECK(!strcmp(state, "failed"));
+      CHECK(!strncmp(e, "[PPSA04242] ", 12) && strstr(e, " \xc2\xb7 Fertig sind 1 von 2 Spielen; die Spiele danach sind unver\xc3\xa4" "ndert."));
+      CHECK(!u[0] && !strcmp(pt, "PPSA04242"));
+      if(strcmp(state, "failed") || strncmp(e, "[PPSA04242] ", 12)) printf("  state %s: %s\n", state, e);
+      wfile(bf, before);                                           /* the backup as it was */
+    }
+
+    /* a series from the folder of the old name: the folder moves when the series ends, not after its first game (the second then found no
+       backup); a game without a state on the console is said once, without its own sentence */
+    {
+      char old[500], from[900], note[1400];
+      const char *nm = strrchr(path, '/');
+      snprintf(old, sizeof(old), "%s/PS5-Sicherung/Spielstaende", INT_);
+      snprintf(from, sizeof(from), "%s%s", old, nm);
+      CHECK(!exists(old) && rename(BK, old) == 0);
+      rmtree(G1);
+      rmtree(G1META);
+      sleep(1);
+      CHECK(ps5tm_saves_restore_many_start(from, both, 2, err, sizeof(err)) == 200);
+      /* The job counts as ended only when the series has said its last word and moved the folder: looked at in the very moment it is
+         no longer busy, without the pause of wait_job. Before, the job was "not busy" first, and one that started right then had the
+         folder renamed under it and its state written over (review 22.12.2026). */
+      for(int i = 0; i < 20000 && ps5tm_saves_busy(); i++) usleep(1000);
+      job_str("note", note, sizeof(note));
+      CHECK(!ps5tm_saves_busy() && !exists(old) && exists(path));
+      {
+        /* the job names the backup by the name its folder has now (the history line is written from it) */
+        char at[900];
+        job_str("path", at, sizeof(at));
+        CHECK(!strcmp(at, path));
+        if(strcmp(at, path)) printf("  path: %s\n", at);
+      }
+      CHECK(strstr(note, "Bei 1 der Spiele gab es auf der Konsole keinen Stand"));
+      wait_job(state, sizeof(state), NULL, 0);
+      job_str("note", note, sizeof(note));
+      CHECK(!strcmp(state, "done"));
+      if(strcmp(state, "done")) { char e[900]; job_str("error", e, sizeof(e)); printf("  state %s: %s\n", state, e); }
+      CHECK(exists(path) && !exists(old));
+      CHECK(rfile_is(p, before));
+      CHECK(strstr(note, "Bei 1 der Spiele gab es auf der Konsole keinen Stand"));
+      CHECK(!strstr(note, "f\xc3\xbcr diesen Titel keinen Stand"));
+      if(!strstr(note, "Bei 1 der Spiele")) printf("  note: %s\n", note);
+    }
   }
 
   delete_with_rows();

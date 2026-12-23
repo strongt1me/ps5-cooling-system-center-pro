@@ -29,15 +29,17 @@ Nicht mehr „Browser oder Vollbild?“ fragen. Nur nachfragen, wenn etwas mit d
 - Bilder (Cover, Entwickler-Bilder): über den Cover-Dienst `tvapp/src/ps5cc/covers.*` (Schlüssel, URL, höchstens 2 Texturen je Bild, PNG/JPEG über stb_image ohne stdio).
 - Spielstart aus der Vollbild-App immer mit `after_exit` (die Kachel ist selbst ein Titel; die App startet das Spiel erst nach dem Ende der Kachel).
 - Texte: deutsch, Umlaute über den Zeichensatz „european“ (`make fonts`), nie „Sony“, „Power-Optionen“ nie „Strom-Knöpfe“.
+- **Übersetzung:** Die Vollbild-App schlägt jeden gezeichneten Text im Wörterbuch nach. Texte, die es auch im Browser gibt, stehen in `web/lang/<xx>.json`; Texte, die nur die Vollbild-App hat, in `tvapp/assets/lang/<xx>.json` (je en, es, fr, it, ru, sv; ein Schlüssel nie in beiden). Zahlen und Namen im Satz als `{0}`, `{1}`. Ein Satz, der aus zwei Hälften zusammengesetzt wird, bleibt deutsch: ganze Sätze bilden, mehrere mit „ · “ trennen. Französisch: geschütztes Leerzeichen vor `:` `;` und in « ». Danach `python -X utf8 tools/i18n/check_lang.py <xx>` für alle sechs (0 Fehler).
+- **Namen statt Kennungen:** Wo ein Spiel gemeint ist, den Spielnamen zeigen, nicht nur die Titel-ID (Wunsch des Users vom 22.12.2026). Nennt die App in einer Meldung nur die Kennung, setzt die Oberfläche den Namen ein.
 
 ## Ablauf
 
 1. Nur fragen, wenn etwas mit dem Controller wirklich nicht geht (oben). Bei Gestaltung erst Vorschau zeigen, erst nach „Ja“ auf die Konsole.
-2. Ändern im Repo (`tvapp/`). Der WSL-Baum `~/ps5cc-tvapp` (Ubuntu-26.04) ist nur zum Bauen; `tools/tvapp-build.sh` gleicht ihn ab.
+2. Ändern im Repo (`tvapp/`). Der WSL-Baum `~/ps5cc-tvapp` (Ubuntu-26.04) ist nur zum Bauen; `tools/tvapp-build.sh` gleicht ihn ab. **Nie etwas aus dem WSL-Baum ins Repo zurückkopieren** (auch keine von `make format` geänderten Dateien): Er kann einen älteren Stand haben. Formatieren heißt: den Unterschied von `clang-format` ansehen und im Repo von Hand nachziehen.
 3. Vorschau: im WSL-Baum `USE_CCACHE=0 tools/host-snapshots.sh build/snapshots ps5cc`, für neue Zustände `tour()`-Schritte mit Bildnamen ergänzen, **jedes Bild ansehen** (Überlauf, abgeschnittene Texte, Umlaute), dem User die wichtigsten mit SendUserFile zeigen.
-4. Tests: `USE_CCACHE=0 make test-unit` im WSL-Baum, alle grün; neue Hilfsfunktionen bekommen Tests (ohne OpenGL).
-5. Bauen: zuerst die App-ELF `bash tools/build-windows.sh`, dann `bash tools/make_starter.sh` – baut beide Kacheln (`starter/out/FAKE86921` Vollbild, `starter/out/FAKE86922` Browser).
-6. Auf die Konsole nur nach „Ja“: `bash tools/deploy.sh <52|94> --nur-kacheln` kopiert beide Kachel-Ordner per FTP nach `/data/homebrew/FAKE86921/` und `FAKE86922/` und vergleicht die Größen der `eboot.bin`. **Die Vollbild-App muss geschlossen sein**, sonst lehnt FTP die `eboot.bin` ab (550; das Skript endet dann mit 3). Neue App-Routen brauchen auch die neue ELF: vorher in einem **getrennten** Aufruf `bash tools/deploy.sh <52|94> --nur-elf --elf PS5_Cooling_Center.elf` (Port 9021).
+4. Tests: `USE_CCACHE=0 make test-unit` im WSL-Baum, alle grün; neue Hilfsfunktionen bekommen Tests (ohne OpenGL). Dazu `tools/run_clang_tidy.sh` (keine Warnung) und die Formatprüfung (kein Unterschied zu `clang-format`); `make lint` endet im WSL-Baum mit 2, weil er kein Git hat – das ist kein Fund.
+5. Bauen: vorher `python ~/.claude/skills/ps5-payload-verweise/scripts/pruefe_verweise.py "<Projektordner>"` (0 FEHLER; die eine Stelle „PRÜFEN“ in `src/platform.c` ist bekannt und richtig). Dann die App-ELF `bash tools/build-windows.sh`, dann `bash tools/make_starter.sh` – baut beide Kacheln (`starter/out/FAKE86921` Vollbild, `starter/out/FAKE86922` Browser). Hat sich `src/` oder `web/` geändert, sind die alte ELF und beide Kacheln veraltet: immer beides neu bauen.
+6. Auf die Konsole nur nach „Ja“, und **nur an die Slim (Kurzname 52); an die Pro wird nie gesendet.** Vorher prüfen (nur lesen): kein Spiel läuft, kein Titel startet, kein Auftrag und keine Paketinstallation läuft. Zuerst `bash tools/deploy.sh 52 --nur-elf --elf PS5_Cooling_Center.elf` (Port 9021), dann in einem **getrennten** Aufruf `bash tools/deploy.sh 52 --nur-kacheln`: Das kopiert beide Kachel-Ordner per FTP nach `/data/homebrew/FAKE86921/` und `FAKE86922/` und vergleicht die Größen der `eboot.bin`. **Die Vollbild-App muss geschlossen sein**, sonst lehnt FTP die `eboot.bin` ab (550; das Skript endet dann mit 3). Tests an der Konsole nur mit Testkopien (`PPSA99995`–`PPSA99998`, `CUSA99998`) und eigenen Test-Ordnern.
 7. CHANGELOG („Unveröffentlicht“, Abschnitt der Vollbild-App), bei neuen Routen `docs/API.md`; committen nur nach „commit das“.
 
 ## Fallen, die schon Zeit gekostet haben
@@ -47,3 +49,7 @@ Nicht mehr „Browser oder Vollbild?“ fragen. Nur nachfragen, wenn etwas mit d
 - Werte in Detail-Listen einzeilig (`max_lines = 1`), sonst Pendeln zwischen mit/ohne Scrollbalken.
 - Die eigene Kachel und die Browser-Kachel nie in der Spieleliste zeigen, nie als „Im Spiel“.
 - Ein Kernel-Log-Fehler beim Start steht im Kernel-Log der App (`GET /api/v1/klog`) – zuerst dort nachsehen, nicht raten.
+- `ui::ListView` kennt nur hoch und runter, keinen Seitensprung (L1/R1 wechseln die Seite der App). Eine Liste, die sehr lang werden kann (alle Spiele einer Sicherung), zeigt deshalb erst die ersten Einträge und eine Zeile „Alle … zeigen“.
+- Zeilen einer Liste tragen einfache Zahlen als Kennung (`tag`). Jede Art von Zeile bekommt einen eigenen Bereich; die Bereiche dürfen sich auch bei vielen Einträgen nicht überschneiden. Den Index aus einer Kennung immer gegen die jetzigen Daten prüfen: `absorb()` tauscht sie aus, während ein Menü oder Dialog offen ist.
+- `ui::Menu` setzt den Fokus nie auf einen gesperrten Eintrag; ein Test, der „erster Eintrag“ erwartet, muss das beachten.
+- Große Strukturen nie auf den Stack eines Fadens legen (Fäden der App haben 256–512 KB): `calloc`/`static` in C, `std::vector`/`std::unique_ptr` in C++.

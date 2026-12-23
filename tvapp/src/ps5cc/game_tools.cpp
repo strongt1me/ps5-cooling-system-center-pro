@@ -54,6 +54,15 @@ enum Row
 };
 
 const Rect kPanel{200.0f, 92.0f, 1520.0f, 864.0f};
+// The queue's list, and the words of the focused entry that are written out below it when the
+// list's one line cuts them: the first line stands in the gap above the hints, the list gives up
+// its height only for every further one. kQueueRowRoom is a little less than a row has for its
+// words beside the widest state badge (some 1140 to 1200 px), so words the row cuts are never
+// taken for words that fit.
+constexpr float kQueueListH = 620.0f;
+constexpr float kQueueRowRoom = 1100.0f;
+constexpr float kQueueDetailSize = 19.0f;
+constexpr float kQueueDetailStep = kQueueDetailSize * 1.34f;
 
 std::string quoted(const std::string &text)
 {
@@ -80,6 +89,15 @@ std::string op_title(int op, bool folder, int level)
     default:
         return "exFAT-Abbild · unkomprimiert";
     }
+}
+
+// The PS4 package of a PS4 game; level -1: a console app that knows no levels of it.
+std::string ps4_title(int level)
+{
+    std::string t = "PS4-PKG (mit Trophäen)";
+    if (level >= 0 && level < kLevels)
+        t += std::string(" · ") + kLevelNames[level] + (level == 0 ? " (empfohlen)" : "");
+    return t;
 }
 
 // What each compression level of the debug FPKG means (Dump Forge: balanced and smallest give a
@@ -115,6 +133,23 @@ const char *level_short(int level)
         return "Nicht komprimiert: viel größer. Falls die Konsole ein komprimiertes nicht startet.";
     default:
         return "Kraken-Kompression mit kurzer Rechenzeit.";
+    }
+}
+
+// The levels of the PS4 package (Dump Forge 0.7.1, 22.12.2026): zlib instead of Kraken, and how
+// much smaller it gets differs from game to game. In the format row (one line).
+const char *ps4_level_short(int level)
+{
+    switch (level)
+    {
+    case 1:
+        return "zlib-Stufe 6: etwas kleiner, das Schreiben dauert länger.";
+    case 2:
+        return "zlib-Stufe 9: das kleinste Paket, das Schreiben dauert am längsten.";
+    case kLevelRaw:
+        return "Nicht komprimiert: so groß wie das Spiel. Falls ein komprimiertes nicht startet.";
+    default:
+        return "zlib-Kompression mit kurzer Rechenzeit, meist kleiner als das Spiel.";
     }
 }
 
@@ -344,9 +379,9 @@ std::string op_text(const Plan &p, int op, int level)
     switch (op)
     {
     case kOpFpkg:
-        if (p.ps4pkg)
+        if (p.ps4pkg && !p.ps4pkg_levels)
             return "Mit Trophäen, unkomprimiert. Aus Ordner oder Abbild kommen keine Trophäen.";
-        return level_short(level);
+        return p.ps4pkg ? ps4_level_short(level) : level_short(level);
     case 0:
         return p.kind == "folder" ? "Der Ordner wird als exFAT-Abbild in einen komprimierten "
                                     "PFS-Container gepackt, in einem "
@@ -417,9 +452,10 @@ const char *loading_text(Tool tool)
 
 } // namespace
 
-void GameTools::init(const ui::Theme &theme)
+void GameTools::init(const ui::Theme &theme, const ui::Fonts &fonts)
 {
     theme_ = theme;
+    fonts_ = &fonts;
     menu_.style.theme = solid_theme(theme);
     menu_.style.width = 520.0f;
     menu_.style.scrim = 0.35f;
@@ -499,7 +535,7 @@ void GameTools::init(const ui::Theme &theme)
     queue_list_.style.value_size = 20.0f;
     queue_list_.style.highlight.kind = ui::HighlightKind::bar;
     queue_list_.style.badge_column = true;
-    queue_list_.set_bounds({kPanel.x + 40.0f, kPanel.y + 140.0f, kPanel.w - 80.0f, 620.0f});
+    queue_list_.set_bounds({kPanel.x + 40.0f, kPanel.y + 140.0f, kPanel.w - 80.0f, kQueueListH});
 }
 
 void GameTools::open_menu(const Game &game, bool running, ui::Feedback &feedback)
@@ -808,17 +844,17 @@ void GameTools::build_form(int keep_focus)
             {
                 if (op != kOpKeys[o])
                     continue;
-                // The debug FPKG is one format with four levels: each is an option of its own. The
-                // PS4 package of a PS4 game (its place) has none: it is stored.
+                // The debug FPKG is one format with four levels: each is an option of its own. So
+                // is the PS4 package of a PS4 game (its place), when the console app knows them.
                 const bool ps4pkg = o == kOpFpkg && plan_.ps4pkg;
-                const int levels = o == kOpFpkg && !ps4pkg ? kLevels : 1;
+                const int levels = o == kOpFpkg && (!ps4pkg || plan_.ps4pkg_levels) ? kLevels : 1;
                 fpkg_offered = fpkg_offered || o == kOpFpkg;
                 for (int l = 0; l < levels; ++l)
                 {
                     if (o == choice_.op && l == choice_.level)
                         index = static_cast<int>(op_index_.size());
                     op_index_.emplace_back(o, l);
-                    options.emplace_back(ps4pkg ? std::string("PS4-PKG (mit Trophäen)")
+                    options.emplace_back(ps4pkg ? ps4_title(levels > 1 ? l : -1)
                                                 : op_title(o, plan_.kind == "folder", l));
                 }
             }
@@ -846,6 +882,9 @@ void GameTools::build_form(int keep_focus)
         }
         // Dump Forge writes the debug FPKG. It is part of the app, so it is always there; the row
         // asks GitHub for a newer one (the app answers "schon da" or "geladen").
+        // Not for a PS4 game: only the built-in one writes the trophies into its package, a release
+        // from GitHub does not.
+        fpkg_offered = fpkg_offered && !plan_.ps4pkg;
         if (fpkg_offered && plan_.dumpforge.known)
             form_.add_action(kRowEngine, "Neue Fassung laden");
         // how to get Dump Forge with the plain ELF (the web page has the same button)
@@ -1771,6 +1810,41 @@ void GameTools::rebuild_queue()
     // the list does not start over.
     for (std::size_t i = 0; i < queue_.items.size() && i < queue_list_.items().size(); ++i)
         queue_list_.item(static_cast<int>(i)).subtitle = queue_line(queue_.items[i]);
+    fit_queue();
+}
+
+// The focused entry's words when they are longer than the list's one line (an error that ends with
+// a path): the list gives up a part of its height and they are written out below it (22.12.2026:
+// the path of a package to delete by hand was never to be seen here). Looked at every frame while
+// the queue is open: the focus moves without new data.
+void GameTools::fit_queue()
+{
+    const std::size_t at = static_cast<std::size_t>(std::max(queue_list_.focus(), 0));
+    const gfx::Font *font = fonts_ != nullptr ? fonts_->regular.font : nullptr;
+    std::string detail;
+    int lines = 0;
+    if (font != nullptr && at < queue_.items.size())
+    {
+        // measured as it is drawn: in the language of the app, in the row's own size
+        std::string line = queue_line(queue_.items[at]);
+        const float width = font->measure(line, queue_list_.style.subtitle_size);
+        if (width > kQueueRowRoom)
+        {
+            lines = queue_detail_lines(width, kQueueRowRoom,
+                                       font->wrap(line, kQueueDetailSize, kPanel.w - 80.0f).size());
+            detail = std::move(line);
+        }
+    }
+    if (lines != queue_detail_lines_)
+    {
+        queue_detail_lines_ = lines;
+        // not snapped: the highlight keeps gliding to the row the focus has just moved to
+        queue_list_.set_bounds(
+            {kPanel.x + 40.0f, kPanel.y + 140.0f, kPanel.w - 80.0f,
+             kQueueListH - static_cast<float>(std::max(lines - 1, 0)) * kQueueDetailStep},
+            false);
+    }
+    queue_detail_ = std::move(detail);
 }
 
 void GameTools::handle_queue(const InputFrame &input, ui::Feedback &feedback)
@@ -1875,6 +1949,7 @@ void GameTools::update(float dt)
     guide_view_.update(dt);
     if (queue_open_)
     {
+        fit_queue();
         // The list is asked for again every two seconds while it is on screen.
         queue_poll_ += dt;
         if (queue_poll_ >= 2.0f)
@@ -2086,17 +2161,18 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
                  ? files_text(plan_.files) + ", als exFAT-Abbild " + format_bytes(plan_.raw_bytes)
                  : format_bytes(plan_.raw_bytes),
              kMuted, 1);
-        if (plan_.ps4)
+        // an image of a PS4 game; its PS4 package goes to every drive and brings the trophies, its
+        // own paragraph below says so
+        if (plan_.ps4 && !(choice_.op == kOpFpkg && plan_.ps4pkg))
         {
             heading("PS4-Spiel", kWarning);
             // Kraken Mount: every drive (13.12.2026: a PS4 image from the console's own storage,
             // a PS4 image and a PS4 folder from the M.2 expansion ran on the Slim)
-            para("Für ShadowMountPlus und als Sicherung nur auf ein USB- oder M.2-Laufwerk: Mit "
-                 "ShadowMountPlus bringt ein PS4-Titel aus dem Speicher der Konsole sie zum "
-                 "Absturz. Für Kraken Mount auf jedes Laufwerk, auch in den Speicher der "
-                 "Konsole. Kein AMPR-Index. Aus Ordner oder Abbild meldet die Konsole „Trophy "
-                 "registration failed“, manche Titel hängen bei „Bitte warten“. Die Trophäen "
-                 "bringt das Format PS4-PKG mit.",
+            // (shorter since 22.12.2026: the last sentence, the one that helps, was cut off)
+            para("Für ShadowMountPlus und als Sicherung nur auf USB oder M.2: Aus dem Speicher der "
+                 "Konsole stürzt sie mit ShadowMountPlus ab. Für Kraken Mount auf jedes Laufwerk. "
+                 "Aus Ordner oder Abbild kommen keine Trophäen („Trophy registration failed“); "
+                 "die bringt das Format PS4-PKG mit.",
                  kWarning, 7);
         }
         if (plan_.unsigned_exec.count > 0)
@@ -2467,6 +2543,25 @@ void GameTools::draw_queue(ui::Canvas &canvas) const
     }
     else
         queue_list_.draw(canvas);
+    if (!queue_.items.empty() && queue_detail_lines_ > 0)
+    {
+        // as many lines as fit_queue() kept free; the last one that is drawn while more remains
+        // ends in "…"
+        const float size = kQueueDetailSize;
+        const float width = panel.w - 80.0f;
+        const std::size_t room = static_cast<std::size_t>(queue_detail_lines_);
+        const std::vector<std::string> lines = fonts.regular.font->wrap(queue_detail_, size, width);
+        float y = panel.y + 140.0f + kQueueListH + 26.0f -
+                  static_cast<float>(queue_detail_lines_ - 1) * kQueueDetailStep;
+        for (std::size_t i = 0; i < lines.size() && i < room; ++i)
+        {
+            const bool cut = i + 1 == room && lines.size() > room;
+            ui::text(list, fonts.regular,
+                     cut ? fonts.regular.font->fit(lines[i] + " …", size, width) : lines[i],
+                     panel.x + 40.0f, y, size, kInk);
+            y += kQueueDetailStep;
+        }
+    }
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 21.0f;

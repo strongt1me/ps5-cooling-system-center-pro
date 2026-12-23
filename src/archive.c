@@ -14,6 +14,7 @@
 #define ARC_MAX_NAME    4096u                          /* bytes (ZIP) or characters (7z) of one path */
 #define ARC_NAME_BUF    (ARC_MAX_NAME * 3 + 4)
 #define ARC_MAX_HEAD    (256u << 20)                   /* the list of an archive: no single piece of memory is larger */
+#define ARC_HEAD_ALL    (384ull << 20)                 /* ... and all pieces of the lists of all open 7z archives together */
 #define OUT_BUF         (256u << 10)
 
 #define BROKEN   "Das Archiv ist beschädigt oder unvollständig."
@@ -139,11 +140,30 @@ static uint32_t
 fold_at(const char *s, uint32_t len, uint32_t *i) {
   const uint8_t *p = (const uint8_t *)s + *i;
   if(p[0] < 0x80) { (*i)++; return p[0] >= 'A' && p[0] <= 'Z' ? p[0] + 32u : p[0]; }
-  if(utf8_len(p, len - *i) != 2) { (*i)++; return 0x10000u + p[0]; }        /* byte for byte; no letter of two bytes looks like this */
+  const size_t ul = utf8_len(p, len - *i);
+  if(ul == 3) {                                          /* Vietnamese and the like (Latin Extended Additional), and the wide letters */
+    const uint32_t c = (uint32_t)(p[0] & 15) << 12 | (uint32_t)(p[1] & 63) << 6 | (p[2] & 63);
+    if((c >= 0x1E00 && c <= 0x1E95) || (c >= 0x1EA0 && c <= 0x1EFF)) { *i += 3; return 0x20000u + (c | 1); }
+    if(c >= 0xFF21 && c <= 0xFF3A) { *i += 3; return 0x20000u + c + 32; }
+    if(c >= 0xFF41 && c <= 0xFF5A) { *i += 3; return 0x20000u + c; }
+  }
+  if(ul != 2) { (*i)++; return 0x10000u + p[0]; }       /* byte for byte; no letter of two bytes looks like this */
   *i += 2;
   const uint32_t c = (uint32_t)(p[0] & 31) << 6 | (p[1] & 63);
-  if((c >= 0xC0 && c <= 0xDE && c != 0xD7) || (c >= 0x391 && c <= 0x3A9) || (c >= 0x410 && c <= 0x42F)) return c + 32;
+  if((c >= 0xC0 && c <= 0xDE && c != 0xD7) || (c >= 0x391 && c <= 0x3AB && c != 0x3A2) || (c >= 0x410 && c <= 0x42F)) return c + 32;
   if(c >= 0x400 && c <= 0x40F) return c + 80;
+  /* Latin Extended-A and the Cyrillic and Greek letters beside the alphabets above (review 22.12.2026): what Polish, Czech, Hungarian,
+     Turkish, Romanian or Ukrainian names are written with. A stick takes Š and š for one name as it does A and a, and where the app did
+     not, "Ersetzen" let the second file of an archive overwrite the first. Pairs lie side by side there: the lower letter is returned. */
+  if((c >= 0x100 && c <= 0x12F) || (c >= 0x132 && c <= 0x137) || (c >= 0x14A && c <= 0x177) || (c >= 0x1DE && c <= 0x1EF) || (c >= 0x1F8 && c <= 0x21F) ||
+     (c >= 0x222 && c <= 0x233) || (c >= 0x460 && c <= 0x481) || (c >= 0x48A && c <= 0x4BF) || (c >= 0x4D0 && c <= 0x52F)) return c | 1;
+  if((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E) || (c >= 0x1CD && c <= 0x1DC) || (c >= 0x4C1 && c <= 0x4CE)) return c + (c & 1);
+  if(c == 0x178) return 0xFF;                            /* Ÿ */
+  if(c == 0x386) return 0x3AC;                           /* Greek with tonos */
+  if(c >= 0x388 && c <= 0x38A) return c + 37;
+  if(c == 0x38C) return 0x3CC;
+  if(c == 0x38E || c == 0x38F) return c + 63;
+  if(c >= 0x531 && c <= 0x556) return c + 48;            /* Armenian */
   return c;
 }
 
@@ -217,7 +237,7 @@ sum_up(arc_t *a, char *err, size_t en) {
     const uint32_t l = (uint32_t)strlen(e->name);
     const int r = set_put(&files, e->name, l, 0);
     if(r < 0) { rc = -1; break; }
-    e->twin = (uint8_t)(r || set_put(&dirs, e->name, l, 1) == 1);
+    e->twin = (uint8_t)((r ? ARC_TWIN_FILE : 0) | (set_put(&dirs, e->name, l, 1) == 1 ? ARC_TWIN_DIR : 0));
     a->info.files++;
     if(a->info.bytes + e->size < a->info.bytes) { rc = -2; break; }
     a->info.bytes += e->size;
@@ -410,9 +430,35 @@ sz_seek(ISeekInStreamPtr p, Int64 *pos, ESzSeek o) {
   return SZ_OK;
 }
 
-static void *head_alloc(ISzAllocPtr p, size_t n) { (void)p; return n && n <= ARC_MAX_HEAD ? malloc(n) : NULL; }
-static void  head_free(ISzAllocPtr p, void *a) { (void)p; free(a); }
+/* The memory of a 7z archive's list. No piece is larger than ARC_MAX_HEAD, and all pieces together stay below ARC_HEAD_ALL: the list
+   is made of a dozen tables whose lengths the archive itself names, and a file of a few KB could ask for one piece of 256 MB after the
+   other until the app had no memory left for anything else (review 22.12.2026). A list that large is "too little memory", as before. */
+typedef union { uint64_t n; max_align_t align; } head_t;
+static uint64_t g_head_used;                             /* atomic: bytes handed out and not given back yet */
+
+static void *
+head_alloc(ISzAllocPtr p, size_t n) {
+  (void)p;
+  if(!n || n > ARC_MAX_HEAD) return NULL;
+  if(__atomic_add_fetch(&g_head_used, n, __ATOMIC_ACQ_REL) > ARC_HEAD_ALL) { __atomic_sub_fetch(&g_head_used, n, __ATOMIC_ACQ_REL); return NULL; }
+  head_t *h = malloc(sizeof(*h) + n);
+  if(!h) { __atomic_sub_fetch(&g_head_used, n, __ATOMIC_ACQ_REL); return NULL; }
+  h->n = n;
+  return h + 1;
+}
+
+static void
+head_free(ISzAllocPtr p, void *a) {
+  (void)p;
+  if(!a) return;
+  head_t *h = (head_t *)a - 1;
+  __atomic_sub_fetch(&g_head_used, h->n, __ATOMIC_ACQ_REL);
+  free(h);
+}
+
 static const ISzAlloc g_head = { head_alloc, head_free };
+
+uint64_t arc_test_head_used(void) { return __atomic_load_n(&g_head_used, __ATOMIC_ACQUIRE); }
 
 static int
 sz_known(uint32_t m, unsigned streams) {
@@ -559,9 +605,12 @@ arc_open(const arc_io_t *io, arc_t **out, char *err, size_t en) {
   else if(!memcmp(h, "Rar!", 4)) rc = say(err, en, "RAR-Archive entpackt die App nicht. Bitte am PC als ZIP oder 7z packen.");
   else {
     rc = zip_open(a, err, en);
-    if(rc < 0 && !a->z && h[0] != 'P') say(err, en, "Das ist kein ZIP- oder 7z-Archiv.");
+    /* not over a read error or a lack of memory: those say nothing about the file */
+    if(rc < 0 && !a->z && h[0] != 'P' && !(err && en && (!strcmp(err, NO_MEM) || !strcmp(err, NO_READ)))) say(err, en, "Das ist kein ZIP- oder 7z-Archiv.");
   }
   if(!rc) rc = sum_up(a, err, en);
+  /* a drive that did not answer or a console without memory is not "this is no archive" (review 22.12.2026) */
+  if(rc < 0 && err && en && (!strcmp(err, NO_MEM) || !strcmp(err, NO_READ))) rc = ARC_FAULT;
   if(rc) { arc_close(a); return rc; }
   *out = a;
   return 0;

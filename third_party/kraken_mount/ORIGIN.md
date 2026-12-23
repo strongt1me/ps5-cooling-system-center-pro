@@ -1,14 +1,14 @@
 # Kraken Mount
 
-**Version:** v0.6.0 (19.12.2026)
+**Version:** v0.6.1 (22.12.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.6.0`)
+**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.6.1`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext und Hinweise zu Fremdbausteinen im Quellprojekt: `LICENSE`, `THIRD_PARTY_NOTICES`)
-**Datei der Veröffentlichung:** `kraken-mount_v0.6.0.elf` (PS5-ELF, 7 947 952 Bytes), unverändert
-**SHA-256:** `a537692f940034c70371f72fada42314cddecc1500140fe1cf9df60b4f77bf83` (gleich `SHA256SUMS` der Veröffentlichung; am 19.12.2026 von der Veröffentlichung v0.6.0 geladen, Kennung `kraken-mount/0.6.0` geprüft)
+**Datei der Veröffentlichung:** `kraken-mount_v0.6.1.elf` (PS5-ELF, 7 947 952 Bytes), unverändert
+**SHA-256:** `7fcc34278ff285a813abdcd068cf5b2e15a1fd6a97e9c808561ee6be7d0a640c` (gleich `SHA256SUMS` der Veröffentlichung; am 22.12.2026 von der Veröffentlichung v0.6.1 geladen, Kennung `kraken-mount/0.6.1` geprüft)
 
 `tools/patch_kraken.py` greift an allen sechs Stellen (2/2/2/4/2/6), und `src/kraken.c` (`patch_*`, für eine von GitHub geladene Fassung) ändert an
-dieser ELF genau dieselben Bytes (am 19.12.2026 verglichen).
+dieser ELF genau dieselben 28 Bytes (am 22.12.2026 verglichen).
 
 ## Eigener Bau vom 13. bis 14.12.2026 (beendet)
 
@@ -39,7 +39,22 @@ Datei, und es entsteht keine Kachel (nur eine Zeile „not registered“ im Prot
 löscht die Markierung (`keep_tile_away` in `src/kraken.c`, `src/tilekeep.c`).
 
 Aus dem Quellcode von Kraken Mount ist nichts in diese App übernommen; die ELF wird nur weitergegeben. Den Quellcode zu dieser Fassung
-gibt es unter der oben genannten Adresse (Tag `v0.6.0`).
+gibt es unter der oben genannten Adresse (Tag `v0.6.1`).
+
+## Neu in v0.6.1 (22.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.6.0…v0.6.1)
+
+- **Homebrew, das beim Start von Kraken Mount schon lief** (`our_app0` in `src/launch.rs`, quer3q/kraken-mount#182 von strongt1me): Es übernimmt ein
+  beschreibbares `/app0` nur noch, wenn darunter eine schreibgeschützte Einhängung liegt, also nur sein eigenes. Vorher hängte es beim Schließen das
+  `/app0` des Systems aus, und die Konsole schaltete sich ab (CE-108262-9). Die App entfernt die Einträge ihrer eigenen Kacheln weiter
+  (`own_tiles_keep` in `src/kraken.c`): für eine ältere Fassung, die noch läuft, geladen oder von Hand gesendet wurde.
+- **Reiter „Install“:** Ein PS4-Spiel oder -Update mit fehlerhafter `param.sfo` (Titel-ID, Inhalts-ID, Version, `SERVICE_ID_ADDCONT_ADD_n`) wird
+  abgelehnt, beim Einreihen und noch einmal beim Start (`ps4fake::install_refusal`, `sfo_check`): Die Installation kann die Konsole ausschalten. **Für diese App:**
+  Ihr eigener Installer prüft seitdem dasselbe (`src/sfosafe.h`, `src/pkgparse.c`, `src/pkginstall.c`).
+- Fehler `0x80B21104` im Klartext: Die Konsole verlangt die Paketgröße, ein Fünftel davon zusätzlich und 2 GB mehr. Die App nennt es ebenso (`describe_native`).
+- Abbilder aus Werkzeugen auf Basis von MkPFS (`.ffpfs`, `.ffpfsc`) werden gelesen; ein beschädigtes exFAT- oder UFS2-Abbild mit sich überschneidenden
+  Ordnern wird abgelehnt statt endlos gelesen.
+- Mitgebracht wird jetzt ampr-emu-ng 0.5.4 (byte-gleich mit der Fassung der App). `install_bundled_ampr` und die Ablage der App sind unverändert, ebenso die
+  Schnittstelle, die Zustandsfelder und die sechs Stellen der App-Änderungen (2/2/2/4/2/6).
 
 ## Neu in v0.6.0 (19.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.5.1…v0.6.0)
 
@@ -351,9 +366,9 @@ eine Portnummer, ab v0.4.3 den Namen eines Geräts (ein Byte), seit 12.12.2026 d
    bleiben beim Dateimanager der App. Mount-Pfade `ntfs://` und der Rest seines Speicher-Reiters bleiben. Hat eine Fassung NTFS (`ntfs://`), aber diese
    Kennung nicht, bricht der Bau ab; eine so von GitHub geladene verwirft die App, und ein so gestartetes Programm ersetzt sie durch die eingebaute.
 
-Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.6.0.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
+Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.6.1.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
 oben, wird eingebettet); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
-`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.6.0`,
+`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.6.1`,
 dazu der Pfad der Einstellungsdatei (`config.toml`, siehe DESIGN.md des Quellprojekts) und die NTFS-Kennung in `vendor/ntfs-browser/part.c` und in
 NTFS-3G (`bootsect.c`, siehe `THIRD_PARTY_NOTICES` des Quellprojekts).
 

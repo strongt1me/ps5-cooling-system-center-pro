@@ -4489,6 +4489,31 @@ handle_saves_delete(int fd, const ps5tm_request_t *req) {
   saves_started(fd, st, "saves_refused", err);
 }
 
+/* "titles": ["uid/TITLEID", ...] of a series request (22.12.2026): the strings (pointing into body) in *keys, a list the caller frees, and
+   the count; -1 when the field is there but not such a list (or there is no memory), 0 and no list when there is no such field. Not on the
+   stack: the list has room for PS5TM_SAVES_SERIES_MAX pointers. */
+static int
+saves_title_keys(const cJSON *body, const char ***keys) {
+  *keys = NULL;
+  const cJSON *jl = body ? cJSON_GetObjectItem(body, "titles") : NULL;
+  if(!jl) return 0;
+  if(!cJSON_IsArray(jl)) return -1;
+  const char **v = calloc(PS5TM_SAVES_SERIES_MAX, sizeof(*v));
+  if(!v) return -1;
+  unsigned n = 0;
+  const cJSON *it;
+  cJSON_ArrayForEach(it, jl) {
+    if(!cJSON_IsString(it) || n >= PS5TM_SAVES_SERIES_MAX) { free(v); return -1; }
+    v[n++] = it->valuestring;
+  }
+  if(!n) { free(v); return -1; }
+  *keys = v;
+  return (int)n;
+}
+
+#define SAVES_TITLES_BAD "\"titles\" muss eine Liste von höchstens 256 Titeln (\"uid/TITEL\") sein."
+_Static_assert(PS5TM_SAVES_SERIES_MAX == 256, "SAVES_TITLES_BAD names the number");
+
 /* A save read out into a ZIP for another console: {"user": "<8 hex>", "title": "PPSA...", "slot": "<slot>", "mount": "<drive>"?}; with a drive the ZIP is written
    to its ZIP folder (a stick goes to the other console), else it stays in the export folder of the console. */
 static void
@@ -4503,8 +4528,18 @@ handle_saves_export(int fd, const ps5tm_request_t *req) {
   if(cJSON_IsString(jt) && strlen(jt->valuestring) < sizeof(title)) snprintf(title, sizeof(title), "%s", jt->valuestring);
   if(cJSON_IsString(js) && strlen(js->valuestring) < sizeof(slot)) snprintf(slot, sizeof(slot), "%s", js->valuestring);
   if(cJSON_IsString(jm) && strlen(jm->valuestring) < sizeof(mount)) snprintf(mount, sizeof(mount), "%s", jm->valuestring);
-  cJSON_Delete(body);
-  saves_started(fd, ps5tm_saves_export_start(uid, title, slot, mount, err, sizeof(err)), "saves_refused", err);
+  const char **keys;
+  const int nk = saves_title_keys(body, &keys);
+  if(nk < 0) {
+    cJSON_Delete(body);
+    ps5tm_http_send_error(fd, 400, "bad_request", SAVES_TITLES_BAD);
+    return;
+  }
+  const int rc = nk > 0 ? ps5tm_saves_export_many_start(keys, (unsigned)nk, mount, err, sizeof(err))
+                        : ps5tm_saves_export_start(uid, title, slot, mount, err, sizeof(err));
+  free(keys);
+  cJSON_Delete(body);                                     /* after the start: keys point into it */
+  saves_started(fd, rc, "saves_refused", err);
 }
 
 /* A finished ZIP as a download: GET ?name=<file name>. */
@@ -4621,14 +4656,25 @@ handle_saves_restore(int fd, const ps5tm_request_t *req) {
   if(cJSON_IsString(jp)) snprintf(path, sizeof(path), "%s", jp->valuestring);
   if(cJSON_IsString(ju)) snprintf(uid, sizeof(uid), "%s", ju->valuestring);
   if(cJSON_IsString(jt)) snprintf(title, sizeof(title), "%s", jt->valuestring);
-  cJSON_Delete(body);
   if(!confirmed) {
+    cJSON_Delete(body);
     ps5tm_http_send_error(fd, 400, "confirm_missing",
                           "Zurückspielen braucht die Bestätigung (\"confirm\": true).");
     return;
   }
-  saves_started(fd, ps5tm_saves_restore_start(path, uid, title, err, sizeof(err)),
-                "saves_refused", err);
+  /* "titles": several of this backup, one after the other (22.12.2026) */
+  const char **keys;
+  const int nk = saves_title_keys(body, &keys);
+  if(nk < 0) {
+    cJSON_Delete(body);
+    ps5tm_http_send_error(fd, 400, "bad_request", SAVES_TITLES_BAD);
+    return;
+  }
+  const int rc = nk > 0 ? ps5tm_saves_restore_many_start(path, keys, (unsigned)nk, err, sizeof(err))
+                        : ps5tm_saves_restore_start(path, uid, title, err, sizeof(err));
+  free(keys);
+  cJSON_Delete(body);                                     /* after the start: keys point into it */
+  saves_started(fd, rc, "saves_refused", err);
 }
 
 static void

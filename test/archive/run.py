@@ -50,7 +50,12 @@ o = cli("list", with_names("weg2.zip", [("a\\..\\..\\boese.txt", b"2")])); ck(".
 o = cli("list", with_names("abs.zip", [("/etc/x", b"1"), ("./a//b.txt", b"2"), ("C:/w.txt", b"3"), ("was?.txt", b"4"), ("win\\pfad\\d.txt", b"5"), ("a..b/c...txt", b"6")]))
 ck("Namen bereinigt", all(x in o for x in (" etc/x\n", " a/b.txt\n", " C_/w.txt\n", " was_.txt\n", " win/pfad/d.txt\n", " a..b/c...txt\n")), o)
 o = cli("list", with_names("twin.zip", [("a.txt", b"1"), ("A.TXT", b"2"), ("Ä.txt", b"3"), ("ä.txt", b"4"), ("ö.txt", b"5"), ("d", b"6"), ("d/e", b"7")]))
-ck("doppelte Namen", o.count("f2 ") == 3 and "f2 1 A.TXT" in o and "f2 1 ä.txt" in o and "f2 1 d\n" in o, o)
+ck("doppelte Namen", o.count("f2 ") == 2 and "f2 1 A.TXT" in o and "f2 1 ä.txt" in o and "f2d 1 d\n" in o, o)
+# letters beside the alphabets (review 22.12.2026): a stick takes each pair for one name
+pairs = [("Šport.txt", "šport.txt"), ("ŻÓŁĆ.txt", "żółć.txt"), ("Ğöl.txt", "ğöl.txt"), ("Ÿ.txt", "ÿ.txt"), ("Ґанок.txt", "ґанок.txt"), ("Άλφα.txt", "άλφα.txt"),
+         ("Ạ.txt", "ạ.txt"), ("ＡＢ.txt", "ａｂ.txt"), ("Ňa.txt", "ňa.txt"), ("Őr.txt", "őr.txt")]
+o = cli("list", with_names("twin2.zip", [(n, b"1") for p in pairs for n in p] + [("ı.txt", b"1"), ("I.txt", b"1"), ("ß.txt", b"1"), ("SS.txt", b"1")]))
+ck("doppelte Namen, weitere Schriften", o.count("f2 ") == len(pairs) and all("f2 1 %s\n" % p[1] in o for p in pairs), o)
 o = cli("sum", with_names("link.zip", [("l", b"/data"), ("f", b"1")], attr={"l": 0o120777 << 16, "f": 0o100644 << 16})); ck("Verknüpfung ausgelassen", "others 1" in o and "ok" in o and " l\n" not in o, o)
 def patch(name, src, fn):
     b = bytearray(open(src, "rb").read()); fn(b); open(name, "wb").write(b); return name
@@ -62,6 +67,8 @@ o = cli("sum", patch("kennwort.zip", "a.zip", crypt)); ck("Kennwort: Liste ja, e
 def flip(b): i = b.find("zufall.bin".encode()) + 5000; b[i] ^= 1
 o = cli("sum", patch("kaputt.zip", "a.zip", flip)); ck("falsche Prüfsumme", "beschädigt" in o and "extract -1" in o and "bad " in o, o)
 open("halb.zip", "wb").write(raw[:len(raw) // 2]); o = cli("sum", "halb.zip"); ck("abgeschnitten", "Ende des Archivs fehlt" in o, o)
+# a drive that does not answer is not "this is no archive", with something before the ZIP as well (review 22.12.2026): -1 is what the file is, else the reading
+for n in ("a.zip", "sfx.zip"): o = cli("broken", n); ck("Lesefehler: " + n, o.startswith("open -") and not o.startswith("open -1 ") and "kein ZIP" not in o, o)
 open("kein.zip", "wb").write(b"hallo welt" * 9); o = cli("sum", "kein.zip"); ck("kein Archiv", "kein ZIP- oder 7z-Archiv" in o, o)
 open("winzig.zip", "wb").write(b"PK"); o = cli("sum", "winzig.zip"); ck("winzig", "open -1" in o, o)
 open("r.rar", "wb").write(b"Rar!\x1a\x07\x01\x00" + bytes(90)); o = cli("sum", "r.rar"); ck("RAR", "RAR" in o, o)

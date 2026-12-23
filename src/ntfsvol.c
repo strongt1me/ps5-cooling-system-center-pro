@@ -26,6 +26,7 @@
 #include <sys/disk.h>
 #endif
 
+#include "ioerr.h"
 #include "ntfsvol.h"
 #include "ps5tm.h"
 #include "third_party/ntfsb/bdev.h"
@@ -715,7 +716,10 @@ release_idle(void) {
   }
   pthread_mutex_unlock(&g_lock);
   for(unsigned i = 0; i < nfree; i++) {
-    (void)ntfs_sync(free_now[i]->ntfs);
+    /* the other program mounts this stick next: what did not reach it is said, as an eject says it (review 22.12.2026) */
+    const int s = ntfs_sync(free_now[i]->ntfs);
+    if(s) PS5TM_WARN("ntfs_yield_sync", "NTFS: Beim Freigeben von %s gab es einen Schreibfehler (%s). Bitte am PC mit chkdsk prüfen, bevor es weiter benutzt wird.",
+                     free_now[i]->name, strerror(s < 0 ? -s : s));
     ntfs_flush_cache(free_now[i]->ntfs);
     ps5tm_ntfs_put(free_now[i]);                     /* the last reference: unmounted and freed */
   }
@@ -758,7 +762,7 @@ ps5tm_ntfs_yield(int on) {
   g_yield = on ? 1 : 0;
   pthread_mutex_unlock(&g_lock);
   if(on && !was) PS5TM_INFO("ntfs_yield", "NTFS: Ein selbst geladenes Kraken Mount hängt NTFS-Laufwerke selbst ein. Der Dateimanager zeigt sie so lange nicht, damit nicht zwei Programme auf einen Stick schreiben.");
-  if(!on && was) PS5TM_INFO("ntfs_yield_end", "NTFS: Das selbst geladene Kraken Mount läuft nicht mehr; der Dateimanager zeigt NTFS-Laufwerke wieder.");
+  if(!on && was) PS5TM_INFO("ntfs_yield_end", "NTFS: Kein selbst geladenes Kraken Mount hängt NTFS-Laufwerke mehr ein; der Dateimanager zeigt sie wieder.");
   if(on) release_idle();
 }
 
@@ -772,11 +776,21 @@ ps5tm_ntfs_yielding(void) {
 
 /* ------------------------------------------------------------------ image files (21.12.2026) */
 
-/* The mounted first NTFS partition of an image file, not in the list yet; NULL with the reason in msg. */
+/* The mounted first NTFS partition of an image file, not in the list yet; NULL with the reason in msg and the answer in *http: 400 the
+   file is no image the app reads, 500 the console could not open or hold it (review 22.12.2026: both were a 400 before). */
 static ps5tm_ntfsvol_t *
-image_mount(const char *path, char *msg, size_t n) {
+image_mount(const char *path, char *msg, size_t n, int *http) {
+  *http = 400;
+  errno = 0;
   bdev_t *b = bdev_open(path);                      /* opens for reading only; writing is never switched on */
-  if(!b) { snprintf(msg, n, "Das Abbild lässt sich nicht öffnen."); return NULL; }
+  if(!b) {
+    const int e = errno;
+    *http = e ? 500 : 400;                            /* no reason from the system: a file without a size, no image */
+    if(e) snprintf(msg, n, "Das Abbild lässt sich nicht öffnen: %s", ps5tm_io_strerror(e));
+    else snprintf(msg, n, "Das Abbild lässt sich nicht öffnen.");
+    PS5TM_WARN("ntfs_image_failed", "NTFS: Abbild %.200s ließ sich nicht öffnen (%s).", path, e ? strerror(e) : "kein Grund genannt");
+    return NULL;
+  }
   part_t parts[PART_MAX];
   int np = part_scan(b, parts, PART_MAX);
   ps5tm_ntfsvol_t *v = NULL;
@@ -797,7 +811,7 @@ image_mount(const char *path, char *msg, size_t n) {
     ntfs_get_info(nv, &info);
     v = calloc(1, sizeof(*v));
     if(v) v->image = strdup(path);
-    if(!v || !v->image) { free(v); v = NULL; ntfs_umount(nv); snprintf(msg, n, "Zu wenig Speicher."); break; }
+    if(!v || !v->image) { free(v); v = NULL; ntfs_umount(nv); *http = 500; snprintf(msg, n, "Zu wenig Speicher."); break; }
     v->ntfs = nv;
     /* not the serial number of the drive it was made from: that one may be plugged in too, and the two are not the same place */
     v->serial = info.serial;
@@ -816,7 +830,12 @@ int
 ps5tm_ntfs_image_open(const char *path, char name[8], char *msg, size_t n) {
   name[0] = 0;
   struct stat st;
-  if(stat(path, &st) != 0) { snprintf(msg, n, "Die Datei gibt es nicht (mehr)."); return 404; }
+  if(stat(path, &st) != 0) {
+    const int e = errno;
+    if(e == ENOENT || e == ENOTDIR) { snprintf(msg, n, "Die Datei gibt es nicht (mehr)."); return 404; }
+    snprintf(msg, n, "Das Abbild lässt sich nicht öffnen: %s", ps5tm_io_strerror(e));
+    return 500;
+  }
   if(!S_ISREG(st.st_mode)) { snprintf(msg, n, "Das ist keine gewöhnliche Datei."); return 400; }
   int http = 0;
   pthread_mutex_lock(&g_scan);                      /* one at a time, and not beside a look */
@@ -831,7 +850,8 @@ ps5tm_ntfs_image_open(const char *path, char name[8], char *msg, size_t n) {
     ps5tm_ntfsvol_t *v = NULL;
     if(closing) { http = 503; snprintf(msg, n, "Die App wird gerade beendet."); }
     else if(k0 < 0) { http = 409; snprintf(msg, n, "Es sind schon %d NTFS-Laufwerke und Abbilder offen. Bitte zuerst eines schließen.", PS5TM_NTFS_MAX); }
-    else if(!(v = image_mount(path, msg, n))) http = 400;
+    else v = image_mount(path, msg, n, &http);
+    if(v) http = 0;
     if(v) {
       /* the highest free name: ntfs0 upwards stay the drives' (a stick keeps its name when an image was opened meanwhile) */
       pthread_mutex_lock(&g_lock);

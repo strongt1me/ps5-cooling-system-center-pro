@@ -36,7 +36,8 @@ class GameTools
     // "Pfad öffnen": the game's folder or image, to show in the file manager.
     std::function<void(const std::string &path, ui::Feedback &feedback)> on_path;
 
-    void init(const ui::Theme &theme);
+    // fonts: to measure the queue's words while laying out (they outlive this).
+    void init(const ui::Theme &theme, const ui::Fonts &fonts);
     // □ in the library: the menu of what this game allows. `running` refuses the delete at once.
     void open_menu(const Game &game, bool running, ui::Feedback &feedback);
     // Opens a tool's dialog directly (the menu's choice; the tour).
@@ -88,6 +89,7 @@ class GameTools
     void handle_queue(const InputFrame &input, ui::Feedback &feedback);
     void close_queue(ui::Feedback &feedback);
     void rebuild_queue();
+    void fit_queue();
     std::string queue_line(const QueueItem &item) const;
     void draw_queue(ui::Canvas &canvas) const;
     // The guide for Dump Forge with the plain ELF (the row "Anleitung" under the format FPKG): a
@@ -108,6 +110,7 @@ class GameTools
     mutable float para_limit_ = 1.0e9f;
 
     ui::Theme theme_;
+    const ui::Fonts *fonts_ = nullptr;
     ui::Menu menu_;
     ui::Form form_;
     std::vector<Tool> menu_tools_;
@@ -154,6 +157,8 @@ class GameTools
     ui::ListView queue_list_;
     std::string
         queue_key_; // what the list's rows are made of, so it is rebuilt only when that changes
+    std::string queue_detail_;   // the focused entry's words when the list's one line cuts them
+    int queue_detail_lines_ = 0; // the lines kept free for them under the list
     tween::Spring queue_shown_;
     ui::TextView guide_view_;
     bool guide_open_ = false;

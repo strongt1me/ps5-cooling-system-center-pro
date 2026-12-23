@@ -539,6 +539,28 @@ fmn_code(int rc, const char *other) {
   return rc == PS5TM_SMB_E_PASSWORD || rc == PS5TM_SMB_E_LOGIN || rc == PS5TM_SMB_E_GUEST ? "smb_login" : "smb_failed";
 }
 
+/* The status for a file that could not be opened or looked at: a server or a share in trouble is 502 with the connection's own
+   code and sentence, as the list answers it - not "no such file" (review 22.12.2026). */
+static int
+fmn_read_status(int rc) {
+  if(rc == PS5TM_SMB_E_GONE) return 404;
+  if(ps5tm_smb_is_error(rc)) return 502;
+  if(rc == EBUSY) return 409;                     /* a delete on the drive that has not ended: later, not "no such file" */
+  return rc == ENOMEM || rc == EIO ? 500 : 404;
+}
+
+/* ... and whether rc has a sentence of its own that says more than "this is no file". */
+static int
+fmn_read_says(int rc) {
+  return rc == EACCES || rc == ENODEV || rc == ENOMEM || rc == EIO || rc == EBUSY || ps5tm_smb_is_error(rc);
+}
+
+/* The sentence for a reader: EBUSY is a delete that runs there (ntfs_words speaks to the one who deletes). */
+static const char *
+fmn_read_words(int rc) {
+  return rc == EBUSY ? "Auf dem NTFS-Laufwerk wird gerade gelöscht; danach noch einmal." : ntfs_words(rc);
+}
+
 /* GET list on a drive or a share: as handle_list answers, with "fs" and what the page needs to grey out (rename, edit). */
 static void
 fmn_handle_list(int fd, const char *p) {
@@ -629,7 +651,8 @@ fmn_handle_download(int fd, const char *p) {
     if(rc) fmn_unmake(&n);
   }
   if(rc) {
-    ps5tm_http_send_error(fd, 404, "not_a_file", rc == EACCES || rc == ENODEV || ps5tm_smb_is_error(rc) ? ntfs_words(rc) : "Das ist keine Datei, die sich herunterladen lässt.");
+    ps5tm_http_send_error(fd, fmn_read_status(rc), fmn_code(rc, "not_a_file"),
+                          fmn_read_says(rc) ? fmn_read_words(rc) : "Das ist keine Datei, die sich herunterladen lässt.");
     return;
   }
   if(download_head(fd, base_name(p), (long long)f.size) == 0) {
@@ -651,7 +674,8 @@ fmn_handle_view(int fd, const char *p, size_t max) {
     if(rc) fmn_unmake(&n);
   }
   if(rc) {
-    ps5tm_http_send_error(fd, 404, "not_a_file", rc == EACCES || ps5tm_smb_is_error(rc) ? ntfs_words(rc) : "Das ist keine Datei, die sich ansehen lässt.");
+    ps5tm_http_send_error(fd, fmn_read_status(rc), fmn_code(rc, "not_a_file"),
+                          fmn_read_says(rc) ? fmn_read_words(rc) : "Das ist keine Datei, die sich ansehen lässt.");
     return;
   }
   const char *img = image_type(base_name(p));
@@ -667,7 +691,13 @@ fmn_handle_view(int fd, const char *p, size_t max) {
   } else {
     unsigned char probe[8192];
     ssize_t k = fmn_read(&f, probe, sizeof(probe), 0);
-    if(k < 0 || !looks_like_text(probe, (size_t)k)) {
+    if(k < 0) {                                   /* it could not be read: that is not "no text file" (review 22.12.2026) */
+      fmn_rclose(&f);
+      fmn_unmake(&n);
+      ps5tm_http_send_error(fd, fmn_read_status((int)-k), fmn_code((int)-k, "read_failed"), fmn_read_words((int)-k));
+      return;
+    }
+    if(!looks_like_text(probe, (size_t)k)) {
       fmn_rclose(&f);
       fmn_unmake(&n);
       ps5tm_http_send_error(fd, 415, "not_text", "Das ist keine Textdatei; sie lässt sich nur herunterladen.");
@@ -687,11 +717,15 @@ fmn_handle_view(int fd, const char *p, size_t max) {
 static void
 fmn_handle_size(int fd, const char *p) {
   fmn_node_t n;
-  int rc = fmn_make(p, &n);
-  if(rc) { ps5tm_http_send_error(fd, 404, "not_found", ntfs_words(rc)); return; }
+  int rc = fmn_make(p, &n);                       /* the connection to a server is made here: one that is off is no "not found" */
+  if(rc) { ps5tm_http_send_error(fd, fmn_read_status(rc), fmn_code(rc, "not_found"), ntfs_words(rc)); return; }
   fmn_st_t st;
   rc = fmn_stat(&n, &st);
-  if(rc) { fmn_unmake(&n); ps5tm_http_send_error(fd, 404, "not_found", ps5tm_smb_is_error(rc) ? ntfs_words(rc) : "Das gibt es nicht (mehr)."); return; }
+  if(rc) {
+    fmn_unmake(&n);
+    ps5tm_http_send_error(fd, fmn_read_status(rc), fmn_code(rc, "not_found"), fmn_read_says(rc) && rc != EACCES ? fmn_read_words(rc) : "Das gibt es nicht (mehr).");
+    return;
+  }
   count_t c = { 0 };
   c.deadline_ms = ps5tm_mono_ms() + FM_SIZE_BUDGET_MS;
   fmn_count(&n, 0, 0, &c);
@@ -934,7 +968,7 @@ fmn_receive_upload(int fd, const char *dir, const char *name_in, const char *con
     else if(too_slow) snprintf(msg, sizeof(msg), "Die Übertragung war zu langsam und wurde nach %zu von %zu Bytes beendet. Nichts wurde gespeichert.", got, total);
     else snprintf(msg, sizeof(msg), "Die Übertragung brach nach %zu von %zu Bytes ab; nichts wurde gespeichert.", got, total);
     PS5TM_WARN("files_upload_failed", "Dateien: Hochladen von %.120s gescheitert: %.200s", t, msg);
-    up_err(rep, werr ? 500 : 400, "upload_incomplete", msg);
+    up_err(rep, kraken ? 409 : werr ? 500 : 400, kraken ? "ntfs_kraken" : "upload_incomplete", msg);     /* the hand-over is no fault of the console */
     if((werr || too_slow) && got < total) up_failed_note(dir, name_in, (uint64_t)total, rep);   /* the answer may not reach the page */
     return;
   }

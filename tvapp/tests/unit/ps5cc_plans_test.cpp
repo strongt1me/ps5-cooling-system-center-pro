@@ -3,6 +3,8 @@
 // Copyright (C) 2026 strongt1me
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "core/save_file.hpp"
+#include "gfx/font.hpp"
 #include "ps5cc/plans.hpp"
 
 #include <gtest/gtest.h>
@@ -355,6 +357,43 @@ TEST(Ps5ccPlans, TheQueueIsParsedAndCounted)
     EXPECT_EQ(hui::ps5cc::queue_summary(hui::ps5cc::ConvertQueue{}), "0 offen");
 }
 
+// A line of the queue that the list's one row cannot show whole is written out under the list
+// (22.12.2026: an error that ends with the path of a package to delete by hand).
+TEST(Ps5ccPlans, AQueueLineTooLongForItsRowIsWrittenOut)
+{
+    using hui::ps5cc::kQueueDetailMax;
+    using hui::ps5cc::queue_detail_lines;
+    // words the row shows whole get no lines below the list, whatever they would wrap to
+    EXPECT_EQ(queue_detail_lines(0.0f, 1100.0f, 0), 0);
+    EXPECT_EQ(queue_detail_lines(1100.0f, 1100.0f, 1), 0);
+    EXPECT_EQ(queue_detail_lines(900.0f, 1100.0f, 3), 0);
+    // words the row cuts: the lines they take, one at least, and no more than the queue gives up
+    EXPECT_EQ(queue_detail_lines(1100.5f, 1100.0f, 1), 1);
+    EXPECT_EQ(queue_detail_lines(2600.0f, 1100.0f, 2), 2);
+    EXPECT_EQ(queue_detail_lines(1200.0f, 1100.0f, 0), 1);
+    EXPECT_EQ(queue_detail_lines(9000.0f, 1100.0f, static_cast<std::size_t>(kQueueDetailMax)),
+              kQueueDetailMax);
+    EXPECT_EQ(queue_detail_lines(9000.0f, 1100.0f, 40), kQueueDetailMax);
+
+    // With the app's own face: the longest message the console sends (640 bytes with the end),
+    // a sentence and a path of folder names, fits the lines the queue gives up, in the window's
+    // width and the size it is written in.
+    hui::gfx::Font regular;
+    std::string data;
+    ASSERT_TRUE(hui::save::read_file(HUI_SOURCE_DIR "/assets/fonts/inter-regular.huifont", &data));
+    ASSERT_TRUE(regular.load(data)) << regular.error();
+    std::string longest = "Dump Forge meldete „fertig“, aber das Feld CONTENT_ID der param.sfo "
+                          "ist fehlerhaft. Das Paket ließ sich nicht entfernen: ";
+    while (longest.size() < 639)
+        longest += "/PS5-Sicherung/Spiele/Mein Spiel 2026 (Update 01.05)";
+    longest.resize(639);
+    const std::size_t taken = regular.wrap(longest, 19.0f, 1440.0f).size();
+    EXPECT_GE(taken, 3u);
+    EXPECT_LE(taken, static_cast<std::size_t>(kQueueDetailMax));
+    // and a sentence of ordinary length is one the row shows whole
+    EXPECT_LT(regular.measure("Fertig und geprüft: 12,0 GB in 41:00.", 18.0f), 1100.0f);
+}
+
 TEST(Ps5ccPlans, QueueActionsAreBuiltAsTheAppExpectsThem)
 {
     EXPECT_EQ(hui::ps5cc::queue_action_body("start"), R"({"action":"start"})");
@@ -482,7 +521,8 @@ TEST(Ps5ccPlans, TheDebugFpkgBodyCarriesTheLevelAndNoAmprIndex)
 }
 
 // The PS4 package of a PS4 game (14.12.2026): the console app offers "ps4pkg"; on this screen it is
-// the format kOpFpkg with no levels and no DLC, its targets are the FPKG's.
+// the format kOpFpkg with no DLC, its targets are the FPKG's. This plan is an older app's, which
+// knows no levels of it.
 constexpr const char *kConvertPs4Pkg =
     R"({"ok":true,"title_id":"CUSA12345","name":"PS4 Test",
   "source":"/mnt/usb0/homebrew/PS4 Test.exfat","kind":"image","ps4":false,"raw_bytes":5017370624,
@@ -537,8 +577,36 @@ TEST(Ps5ccPlans, ThePs4PackageOfAPs4GameTakesThePlaceOfTheFpkg)
     EXPECT_NE(hui::ps5cc::queue_add_body(p, c).find(R"("op":"ps4pkg")"), std::string::npos);
 
     EXPECT_TRUE(hui::ps5cc::is_fpkg_op("ps4pkg"));
-    EXPECT_FALSE(hui::ps5cc::squeezes("ps4pkg"));
-    EXPECT_EQ(hui::ps5cc::op_label("ps4pkg"), "PS4-PKG");
+}
+
+// Its four levels since Dump Forge 0.7.1 (22.12.2026): the console app says "ps4pkg_levels".
+TEST(Ps5ccPlans, ThePs4PackageHasTheFourLevelsWhenTheAppKnowsThem)
+{
+    std::string body = kConvertPs4Pkg;
+    body.insert(1, R"("ps4pkg_levels":true,)");
+    const Plan p = hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, body.c_str()));
+    ASSERT_TRUE(p.ok);
+    EXPECT_TRUE(p.ps4pkg);
+    EXPECT_TRUE(p.ps4pkg_levels);
+    PlanChoice c = hui::ps5cc::first_choice(p, nullptr);
+    c.mode = hui::ps5cc::kModeKraken;
+    EXPECT_EQ(hui::ps5cc::op_key(p, c), "ps4pkg") << "the fast level first";
+    const char *ops[] = {"ps4pkg", "ps4pkg-bal", "ps4pkg-min", "ps4pkg-raw"};
+    const char *labels[] = {"PS4-PKG · Schnell", "PS4-PKG · Ausgewogen", "PS4-PKG · Kleinste",
+                            "PS4-PKG · Unkomprimiert"};
+    for (int l = 0; l < hui::ps5cc::kLevels; ++l)
+    {
+        c.level = l;
+        EXPECT_EQ(hui::ps5cc::op_key(p, c), ops[l]);
+        EXPECT_EQ(hui::ps5cc::op_label(ops[l]), labels[l]);
+        EXPECT_TRUE(hui::ps5cc::is_fpkg_op(ops[l]));
+        EXPECT_EQ(hui::ps5cc::squeezes(ops[l]), l != hui::ps5cc::kLevelRaw);
+        // Dump Forge lays a compressed one out in full size first: FAT32 is turned away at any
+        EXPECT_EQ(hui::ps5cc::drive_blocked(p, c, p.drives[0]),
+                  "FAT32 nimmt keine Datei über 4 GB auf");
+    }
+    c.level = 7;
+    EXPECT_EQ(hui::ps5cc::op_key(p, c), "ps4pkg") << "a level that is none";
 }
 
 // The hand-over to Kraken Mount (14.12.2026): only the PS4 package built for Kraken Mount asks for

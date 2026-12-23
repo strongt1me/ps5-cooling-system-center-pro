@@ -17,7 +17,16 @@ open_file_path(int fd, const cJSON *b, char *real, size_t rn, char *dir, size_t 
   if(smb_refused(fd, p, net_copy_first(p))) return -1;
   if(ps5tm_ntfs_path(p)) { ps5tm_http_send_error(fd, 409, "ntfs_copy_first", ntfs_msg); return -1; }
   struct stat st;
-  if(real_path(p, real, rn) != 0 || lstat(real, &st) != 0) { ps5tm_http_send_error(fd, 404, "not_found", "Die Datei gibt es nicht (mehr)."); return -1; }
+  if(real_path(p, real, rn) != 0) { ps5tm_http_send_error(fd, 400, "bad_path", "Der Pfad ist zu lang."); return -1; }
+  if(lstat(real, &st) != 0) {
+    /* "is not there (any more)" only where that is the reason: a drive that does not answer said the same before (review 22.12.2026) */
+    const int e = errno;
+    if(e == ENOENT || e == ENOTDIR || e == ENAMETOOLONG || e == ELOOP) { ps5tm_http_send_error(fd, 404, "not_found", "Die Datei gibt es nicht (mehr)."); return -1; }
+    char m[64 + PS5TM_IO_TEXT_MAX];                /* the longest sentence for a drive that dropped off fits */
+    snprintf(m, sizeof(m), "Die Datei lässt sich nicht lesen: %s", io_words(e));
+    ps5tm_http_send_error(fd, 500, "read_failed", m);
+    return -1;
+  }
   if(!S_ISREG(st.st_mode)) { ps5tm_http_send_error(fd, 400, "not_a_file", "Das ist keine gewöhnliche Datei."); return -1; }
   char *slash = strrchr(real, '/');
   if(dir) snprintf(dir, dn, "%.*s", slash == real ? 1 : (int)(slash - real), real);
@@ -51,13 +60,13 @@ handle_payload(int fd, const ps5tm_request_t *req) {
 static void
 handle_package(int fd, const ps5tm_request_t *req) {
   cJSON *b = parse_body(req);
-  char real[FM_PATH + 64], id[17], err[200] = "";
+  char real[FM_PATH + 64], id[17], err[64 + PS5TM_IO_TEXT_MAX] = "";
   int bad = open_file_path(fd, b, real, sizeof(real), NULL, 0, NULL,
                            "Von einem NTFS-Laufwerk oder aus einem Abbild geht das nicht direkt. Bitte die Datei zuerst auf die Konsole kopieren.");
   cJSON_Delete(b);
   if(bad) return;
   int http = ps5tm_pkgscan_add(real, id, err, sizeof(err));
-  if(http) { ps5tm_http_send_error(fd, http, http == 400 ? "not_a_package" : http == 404 ? "not_found" : "packages_busy", err); return; }
+  if(http) { ps5tm_http_send_error(fd, http, http == 400 ? "not_a_package" : http == 404 ? "not_found" : http == 500 ? "read_failed" : "packages_busy", err); return; }
   ps5tm_pkg_t *p = malloc(sizeof(*p));
   int icon = p && ps5tm_pkgscan_find(id, p) == 0 && p->icon_size > 0;
   free(p);
@@ -72,7 +81,7 @@ static void
 handle_image(int fd, const ps5tm_request_t *req) {
   cJSON *b = parse_body(req);
   const char *act = jstr(b, "action"), *p = jstr(b, "path");
-  char msg[300] = "", name[8] = "", real[FM_PATH + 64];
+  char msg[64 + PS5TM_IO_TEXT_MAX] = "", name[8] = "", real[FM_PATH + 64];
   int http;
   if(act && !strcmp(act, "close")) {
     if(p && ps5tm_ntfs_path(p) && p[6] == 0) snprintf(name, sizeof(name), "%s", p + 1);
@@ -95,7 +104,7 @@ handle_image(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 400, "bad_action", "Öffnen oder schließen?");
     return;
   }
-  if(http) { ps5tm_http_send_error(fd, http, http == 404 ? "not_found" : http == 409 ? "busy" : "image_failed", msg); return; }
+  if(http) { ps5tm_http_send_error(fd, http, http == 404 ? "not_found" : http == 409 ? "busy" : http == 500 ? "read_failed" : "image_failed", msg); return; }
   char path[16];
   snprintf(path, sizeof(path), "/%s", name);
   cJSON *o = cJSON_CreateObject();

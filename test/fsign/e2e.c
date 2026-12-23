@@ -125,6 +125,56 @@ main(int argc, char **argv) {
   }
   ufs2_sums_free(sums);
 
+  /* Three folders over each other, as for a PS4 title with a param.json of its own (22.12.2026): the game, a folder with the blanked param.sfo alone, the
+     signed files. A file in a folder that two of them have (sce_sys) must be the later one's: the log says "blanked", and the image must not carry the
+     game's own file with the field that can power the console off. The checks above have a later folder win only for files in the game's main folder. */
+  {
+    char O[1024];
+    uint8_t a_sfo[600], b_sfo[600];
+    for(unsigned i = 0; i < sizeof(a_sfo); i++) { a_sfo[i] = (uint8_t)(i * 13 + 101); b_sfo[i] = (uint8_t)(i * 29 + 3); }
+    snprintf(O, sizeof(O), "%s/over", W);
+    mk(O);
+    snprintf(p, sizeof(p), "%s/sce_sys", O); mk(p);
+    snprintf(p, sizeof(p), "%s/sce_sys/param.sfo", G); put_file(p, a_sfo, sizeof(a_sfo));
+    snprintf(p, sizeof(p), "%s/sce_sys/param.sfo", O); put_file(p, b_sfo, sizeof(b_sfo));
+    const char *three[3] = { G, O, S };
+    img = exfat_image_plan_roots(three, 3, 0x1234567u, err, sizeof(err));
+    CHECK(img != NULL);
+    if(img) {
+      uint64_t total = exfat_image_size(img);
+      uint8_t *buf = malloc((size_t)total);
+      uint64_t got = 0;
+      for(;;) {
+        ssize_t r = exfat_image_read(img, buf + got, (size_t)(total - got));
+        if(r <= 0) break;
+        got += (uint64_t)r;
+      }
+      CHECK(got == total);
+      CHECK(count_bytes(buf, (size_t)got, b_sfo, sizeof(b_sfo)) == 1);        /* the param.sfo that was laid over is in the image once ... */
+      CHECK(find_bytes(buf, (size_t)got, a_sfo, sizeof(a_sfo)) == NULL);       /* ... and the game's own is not */
+      CHECK(count_bytes(buf, (size_t)got, self, sn) == 1 && find_bytes(buf, (size_t)got, elf, ELF_LEN) == NULL);   /* the signed file still wins */
+      CHECK(count_bytes(buf, (size_t)got, data, sizeof(data)) == 1);
+      free(buf);
+      exfat_image_free(img);
+    }
+    psize = wsize = 0;
+    sums = NULL;
+    CHECK(ufs2_plan_size_roots(three, 3, &psize, err, sizeof(err)) == 0);
+    snprintf(p, sizeof(p), "%s/out3.ffpkg", W);
+    fd = open(p, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    CHECK(fd >= 0 && ufs2_write_tree_roots(fd, three, 3, NULL, NULL, NULL, &wsize, &sums, err, sizeof(err)) == 0 && wsize == psize);
+    if(fd >= 0) {
+      uint8_t *buf = malloc((size_t)wsize);
+      CHECK(pread(fd, buf, (size_t)wsize, 0) == (ssize_t)wsize);
+      CHECK(count_bytes(buf, (size_t)wsize, b_sfo, sizeof(b_sfo)) == 1);
+      CHECK(find_bytes(buf, (size_t)wsize, a_sfo, sizeof(a_sfo)) == NULL);
+      CHECK(count_bytes(buf, (size_t)wsize, self, sn) == 1 && find_bytes(buf, (size_t)wsize, elf, ELF_LEN) == NULL);
+      free(buf);
+      close(fd);
+    }
+    ufs2_sums_free(sums);
+  }
+
   ps5tm_fsign_rmtree(S);
   CHECK(fsize(S) == 0);
   ps5tm_fsign_free(&l);

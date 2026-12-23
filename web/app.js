@@ -3293,7 +3293,7 @@
         <select id="pl-ed-pick" aria-label="Payload hinzufügen"${opts ? "" : " disabled"}><option value="">${opts ? "Payload aus dem Ordner wählen …" : "Keine weiteren Payloads im Ordner"}</option>${opts}</select>
         <button class="btn" data-pp-add type="button"${opts ? "" : " disabled"}>Hinzufügen</button>
         <button class="btn" data-pp-pause type="button">Pause einfügen</button>
-        <label class="btn" for="pl-ed-import" tabindex="0" role="button">Vom PC importieren und hinzufügen</label>
+        <label class="btn pc-only" for="pl-ed-import" tabindex="0" role="button">Vom PC importieren und hinzufügen</label>
         <input type="file" id="pl-ed-import" accept=".elf" multiple hidden>
       </div>
       <div class="pl-ed-foot">
@@ -4665,7 +4665,7 @@
           <div class="bd-name">${esc(a.label)}</div>
           <select data-bd-mode="${id}" aria-label="Hintergrund ${esc(a.label)}">${opts}</select>
           <div class="row-gap">
-            <button class="btn" data-bd-up="${id}">Bild hochladen</button>
+            <button class="btn pc-only" data-bd-up="${id}">Bild hochladen</button>
             ${a.custom ? `<button class="btn" data-bd-del="${id}">Löschen</button>` : ""}
           </div>
         </div>`;
@@ -6291,6 +6291,24 @@
      Elf Arsenal die Konsole zum Absturz. */
   const onPs5 = /PlayStation/i.test(navigator.userAgent);
 
+  /* Keine Dateiauswahl und kein Speichern im Browser der PS5 (22.12.2026, an der Slim mit „Hochladen“ bestätigt): Er fragt dafür bei einem Server des
+     Herstellers nach und meldet CE-116960-3 („Etwas ist schiefgelaufen“), wenn der gesperrt ist. Die Knöpfe dafür fehlen dort (Klasse
+     pc-only in style.css, der Satz daneben ist ps5-only); hier wird jede Dateiauswahl aufgehalten, die doch noch jemand auslöst.
+     Eine Datei speichern kann er auch nicht: Exporte und Links mit download fehlen dort ebenso (Wunsch des Users: „Profile sichern“). */
+  if (onPs5) {
+    const noSave = () => toast("Herunterladen geht nur am PC oder Handy; der Browser der PS5 kann nichts speichern.");
+    const press = HTMLAnchorElement.prototype.click;             /* die Exporte drücken einen Link, der nicht auf der Seite steht */
+    HTMLAnchorElement.prototype.click = function () { if (this.hasAttribute("download")) noSave(); else press.call(this); };
+    document.addEventListener("click", (e) => {
+      if (e.target.closest && e.target.closest("a[download]")) { e.preventDefault(); e.stopImmediatePropagation(); noSave(); return; }
+      const lab = e.target.closest && e.target.closest("label"), t = lab && lab.control ? lab.control : e.target;
+      if (!t || t.tagName !== "INPUT" || t.type !== "file") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      toast("Dateien auswählen geht nur am PC oder Handy; der Browser der PS5 kann es nicht.");
+    }, true);
+  }
+
   /* Im PS5-Browser startet ein Spiel hinter der Seite: Die Konsole nimmt
      der Seite im Vordergrund den Fokus nicht weg. Die App bittet deshalb die
      Systemoberfläche, zum Startbildschirm zu gehen — das schließt den
@@ -7130,12 +7148,14 @@
         if (n === "cv-pz") cv.pz = Number(e.target.value);
         if (n === "cv-op") {
           if (e.target.value === "unpack") { mvOpen(cv.id, "unpack"); return; }
-          cv.op = e.target.value === "fpkg" ? (cv.fl || "fpkg") : e.target.value;   /* the format "FPKG" carries the level chosen last */
+          const v = e.target.value;                                /* the two packages carry the level chosen last, each its own */
+          /* ... the PS4 one only where the plan names the levels: a level remembered from another game is no op an app without them knows (test/webconvert) */
+          cv.op = v === "fpkg" ? (cv.fl || v) : v === "ps4pkg" ? ((cv.plan && cv.plan.ps4pkg_levels && cv.f4) || v) : v;
           /* FPKG: Kraken Mount's folder Kraken-Games is the right place, chosen from the start (ShadowMountPlus does not mount a .pkg) */
           if (cvIsFpkg(cv.op) && (!cv.mode || cv.mode === "homebrew") && cv.plan && planHasKraken(cv.plan) && (!planIsPs4(cv.plan) || cvIsPs4Pkg(cv.op))) cv.mode = "kraken";
           cvDropMode();
         }
-        if (n === "cv-fl") { cv.fl = e.target.value; cv.op = e.target.value; }
+        if (n === "cv-fl") { cv.op = e.target.value; if (cvIsPs4Pkg(cv.op)) cv.f4 = cv.op; else cv.fl = cv.op; }
         if (n === "cv-dlc") { if (e.target.checked) cv.dlc.add(e.target.value); else cv.dlc.delete(e.target.value); }
         if (n.startsWith("mv-")) mvRenderPlan();
         else if (n.startsWith("cv-")) cvRenderPlan();
@@ -7728,7 +7748,7 @@
    * (gameconvert.c). Ein Abbild zu einem Ordner entpacken macht
    * ShadowMountPlus (mv…). Die Ziele sind die des Kopierens: der Ordner
    * homebrew eines Laufwerks oder PS5-Sicherung/Spiele. */
-  const cv = { id: "", plan: null, op: "", fl: "fpkg", drive: "", mode: "", job: null, timer: 0, ampr: false,
+  const cv = { id: "", plan: null, op: "", fl: "fpkg", f4: "ps4pkg", drive: "", mode: "", job: null, timer: 0, ampr: false,
                name: "", check: null, cseq: 0, ctimer: 0, queue: null, qtimer: 0, guide: false, fresh: false,
                pack: "", pl: 9, pz: 5, dlc: new Set() };   /* dlc: die Content-IDs der DLC, die ein eigenes .pkg bekommen (FPKG, Dump Forge 0.6.1) */                  /* Packen beim Konvertieren: "" | "lz4" | "zstd", Stufe LZ4, Stufe zstd (die Laufzeit ist seit Dump Forge 0.6.0 immer AMPR EMU NG) */
 
@@ -7756,7 +7776,7 @@
     /* 14.12.2026: the PS4 package of a PS4 game; Kraken Mount fake-installs it and the trophies register (from a folder or an image they never do). */
     ps4pkg: {
       t: "PS4-PKG (mit Trophäen) · für Kraken Mount",
-      d: () => "Ein PS4-Paket (.pkg) mit den Trophäen des Spiels, unkomprimiert. Kraken Mount richtet es ein, die Konsole meldet die Trophäen an: Aus einem Ordner oder Abbild meldet sie bei jedem Start „Trophy registration failed“. Es schreibt das PS5-Programm Dump Forge."
+      d: () => "Ein PS4-Paket (.pkg) mit den Trophäen des Spiels. Kraken Mount richtet es ein, die Konsole meldet die Trophäen an: Aus einem Ordner oder Abbild meldet sie bei jedem Start „Trophy registration failed“. Es schreibt das PS5-Programm Dump Forge."
     }
   };
   /* The compression levels of a debug FPKG: the op the app takes, its name and what it means (Dump Forge: balanced and smallest give a
@@ -7767,16 +7787,23 @@
     ["fpkg-min", "Kleinste", "Das kleinste Paket; es dauert etwa 9-mal so lange, alle Kerne rechnen durchgehend."],
     ["fpkg-raw", "Unkomprimiert", "Nichts wird komprimiert: das Paket ist viel größer. Für den Fall, dass die Konsole ein komprimiertes nicht startet."]
   ];
-  /* A package (.pkg) that Dump Forge writes: the debug FPKG of a PS5 game at any level, or the PS4 package of a PS4 game ("ps4pkg"). */
-  const cvIsPs4Pkg = (op) => op === "ps4pkg";
+  /* The same four levels of a PS4 package (Dump Forge 0.7.1, 22.12.2026): zlib instead of Kraken; how much smaller it gets differs from game to game. */
+  const CV_P4LEVELS = [
+    ["ps4pkg", "Schnell (empfohlen)", "zlib-Kompression mit kurzer Rechenzeit. Das Paket wird meist kleiner als das Spiel."],
+    ["ps4pkg-bal", "Ausgewogen", "zlib-Stufe 6: Das Paket wird etwas kleiner, das Schreiben dauert länger."],
+    ["ps4pkg-min", "Kleinste", "zlib-Stufe 9: das kleinste Paket, das Schreiben dauert am längsten."],
+    ["ps4pkg-raw", "Unkomprimiert", "Nichts wird komprimiert: Das Paket wird so groß wie das Spiel. Für den Fall, dass die Konsole ein komprimiertes nicht startet."]
+  ];
+  /* A package (.pkg) that Dump Forge writes: the debug FPKG of a PS5 game or the PS4 package of a PS4 game ("ps4pkg"), each at any level. */
+  const cvIsPs4Pkg = (op) => typeof op === "string" && op.indexOf("ps4pkg") === 0;
   const cvIsFpkg = (op) => typeof op === "string" && (op.indexOf("fpkg") === 0 || cvIsPs4Pkg(op));
   const cvKey = (op) => (cvIsFpkg(op) ? "fpkg" : op);          /* the key of the plan's targets: both packages go where the FPKG goes */
-  const cvChoice = (op) => (cvIsPs4Pkg(op) ? op : cvKey(op));   /* the radio button of step 1 */
-  const cvLevelName = (op) => { const l = CV_FLEVELS.find((x) => x[0] === op); return l ? l[1].replace(" (empfohlen)", "") : ""; };
+  const cvChoice = (op) => (cvIsPs4Pkg(op) ? "ps4pkg" : cvKey(op));   /* the radio button of step 1 */
+  const cvLevelName = (op) => { const l = CV_FLEVELS.concat(CV_P4LEVELS).find((x) => x[0] === op); return l ? l[1].replace(" (empfohlen)", "") : ""; };
   const cvOpName = (op) => (cvIsPs4Pkg(op) ? "PS4-PKG" : cvIsFpkg(op) ? "FPKG" : op === "exfat" ? "exFAT" : op === "ffpkg" ? "ffpkg" : "ffpfsc");
-  const cvOpLabel = (op) => (cvIsPs4Pkg(op) ? "PS4-PKG" : cvIsFpkg(op) ? `FPKG · ${cvLevelName(op)}` : op);
-  /* A package that is stored, not compressed: the FPKG level "Unkomprimiert" and the PS4 package. */
-  const cvStored = (op) => op === "fpkg-raw" || cvIsPs4Pkg(op);
+  const cvOpLabel = (op) => (cvIsFpkg(op) ? `${cvOpName(op)} · ${cvLevelName(op)}` : op);
+  /* A package that is stored, not compressed: the level "Unkomprimiert" of either. */
+  const cvStored = (op) => op === "fpkg-raw" || op === "ps4pkg-raw";
   /* Squeezing: the result is smaller than the game (ffpfsc and a compressed FPKG); the step is called "Komprimieren" then. */
   const cvSqueezes = (op) => op === "ffpfsc" || (cvIsFpkg(op) && !cvStored(op));
   /* Packing while converting (19.11.2026, gameconvert.c, Dump Forge): an exFAT or ffpkg image of a PS5 game folder that is written with the
@@ -7798,7 +7825,8 @@
   const CV_FMT = { ffpfsc: "ffpfsc (komprimiertes PFS)", ffpkg: "ffpkg (UFS2-Abbild)", exfat: "exFAT-Abbild (.exfat)",
                    fpkg: "FPKG (Debug-.pkg), Stufe Schnell", "fpkg-bal": "FPKG (Debug-.pkg), Stufe Ausgewogen",
                    "fpkg-min": "FPKG (Debug-.pkg), Stufe Kleinste", "fpkg-raw": "FPKG (Debug-.pkg), unkomprimiert",
-                   ps4pkg: "PS4-PKG (.pkg mit Trophäen), unkomprimiert" };
+                   ps4pkg: "PS4-PKG (.pkg mit Trophäen), Stufe Schnell", "ps4pkg-bal": "PS4-PKG (.pkg mit Trophäen), Stufe Ausgewogen",
+                   "ps4pkg-min": "PS4-PKG (.pkg mit Trophäen), Stufe Kleinste", "ps4pkg-raw": "PS4-PKG (.pkg mit Trophäen), unkomprimiert" };
 
   /* Games with a lot of data or texture streaming can stutter from a compressed image: the reasons the scan found (gameconvert.c,
      stream_risk), in words; "" when there are none. */
@@ -7829,8 +7857,9 @@
     /* A .ffpkg is as big as its own image, which is not the exFAT one's size. */
     const need = cv.op === "ffpkg" && p.ffpkg_bytes ? p.ffpkg_bytes : cvIsFpkg(cv.op) && p.fpkg_unpack_bytes ? p.fpkg_unpack_bytes : p.raw_bytes;
     const fat32 = cv.op === "ffpkg" && d.fat32_too_big_ffpkg !== undefined ? d.fat32_too_big_ffpkg : d.fat32_too_big;
-    /* A compressed FPKG gets smaller than the game: the check names a FAT32 drive, it is not turned away here. */
-    if (fat32 && !(cvIsFpkg(cv.op) && !cvStored(cv.op)) && !cvPackKind()) return "FAT32 nimmt keine Datei über 4 GB auf";
+    /* A compressed FPKG gets smaller than the game: the check names a FAT32 drive, it is not turned away here. A PS4 package is: Dump Forge lays it
+       out in the game's full size first, also a compressed one. */
+    if (fat32 && !(cvIsFpkg(cv.op) && !cvStored(cv.op) && !cvIsPs4Pkg(cv.op)) && !cvPackKind()) return "FAT32 nimmt keine Datei über 4 GB auf";
     if (!d.enough_space) return `Zu wenig Platz: Nötig sind bis zu ${bytes(need)}`;
     const t = cv.mode && cv.op && d[cv.mode] ? d[cv.mode][cvKey(cv.op)] : null;
     /* Per target, not per drive: the drive-wide figure is the best case, and
@@ -8006,14 +8035,16 @@
   };
 
   /* Under the format FPKG: the compression level, and where Dump Forge stands (there, or to be fetched). */
+  const cvLevels = (list) => `<h5>Kompressionsstufe</h5><div class="cp-list">${list.map(([op, t, d]) => `<label class="cp-choice">
+        <input type="radio" name="cv-fl" value="${esc(op)}" ${cv.op === op ? "checked" : ""}>
+        <span class="cp-choice-text"><b>${esc(t)}</b><span class="muted">${esc(d)}</span></span></label>`).join("")}</div>`;
+  /* Under the format PS4-PKG: the levels alone. No button for a newer Dump Forge: the official one writes the package without the game's trophies. */
+  const cvPs4Extra = (p) => (p.ps4pkg_levels ? `<div class="cp-sub">${cvLevels(CV_P4LEVELS)}</div>` : "");
   const cvFpkgExtra = (p) => {
     const df = p.dumpforge || {};
-    const levels = CV_FLEVELS.map(([op, t, d]) => `<label class="cp-choice">
-        <input type="radio" name="cv-fl" value="${esc(op)}" ${cv.op === op ? "checked" : ""}>
-        <span class="cp-choice-text"><b>${esc(t)}</b><span class="muted">${esc(d)}</span></span></label>`).join("");
     const engine = cvEngineHtml(df);
     const guide = `<div class="cv-engine-guide"><button type="button" class="btn ghost" data-cp="guide">${cv.guide ? "Anleitung schließen" : "Anleitung"}</button></div>${cv.guide ? cvGuideHtml() : ""}`;
-    return `<div class="cp-sub">${cvUnpackNote(p)}<h5>Kompressionsstufe</h5><div class="cp-list">${levels}</div>${cvDlcHtml(p)}${engine}${guide}</div>`;
+    return `<div class="cp-sub">${cvUnpackNote(p)}${cvLevels(CV_FLEVELS)}${cvDlcHtml(p)}${engine}${guide}</div>`;
   };
 
   /* DLC als eigene Pakete (30.11.2026, Dump Forge 0.6.1): Der Plan nennt, was dlc_emu.ini des Spiels in [PSAC] und [PSAL] auflistet. Ein
@@ -8067,6 +8098,7 @@
           ${off ? `<span class="cp-why">Bei diesem Spiel nicht möglich: ${esc(why)}</span>` : ""}
           ${op === "ffpfsc" && cvStreamReasons(p).length ? `<span class="cp-why">Achtung: Bei diesem Spiel sind Ruckler möglich (viele Daten oder Texture-Streaming): ein komprimiertes Abbild muss beim Spielen ständig entpackt werden.</span>` : ""}</span></label>`
         + (op === "fpkg" && cvIsFpkg(cv.op) ? cvFpkgExtra(p) : "")
+        + (op === "ps4pkg" && cvIsPs4Pkg(cv.op) ? cvPs4Extra(p) : "")
         + (cvPackable(op) && cv.op === op ? cvPackExtra(p) : "");
     }).join("")
       + (g && g.can_unpack ? `<label class="cp-choice">
@@ -10255,7 +10287,7 @@
     const profSel = s.mode !== "toml" ? "" : (profs.length
       ? `<div class="apr-prof"><select id="lz4-prof">${profs.map((x) => `<option value="${esc(x.id)}" ${s.profile === x.id ? "selected" : ""}>${x.where === "builtin" ? esc(`${x.name} – mitgeliefert, getestet`) : esc(x.name) + (x.where !== "app" ? ` (${esc(x.where)})` : "")}</option>`).join("")}</select></div>`
       : `<p class="muted">Noch kein Profil da. Lege eine <code>.toml</code>-Datei in den Ordner <code>/data/PS5-Cooling-Center/LZ4_Profile</code> oder in den Ordner <code>LZ4_Profile</code> auf einem USB-Laufwerk.</p>`)
-      + `<p class="apr-add"><button type="button" class="btn ghost" data-apr-lz4-add>Profil hinzufügen …</button>
+      + `<p class="apr-add"><button type="button" class="btn ghost pc-only" data-apr-lz4-add>Profil hinzufügen …</button>
           <input type="file" id="apr-lz4-prof" accept=".toml" hidden><span class="muted" id="apr-lz4-up">${esc(s.upNote || "")}</span></p>`;
     let est = "";
     if (!z.has_index) est = `<p class="muted">Der AMPR-Index des Spiels wird zuerst gebaut.</p>`;
@@ -10631,7 +10663,7 @@
       <p class="apr-add">
         ${missing ? `<button type="button" class="btn" data-apr-emu-install>Mitgelieferte Versionen in den Ordner legen</button>` : ""}
         ${ngr ? `<button type="button" class="btn" data-apr-emu-ng ${ngr.busy ? "disabled" : ""}>Auf neue AMPR-EMU-NG-Fassung prüfen und laden</button>` : ""}
-        <button type="button" class="btn ghost" data-apr-emu-add>Datei hinzufügen …</button>
+        <button type="button" class="btn ghost pc-only" data-apr-emu-add>Datei hinzufügen …</button>
         <input type="file" id="apr-emu-file" multiple hidden>
         <span class="muted" id="apr-emu-up">${esc(apr.emuNote || "")}</span></p>
       ${ngr ? `<p class="muted"><span>AMPR EMU NG ist eine Weiterentwicklung von quer3q und liest LZ4- und zstd-Pakete.</span> <span>Zwei Fassungen stehen zur Auswahl (siehe die Liste oben). Der Knopf fragt GitHub nach der neuesten stabilen Veröffentlichung; ist sie neuer, kommt sie ganz nach oben und die älteste entfällt. Geladen wird nur auf Knopfdruck, die Prüfsumme wird gegen SHA256SUMS der Veröffentlichung geprüft.</span>
@@ -11455,6 +11487,14 @@
     err.textContent = msg;
     err.hidden = !msg;
   };
+  /* Der Knopf, der den Fokus hatte, ist neu gezeichnet oder weg: der Fokus geht an seinen Nachbarn statt an den Seitenanfang (mit der
+     Tastatur begann die Reihe sonst von vorn, Prüfung 22.12.2026). Nur wenn wirklich nichts mehr den Fokus hat. */
+  const fmFocusLost = (sel) => {
+    const a = document.activeElement;
+    if (a && a !== document.body && a.isConnected) return;
+    const n = $(sel);
+    if (n && !n.disabled) n.focus({ preventScroll: true });
+  };
   let fmPathBusy = false;
   const fmPathGo = async () => {
     const inp = $("#fm-pathin");
@@ -11466,7 +11506,7 @@
     fmPathErr("");
     fm.pathEdit = raw;                                  /* what was typed stays in the field if the page draws again meanwhile */
     try {
-      if (await fmLoad(p) === true) { fmPathClose(); return; }
+      if (await fmLoad(p) === true) { fmPathClose(); fmFocusLost("#fm-pathbtn"); return; }
       if (fm.pathEdit === false) return;                /* another folder was opened meanwhile */
       const why = fm.loadErr;
       fmRender();                                       /* the open folder stays, with its own line instead of "Nicht lesbar" */
@@ -11510,7 +11550,7 @@
   let fmBmEdit = null;
   const fmBmDialog = (b) => {
     fmBmEdit = b;
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     txt("#fm-dlg-title", "Lesezeichen");
     $("#fm-dlg-body").innerHTML = `<label class="fm-field"><span>Name bei den Orten</span>
@@ -11835,7 +11875,7 @@
       else if (b.dataset.fmd === "net-save") fmNetSave();
       else if (b.dataset.fmd === "res-open" || b.dataset.fmd === "lg-open") { const p = b.dataset.path; fmClose(); fmLoad(p); }
       else if (b.dataset.fmd === "lg-show") { const p = b.dataset.path; fmClose(); fm.flash = p; fm.flashFocus = true; fmLoad(fmParent(p)); }
-      else if (b.dataset.fmd === "lg-tab") { fmLg.tab = b.dataset.tab === "dirs" ? "dirs" : "files"; if (fmLg.last) fmLgShow(fmLg.last); }
+      else if (b.dataset.fmd === "lg-tab") { fmLg.tab = b.dataset.tab === "dirs" ? "dirs" : "files"; delete $("#fm-dlg-body").dataset.lgRun; if (fmLg.last) fmLgShow(fmLg.last); }
       else if (b.dataset.fmd === "lg-rescan") { if (fmLg.last && fmLg.last.path) fmLgStart(fmLg.last.path); }
       else if (b.dataset.fmd === "lg-cancel") { api("/api/v1/files/largest/cancel", { method: "POST", body: "{}" }).catch(() => { /* schon zu Ende */ }); }
     });
@@ -11843,17 +11883,26 @@
       if (e.target.closest("#fm-perm")) fmPermSync(e.target);
       else if (e.target.id === "fm-lg-area" && e.target.value) fmLgStart(e.target.value);
       else if (e.target.id === "fm-arc-dest") fmArcRoom();
+      else if (e.target.id === "fm-net-kind") fmNetSetKind(e.target.value);   /* manche Browser melden eine Auswahl nur als „change“ */
     });
-    o.addEventListener("input", (e) => { if (e.target.id === "fm-perm-oct") fmPermSync(e.target); else if (e.target.id === "fm-net-kind") fmNetSetKind(e.target.value); else if (e.target.id === "fm-net-share") fmNetButtons(); });
+    o.addEventListener("input", (e) => {
+      if (e.target.id === "fm-perm-oct") fmPermSync(e.target);
+      else if (e.target.id === "fm-net-kind") fmNetSetKind(e.target.value);
+      else if (e.target.id === "fm-net-share") fmNetButtons();
+      else if (e.target.id === "fm-net-server" || e.target.id === "fm-net-user") fmNetPwHint();
+    });
     o.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       if (e.target.id === "fm-name") { e.preventDefault(); fmNameOk(); }
       else if (e.target.id === "fm-bm-name") { e.preventDefault(); fmBmSave(false); }
       else if (e.target.id === "fm-arc-dest") { e.preventDefault(); fmArcRoom(); }
-      else if (/^fm-net-/.test(e.target.id) && e.target.type !== "checkbox") { e.preventDefault(); if (fmNet.kind !== "smb" || $("#fm-net-share").value.trim()) fmNetSave(); else fmNetFind(); }
+      else if (fmNet && /^fm-net-/.test(e.target.id) && e.target.type !== "checkbox" && e.target.id !== "fm-net-kind") { e.preventDefault(); if (fmNet.kind !== "smb" || $("#fm-net-share").value.trim()) fmNetSave(); else fmNetFind(); }
     });
     return o;
   };
+  /* The shared window for a new content: what still wrote into it stops ("Größte Dateien" asks every 0.7 s and drew over the window
+     opened meanwhile, Prüfung 22.12.2026). fmShell alone only hands the window out. */
+  const fmTake = () => { fmLgClose(); return fmShell(); };
   const fmClose = () => {
     const o = $("#fm-overlay");
     if (o) { o.hidden = true; o.querySelector(".cp-dialog").classList.remove("fm-view"); $("#fm-dlg-title").removeAttribute("data-no-i18n"); }
@@ -11863,6 +11912,8 @@
     fmBmEdit = null;
     if (fm.img) { fm.img.stop(); fm.img = null; }      /* the picture's own listeners (fmView) */
     fmLgClose();                                       /* „Größte Dateien“ fragt nicht weiter nach (das Durchsuchen selbst läuft weiter) */
+    { const pw = $("#fm-net-pw"); if (pw) pw.value = ""; }   /* ein getipptes Kennwort bleibt nicht im geschlossenen Fenster stehen */
+    fmNet = null;
     fmDl.seq++;                                        /* ein noch laufendes Zählen für „Herunterladen …“ setzt nichts mehr ein */
     fmWide(false);
   };
@@ -11872,7 +11923,7 @@
      aus; ein Ordner wird zusammengeführt. true, wenn der Auftrag läuft. */
   const fmAskConflict = (names, ntfs, onDir) => new Promise((resolve) => {
     if (fm.ask) { const r = fm.ask; fm.ask = null; r(null); }   /* eine Frage, die noch offen stand, gilt als abgebrochen */
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     txt("#fm-dlg-title", "Namen schon vorhanden");
     const shown = names.slice(0, 6).map((n) => `<li><code>${esc(n)}</code></li>`).join("");
@@ -11970,7 +12021,7 @@
     const srcs = Array.isArray(srcPath) ? srcPath : [srcPath];       /* ein Eintrag oder die ganze Auswahl */
     fm.pick = { path: fmIsNet(fm.path) ? "/data" : fm.path };        /* auf eine Freigabe oder einen Server lässt sich nichts legen */
     if (!fm.places || !fm.places.length) await fmLoadPlaces();
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.add("fm-view");
     txt("#fm-dlg-title", title);
     const render = async () => {
@@ -12058,7 +12109,7 @@
     const rows = list.filter((e) => e && e.writable);
     if (!rows.length) return;
     const paths = rows.map(fmFull);
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     txt("#fm-dlg-title", rows.length > 1 ? `${rows.length} Einträge löschen?` : fmIsDir(rows[0]) ? "Ordner löschen?" : "Datei löschen?");
     /* Treffer der Unterordner-Suche liegen nicht im offenen Ordner: Jeder steht mit seinem ganzen Pfad da, und die Zeile „Ordner: …“ entfällt
@@ -12160,7 +12211,7 @@
     if (!e) return;
     const full = fmFull(e);
     const url = `/api/v1/files/view?path=${encodeURIComponent(full)}&max=${FM_EDIT_MAX}`;
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.add("fm-view");
     $("#fm-dlg-title").setAttribute("data-no-i18n", "");
     txt("#fm-dlg-title", e.name);
@@ -12240,7 +12291,7 @@
   let fmNameAct = null, fmNameAfter = null;
   /* opts: note (HTML under the field), ok (the words of the button), after (gets act's answer once the folder is read again) */
   const fmAskName = (title, label, value, act, opts = {}) => {
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     txt("#fm-dlg-title", title);
     $("#fm-dlg-body").innerHTML = `<label class="fm-field"><span>${esc(label)}</span>
@@ -12284,7 +12335,7 @@
   const fmPlAsk = (en) => {
     if (fmOnNtfs(en)) return;
     const path = fmFull(en);
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     fmPl = { path, name: en.name, size: en.size, mtime: en.mtime };
     txt("#fm-dlg-title", "Payload starten?");
@@ -12331,7 +12382,7 @@
      „Installieren“ im Menü geht gleich los; nur wenn die Konsole ablehnt, zeigt dieses Fenster den Grund. */
   const fmPkgOpen = async (en, install) => {
     if (fmOnNtfs(en)) return;
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     const seq = ++fm.viewSeq;
     txt("#fm-dlg-title", "PKG-Infos");
@@ -12396,7 +12447,7 @@
   const fmArcSize = (n) => (n > 0 ? bytes(n) : "0 B");
   const fmArcLoad = async (path, name, title, limit) => {
     if (fmIsNet(path)) { toast(fmNetCopyFirst(path), "error"); return null; }
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     const seq = ++fm.viewSeq;
     fmArc = { path, name, seq };
@@ -12431,7 +12482,7 @@
       <label class="fm-field"><span>Ziel</span><input type="text" id="fm-arc-dest" value="${esc(a.dest)}" spellcheck="false" autocapitalize="off" autocomplete="off"></label>
       <label class="fm-field"><span>Vorhandene Namen</span><select id="fm-arc-names"><option value="">erfragen</option><option value="keep">beide behalten</option>
         <option value="skip">überspringen</option><option value="replace">ersetzen</option></select></label>
-      <label class="fm-perm-check"><input type="checkbox" id="fm-arc-del"> Archiv danach löschen</label>
+      <label class="fm-perm-check"><input type="checkbox" id="fm-arc-del"> ${esc(a.parts > 1 ? `Archiv danach löschen: ${name} (alle ${a.parts} Teile)` : `Archiv danach löschen: ${name}`)}</label>
       <p class="muted fm-dlg-note" id="fm-arc-room" role="status"></p>
       ${a.links > 0 ? `<p class="muted fm-dlg-note">${esc(a.links === 1 ? "Eine Verknüpfung im Archiv wird ausgelassen." : `${num(a.links)} Verknüpfungen im Archiv werden ausgelassen.`)}</p>` : ""}
       <p class="muted fm-dlg-note">ZIP und 7z. Mehrteilige Archive: alle Teile in denselben Ordner legen und einen davon wählen.</p>
@@ -12516,20 +12567,30 @@
     const share = fmNet.kind !== "smb" || !!$("#fm-net-share").value.trim();
     find.disabled = !!fmNet.busy;
     save.disabled = !!fmNet.busy || !share;
+    const kind = $("#fm-net-kind");
+    if (kind) kind.disabled = !!fmNet.busy;            /* sonst zeigte die Auswahl eine Art, die das Fenster gar nicht übernahm */
     find.classList.toggle("primary", !share);
     save.classList.toggle("primary", share);
   };
   const FM_NET_SHARE = (value, smb) => `<input type="text" id="fm-net-share" maxlength="${smb ? 127 : 120}" value="${esc(value)}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${smb
     ? "leer lassen und „Freigaben suchen“ wählen" : "leer: der oberste Ordner"}">`;
   /* Die Art der Verbindung: Beschriftung, Hinweis und Knöpfe des Fensters; was schon getippt ist, bleibt stehen */
+  /* Das gemerkte Kennwort gilt nur für die Art, die Adresse und den Benutzer, für die es eingegeben wurde (die Konsole prüft dasselbe) */
+  const fmNetKept = () => !!fmNet && fmNet.has_password && fmNet.kind === fmNet.saved_kind
+    && $("#fm-net-server").value.trim().toLowerCase() === fmNet.saved_server.toLowerCase() && $("#fm-net-user").value.trim() === fmNet.saved_user;
+  const fmNetPwHint = () => { const pw = $("#fm-net-pw"); if (pw && fmNet) pw.placeholder = fmNetKept() ? "unverändert" : ""; };
   const fmNetSetKind = (kind, share) => {
-    if (!fmNet || fmNet.busy) return;
+    if (!fmNet || fmNet.busy) { const k = $("#fm-net-kind"); if (k && fmNet) k.value = fmNet.kind; return; }
+    const had = $("#fm-net-share");
+    if (had && kind === fmNet.kind) return;             /* „input“ und „change“ melden dieselbe Wahl */
+    /* was getippt ist, bleibt stehen; eine Liste gefundener Freigaben gehört zum SMB-Server und geht mit der Art */
+    if (share === undefined && had && had.tagName === "INPUT") share = had.value;
     const smb = kind === "smb", dav = kind === "dav";
     fmNet.kind = kind;
     txt("#fm-net-server-l", smb ? "Adresse (PC oder NAS)" : dav ? "Adresse des Servers (http://…)" : "Adresse des Servers");
     $("#fm-net-server").placeholder = smb ? "192.168.178.20" : dav ? "http://192.168.178.20:5005" : "192.168.178.20:21";
     $("#fm-net-name").placeholder = smb ? "NAS" : dav ? "Cloud" : "Server";
-    $("#fm-net-pw").placeholder = fmNet.has_password && kind === fmNet.saved_kind ? "unverändert" : "";
+    fmNetPwHint();
     txt("#fm-net-share-l", smb ? "Freigabe" : "Startordner");
     $("#fm-net-sharebox").innerHTML = FM_NET_SHARE(share || "", smb);
     txt("#fm-net-note", smb ? "Für Windows-Freigaben und NAS (SMB 2 und 3). Ohne Benutzer meldet sich die App als Gast an. Von der Freigabe wird nur gelesen. Ein gemerktes Kennwort liegt unverschlüsselt auf der Konsole."
@@ -12542,7 +12603,7 @@
   /* path: der Ordner der Freigabe, die bearbeitet wird ("" = neue Verbindung); err: warum gefragt wird */
   const fmNetOpen = async (path, err) => {
     const name = (fmOwnRoot(path) || "").slice(5);
-    const o = fmShell();
+    const o = fmTake();
     const seq = ++fm.viewSeq;
     let c = null;
     if (name) {
@@ -12551,14 +12612,17 @@
       if (seq !== fm.viewSeq) return;
     }
     fmNet = { old: c ? c.name : "", go: c && path ? path.slice(c.path.length) : "", has_password: !!(c && c.user && c.has_password && !err), seq };
-    fmNet.kind = fmNet.saved_kind = (c && c.kind) || "smb";
+    fmNet.saved_kind = (c && c.kind) || "smb";
+    fmNet.kind = "";                                    /* fmNetSetKind setzt sie beim ersten Aufbau */
+    fmNet.saved_server = (c && c.server) || "";
+    fmNet.saved_user = (c && c.user) || "";
     c = c || { server: "", name: "", user: "", share: "", remember: false };
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     txt("#fm-dlg-title", fmNet.old ? "Verbindung bearbeiten" : "Netzwerk verbinden");
     const field = (label, id, value, more) => `<label class="fm-field"><span id="${id}-l">${label}</span><input id="${id}" value="${esc(value)}" autocomplete="off" autocapitalize="off" spellcheck="false" data-no-i18n ${more}></label>`;
     $("#fm-dlg-body").innerHTML = `<label class="fm-field"><span>Art</span><select id="fm-net-kind">
-          <option value="smb"${fmNet.kind === "smb" ? " selected" : ""}>SMB (Windows-Freigabe, NAS)</option><option value="ftp"${fmNet.kind === "ftp" ? " selected" : ""}>FTP</option>
-          <option value="dav"${fmNet.kind === "dav" ? " selected" : ""}>WebDAV</option></select></label>
+          <option value="smb"${fmNet.saved_kind === "smb" ? " selected" : ""}>SMB (Windows-Freigabe, NAS)</option><option value="ftp"${fmNet.saved_kind === "ftp" ? " selected" : ""}>FTP</option>
+          <option value="dav"${fmNet.saved_kind === "dav" ? " selected" : ""}>WebDAV</option></select></label>
       <div class="fm-net2">
         ${field("Adresse (PC oder NAS)", "fm-net-server", c.server, 'type="text" maxlength="255"')}
         ${field("Name bei den Orten", "fm-net-name", c.name, 'type="text" maxlength="40"')}
@@ -12572,7 +12636,7 @@
         <button type="button" class="btn" data-fmd="net-find">Freigaben suchen</button>
         <button type="button" class="btn" data-fmd="net-save">Speichern und öffnen</button></div>`;
     o.hidden = false;
-    fmNetSetKind(fmNet.kind, c.share);
+    fmNetSetKind(fmNet.saved_kind, c.share || "");
     fmNetMsg(err || "", !!err);
     $(err ? "#fm-net-pw" : "#fm-net-server").focus();
   };
@@ -12580,7 +12644,7 @@
     const pw = $("#fm-net-pw").value;
     return { action, kind: fmNet.kind, old: fmNet.old, server: $("#fm-net-server").value.trim(), name: $("#fm-net-name").value.trim(), user: $("#fm-net-user").value.trim(),
       share: $("#fm-net-share").value.trim(), remember: $("#fm-net-remember").checked,
-      ...(pw || !fmNet.has_password || fmNet.kind !== fmNet.saved_kind ? { password: pw } : {}) };          /* leer gelassen: das bekannte bleibt */
+      ...(pw || !fmNetKept() ? { password: pw } : {}) };          /* leer gelassen: das bekannte bleibt (für dieselbe Adresse und denselben Benutzer) */
   };
   const fmNetRun = async (text, action, done) => {
     const t = fmNet;
@@ -12654,7 +12718,7 @@
   let fmPermEntry = null;
   const fmPerm = (en) => {
     fmPermEntry = en;
-    const o = fmShell();
+    const o = fmTake();
     const dir = en.type === "dir";
     const m = Number.isInteger(en.mode) ? en.mode & 0o777 : 0o755;
     txt("#fm-dlg-title", "Berechtigungen");
@@ -13417,7 +13481,7 @@
     if (!e) return;
     const full = encodeURIComponent(fmFull(e));
     const url = `/api/v1/files/view?path=${full}`;
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.add("fm-view");
     $("#fm-dlg-title").setAttribute("data-no-i18n", "");   /* a file name, not a word to translate */
     txt("#fm-dlg-title", e.name);
@@ -13435,8 +13499,8 @@
           <button type="button" class="btn ghost" data-fmi="in" aria-label="Vergrößern">+</button>
           <button type="button" class="btn ghost" data-fmi="fit">Einpassen</button>
           <button type="button" class="btn ghost" data-fmi="rot">↻ Drehen</button>
-          <span class="muted fm-imghint">Ziehen verschiebt · Mausrad zoomt</span></div>
-        <div class="fm-imgwrap" id="fm-imgwrap"><img class="fm-imgpic" data-no-i18n alt="${esc(e.name)}" src="${url}" draggable="false"></div>
+          <span class="muted fm-imghint">Ziehen oder Pfeiltasten verschieben · Mausrad zoomt</span></div>
+        <div class="fm-imgwrap" id="fm-imgwrap" tabindex="0" role="group" aria-label="Bild"><img class="fm-imgpic" data-no-i18n alt="${esc(e.name)}" src="${url}" draggable="false"></div>
         <p class="muted fm-view-note">${esc(bytes(e.size))} · ${esc(fmWhen(e.mtime))}</p>${actions}`;
       const img = $("#fm-dlg-body .fm-imgpic"), wrap = $("#fm-imgwrap");
       const st = { z: 1, rot: 0, x: 0, y: 0, drag: null };
@@ -13480,6 +13544,24 @@
         st.x = ev.clientX - st.drag.x;
         st.y = ev.clientY - st.drag.y;
         apply();
+      });
+      /* with the keyboard: the arrows move a picture that is larger than the window, + and - zoom, 0 fits it in (Prüfung 22.12.2026:
+         moving was only possible with a mouse or a finger) */
+      wrap.addEventListener("keydown", (ev) => {
+        if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+        const step = ev.shiftKey ? 200 : 60;
+        const k = ev.key;
+        if (k === "+" || k === "=") zoom(1.25);
+        else if (k === "-") zoom(0.8);
+        else if (k === "0") { st.z = 1; st.x = 0; st.y = 0; apply(); }
+        else if (!wrap.classList.contains("fm-imgmove")) return;      /* nothing to move: the keys stay the page's */
+        else if (k === "ArrowLeft") { st.x += step; apply(); }
+        else if (k === "ArrowRight") { st.x -= step; apply(); }
+        else if (k === "ArrowUp") { st.y += step; apply(); }
+        else if (k === "ArrowDown") { st.y -= step; apply(); }
+        else return;
+        ev.preventDefault();
+        ev.stopPropagation();
       });
       const drop = () => { st.drag = null; };
       wrap.addEventListener("pointerup", drop);
@@ -13579,7 +13661,7 @@
     fmDl.from = dirs.size === 1 ? `${sel.length} ${sel.length === 1 ? "Eintrag" : "Einträge"} aus ${[...dirs][0]}` : `${sel.length} Einträge`;
     fmDl.prep = null;
     const seq = ++fmDl.seq;
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     fmWide(false);
     txt("#fm-dlg-title", sel.length === 1 ? "Ordner herunterladen" : hasDir ? `${sel.length} Einträge herunterladen` : `${sel.length} Dateien herunterladen`);
@@ -13698,18 +13780,20 @@
   const FM_RES_KIND = { files_copy: "Kopiert", files_move: "Verschoben", files_delete: "Gelöscht", files_unpack: "Entpackt" };
   const fmResResult = (e) => (e.result === "done" && (e.error || e.skipped > 0) ? "partial" : e.result);
   const fmResults = async () => {
-    const o = fmShell();
+    const o = fmTake();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     fmWide(true);
     txt("#fm-dlg-title", "Ergebnisse");
     $("#fm-dlg-body").innerHTML = `<p class="muted">wird geladen …</p>`;
     o.hidden = false;
+    const mine = ++fm.viewSeq;                         /* geschlossen oder ein anderes Fenster geöffnet: die Antwort gehört nicht mehr hierher */
     let list = [];
     try { list = ((await api("/api/v1/jobs/history")).entries || []).filter((e) => FM_RES_KIND[e.kind]).slice(0, 60); } catch (er) {
+      if (mine !== fm.viewSeq) return;
       $("#fm-dlg-body").innerHTML = `<p class="cp-err">${esc(er.message)}</p><div class="cp-actions"><button type="button" class="btn" data-fmd="close">Schließen</button></div>`;
       return;
     }
-    if (o.hidden) return;                              /* inzwischen geschlossen */
+    if (o.hidden || mine !== fm.viewSeq) return;       /* inzwischen geschlossen */
     const rows = list.map((e) => {
       const r = HV_RES[fmResResult(e)] || HV_RES.done;
       /* seit 20.12.2026 nennt die Zeile den ersten Eintrag und die Ordner; ältere Zeilen haben nur „3 Einträge“ und „nach …“ */
@@ -13741,8 +13825,8 @@
     return out;
   };
   const fmLargest = async () => {
+    const o = fmTake();
     fmLg.open = true;
-    const o = fmShell();
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     fmWide(true);
     txt("#fm-dlg-title", "Größte Dateien");
@@ -13761,6 +13845,7 @@
     if (s.state === "running") fmLg.poll = setTimeout(fmLgPoll, 700);
   };
   const fmLgError = (msg) => {
+    if (!fmLg.open) return;                             /* das Fenster gehört inzwischen etwas anderem */
     $("#fm-dlg-body").innerHTML = `<p class="cp-err">${esc(msg)}</p><div class="cp-actions"><button type="button" class="btn" data-fmd="close">Schließen</button></div>`;
   };
   const fmLgStart = async (path) => {
@@ -13796,11 +13881,17 @@
       <button type="button" class="gm-chip${fmLg.tab === "dirs" ? " active" : ""}" data-fmd="lg-tab" data-tab="dirs">Ordner</button>
       ${s.state === "done" && s.done_at > 0 ? `<span class="fm-lg-stand muted">Stand ${esc(hvWhen(s.done_at))} · ${num(s.files)} Dateien in ${esc(ptDur(Math.max(1, s.elapsed_s)))}</span>` : ""}</div>`;
     let body;
+    const host = $("#fm-dlg-body");
+    const cur = () => `${num(s.files)} Dateien · ${num(s.folders)} Ordner · seit ${esc(ptDur(s.elapsed_s || 0))}${s.current ? `<br><code>${esc(s.current)}</code>` : ""}`;
     if (s.state === "running") {
+      /* Läuft es schon für denselben Ort, ändern sich nur die Zahlen: alle 0,7 s das ganze Fenster neu zu bauen nahm „Abbrechen“ den
+         Klick weg (der Knopf unter dem Zeiger war zwischen Drücken und Loslassen ein anderer) und den Fokus (Prüfung 22.12.2026). */
+      const line = host.dataset.lgRun === s.path ? host.querySelector(".fm-lg-cur") : null;
+      if (line) { line.innerHTML = cur(); return; }
       /* ein Satz mit dem Ort: der Übersetzer schlägt den Ort selbst nach („Daten der Konsole“), ein Pfad bleibt, wie er ist */
       body = `<p class="cp-num"><b>Durchsuche ${esc(label)} …</b></p>
         <div class="cp-bar fm-lg-run"><div></div></div>
-        <p class="muted cp-cur">${num(s.files)} Dateien · ${num(s.folders)} Ordner · seit ${esc(ptDur(s.elapsed_s || 0))}${s.current ? `<br><code>${esc(s.current)}</code>` : ""}</p>
+        <p class="muted cp-cur fm-lg-cur">${cur()}</p>
         <p class="muted fm-dlg-note">Dauert auf einer vollen SSD bis zu einer Minute. Verknüpfungen und andere Laufwerke darunter zählen nicht.</p>
         <div class="cp-actions"><button type="button" class="btn" data-fmd="lg-cancel">Abbrechen</button></div>`;
     } else {
@@ -13823,9 +13914,16 @@
         <div class="cp-actions"><button type="button" class="btn ghost" data-fmd="lg-rescan"${s.path ? "" : " disabled"}>Neu durchsuchen</button>
           <button type="button" class="btn" data-fmd="close">Schließen</button></div>`;
     }
-    $("#fm-dlg-body").innerHTML = top + body;
+    if (s.state === "running") host.dataset.lgRun = s.path || ""; else delete host.dataset.lgRun;
+    host.innerHTML = top + body;
   };
-  const fmLgClose = () => { fmLg.open = false; clearTimeout(fmLg.poll); fmLg.gen++; };
+  const fmLgClose = () => {
+    fmLg.open = false;
+    clearTimeout(fmLg.poll);
+    fmLg.gen++;
+    const host = $("#fm-dlg-body");
+    if (host) delete host.dataset.lgRun;               /* das nächste Fenster ist keines, in dem nur Zahlen zu tauschen wären */
+  };
 
   /* Aus der Vollbild-App (QR-Code): den Ordner öffnen und die Einträge auswählen, die dort gewählt waren. false: der Code gilt nicht (mehr),
      es ist nichts geladen */
@@ -13884,10 +13982,10 @@
     else if (d.fmBm !== undefined) { const b = fm.bookmarks[+d.fmBm]; if (b) fmLoad(b.path); }
     else if (d.fmBmRen !== undefined) { const b = fm.bookmarks[+d.fmBmRen]; if (b) fmBmDialog(b); }
     else if (d.fmBmDel !== undefined) { const b = fm.bookmarks[+d.fmBmDel]; if (b) fmBmSend("remove", b.path); }
-    else if (t.id === "fm-pin") { if (fm.list) fmBmSend("add", fm.list.path); }
+    else if (t.id === "fm-pin") { if (fm.list) fmBmSend("add", fm.list.path).then(() => fmFocusLost("#fm-pathbtn")); }
     else if (t.id === "fm-pathbtn") fmPathOpen();
     else if (t.id === "fm-pathgo") fmPathGo();
-    else if (t.id === "fm-pathx") fmPathClose();
+    else if (t.id === "fm-pathx") { fmPathClose(); fmFocusLost("#fm-pathbtn"); }
     else if (t.id === "fm-newfile") fmNewFile();
     else if (d.fmRearm !== undefined) usbEjectRearm();
     else if (d.fmNetadd !== undefined) fmNetOpen("", "");
@@ -14112,7 +14210,8 @@
    * Klicks auf denselben Knopf (wie das Löschen anderswo hier), und die Anfrage trägt
    * "confirm": true — die Konsole nimmt sie sonst nicht an. */
   const sv = { data: null, error: "", loaded: false, sel: new Set(), drive: "",
-               open: new Set(), timer: 0, polling: false, job: null, dismissed: "", view: "home" };
+               open: new Set(), timer: 0, polling: false, job: null, dismissed: "", view: "home",
+               rsel: new Map(), xsel: new Set() };   /* ticked games: to put back, per backup; to read out (Wunsch des Users 22.12.2026) */
 
   const svWhen = (sec) => (sec > 0
     ? new Date(sec * 1000).toLocaleString(LOCALE, { day: "2-digit", month: "2-digit", year: "numeric",
@@ -14126,6 +14225,25 @@
   /* the name of a title; a backup that has none for it (a game that was not installed then) takes the one this console knows now */
   const svName = (t) => t.name || ((sv.data && sv.data.users) || []).reduce((n, u) => n || ((u.titles || []).find((x) => x.id === t.id && x.name) || {}).name, "") || t.id;
   const svActive = () => !!(sv.job && sv.job.active);
+  /* A game by its title ID alone, as the console's list or a backup names it. */
+  const svNameOf = (id) => {
+    const d = sv.data || {};
+    const hit = (list) => ((list || []).find((x) => x.id === id && x.name) || {}).name;
+    return (d.users || []).reduce((n, u) => n || hit(u.titles), "") || (d.backups || []).reduce((n, b) => n || hit(b.titles), "") || id;
+  };
+  /* What a series (several games in one job) says: one line per sentence. A sentence about one game begins with "[PPSA01234] " on the
+     console's side; here the game's name stands there (22.12.2026: of three games nobody knew which one was meant). */
+  const SV_TAG = /^\[([A-Z]{4}\d{5})\] ([\s\S]*)$/;
+  const SV_SERIES_MAX = 256;                            /* so many games in one job (PS5TM_SAVES_SERIES_MAX on the console's side) */
+  /* first/rest: the class of the first line and of the others, or a function (sentence, index) that names it */
+  const svLines = (text, first, rest) => String(text || "").split(" · ").filter(Boolean).map((s, i) => {
+    const m = SV_TAG.exec(s), cls = typeof first === "function" ? first(m ? m[2] : s, i) : i ? rest : first;
+    return m ? `<p class="${cls}"><b data-no-i18n>${esc(svNameOf(m[1]))}:</b> <span>${esc(m[2])}</span></p>` : `<p class="${cls}">${esc(s)}</p>`;
+  }).join("");
+  /* The notes of a job. A sentence that begins with "Achtung" or "Abgebrochen" is one the person has to read: it is marked, and the card
+     stays until it is put away (autoHide leaves a card with .cp-warn alone; before, it went after five seconds as every other, Prüfung
+     22.12.2026). */
+  const svNotes = (text) => svLines(text, (s) => (/^(Achtung|Abgebrochen)\b/.test(s) ? "cp-warn" : "muted"));
   const SV_KIND = { backup: "Sicherung", auto: "Automatische Sicherung", verify: "Prüfung", restore: "Zurückspielen", delete: "Löschen", export: "Auslesen", import: "Einspielen" };
   /* PS5 und PS4 getrennt, Spiele und Apps getrennt (YouTube & Co. sind keine Spiele). */
   const SV_GROUPS = [["PS5", "game", "PS5-Spiele"], ["PS4", "game", "PS4-Spiele"], ["ProsperoEden", "game", "ProsperoEden-Spiele"]];   /* apps are never listed (the app leaves them alone) */
@@ -14297,6 +14415,8 @@
     svAutoSet({ keep: n });
   });
 
+  /* The heading of a backup: one sentence with its date, so that the dictionary has it as one entry */
+  const svBkHead = (b) => (b.kind === "undo" ? `Stand vom ${svWhen(b.created)}` : `Sicherung vom ${svWhen(b.created)}`);
   const svRenderBackups = () => {
     const list = Array.isArray(sv.data.backups) ? sv.data.backups : [];
     txt("#sv-bk-sub", list.length ? `${list.length} ${list.length === 1 ? "Sicherung" : "Sicherungen"}, die neueste zuerst` : "");
@@ -14308,33 +14428,59 @@
         + "Sie sind unbrauchbar und belegen Platz; die App zeigt und löscht sie nicht. Zu erkennen sind sie an der Datei .ps5cc-unfertig "
         + "im Ordner unter PS5-Sicherung/Spielstände; am PC oder per FTP lassen sie sich entfernen."
       : "";
+    /* what is ticked stays ticked across a reload of the list, as long as the backup and the game are still there */
+    [...sv.rsel.keys()].forEach((path) => {
+      const b = list.find((x) => x.path === path);
+      const keys = new Set(b && b.this_console ? b.titles.map((t) => `${t.uid}/${t.id}`) : []);
+      const set = sv.rsel.get(path);
+      [...set].forEach((k) => { if (!keys.has(k)) set.delete(k); });
+      if (!set.size) sv.rsel.delete(path);
+    });
     $("#sv-backups").innerHTML = list.length ? list.map((b) => {
       const n = (b.titles || []).length;
+      const picked = sv.rsel.get(b.path) || new Set();
       /* every game of the backup with its own "Zurückspielen", without opening anything first (Wunsch des Users 22.12.2026: "Titel anzeigen"
          hid the button, and a heading with "+1" looked as if not all were backed up) */
       return `<div class="sv-bk" data-sv-bk="${esc(b.path)}">
         <div class="sv-bk-head">
-          <div class="sv-bk-main"><b>${esc(b.kind === "undo" ? "Stand vom " + svWhen(b.created) : "Sicherung vom " + svWhen(b.created))}</b>
+          <div class="sv-bk-main"><b>${esc(svBkHead(b))}</b>
             ${b.kind === "undo" ? `<span class="badge quiet" title="So war der Stand, bevor ein Titel zurückgespielt wurde.">Stand vor dem Zurückspielen</span>` : ""}
             ${b.kind === "auto" ? `<span class="badge quiet" title="Nach dem Ende des Spiels von selbst angelegt.">automatisch</span>` : ""}
             ${b.this_console ? "" : `<span class="badge warn" title="Diese Sicherung stammt von einer anderen Konsole und lässt sich hier nicht zurückspielen.">andere Konsole</span>`}
             <small>${esc(b.label)} · ${esc(String(n))} Titel · ${esc(bytes(b.bytes))}
               · ${esc(String(b.users.length))} Benutzer</small></div>
           <div class="row-gap">
+            ${b.this_console ? `<label class="sv-bk-all"><input type="checkbox" data-sv-rall="${esc(b.path)}" aria-label="Alle Spiele dieser Sicherung auswählen"${picked.size === n && n ? " checked" : ""}> Alle</label>` : ""}
             <button type="button" class="btn ghost" data-sv-verify="${esc(b.path)}" aria-label="${b.kind === "undo" ? "Stand vor dem Zurückspielen" : "Sicherung"} vom ${esc(svWhenSec(b.created))} prüfen">Prüfen</button>
+            ${b.this_console ? `<button type="button" class="btn primary" data-sv-rgo="${esc(b.path)}"${picked.size ? "" : " disabled"}
+              aria-label="Ausgewählte Spiele aus ${b.kind === "undo" ? "dem Stand vor dem Zurückspielen" : "der Sicherung"} vom ${esc(svWhenSec(b.created))} zurückspielen">${picked.size > 1 ? `${picked.size} zurückspielen` : "Zurückspielen"}</button>` : ""}
           </div>
         </div>
         <div class="sv-bk-titles">${b.titles.map((t) => {
           const u = b.users.find((x) => x.uid === t.uid);
-          return `<div class="sv-bk-row">
-            <span class="sv-t-name"><b>${esc(svName(t))}</b><small>${esc(t.id)} · ${esc(t.platform)}${u && b.users.length > 1 ? " · " + esc(u.name) : ""}</small></span>
-            <span class="sv-t-size">${esc(bytes(t.bytes))}</span>
-            ${b.this_console ? `<button type="button" class="btn ghost" data-sv-restore="${esc(b.path)}" data-uid="${esc(t.uid)}"
-                data-id="${esc(t.id)}" data-name="${esc(svName(t))}" aria-label="${esc(svName(t))}${u && b.users.length > 1 ? " von " + esc(u.name) : ""} aus ${b.kind === "undo" ? "dem Stand vor dem Zurückspielen" : "der Sicherung"} vom ${esc(svWhenSec(b.created))} zurückspielen">Zurückspielen</button>` : ""}
-          </div>`;
+          const key = `${t.uid}/${t.id}`;
+          const info = `<span class="sv-t-name"><b>${esc(svName(t))}</b><small>${esc(t.id)} · ${esc(t.platform)}${u && b.users.length > 1 ? " · " + esc(u.name) : ""}</small></span>
+            <span class="sv-t-size">${esc(bytes(t.bytes))}</span>`;
+          return b.this_console
+            ? `<label class="sv-bk-row sv-bk-pick"><input type="checkbox" data-sv-rpick="${esc(b.path)}" data-key="${esc(key)}"${picked.has(key) ? " checked" : ""}>${info}</label>`
+            : `<div class="sv-bk-row">${info}</div>`;
         }).join("")}</div>
       </div>`;
     }).join("") : `<p class="pt-empty">Noch keine Sicherung. Unter „Jetzt sichern“ in der Übersicht legst du die erste an.</p>`;
+    [...sv.rsel.keys()].forEach((path) => svRenderRestorePick(path));   /* "some, not all" is a state the markup cannot carry */
+  };
+
+  /* After a tick in a backup: its "Alle" box and its button, without drawing the list again. */
+  const svRenderRestorePick = (path) => {
+    const box = $(`#sv-backups .sv-bk[data-sv-bk="${CSS.escape(path)}"]`);
+    if (!box) return;
+    const n = (sv.rsel.get(path) || new Set()).size, all = box.querySelectorAll("[data-sv-rpick]").length;
+    const cb = box.querySelector("[data-sv-rall]"), btn = box.querySelector("[data-sv-rgo]");
+    if (cb) { cb.checked = n > 0 && n === all; cb.indeterminate = n > 0 && n < all; }
+    if (btn) {
+      btn.disabled = !n || n > SV_SERIES_MAX;
+      btn.textContent = n > SV_SERIES_MAX ? `Höchstens ${SV_SERIES_MAX} Titel auf einmal.` : n > 1 ? `${n} zurückspielen` : "Zurückspielen";
+    }
   };
 
   /* Die Übersicht (Entwurf D, Wunsch des Users 22.12.2026): vier Felder, darunter die neuesten drei Sicherungen mit allen ihren Spielen. */
@@ -14373,13 +14519,32 @@
     const d = sv.data;
     const users = d.users.map((u) => ({ u, list: u.titles.filter((t) => !t.emulator && Array.isArray(t.slots) && t.slots.length) }))
       .filter((x) => x.list.length);
-    $("#sv-tr-titles").innerHTML = users.length ? users.map(({ u, list }) => `${d.users.length > 1 ? `<h4 class="sv-group">${esc(u.name)}</h4>` : ""}
-      <div class="sv-bk">${list.map((t) => `<div class="sv-tr-row">
+    const keys = new Set();
+    users.forEach(({ u, list }) => list.forEach((t) => keys.add(`${u.uid}/${t.id}`)));
+    [...sv.xsel].forEach((k) => { if (!keys.has(k)) sv.xsel.delete(k); });
+    $("#sv-tr-titles").innerHTML = users.length ? `<label class="sv-tr-all"><input type="checkbox" data-sv-xall${sv.xsel.size && sv.xsel.size === keys.size ? " checked" : ""}> Alle auswählen</label>`
+      + users.map(({ u, list }) => `${d.users.length > 1 ? `<h4 class="sv-group">${esc(u.name)}</h4>` : ""}
+      <div class="sv-bk">${list.map((t) => { const k = `${u.uid}/${t.id}`; return `<label class="sv-tr-row sv-bk-pick"><input type="checkbox" data-sv-xpick="${esc(k)}"${sv.xsel.has(k) ? " checked" : ""}>
         <span class="sv-t-name"><b>${esc(svName(t))}</b><small>${esc(t.id)} · ${esc(t.platform)}${t.slots.length > 1 ? ` · ${esc(String(t.slots.length))} Spielstände` : ""}</small></span>
-        <span class="sv-t-size">${esc(bytes(t.bytes))}</span>
-        <button type="button" class="btn ghost" data-sv-export="${esc(`${u.uid}/${t.id}`)}" data-name="${esc(svName(t))}"
-          aria-label="${esc(svName(t))} für eine andere Konsole auslesen">Für andere Konsole auslesen</button></div>`).join("")}</div>`).join("")
+        <span class="sv-t-size">${esc(bytes(t.bytes))}</span></label>`; }).join("")}</div>`).join("")
       : `<p class="pt-empty">Kein Spielstand zum Auslesen gefunden.</p>`;
+    svRenderTransferStart();
+  };
+
+  /* The button under the list of "Andere Konsole" and the sentence beside it (as "Jetzt sichern" has them). */
+  const svRenderTransferStart = () => {
+    const d = sv.data, btn = $("#sv-tr-go"), hint = $("#sv-tr-hint");
+    if (!btn || !d) return;
+    let why = "";
+    if (d.game_running) why = "Es läuft ein Spiel. Beende es zuerst.";
+    else if (svActive()) why = "Es läuft schon ein Vorgang.";
+    else if (!sv.xsel.size) why = "Wähle mindestens einen Titel.";
+    else if (sv.xsel.size > SV_SERIES_MAX) why = `Höchstens ${SV_SERIES_MAX} Titel auf einmal.`;
+    btn.disabled = !!why;
+    hint.textContent = why || `${sv.xsel.size} Titel ausgewählt.`;
+    const all = $("#sv-tr-titles [data-sv-xall]");
+    const n = $$("#sv-tr-titles [data-sv-xpick]").length;
+    if (all) { all.checked = n > 0 && sv.xsel.size === n; all.indeterminate = sv.xsel.size > 0 && sv.xsel.size < n; }
   };
 
   /* In einen Teil der Seite und zurück; die O-Taste führt zur Übersicht zurück. */
@@ -14398,6 +14563,12 @@
     } else {
       svPane.scrollIntoView({ block: "start" });
     }
+    /* the tile that was pressed is hidden now: the focus goes to the way back (and to the tile again on the way home) */
+    const a = document.activeElement;
+    if (view !== from && (!a || a === document.body || !a.offsetParent)) {
+      const n = view === "home" ? $(`#gm-pane-saves .sv-tile[data-sv-go="${from}"]`) : box ? box.querySelector("input, button") : $("#sv-back");
+      if (n) n.focus({ preventScroll: true });
+    }
   };
 
   /* The ZIPs that are ready to be downloaded (and the ones to be deleted again). */
@@ -14409,7 +14580,7 @@
         <a class="btn ghost" href="/api/v1/saves/export/download?name=${encodeURIComponent(x.name)}" download>Herunterladen</a>
         <button type="button" class="btn ghost" data-sv-exdel="${esc(x.name)}" aria-label="${esc(x.name)} löschen">Löschen</button>
       </div>`).join("")
-      : `<p class="pt-empty">Noch keine ZIP-Datei. Drücke oben bei einem Titel auf „Für andere Konsole auslesen“.</p>`;
+      : `<p class="pt-empty">Noch keine ZIP-Datei. Hake oben Titel an und drücke „Für andere Konsole auslesen“.</p>`;
   };
 
 
@@ -14531,7 +14702,7 @@
     if (j.active) {
       txt("#sv-job-title", `${kind} läuft`);
       txt("#sv-job-sub", j.elapsed_s > 0 ? `seit ${ptDur(j.elapsed_s)}` : "");
-      body = `<p class="cp-num"><b>${esc(j.phase)}</b> · ${esc(String(j.percent))} %</p>
+      body = `<p class="cp-num">${j.parts > 1 ? `Spiel ${esc(String(j.part))} von ${esc(String(j.parts))} · ${j.part_title ? `<span data-no-i18n>${esc(svNameOf(j.part_title))}</span> · ` : ""}` : ""}<b>${esc(j.phase)}</b> · ${esc(String(j.percent))} %</p>
         <div class="cp-bar" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.max(0, Math.min(100, j.percent))}"><div style="width:${Math.max(0, Math.min(100, j.percent))}%"></div></div>
         <p class="muted cp-cur">${j.kind === "export" || j.kind === "import" ? esc(j.current || "") : `${esc(String(j.files_done))} von ${esc(String(j.files_total))} Dateien${j.current ? " · " + esc(j.current) : ""}`}</p>`;
       cancel.textContent = "Abbrechen";
@@ -14545,39 +14716,55 @@
         if (j.kind === "backup" || j.kind === "auto")
           body = `<p class="cp-ok">${esc(String(j.ok_files))} Dateien gesichert, zurückgelesen und geprüft.</p>
             <p class="sv-job-path muted">Ordner: <code>${esc(j.path)}</code></p>
-            ${j.note ? `<p class="muted">${esc(j.note)}</p>` : ""}`;
+            ${svNotes(j.note)}`;
         else if (j.kind === "verify")
           body = `<p class="cp-ok">Alle ${esc(String(j.ok_files))} Dateien stimmen mit der Sicherung überein.</p>`;
+        else if (j.kind === "export" && j.parts > 1)
+          body = `<p class="cp-ok">${esc(String(j.parts))} Spiele ausgelesen, eine ZIP-Datei je Spielstand. Sie stehen unter „Bereit zum Herunterladen“.</p>
+            ${svNotes(j.note)}`;
         else if (j.kind === "export")
           body = `<p class="cp-ok">${esc(String(j.ok_files))} Dateien ausgelesen und in eine ZIP-Datei gepackt.</p>
             <p class="sv-job-path muted">Datei: <code>${esc(j.path)}</code></p>
-            ${j.note ? `<p class="muted">${esc(j.note)}</p>` : ""}
+            ${svNotes(j.note)}
             <a class="btn primary sv-job-dl" href="/api/v1/saves/export/download?name=${encodeURIComponent(String(j.path).split("/").pop())}" download>Herunterladen</a>`;
         else if (j.kind === "import")
           body = `<p class="cp-ok">${esc(String(j.ok_files))} Dateien eingespielt, im neuen Abbild zurückgelesen und geprüft.</p>
             <p class="sv-job-path muted">Abbild: <code>${esc(j.path)}</code></p>
             ${j.undo ? `<p class="sv-job-path muted">Der Stand davor liegt hier und lässt sich zurückspielen: <code>${esc(j.undo)}</code></p>` : ""}
-            ${j.note ? `<p class="muted">${esc(j.note)}</p>` : ""}
+            ${svNotes(j.note)}
             <p class="muted">Starte jetzt das Spiel und prüfe den Spielstand.</p>`;
         else if (j.kind === "delete")
           body = `<p class="cp-ok">Die Spielstände wurden gelöscht.</p>
             ${j.undo ? `<p class="sv-job-path muted">Der Stand davor liegt hier und lässt sich zurückspielen: <code>${esc(j.undo)}</code></p>` : ""}
-            ${j.note ? `<p class="muted">${esc(j.note)}</p>` : ""}`;
+            ${svNotes(j.note)}`;
+        else if (j.parts > 1)
+          body = `<p class="cp-ok">${esc(String(j.parts))} Spiele zurückgespielt und geprüft. Der Stand davor liegt bei jedem als eigene Sicherung unter „Zurückspielen“.</p>
+            ${svNotes(j.note)}`;
         else
           body = `<p class="cp-ok">${esc(String(j.ok_files))} Dateien zurückgespielt und geprüft.</p>
             ${j.undo ? `<p class="sv-job-path muted">Der Stand davor liegt hier und lässt sich genauso zurückspielen: <code>${esc(j.undo)}</code></p>` : ""}
-            ${j.note ? `<p class="muted">${esc(j.note)}</p>` : ""}`;
+            ${svNotes(j.note)}`;
       } else if (j.state === "failed") {
         txt("#sv-job-title", `${kind} fehlgeschlagen`);
         txt("#sv-job-sub", "");
-        body = `<p class="cp-err">${esc(j.error)}</p>
+        /* a series: which game it was, then how far the series came */
+        /* and what the games before it had to say (a note of a game that is done was lost with the failure of a later one, Prüfung 22.12.2026) */
+        body = `${j.parts > 1 ? svLines(j.error, "cp-err", "muted") : `<p class="cp-err">${esc(j.error)}</p>`}
+          ${svNotes(j.note)}
           ${j.undo ? `<p class="sv-job-path muted">Der Stand davor liegt hier: <code>${esc(j.undo)}</code></p>` : ""}`;
       } else {
         txt("#sv-job-title", `${kind} abgebrochen`);
         txt("#sv-job-sub", "");
-        body = `<p class="muted">${j.kind === "verify" ? "Die Prüfung wurde abgebrochen."
+        /* a series stopped after some of its games: those are done, "nothing was changed" would not be true (the console says how many) */
+        /* What the console says about the stop comes first and stays on the page (.cp-warn): "2 of 3 games are done", ZIP files that
+           could not be taken away, save data put in before the stop. The usual sentence only when it said nothing - "nothing was
+           changed" beside "2 of 5 are put in" was not true (Prüfung 22.12.2026). */
+        const told = !!j.error || /^Abgebrochen\b/.test(j.note || "");
+        body = `${j.error ? svLines(j.error, "cp-warn", "cp-warn") : ""}${told ? "" : `<p class="muted">${
+            j.kind === "verify" ? "Die Prüfung wurde abgebrochen."
           : j.kind === "restore" || j.kind === "import" ? "Auf der Konsole wurde nichts verändert."
-          : "Das Angefangene wurde entfernt."}</p>
+          : "Das Angefangene wurde entfernt."}</p>`}
+          ${svNotes(j.note)}
           ${j.kind === "restore" && j.undo ? `<p class="sv-job-path muted">Die Sicherung des jetzigen Stands, die schon fertig war, bleibt liegen: <code>${esc(j.undo)}</code></p>` : ""}`;
       }
     }
@@ -14682,7 +14869,7 @@
   const svStarted = (j) => {
     sv.job = j;
     sv.dismissed = "";
-    if (sv.data) svRenderStart();
+    if (sv.data) { svRenderStart(); svRenderTransferStart(); }
     svRenderJob();
     svSync();
     /* Wer weiter unten in der Liste geklickt hat, soll den Fortschritt sehen. */
@@ -14715,6 +14902,25 @@
       $$(`#sv-users [data-sv-title^="${t.dataset.svUser}/"]`).forEach((cb) => { cb.checked = t.checked; });
       svUserBoxes();
       svRenderStart();
+    } else if (t.matches("[data-sv-rpick]")) {
+      const path = t.dataset.svRpick;
+      const set = sv.rsel.get(path) || new Set();
+      if (t.checked) set.add(t.dataset.key); else set.delete(t.dataset.key);
+      if (set.size) sv.rsel.set(path, set); else sv.rsel.delete(path);
+      svRenderRestorePick(path);
+    } else if (t.matches("[data-sv-rall]")) {
+      const path = t.dataset.svRall;
+      const boxes = $$(`#sv-backups [data-sv-rpick="${CSS.escape(path)}"]`);
+      if (t.checked) sv.rsel.set(path, new Set(boxes.map((cb) => cb.dataset.key))); else sv.rsel.delete(path);
+      boxes.forEach((cb) => { cb.checked = t.checked; });
+      svRenderRestorePick(path);
+    } else if (t.matches("[data-sv-xpick]")) {
+      if (t.checked) sv.xsel.add(t.dataset.svXpick); else sv.xsel.delete(t.dataset.svXpick);
+      svRenderTransferStart();
+    } else if (t.matches("[data-sv-xall]")) {
+      const boxes = $$("#sv-tr-titles [data-sv-xpick]");
+      boxes.forEach((cb) => { cb.checked = t.checked; if (t.checked) sv.xsel.add(cb.dataset.svXpick); else sv.xsel.delete(cb.dataset.svXpick); });
+      svRenderTransferStart();
     } else if (t.name === "sv-drive") {
       sv.drive = t.value;
       svRenderStart();
@@ -14782,12 +14988,17 @@
       } catch (err) { toast(err.message, "error"); } finally { b.disabled = false; }
       return;
     }
-    if (b.dataset.svExport) {
-      const [uid, id] = b.dataset.svExport.split("/");
+    if (b.id === "sv-tr-go") {
+      /* the ticked titles, one after the other in one job (every slot of each, one ZIP per slot) */
+      const keys = $$("#sv-tr-titles [data-sv-xpick]").map((cb) => cb.dataset.svXpick).filter((k) => sv.xsel.has(k));
+      if (!keys.length || keys.length > SV_SERIES_MAX) return;
       b.disabled = true;
       try {
-        svStarted(await api("/api/v1/saves/export", { method: "POST", body: JSON.stringify({ user: uid, title: id }) }));
-      } catch (err) { toast(err.message, "error"); } finally { b.disabled = false; }
+        const body = keys.length === 1 ? { user: keys[0].split("/")[0], title: keys[0].split("/")[1] } : { titles: keys };
+        svStarted(await api("/api/v1/saves/export", { method: "POST", body: JSON.stringify(body) }));
+        sv.xsel.clear();
+        svRenderTransfer();
+      } catch (err) { toast(err.message, "error"); svRenderTransferStart(); }
       return;
     }
     if (b.dataset.svExdel) {
@@ -14801,15 +15012,23 @@
       } catch (err) { toast(err.message, "error"); }
       return;
     }
-    if (b.dataset.svRestore) {
-      const path = b.dataset.svRestore, uid = b.dataset.uid, id = b.dataset.id, name = b.dataset.name;
-      /* one click; the state now is kept as its own backup first (on the console's side) */
+    if (b.dataset.svRgo) {
+      /* the ticked games of this backup, one after the other in one job; the state now of each is kept as its own backup first (on the
+         console's side) */
+      const path = b.dataset.svRgo, set = sv.rsel.get(path) || new Set();
+      const bk = ((sv.data && sv.data.backups) || []).find((x) => x.path === path);
+      const keys = bk ? bk.titles.map((t) => `${t.uid}/${t.id}`).filter((k) => set.has(k)) : [...set];
+      if (!keys.length || keys.length > SV_SERIES_MAX) return;
       b.disabled = true;
       try {
-        svStarted(await api("/api/v1/saves/restore", { method: "POST",
-          body: JSON.stringify({ path, user: uid, title: id, confirm: true }) }));
-        toast(`„${name}“ wird zurückgespielt; der jetzige Stand wird vorher gesichert.`);
-      } catch (err) { toast(err.message, "error"); } finally { b.disabled = false; }
+        const body = keys.length === 1 ? { path, user: keys[0].split("/")[0], title: keys[0].split("/")[1], confirm: true } : { path, titles: keys, confirm: true };
+        svStarted(await api("/api/v1/saves/restore", { method: "POST", body: JSON.stringify(body) }));
+        sv.rsel.delete(path);
+        svRenderBackups();
+        fmFocusLost("#sv-cancel");                       /* the button that was pressed is drawn anew: the job's own button is next */
+        toast(keys.length === 1 ? `„${svNameOf(keys[0].split("/")[1])}“ wird zurückgespielt; der jetzige Stand wird vorher gesichert.`
+          : `${keys.length} Spiele werden nacheinander zurückgespielt; der jetzige Stand wird vorher gesichert.`);
+      } catch (err) { toast(err.message, "error"); svRenderRestorePick(path); }
     }
   });
 
@@ -17969,7 +18188,7 @@
       if (inp.hidden || inp.dataset.pick) return;
       inp.dataset.pick = "1";
       const wrap = document.createElement("span");
-      wrap.className = "file-pick";
+      wrap.className = "file-pick pc-only";                  /* im Browser der PS5 gibt es keine Dateiauswahl (onPs5) */
       const btn = document.createElement("button");
       btn.type = "button"; btn.className = "btn ghost file-btn";
       btn.textContent = inp.multiple ? "Dateien auswählen" : "Datei auswählen";

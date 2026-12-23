@@ -1217,7 +1217,7 @@ struct cJSON *ps5tm_dumpforge_state(void);
 int           ps5tm_dumpforge_installed(char *version, size_t n);
 int           ps5tm_dumpforge_lacks_zstd_unpack(int probe_running, char *ver, size_t vn); /* 1: the Dump Forge a job would use is older than 0.5.0 (probe_running: asks the running one too) */
 int           ps5tm_dumpforge_lacks_image_pack(int probe_running, char *ver, size_t vn);  /* 1: older than 0.5.6, which writes an image with the game packed straight in (19.11.2026) */
-int           ps5tm_dumpforge_builds_ps4pkg(int probe_running, char *ver, size_t vn);     /* 1: it builds the PS4 package of a PS4 game (op "ps4pkg", 14.12.2026) */
+int           ps5tm_dumpforge_builds_ps4pkg(int probe_running, char *ver, size_t vn);     /* -1: one runs and does not answer; 1: it builds the PS4 package of a PS4 game (op "ps4pkg", 14.12.2026) */
 int           ps5tm_dumpforge_older_than(const char *min, int probe_running, char *ver, size_t vn);
 void          ps5tm_dumpforge_prepare(void);                              /* makes the app's folder for Dump Forge (at the start of the app) */
 /* Keeps the home-screen tile /user/app/<tile_id> of a helper program (Kraken Mount, Dump Forge) away while the app starts it: an empty file
@@ -1771,6 +1771,12 @@ int  ps5tm_saves_restore_start(const char *path, const char *uid, const char *ti
 int  ps5tm_saves_delete_start(const char *uid, const char *id, const char *target_mount, int no_backup, char *err, size_t err_len);
 /* A PS5 save read out into a ZIP of plain files, to put in on another console (savexport.c): the job writes <data>/savexport/<PPSA>_<slot>_<stamp>.zip. */
 int  ps5tm_saves_export_start(const char *uid, const char *title, const char *slot, const char *mount, char *err, size_t err_len);
+/* Several titles ("uid/TITLEID" each) in one job, one after the other (22.12.2026): a restore from one backup, a read-out of every slot of each
+   title to one place. The first that fails or is cancelled ends it; the ones before stay done. At most PS5TM_SAVES_SERIES_MAX: "Alle" of
+   the backup of a whole console must fit (64 at first did not, review 22.12.2026). */
+#define PS5TM_SAVES_SERIES_MAX 256
+int  ps5tm_saves_restore_many_start(const char *path, const char *const *keys, unsigned n, char *err, size_t err_len);
+int  ps5tm_saves_export_many_start(const char *const *keys, unsigned n, const char *mount, char *err, size_t err_len);
 /* A save from a ZIP of plain files put in on this console (saveimport.c). The page uploads the ZIP into the inbox folder (ps5tm_saves_import_inbox gives its path,
    made if missing), asks for the plan (what the file is, where it could go), then starts the job. The starts answer 200 or the HTTP status that refuses. */
 int  ps5tm_saves_import_inbox(char *path, size_t n);
@@ -2223,6 +2229,8 @@ typedef struct {
   uint64_t index_size;           /* what follows the container of a PS5 package: the console reads it whole before it accepts the package; 0: none */
   uint32_t icon_size;
   uint32_t sdk;                  /* PS5 packages: the SDK version the executable was built with (0x05000033 = 5.xx), else 0 */
+  int      sfo_bad;              /* PS4 game or update: what is wrong with its param.sfo (sfosafe.h SFOSAFE_*), 0 nothing; installing one can power the console off */
+  char     sfo_field[40];        /* the field it is about, "" when the file as a whole is damaged or missing */
 } ps5tm_pkg_t;
 
 int  ps5tm_pkg_parse(const char *path, ps5tm_pkg_t *out);

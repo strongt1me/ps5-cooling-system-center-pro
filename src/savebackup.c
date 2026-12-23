@@ -177,10 +177,13 @@ typedef struct {
   unsigned files_total, files_done;
   char     current[160];
   char     error[640];        /* room for PS5TM_IO_TEXT_MAX (ioerr.h) after a label and a path */
+  int      note_full;            /* a note did not fit any more, and the sentence that says so stands at the end (note_add) */
   char     note[1280];           /* a sentence or two the person should read although it worked (the notes of a restore can add up: 7b and step 9) */
   char     path[320];            /* the backup made, or checked                  */
   char     undo[320];            /* the backup of the state before a restore     */
   unsigned ok_files, bad_files;
+  unsigned part, parts;          /* a series (several titles in one job, 22.12.2026): which one runs, of how many; 0 0 for a single one */
+  char     part_id[10];          /* ... and its title: the notes of a series name it ("[PPSA01234] ..."), the page shows the game's name */
   uint64_t started_ms, finished_ms;
 } job_t;
 
@@ -188,6 +191,10 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static job_t           g_job;
 static int             g_cancel;                    /* __atomic */
 static int             g_nocancel;                  /* __atomic: replacing files, see restore_main */
+static int             g_series;                    /* under g_lock: a series runs; a title of it never ends the job, see job_state */
+static int             g_series_st;                 /* under g_lock: how the title of the running series that ran last ended (J_DONE, J_FAILED, J_CANCELLED) */
+static unsigned        g_series_bare;               /* under g_lock: titles of the running series that had no state on the console (a restore) */
+static char            g_series_move[48];           /* under g_lock: the drive whose folder of the old name moves when the series ends (restore_main) */
 
 typedef struct { char rel[SV_REL_MAX]; uint64_t size; uint8_t sha[32]; uint32_t crc; } frec_t;
 typedef struct { frec_t *v; size_t n, cap; uint64_t bytes; int err; unsigned skipped; } flist_t;
@@ -261,6 +268,16 @@ static unsigned g_job_gen;                                    /* the number of t
 static void
 job_state(int st) {
   pthread_mutex_lock(&g_lock);
+  /* A title of a series never ends the job: how it ended is kept, and the job stays active until the series has written its last
+     words and moved the folder of the old name (series_main ends the job as its last step). Before, a title that failed, was stopped
+     or was the last one made the job "not active" while the series still wrote into g_job: a job that started in that moment (the
+     automatic backup asks every few seconds) was written over and ended as "cancelled" while it ran (review 22.12.2026). */
+  if(st >= J_DONE && g_series) {
+    g_series_st = st;
+    g_job.state = J_SCAN;
+    pthread_mutex_unlock(&g_lock);
+    return;
+  }
   g_job.state = st;
   if(st >= J_DONE) {
     g_job.finished_ms = ps5tm_mono_ms();
@@ -1529,39 +1546,59 @@ sv_old_move(const char *base) {
   if(snprintf(old, sizeof(old), "%s/%s", base, SV_DIR_OLD) >= (int)sizeof(old) ||
      snprintf(neu, sizeof(neu), "%s/%s", base, SV_DIR) >= (int)sizeof(neu)) return;
   const int gate = ps5tm_drive_enter(base);
-  if(gate == 0) return;
+  if(gate == 0) {                                          /* the drive is being ejected: the folder keeps its old name, the next restore from it tries again */
+    PS5TM_INFO("saves_folder_later", "Spielstände: Ordner %s behält vorerst seinen Namen, das Laufwerk wird gerade ausgeworfen.", old);
+    return;
+  }
   struct stat st;
+  int whole = 0;
   if(lstat(neu, &st) != 0 && errno == ENOENT) {
     if(rename(old, neu) == 0) {
       PS5TM_INFO("saves_folder_renamed", "Spielstände: Ordner %s in %s umbenannt.", old, neu);
-      ps5tm_drive_leave(gate);
-      return;
+      whole = 1;
     }
   }
-  /* the names first: renaming while readdir walks the folder can skip entries */
-  enum { MAXN = 4096 };
-  char (*names)[256] = malloc(MAXN * sizeof(*names));
-  unsigned n = 0, moved = 0, left = 0;
-  DIR *d = names ? opendir(old) : NULL;
-  if(d) {
-    struct dirent *e;
-    while((e = readdir(d)) != NULL && n < MAXN) {
-      if(!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || strlen(e->d_name) >= sizeof(names[0])) continue;
-      snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
+  if(!whole) {
+    /* the names first: renaming while readdir walks the folder can skip entries */
+    enum { MAXN = 4096 };
+    char (*names)[256] = malloc(MAXN * sizeof(*names));
+    unsigned n = 0, moved = 0, left = 0;
+    int why = 0;                                           /* why the first one stayed */
+    DIR *d = names ? opendir(old) : NULL;
+    if(d) {
+      struct dirent *e;
+      while((e = readdir(d)) != NULL && n < MAXN) {
+        if(!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || strlen(e->d_name) >= sizeof(names[0])) continue;
+        snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
+      }
+      closedir(d);
     }
-    closedir(d);
+    for(unsigned i = 0; i < n; i++) {
+      char a[PATH_MAX], b[PATH_MAX];
+      int e = 0;
+      if(snprintf(a, sizeof(a), "%s/%s", old, names[i]) >= (int)sizeof(a) || snprintf(b, sizeof(b), "%s/%s", neu, names[i]) >= (int)sizeof(b)) e = ENAMETOOLONG;
+      else if(lstat(b, &st) == 0) e = EEXIST;
+      else if(rename(a, b) != 0) e = errno ? errno : EIO;
+      if(e) { if(!left++) why = e; continue; }
+      moved++;
+    }
+    free(names);
+    const int gone = n && !left && rmdir(old) == 0;
+    if(left)
+      PS5TM_WARN("saves_folder_left", "Spielstände: %u Sicherung(en) aus %s nach %s verschoben, %u geblieben (%s).", moved, old, neu, left, strerror(why));
+    else if(n && gone)
+      PS5TM_INFO("saves_folder_moved", "Spielstände: %u Sicherung(en) aus %s nach %s verschoben, der alte Ordner ist entfernt.", moved, old, neu);
+    else if(n)
+      PS5TM_INFO("saves_folder_moved", "Spielstände: %u Sicherung(en) aus %s nach %s verschoben, der alte Ordner bleibt.", moved, old, neu);
   }
-  for(unsigned i = 0; i < n; i++) {
-    char a[PATH_MAX], b[PATH_MAX];
-    if(snprintf(a, sizeof(a), "%s/%s", old, names[i]) >= (int)sizeof(a) || snprintf(b, sizeof(b), "%s/%s", neu, names[i]) >= (int)sizeof(b)) { left++; continue; }
-    if(lstat(b, &st) == 0 || rename(a, b) != 0) { left++; continue; }
-    moved++;
+  /* The job names the backup it took (the history line too): by the name the folder has now, when that backup moved. */
+  pthread_mutex_lock(&g_lock);
+  const size_t ol = strlen(old);
+  if(!strncmp(g_job.path, old, ol) && g_job.path[ol] == '/') {
+    char now[sizeof(g_job.path)];
+    if(snprintf(now, sizeof(now), "%s%s", neu, g_job.path + ol) < (int)sizeof(now) && lstat(now, &st) == 0) snprintf(g_job.path, sizeof(g_job.path), "%s", now);
   }
-  free(names);
-  const int gone = n && !left && rmdir(old) == 0;
-  if(moved || n)
-    PS5TM_INFO("saves_folder_moved", "Spielstände: %u Sicherung(en) aus %s nach %s verschoben, %u geblieben%s.", moved, old, neu, left,
-               gone ? ", alter Ordner entfernt" : "");
+  pthread_mutex_unlock(&g_lock);
   ps5tm_drive_leave(gate);
 }
 
@@ -1604,7 +1641,7 @@ check_backup_file(const char *dir, const char *rel, uint64_t size, const char *w
 
 /* ----------------------------------------------------------- the jobs */
 
-typedef struct {
+typedef struct job_args_s {
   char     kind[12];
   char     base[64];                 /* backup: where to */
   char     backup[320];              /* verify, restore: which */
@@ -1627,10 +1664,16 @@ typedef struct {
   int      keep;                     /* auto: how many automatic backups of the title stay on the drive (0: all) */
   char     auto_id[10];              /* auto: the title the backup is for (the game that ended) */
   void    *auto_prev;                /* auto: its saves as they were before the game (an sa_title_t): queued again when a game starts meanwhile */
+  struct job_args_s **series;        /* a series: one job per title, run one after the other by series_main (restore, export; 22.12.2026) */
+  unsigned nseries;
+  void  *(*series_fn)(void *);
 } job_args_t;
 
 static void
 args_free(job_args_t *a) {
+  for(unsigned i = 0; i < a->nseries; i++)
+    if(a->series[i]) args_free(a->series[i]);
+  free(a->series);
   free(a->sel);
   free(a->users);
   free(a->auto_prev);
@@ -1997,6 +2040,8 @@ db_snapshot_rel(const char *uid, int area, char *out, size_t n) {
 typedef struct { char data[PATH_MAX]; } slot_dir_t;
 
 /* a slot is on the console when its image is: <title folder>/sdimg_<slot> */
+static int slot_is_system_copy(const char *slot);
+
 static int
 slot_present(const char *dir_name, void *ctx) {
   const slot_dir_t *s = ctx;
@@ -2169,19 +2214,35 @@ utf8_cut(char *s, size_t max) {
   s[n] = 0;
 }
 
-/* " · " between two notes: both are looked up on their own (the page and the full-screen app split there) */
+/* " · " between two notes: both are looked up on their own (the page and the full-screen app split there). own: the note is about the
+   title that runs; in a series it then begins with "[<title>] " (22.12.2026: of three games nobody knew which one a note meant), and
+   both pages put the game's name there. */
 static void
-job_note_add(const char *text) {
+note_add(const char *text, int own) {
+  static const char more[] = "Weitere Hinweise stehen im Protokoll.";
+  int dropped = 0;
+  char tag[16] = "";
   pthread_mutex_lock(&g_lock);
-  const size_t on = strlen(g_job.note);
-  snprintf(g_job.note + on, sizeof(g_job.note) - on, "%s%s", on ? " · " : "", text);
-  /* a note that did not fit whole: no half character at the end */
-  if(on + (on ? strlen(" · ") : 0) + strlen(text) >= sizeof(g_job.note)) {
-    size_t n = strlen(g_job.note);
-    while(n > 0 && ((unsigned char)g_job.note[n - 1] & 0xC0) == 0x80) n--;
-    if(n > 0 && ((unsigned char)g_job.note[n - 1] & 0x80)) g_job.note[n - 1] = 0;
+  if(own && g_job.parts > 1 && g_job.part_id[0]) snprintf(tag, sizeof(tag), "[%s] ", g_job.part_id);
+  const size_t on = strlen(g_job.note), sep = on ? strlen(" · ") : 0;
+  /* Whole or not at all: a series keeps the notes of all its titles, and after a handful of them the field was full - the next ones
+     were cut in the middle of a sentence or left out without a word, a warning among them (review 22.12.2026). What does not fit is
+     said once, and the note itself goes to the log. Room for that last sentence is kept free. */
+  if(g_job.note_full) dropped = 1;
+  else if(on + sep + strlen(tag) + strlen(text) + strlen(" · ") + sizeof(more) <= sizeof(g_job.note))
+    snprintf(g_job.note + on, sizeof(g_job.note) - on, "%s%s%s", on ? " · " : "", tag, text);
+  else {
+    snprintf(g_job.note + on, sizeof(g_job.note) - on, "%s%s", on ? " · " : "", more);
+    g_job.note_full = 1;
+    dropped = 1;
   }
   pthread_mutex_unlock(&g_lock);
+  if(dropped) PS5TM_INFO("saves_note_more", "Spielstände: Hinweis, der nicht mehr in die Meldung passte: %s%s", tag, text);
+}
+
+static void
+job_note_add(const char *text) {
+  note_add(text, 1);
 }
 
 /* The rows of a title's saves whose image is no longer on the console go: after a delete that left a rest, and after the file manager deleted
@@ -2399,9 +2460,13 @@ restore_main(void *arg) {
       snprintf(g_job.path, sizeof(g_job.path), "%s", dir);
       pthread_mutex_unlock(&g_lock);
     } else {
+      /* a series says it once for all its titles when it ends (series_main): after a reset of the console a backup with a hundred games
+         would fill the notes with this one sentence */
       pthread_mutex_lock(&g_lock);
-      snprintf(g_job.note, sizeof(g_job.note), "Auf der Konsole gab es für diesen Titel keinen Stand, deshalb auch keine Sicherung davor.");
+      const int in_series = g_job.parts > 1;
+      if(in_series) g_series_bare++;
       pthread_mutex_unlock(&g_lock);
+      if(!in_series) job_note_add("Auf der Konsole gab es für diesen Titel keinen Stand, deshalb auch keine Sicherung davor.");
     }
   }
 
@@ -2585,15 +2650,14 @@ restore_main(void *arg) {
     }
     if(removed) {
       PS5TM_INFO("saves_restore_extra", "Spielstände: %u Datei(en) von %s entfernt, die es in der Sicherung nicht gab.", removed, a->id);
-      pthread_mutex_lock(&g_lock);
-      snprintf(g_job.note, sizeof(g_job.note), "%u Datei(en), die es in der Sicherung nicht gab, wurden entfernt; sie liegen in der Sicherung vor dem Zurückspielen.", removed);
-      pthread_mutex_unlock(&g_lock);
+      char text[200];
+      snprintf(text, sizeof(text), "%u Datei(en), die es in der Sicherung nicht gab, wurden entfernt; sie liegen in der Sicherung vor dem Zurückspielen.", removed);
+      job_note_add(text);                                  /* added, not written over: a series keeps the notes of the titles before (22.12.2026) */
     }
     if(kept_extra) {                                       /* the console is then not exactly the backup: said, not hidden */
-      pthread_mutex_lock(&g_lock);
-      const size_t on = strlen(g_job.note);
-      snprintf(g_job.note + on, sizeof(g_job.note) - on, "%sAchtung: Bei %u Datei(en) oder Ordnern, die es in der Sicherung nicht gab, ließ sich das Entfernen nicht abschließen; sie liegen noch neben dem zurückgespielten Stand.", on ? " · " : "", kept_extra);   /* " · ": both sentences are looked up on their own (the page and the full-screen app split there) */
-      pthread_mutex_unlock(&g_lock);
+      char text[320];
+      snprintf(text, sizeof(text), "Achtung: Bei %u Datei(en) oder Ordnern, die es in der Sicherung nicht gab, ließ sich das Entfernen nicht abschließen; sie liegen noch neben dem zurückgespielten Stand.", kept_extra);
+      job_note_add(text);
     }
   }
 
@@ -2637,13 +2701,15 @@ restore_main(void *arg) {
     char rel[SV_REL_MAX];
     if(db_path_of(a->uid, ar, dbp, sizeof(dbp)) != 0 || db_snapshot_rel(a->uid, ar, rel, sizeof(rel)) != 0 ||
        snprintf(snap, sizeof(snap), "%s/%s", dir, rel) >= (int)sizeof(snap)) continue;
-    /* the slots this restore put back: <data folder>/sdimg_<slot> among the backup's files */
+    /* the slots this restore put back: <data folder>/sdimg_<slot> among the backup's files. Not the console's own copies (sdimg_sce_bu_...): its list
+       never has a row for one, and each was reported as a save the console may not show (seen on the Slim, 22.12.2026). */
     slot_list_t put = { 0 };
     {
       char rd[SV_REL_MAX];
       const int rdl = snprintf(rd, sizeof(rd), "home/%s/%s/%s/sdimg_", a->uid, k_area[ar].data, a->id);
       for(size_t i = 0; i < nfiles && rdl > 0 && rdl < (int)sizeof(rd); i++)
-        if(!strncmp(files[i].rel, rd, (size_t)rdl) && files[i].rel[rdl] && !strchr(files[i].rel + rdl, '/')) slot_list_add(&put, files[i].rel + rdl);
+        if(!strncmp(files[i].rel, rd, (size_t)rdl) && files[i].rel[rdl] && !strchr(files[i].rel + rdl, '/') &&
+           !slot_is_system_copy(files[i].rel + rdl)) slot_list_add(&put, files[i].rel + rdl);
     }
     if(gone[ar].dropped) {                                         /* said, not passed over (review 19.12.2026) */
       PS5TM_WARN("saves_restore_rows_kept", "Spielstände: %u entfernte Spielstände von %s behalten ihren Eintrag in der Spielstand-Datenbank (Name zu lang oder kein Speicher).",
@@ -2706,12 +2772,18 @@ restore_main(void *arg) {
        does not know the slot. Said, not passed over - the job ended "done" with the save unknown to the console's list (review 19.12.2026). */
     if(!tried) {
       struct stat dst;
-      unsigned bare = 0;
-      char e2[200];
+      unsigned bare = 0, unsure = (unsigned)put.dropped;      /* a name that did not fit the list was never asked for */
+      char e2[200] = "";
       if(stat(dbp, &dst) != 0) bare = (unsigned)put.n;
       else
-        for(size_t i = 0; i < put.n; i++)
-          if(slot_present(put.v[i], &c.slots) && savedb_has_slot(dbp, a->id, put.v[i], e2, sizeof(e2)) == 0) bare++;
+        for(size_t i = 0; i < put.n; i++) {
+          if(!slot_present(put.v[i], &c.slots)) continue;
+          const int has = savedb_has_slot(dbp, a->id, put.v[i], e2, sizeof(e2));
+          if(has == 0) bare++;
+          else if(has < 0) unsure++;                          /* the list could not be read just now: not "it knows them" (review 22.12.2026) */
+        }
+      if(unsure)
+        PS5TM_WARN("saves_restore_rows_unsure", "Spielstände: Bei %u zurückgespielten Spielständen von %s ließ sich nicht prüfen, ob die Liste der Konsole sie kennt.", unsure, a->id);
       if(bare) {
         PS5TM_WARN("saves_restore_rows_missing", "Spielstände: %u zurückgespielte Spielstände von %s haben keinen Eintrag in der Spielstand-Datenbank%s.", bare, a->id,
                    want ? "" : "; die Sicherung enthält keine Kopie der Datenbank");
@@ -2731,7 +2803,16 @@ restore_main(void *arg) {
   {
     char oldroot[PATH_MAX];
     const int ol = snprintf(oldroot, sizeof(oldroot), "%s/%s/", dr.base, SV_DIR_OLD);
-    if(ol > 0 && ol < (int)sizeof(oldroot) && !strncmp(dir, oldroot, (size_t)ol)) sv_old_move(dr.base);
+    if(ol > 0 && ol < (int)sizeof(oldroot) && !strncmp(dir, oldroot, (size_t)ol)) {
+      /* The titles of a series after this one name the backup by the path it has now: moved here, the second title found no backup and
+         the series ended after one game (review 22.12.2026). In a series the folder moves when the series ends (series_main), in
+         both cases before the job counts as ended: a next job never has the folder renamed under it. */
+      pthread_mutex_lock(&g_lock);
+      const int series = g_series;
+      snprintf(g_series_move, sizeof(g_series_move), "%s", series ? dr.base : "");
+      pthread_mutex_unlock(&g_lock);
+      if(!series) sv_old_move(dr.base);
+    }
   }
   job_state(J_DONE);
 
@@ -3057,7 +3138,136 @@ ps5tm_saves_verify_start(const char *path, char *err, size_t err_len) {
   GATED(path, verify_start_gated(path, err, err_len));
 }
 
+/* ---- a series (Wunsch des Users 22.12.2026: Kästchen beim Zurückspielen und Auslesen wie beim Sichern): several titles in one job, one
+   after the other, each with its own checks, its own copy of the state before (a restore) and its own ZIP files (an export). The job stays
+   active from the first title to the last word of the series (g_series), so nothing else starts in between. The first title that fails or is cancelled ends the
+   series; the ones before it stay done, and the error says how many. The notes of all titles are kept. */
+
+#define SV_SERIES_MAX PS5TM_SAVES_SERIES_MAX
+
+static void *
+series_main(void *arg) {
+  job_args_t *a = arg;
+  const int restore = !strcmp(a->kind, "restore");
+  unsigned done = 0;
+  uint64_t bytes = 0;                                    /* of the titles that are done: the history line is for the whole series */
+  int ended = J_DONE;
+  int between = 0;                                       /* stopped between two titles: no title was stopped itself */
+  ps5tm_powerguard_hold();                               /* each title holds it too: no gap between two of them */
+  pthread_mutex_lock(&g_lock);
+  g_series = 1;
+  g_series_st = J_DONE;
+  g_series_bare = 0;
+  g_series_move[0] = 0;
+  pthread_mutex_unlock(&g_lock);
+  for(unsigned i = 0; i < a->nseries; i++) {
+    job_args_t *one = a->series[i];
+    a->series[i] = NULL;
+    pthread_mutex_lock(&g_lock);
+    g_job.part  = i + 1;
+    g_job.parts = a->nseries;
+    snprintf(g_job.part_id, sizeof(g_job.part_id), "%s", one->id);
+    snprintf(g_job.phase, sizeof(g_job.phase), "Vorbereiten");
+    g_job.work_total = g_job.work_done = 0;              /* not the 100 % of the title before */
+    g_job.files_done = g_job.files_total = 0;
+    g_job.ok_files = g_job.bad_files = 0;
+    g_job.current[0] = 0;
+    g_job.undo[0] = 0;                                   /* the copy of the state before is each title's own: a failure never names the one of the title before */
+    g_series_st = J_DONE;
+    pthread_mutex_unlock(&g_lock);
+    a->series_fn(one);                                   /* frees one */
+    /* A restore takes no stop from its replacing on. Between two titles one counts again: without this the check below never saw the
+       stop, and the next title started before it ended (review 22.12.2026). */
+    __atomic_store_n(&g_nocancel, 0, __ATOMIC_RELEASE);
+    pthread_mutex_lock(&g_lock);
+    const int st = g_series_st;
+    if(st == J_DONE) bytes += g_job.bytes_total;
+    pthread_mutex_unlock(&g_lock);
+    if(st != J_DONE) { ended = st; break; }
+    done++;
+    if(i + 1 < a->nseries && cancelled()) { ended = J_CANCELLED; between = 1; break; }
+  }
+  __atomic_store_n(&g_nocancel, 1, __ATOMIC_RELEASE);    /* the last words: no stop is taken any more, and the pages offer none */
+
+  /* The end in words. A failure names its game ("[<title>] ...", the pages put the name there) and how far the series came; a stop says
+     the same when something was done already - "nothing was changed" would not be true then (review 22.12.2026). " · " between the
+     two: each is looked up on its own, in the history too. */
+  char moved[sizeof(g_series_move)];
+  pthread_mutex_lock(&g_lock);
+  if(ended != J_DONE) {
+    /* The game that failed may be replaced in part (its own sentence says so): "the others are unchanged" would count it in, so a
+       failure speaks of the games after it. The ZIP files of a game that failed are taken back, those of the games before stay. */
+    char tail[160];
+    snprintf(tail, sizeof(tail), !restore            ? "Fertig sind %u von %u Spielen; die ZIP-Dateien fertiger Spiele bleiben liegen."
+                                 : ended == J_FAILED ? "Fertig sind %u von %u Spielen; die Spiele danach sind unverändert."
+                                                     : "Fertig sind %u von %u Spielen; die übrigen sind unverändert.", done, a->nseries);
+    const int with_tail = ended == J_FAILED || done > 0;
+    if(g_job.error[0] && !between) {                     /* what the game said that ended the series: a failure always, a stop only when something stayed behind */
+      char *was = strdup(g_job.error);                   /* not on the stack: 640 bytes more of it, below the path buffers of the title */
+      if(was) {
+        const size_t fixed = strlen(g_job.part_id) + strlen("[] ") + (with_tail ? strlen(" · ") + strlen(tail) : 0) + 1;
+        utf8_cut(was, sizeof(g_job.error) > fixed ? sizeof(g_job.error) - fixed : 0);
+        snprintf(g_job.error, sizeof(g_job.error), "[%s] %s%s%s", g_job.part_id, was, with_tail ? " · " : "", with_tail ? tail : "");
+        free(was);
+      }
+    } else if(with_tail) {
+      snprintf(g_job.error, sizeof(g_job.error), "%s", tail);
+    }
+  }
+  /* all done, or stopped between two games: one copy per game, the pages say where they are - no single path stands for all, and the
+     copy of a game that is done is not "the one that was ready when the stop came" */
+  if(ended == J_DONE || between) g_job.undo[0] = 0;
+  g_job.bytes_total = bytes;
+  const unsigned bare = g_series_bare;
+  snprintf(moved, sizeof(moved), "%s", g_series_move);
+  g_series_move[0] = 0;
+  pthread_mutex_unlock(&g_lock);
+  if(bare) {
+    char text[200];
+    snprintf(text, sizeof(text), "Bei %u der Spiele gab es auf der Konsole keinen Stand, deshalb auch keine Sicherung davor.", bare);
+    note_add(text, 0);
+  }
+  if(moved[0]) sv_old_move(moved);                       /* a restore from the folder of the old name: it moves now that no title names it any more */
+  PS5TM_INFO("saves_series_end", "Spielstände: %s mehrerer Spiele zu Ende, %u von %u fertig.", restore ? "Zurückspielen" : "Auslesen", done, a->nseries);
+  /* The end of the job, as the very last step: everything above is written, and only from here another job may start. The history line
+     is written from what stands in g_job now (job_state takes it). */
+  pthread_mutex_lock(&g_lock);
+  g_series = 0;
+  pthread_mutex_unlock(&g_lock);
+  job_state(ended);
+  ps5tm_powerguard_release();
+  args_free(a);
+  return NULL;
+}
+
+/* A series of the jobs in v (n of them, each one title) under kind; v is taken over (freed on a refusal too). */
+static int
+series_launch(void *(*fn)(void *), job_args_t **v, unsigned n, const char *kind, char *err, size_t err_len) {
+  job_args_t *a = calloc(1, sizeof(*a));
+  if(!a) {
+    for(unsigned i = 0; i < n; i++) args_free(v[i]);
+    free(v);
+    snprintf(err, err_len, "Kein Speicher.");
+    return 503;
+  }
+  snprintf(a->kind, sizeof(a->kind), "%s", kind);
+  a->series = v;
+  a->nseries = n;
+  a->series_fn = fn;
+  return job_launch(series_main, a, kind, err, err_len);
+}
+
+/* "uid/TITLEID" of a series request into its two parts; 0 when it is one. */
+static int
+series_key(const char *s, char uid[9], char id[10]) {
+  if(!s || strlen(s) != 18 || s[8] != '/') return -1;
+  memcpy(uid, s, 8); uid[8] = 0;
+  memcpy(id, s + 9, 9); id[9] = 0;
+  return uid_ok(uid) && tid_ok(id) ? 0 : -1;
+}
+
 static int restore_start_gated(const char *path, const char *uid, const char *title, char *err, size_t err_len);
+static int restore_many_gated(const char *path, const char *const *keys, unsigned n, char *err, size_t err_len);
 
 int
 ps5tm_saves_restore_start(const char *path, const char *uid, const char *title,
@@ -3065,13 +3275,16 @@ ps5tm_saves_restore_start(const char *path, const char *uid, const char *title,
   GATED(path, restore_start_gated(path, uid, title, err, err_len));
 }
 
+/* Several titles of one backup ("uid/TITLEID" each), one after the other (22.12.2026). */
+int
+ps5tm_saves_restore_many_start(const char *path, const char *const *keys, unsigned n, char *err, size_t err_len) {
+  GATED(path, restore_many_gated(path, keys, n, err, err_len));
+}
+
+/* The checks of a restore that do not depend on the title (game, other job, the backup itself); 0 when it may go on. */
 static int
-restore_start_gated(const char *path, const char *uid, const char *title,
-                    char *err, size_t err_len) {
-  char dir[PATH_MAX];
-  if(!uid_ok(uid) || !tid_ok(title)) { snprintf(err, err_len, "Benutzer oder Titel sind falsch angegeben."); return 400; }
-  if(title_is_app(title)) { snprintf(err, err_len, SV_APP_REFUSED); return 403; }
-  if(backup_path_resolve(path, NULL, dir, sizeof(dir)) != 0) {
+restore_common_check(const char *path, char *dir, size_t dn, char *err, size_t err_len) {
+  if(backup_path_resolve(path, NULL, dir, dn) != 0) {
     snprintf(err, err_len, "Diese Sicherung gibt es nicht (mehr).");
     return 404;
   }
@@ -3082,29 +3295,41 @@ restore_start_gated(const char *path, const char *uid, const char *title,
     return 409;
   }
   if(other_job_active(err, err_len)) return 409;
+  return 0;
+}
+
+/* The list of a backup for restore_title_check: NULL when the backup is not complete or not readable. Read once for all the titles of a
+   series (the list of a whole console is some megabytes; a series of 64 read it 64 times before the answer, review 22.12.2026). */
+static cJSON *
+restore_manifest(const char *dir) {
+  return backup_complete(dir) ? manifest_load(dir) : NULL;
+}
+
+/* The checks of one title of a backup (dir, its list m) and its job; 200 and *out when it may be restored. */
+static int
+restore_title_check(const char *dir, const cJSON *m, const char *uid, const char *title, job_args_t **out, char *err, size_t err_len) {
+  if(!uid_ok(uid) || !tid_ok(title)) { snprintf(err, err_len, "Benutzer oder Titel sind falsch angegeben."); return 400; }
+  if(title_is_app(title)) { snprintf(err, err_len, SV_APP_REFUSED); return 403; }
   if(!user_exists(uid)) {
     snprintf(err, err_len, "Diesen Benutzer gibt es an dieser Konsole nicht. Eine Sicherung lässt sich nur auf der "
              "Konsole zurückspielen, von der sie stammt.");
     return 404;
   }
   /* the backup must be complete and from this console */
-  cJSON *m = NULL;
-  if(!backup_complete(dir) || !(m = manifest_load(dir))) {
-    cJSON_Delete(m);
+  if(!m) {
     snprintf(err, err_len, "Diese Sicherung ist nicht fertig oder nicht lesbar.");
     return 409;
   }
-  cJSON *cj = cJSON_GetObjectItem(m, "console");
+  const cJSON *cj = cJSON_GetObjectItem(m, "console");
   char mine[128];
   console_id(mine, sizeof(mine));
   int same = cJSON_IsString(cj) && !strcmp(cj->valuestring, mine);      /* no name: not provably ours */
   int holds = 0;
-  cJSON *tt;
+  const cJSON *tt;
   cJSON_ArrayForEach(tt, cJSON_GetObjectItem(m, "titles")) {
-    cJSON *tu = cJSON_GetObjectItem(tt, "uid"), *ti = cJSON_GetObjectItem(tt, "id");
-    if(cJSON_IsString(tu) && cJSON_IsString(ti) && !strcmp(tu->valuestring, uid) && !strcmp(ti->valuestring, title)) holds = 1;
+    const cJSON *tu = cJSON_GetObjectItem(tt, "uid"), *ti = cJSON_GetObjectItem(tt, "id");
+    if(cJSON_IsString(tu) && cJSON_IsString(ti) && !strcmp(tu->valuestring, uid) && !strcmp(ti->valuestring, title)) { holds = 1; break; }
   }
-  cJSON_Delete(m);
   if(!holds) {
     snprintf(err, err_len, "Dieser Titel ist in der Sicherung nicht enthalten.");
     return 404;
@@ -3114,13 +3339,64 @@ restore_start_gated(const char *path, const char *uid, const char *title,
              "Konsole gebunden und ließen sich hier nicht öffnen; es wird nichts zurückgespielt.");
     return 409;
   }
-
   job_args_t *a = calloc(1, sizeof(*a));
   if(!a) { snprintf(err, err_len, "Kein Speicher."); return 503; }
   snprintf(a->kind, sizeof(a->kind), "restore");
   snprintf(a->backup, sizeof(a->backup), "%s", dir);
   snprintf(a->uid, sizeof(a->uid), "%s", uid);
   snprintf(a->id, sizeof(a->id), "%s", title);
+  *out = a;
+  return 200;
+}
+
+static int
+restore_many_gated(const char *path, const char *const *keys, unsigned n, char *err, size_t err_len) {
+  char dir[PATH_MAX];
+  if(n == 0) { snprintf(err, err_len, "Es ist kein Titel gewählt."); return 400; }
+  if(n > SV_SERIES_MAX) { snprintf(err, err_len, "Höchstens %d Titel auf einmal.", SV_SERIES_MAX); return 400; }
+  for(unsigned i = 0; i < n; i++) {
+    char u[9], t[10];
+    if(series_key(keys[i], u, t) != 0) { snprintf(err, err_len, "Ein Titel ist falsch angegeben."); return 400; }
+    for(unsigned k = 0; k < i; k++) if(!strcmp(keys[k], keys[i])) { snprintf(err, err_len, "Ein Titel ist doppelt angegeben."); return 400; }
+  }
+  int rc = restore_common_check(path, dir, sizeof(dir), err, err_len);
+  if(rc) return rc;
+  job_args_t **v = calloc(n, sizeof(*v));
+  if(!v) { snprintf(err, err_len, "Kein Speicher."); return 503; }
+  cJSON *m = restore_manifest(dir);
+  for(unsigned i = 0; i < n; i++) {
+    char u[9], t[10];
+    (void)series_key(keys[i], u, t);
+    rc = restore_title_check(dir, m, u, t, &v[i], err, err_len);
+    if(rc != 200) {
+      for(unsigned k = 0; k < i; k++) args_free(v[k]);
+      free(v);
+      cJSON_Delete(m);
+      return rc;
+    }
+  }
+  cJSON_Delete(m);
+  if(n == 1) {                                   /* one title: the job it always was */
+    job_args_t *one = v[0];
+    free(v);
+    return job_launch(restore_main, one, "restore", err, err_len);
+  }
+  return series_launch(restore_main, v, n, "restore", err, err_len);
+}
+
+static int
+restore_start_gated(const char *path, const char *uid, const char *title,
+                    char *err, size_t err_len) {
+  char dir[PATH_MAX];
+  if(!uid_ok(uid) || !tid_ok(title)) { snprintf(err, err_len, "Benutzer oder Titel sind falsch angegeben."); return 400; }
+  if(title_is_app(title)) { snprintf(err, err_len, SV_APP_REFUSED); return 403; }
+  int rc = restore_common_check(path, dir, sizeof(dir), err, err_len);
+  if(rc) return rc;
+  job_args_t *a = NULL;
+  cJSON *m = restore_manifest(dir);
+  rc = restore_title_check(dir, m, uid, title, &a, err, err_len);
+  cJSON_Delete(m);
+  if(rc != 200) return rc;
   return job_launch(restore_main, a, "restore", err, err_len);
 }
 
@@ -3305,13 +3581,14 @@ export_main(void *arg) {
       snprintf(made[nmade++], PATH_MAX, "%s", res.zip);
       files += res.files;
       bytes += res.bytes;
-      const char *sep = a->nslots > 1 ? "Spielstand " : "";
-      size_t n = strlen(note);
-      if(res.note[0] && n + 2 < sizeof(note)) n += (size_t)snprintf(note + n, sizeof(note) - n, "%s%s%s%s%s", n ? " " : "", sep, sep[0] ? a->slots[i] : "", sep[0] ? ": " : "", res.note);
+      const size_t n = strlen(note);
+      /* for the log only: the ZIP is whole either way, and firmware 12.00 gives this answer for every PS5 save - in a job of several titles the
+         same long sentence stood there for each (22.12.2026) */
+      if(res.note[0]) PS5TM_INFO("saves_export_meta", "Spielstände: Metadaten von %s (%s) aus dem Spielstand selbst gelesen: %s", a->id, a->slots[i], res.note);
       if(res.skipped && n + 2 < sizeof(note))
         snprintf(note + n, sizeof(note) - n, "%s%u Einträge, die keine Dateien sind (Verknüpfungen), wurden nicht übernommen.", n ? " " : "", res.skipped);
     } else if(rc != ECANCELED) {
-      if(a->nslots > 1) snprintf(err, sizeof(err), "Spielstand %.64s: %s Die schon ausgelesenen ZIP-Dateien dieses Laufs werden wieder entfernt.", a->slots[i], e2);
+      if(a->nslots > 1) snprintf(err, sizeof(err), "Spielstand %.64s: %s Die eben ausgelesenen ZIP-Dateien dieses Spiels werden wieder entfernt.", a->slots[i], e2);
       else snprintf(err, sizeof(err), "%s", e2);
     }
   }
@@ -3320,9 +3597,15 @@ export_main(void *arg) {
     snprintf(g_job.path, sizeof(g_job.path), "%s", nmade ? made[nmade - 1] : "");
     g_job.ok_files = files;
     g_job.bytes_total = bytes;
-    if(nmade > 1) snprintf(g_job.note, sizeof(g_job.note), "%u Spielstände ausgelesen, eine ZIP-Datei je Spielstand.%s%s", nmade, note[0] ? " " : "", note);
-    else if(note[0]) snprintf(g_job.note, sizeof(g_job.note), "%s", note);
     pthread_mutex_unlock(&g_lock);
+    /* added, not written over: a series keeps the notes of the titles before (22.12.2026) */
+    if(nmade > 1) {
+      char text[sizeof(note) + 96];
+      snprintf(text, sizeof(text), "%u Spielstände ausgelesen, eine ZIP-Datei je Spielstand.%s%s", nmade, note[0] ? " " : "", note);
+      job_note_add(text);
+    } else if(note[0]) {
+      job_note_add(note);
+    }
     PS5TM_INFO("saves_export_done", "Spielstände: %u ZIP-Dateien mit %u Dateien (%llu KB) fertig.", nmade, files, (unsigned long long)(bytes >> 10));
     job_state(J_DONE);
   } else {
@@ -3334,7 +3617,14 @@ export_main(void *arg) {
       snprintf(err + en, sizeof(err) - en, " %u davon ließen sich nicht entfernen und liegen noch im Ordner.", left);
     }
     if(rc == ECANCELED) {
-      PS5TM_INFO("saves_export_cancelled", "Spielstände: Auslesen abgebrochen, das Angefangene ist entfernt.");
+      if(left) {                                                 /* "what was begun is removed" would not be true: said on the card and in the history */
+        pthread_mutex_lock(&g_lock);
+        snprintf(g_job.error, sizeof(g_job.error), "%u ZIP-Dateien ließen sich nicht entfernen und liegen noch im Ordner.", left);
+        pthread_mutex_unlock(&g_lock);
+        PS5TM_WARN("saves_export_cancel_left", "Spielstände: Auslesen abgebrochen, %u ZIP-Dateien ließen sich nicht entfernen.", left);
+      } else {
+        PS5TM_INFO("saves_export_cancelled", "Spielstände: Auslesen abgebrochen, das Angefangene ist entfernt.");
+      }
       job_state(J_CANCELLED);
     } else {
       PS5TM_WARN("saves_export_failed", "Spielstände: Auslesen fehlgeschlagen.");      /* the reason names files: for the page, not the log */
@@ -3347,8 +3637,69 @@ export_main(void *arg) {
   return NULL;
 }
 
+static int export_common_check(char *err, size_t err_len);
+static int export_prepare(const char *uid, const char *id, const char *slot, const char *mount, job_args_t **out, uint64_t *need,
+                          char *err, size_t err_len);
+
 int
 ps5tm_saves_export_start(const char *uid, const char *id, const char *slot, const char *mount, char *err, size_t err_len) {
+  int rc = export_common_check(err, err_len);
+  if(rc) return rc;
+  job_args_t *a = NULL;
+  uint64_t need = 0;
+  rc = export_prepare(uid, id, slot, mount, &a, &need, err, err_len);
+  if(rc != 200) return rc;
+  return job_launch(export_main, a, "export", err, err_len);
+}
+
+/* Several titles ("uid/TITLEID" each, every slot of each) to the same place, one after the other (22.12.2026). */
+int
+ps5tm_saves_export_many_start(const char *const *keys, unsigned n, const char *mount, char *err, size_t err_len) {
+  if(n == 0) { snprintf(err, err_len, "Es ist kein Titel gewählt."); return 400; }
+  if(n > SV_SERIES_MAX) { snprintf(err, err_len, "Höchstens %d Titel auf einmal.", SV_SERIES_MAX); return 400; }
+  for(unsigned i = 0; i < n; i++) {
+    char u[9], t[10];
+    if(series_key(keys[i], u, t) != 0) { snprintf(err, err_len, "Ein Titel ist falsch angegeben."); return 400; }
+    for(unsigned k = 0; k < i; k++) if(!strcmp(keys[k], keys[i])) { snprintf(err, err_len, "Ein Titel ist doppelt angegeben."); return 400; }
+  }
+  int rc = export_common_check(err, err_len);
+  if(rc) return rc;
+  job_args_t **v = calloc(n, sizeof(*v));
+  if(!v) { snprintf(err, err_len, "Kein Speicher."); return 503; }
+  uint64_t need = 0;
+  for(unsigned i = 0; i < n; i++) {
+    char u[9], t[10];
+    uint64_t one = 0;
+    (void)series_key(keys[i], u, t);
+    rc = export_prepare(u, t, NULL, mount, &v[i], &one, err, err_len);
+    if(rc != 200) {
+      for(unsigned k = 0; k < i; k++) args_free(v[k]);
+      free(v);
+      return rc;
+    }
+    need += one;
+  }
+  /* each title was measured on its own: all of them together must fit too */
+  if(mount && mount[0]) {
+    drive_t dr;
+    if(drive_resolve(mount, &dr) == 0 && dr.free_bytes < need + (32ull << 20)) {
+      for(unsigned i = 0; i < n; i++) args_free(v[i]);
+      free(v);
+      snprintf(err, err_len, "Auf %s ist nicht genug Platz für die ZIP-Dateien.", dr.label);
+      return 409;
+    }
+  }
+  if(n == 1) {
+    job_args_t *one = v[0];
+    free(v);
+    return job_launch(export_main, one, "export", err, err_len);
+  }
+  return series_launch(export_main, v, n, "export", err, err_len);
+}
+
+/* The checks of a read-out that do not depend on the title; 0 when it may go on. */
+static int
+export_common_check(char *err, size_t err_len) {
   char gid[16];
   if(game_running(gid, sizeof(gid))) {
     snprintf(err, err_len, "Es läuft ein Spiel (%s). Ein Spielstand wird nur ausgelesen, wenn kein Spiel läuft, auch kein pausiertes: "
@@ -3356,6 +3707,13 @@ ps5tm_saves_export_start(const char *uid, const char *id, const char *slot, cons
     return 409;
   }
   if(other_job_active(err, err_len)) return 409;
+  return 0;
+}
+
+/* One title's read-out: its checks and its job (*out), with the bytes its images take (*need); 200 when it may go. */
+static int
+export_prepare(const char *uid, const char *id, const char *slot, const char *mount, job_args_t **out, uint64_t *need,
+               char *err, size_t err_len) {
   if(is_pe(uid)) { snprintf(err, err_len, "%s", SV_PE_ONLY_BACKUP); return 403; }
   if(!uid_ok(uid) || !user_exists(uid)) { snprintf(err, err_len, "Diesen Benutzer gibt es an der Konsole nicht."); return 404; }
   if(!tid_ok(id)) { snprintf(err, err_len, "Der Titel ist falsch angegeben."); return 400; }
@@ -3414,7 +3772,9 @@ ps5tm_saves_export_start(const char *uid, const char *id, const char *slot, cons
   if(gmtime_r(&now, &tmv)) strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tmv);
   snprintf(a->stamp, sizeof(a->stamp), "%s", stamp);
   snprintf(a->zipname, sizeof(a->zipname), "%s_%s_%s.zip", id, slots[0], stamp);
-  return job_launch(export_main, a, "export", err, err_len);
+  *out = a;
+  *need = image_total;
+  return 200;
 }
 
 /* The path of a finished ZIP the page names, accepted only as a plain file name inside the export folder. 0 when it is there. */
@@ -4053,6 +4413,9 @@ ps5tm_saves_job_json(void) {
   cJSON_AddStringToObject(o, "undo", j.undo);
   cJSON_AddNumberToObject(o, "ok_files", j.ok_files);
   cJSON_AddNumberToObject(o, "bad_files", j.bad_files);
+  cJSON_AddNumberToObject(o, "part", j.part);
+  cJSON_AddNumberToObject(o, "parts", j.parts);
+  cJSON_AddStringToObject(o, "part_title", j.parts > 1 ? j.part_id : "");
   uint64_t now = ps5tm_mono_ms();
   uint64_t end = j.finished_ms ? j.finished_ms : now;
   cJSON_AddNumberToObject(o, "elapsed_s", j.started_ms ? (double)((end - j.started_ms) / 1000) : 0);

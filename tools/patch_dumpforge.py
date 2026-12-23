@@ -7,7 +7,7 @@ usage: patch_dumpforge.py <ps5-dump-forge.elf> <out.elf>
 Dump Forge 0.6.1 names the maker in its "Restore metadata online" texts (0.6.2 also in its Workbench "Restore metadata" and the note of the level Smallest, and in two names of its code) (the metadata of a game comes from the official update server): in the
 dictionaries of its web page and in its command line help and messages. Only these places are changed, the length of the file stays the same:
 
-1. The web page ships one gzip dictionary per language (11 languages). Each is unpacked, the phrase is replaced by "official" in the language
+1. The web page ships one gzip dictionary per language (12 languages since 0.7.1). Each is unpacked, the phrase is replaced by "official" in the language
    ("von Sonys Update-Server" -> "vom offiziellen Update-Server"), packed again with zopfli and padded to exactly the old length with the FNAME
    field of the gzip header (RFC 1952: a name of any length, ignored by every reader), so that no offset in the file moves. Needs the python
    module zopfli (pip install zopfli); the repacked stream must not be longer than the old one.
@@ -137,6 +137,9 @@ RULES = {
            ("خادم Sony", "الخادم الرسمي"),
            ("ملفات Sony", "الملفات الرسمية"),
            ("من Sony", "الرسمية")],
+    # 0.7.1: Persian. "downloads ... from Sony" -> "from the official server", else the name follows what it belongs to, as the adjective does
+    "fa": [("از ${a(`Sony`)} دانلود", "از سرور رسمی دانلود"),
+           ("${a(`Sony`)}", "رسمی")],
 }
 
 # names in the code of the page and in its dictionaries, renamed in every gzip stream before RULES (0.6.2: the dictionary key onSony and the
@@ -169,12 +172,41 @@ ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 SKIP_MAGIC = b"\x50\x2a\x4d\x18"                                              # skippable frame 0x184D2A50 (little endian)
 ZSTD_SPAN = 16 * 1024 * 1024                                                  # more than any frame in the program (4.8 MB)
 COPY_MIN = 1 << 20                                                            # a compressed copy of the program is an ELF of at least this size
+# What a Dump Forge this tool knows is made of (review 22.12.2026): one compressed copy of itself, and at least this many dictionaries of the web page in
+# the program and again in the copy (0.6.1: 11 languages, 0.7.1: 12). A build that packs them another way (another gzip header, a frame over 16 MB) would
+# hide the word from this tool, and it would call the file clean: fewer than this stops the run instead.
+EXPECT_COPIES = 1
+MIN_DICTS = 11
+DICT_MARK = b"onSrvr"                                                         # the renamed key (IDENTS): in every dictionary this tool has changed
+
+
+def dictionaries(buf, skip=()):
+    """How many gzip streams of `buf` (outside `skip`) are dictionaries this tool has changed."""
+    return sum(1 for _, _, raw, ok in streams(buf, skip) if ok and DICT_MARK in raw)
+
+
+def layout_problems(buf):
+    """Why `buf` is not a patched Dump Forge as this tool knows it: [text, ...], empty when it is."""
+    copies = self_copies(buf)
+    if len(copies) != EXPECT_COPIES:
+        return ["%d compressed copies of the program found, not %d" % (len(copies), EXPECT_COPIES)]
+    out = []
+    n = dictionaries(buf, [(o, o + l) for o, l, _ in copies])
+    if n < MIN_DICTS:
+        out.append("only %d changed dictionaries found in the program, at least %d expected" % (n, MIN_DICTS))
+    for o, _, inner in copies:
+        n = dictionaries(inner)
+        if n < MIN_DICTS:
+            out.append("only %d changed dictionaries found in the compressed copy at %d, at least %d expected" % (n, o, MIN_DICTS))
+    return out
 
 
 def language(text):
     """Which dictionary this is, by the script most of it is written in (the Latin ones by a word of the metadata texts)."""
     def n(rx):
         return len(re.findall(rx, text))
+    if n("[پچژگ]") > 300:                                       # letters of Persian that Arabic does not have
+        return "fa"
     for lang, rx in (("ar", "[؀-ۿ]"), ("ko", "[가-힣]"), ("ja", "[぀-ヿ]"), ("ru", "[Ѐ-ӿ]"), ("zh", "[一-鿿]")):
         if n(rx) > 1500:
             return lang
@@ -380,6 +412,9 @@ def patch(data):
     left = leftovers(out)
     if left:
         sys.exit("patch_dumpforge: the word is left outside the certificate at %s: add it to RULES or PLAIN" % left)
+    odd = layout_problems(out)
+    if odd:
+        sys.exit("patch_dumpforge: %s: this Dump Forge is built another way than this tool knows, look at it before it is used" % "; ".join(odd))
     assert len(out) == len(data)
     print("patch_dumpforge: %d dictionaries and %d strings changed" % (n_gz, n_plain))
     return out
@@ -388,13 +423,20 @@ def patch(data):
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--check":
         buf = open(sys.argv[2], "rb").read()
+        if buf[:4] != b"\x7fELF" or not self_copies(buf):                        # an empty or cut file has no place of the word either
+            sys.exit("patch_dumpforge: %s is not the program of Dump Forge with its compressed copy" % sys.argv[2])
+        odd = layout_problems(buf)
+        if odd:
+            sys.exit("patch_dumpforge: %s: %s" % (sys.argv[2], "; ".join(odd)))
         left, bad = leftovers(buf), digest_problems(buf)
         print("patch_dumpforge: %s: %s" % (sys.argv[2], "no place of the word outside the certificate" if not left else "left: %s" % left))
         print("patch_dumpforge: %s: %s" % (sys.argv[2], "SHA-256 of every compressed copy matches" if not bad else "SHA-256 in front of the compressed copy at %s does not match" % bad))
         sys.exit(1 if left or bad else 0)
     if len(sys.argv) != 3:
         sys.exit(__doc__)
-    open(sys.argv[2], "wb").write(patch(open(sys.argv[1], "rb").read()))
+    out = patch(open(sys.argv[1], "rb").read())                                   # first all of it: a run that stops leaves no empty file behind
+    with open(sys.argv[2], "wb") as f:
+        f.write(out)
 
 
 if __name__ == "__main__":

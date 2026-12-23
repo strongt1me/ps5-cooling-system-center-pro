@@ -8,10 +8,12 @@
 #include <string.h>
 
 typedef struct { uint8_t *p; uint64_t n; } mem_t;
+static int g_broken;                                   /* "broken": only the first 4 KiB can be read, as from a stick that dropped off */
 static int
 mem_read(void *ctx, void *buf, size_t n, uint64_t off) {
   mem_t *m = ctx;
   if(off > m->n || n > m->n - off) abort();            /* the reader must never ask beyond the size it was told */
+  if(g_broken && off + n > 4096) return -1;
   memcpy(buf, m->p + off, n);
   return 0;
 }
@@ -73,6 +75,8 @@ main(int argc, char **argv) {
         if(o.open) { printf("begin without end\n"); return 1; }
         arc_close(a);
       }
+      /* opened or not: every piece of the list's memory is given back, else the budget for all lists would run out one day */
+      if(arc_test_head_used()) { printf("list memory not given back: %llu\n", (unsigned long long)arc_test_head_used()); return 1; }
       free(p);
     }
     printf("rounds %d opened %u whole %u\n", rounds, opened, good);
@@ -82,13 +86,14 @@ main(int argc, char **argv) {
   }
   arc_io_t io = { mem_read, &m, m.n, start, parts };
   arc_t *a = NULL;
+  g_broken = !strcmp(argv[1], "broken");
   int rc = arc_open(&io, &a, err, sizeof err);
   if(rc) { printf("open %d %s\n", rc, err); free(m.p); return 0; }
   const arc_info_t *in = arc_info(a);
   printf("info %s files %u folders %u others %u bytes %llu largest %llu why %s\n", in->format, in->files, in->folders, in->others,
          (unsigned long long)in->bytes, (unsigned long long)in->largest, in->why);
   if(!strcmp(argv[1], "list")) {
-    for(uint32_t i = 0; i < arc_count(a); i++) { const arc_entry_t *x = arc_entry(a, i); printf("%c%s %llu %s\n", x->type, x->twin ? "2" : "", (unsigned long long)x->size, x->name); }
+    for(uint32_t i = 0; i < arc_count(a); i++) { const arc_entry_t *x = arc_entry(a, i); printf("%c%s%s %llu %s\n", x->type, x->twin ? "2" : "", x->twin & ARC_TWIN_DIR ? "d" : "", (unsigned long long)x->size, x->name); }
   } else {
     out_t o = { a, 0, 0, 0, ~0ull, 0, !strcmp(argv[1], "last") ? (int)arc_count(a) - 1 : -1, 0 };
     arc_sink_t k = { b, d, e, t, &o };
@@ -97,5 +102,6 @@ main(int argc, char **argv) {
   }
   arc_close(a);
   free(m.p);
+  if(arc_test_head_used()) { printf("list memory not given back: %llu\n", (unsigned long long)arc_test_head_used()); return 1; }
   return 0;
 }

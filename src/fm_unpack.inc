@@ -174,7 +174,7 @@ fmu_open(const char *vp, fmu_src_t **src, arc_t **arc, char *err, size_t en) {
     fmu_free(s);
     if(rc == ARC_SPLIT && !split && !pieces) continue;
     if(rc == ARC_SPLIT) snprintf(err, en, "Ein Teil des Archivs fehlt. Alle Teile müssen im selben Ordner liegen.");
-    return 400;
+    return rc == ARC_FAULT ? 500 : 400;
   }
 }
 
@@ -334,8 +334,12 @@ fmu_begin(void *ctx, uint32_t i) {
   fmn_st_t st;
   int replace = 0;
   if((j->rc = fmn_push(&j->t, j->rel)) != 0) return -1;
-  if(fmn_stat(&j->t, &st) == 0) {
-    if(!e->twin && j->conflict == FM_C_SKIP) {
+  const int there = fmn_stat(&j->t, &st) == 0;
+  /* A folder of the archive has this file's name. Where the folder comes later it is not there yet, and the file took the name: the
+     folder could not be made then, and the job ended there (review 22.12.2026). So the file gets its number now. */
+  const int aside = !there && (e->twin & ARC_TWIN_DIR);
+  if(there || aside) {
+    if(there && !e->twin && j->conflict == FM_C_SKIP) {
       fmn_pop(&j->t, j->tl);
       j->left++;
       pthread_mutex_lock(&g_lock);
@@ -344,7 +348,7 @@ fmu_begin(void *ctx, uint32_t i) {
       pthread_mutex_unlock(&g_lock);
       return 0;
     }
-    if(e->twin || j->conflict == FM_C_KEEP) {
+    if(aside || e->twin || j->conflict == FM_C_KEEP) {
       char *base = strrchr(j->t.p, '/') + 1, name[FM_NAME], dir_name_[FM_NAME];
       snprintf(dir_name_, sizeof(dir_name_), "%s", base);
       fmn_pop(&j->t, base - 1 == j->t.p ? 1 : (size_t)(base - 1 - j->t.p));
@@ -442,10 +446,12 @@ run_unpack(fm_args_t *a) {
   else if(fmu_open(a->src[0], &src, &arc, err, sizeof(err)) != 200) { /* the reason is in err */ }
   else if(arc_info(arc)->why[0]) snprintf(err, sizeof(err), "%s", arc_info(arc)->why);
   else if(fmu_dest(a->dest, have, sizeof(have), &room, err, sizeof(err)) == 0) {
-    if(room < FM_SPACE_SPARE || room - FM_SPACE_SPARE < a->need)
-      snprintf(err, sizeof(err), "Im Ziel ist nicht genug Platz: gebraucht %llu MB, frei %llu MB.", (unsigned long long)(a->need >> 20), (unsigned long long)(room >> 20));
+    /* what the request counted is of the archive as it was then; "skip" alone makes it less than all of it (review 22.12.2026) */
+    const arc_info_t *in = arc_info(arc);
+    const uint64_t need = a->conflict == FM_C_SKIP && a->need <= in->bytes ? a->need : in->bytes;
+    if(room < FM_SPACE_SPARE || room - FM_SPACE_SPARE < need)
+      snprintf(err, sizeof(err), "Im Ziel ist nicht genug Platz: gebraucht %llu MB, frei %llu MB.", (unsigned long long)(need >> 20), (unsigned long long)(room >> 20));
     else {
-      const arc_info_t *in = arc_info(arc);
       pthread_mutex_lock(&g_lock);
       g_job.files_total = in->files;
       g_job.bytes_total = in->bytes;

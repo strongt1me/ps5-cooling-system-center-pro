@@ -90,20 +90,31 @@ bm_parse(const char *txt, fm_bm_set_t *s) {
   cJSON_Delete(root);
 }
 
-static void
+/* 0 when the list in memory is the file's (no file: an empty list), else an errno: the file is there and could not be read now. Then
+   nothing is loaded and the next call reads again. Before, such a moment (no file handle free, no memory) counted as "no bookmarks" for
+   the rest of the run, and the next bookmark that was added wrote a file with only that one over all the others (review 22.12.2026). */
+static int
 bm_load_locked(void) {
-  if(g_bm_loaded) return;
-  g_bm_loaded = 1;
+  if(g_bm_loaded) return 0;
   memset(&g_bm, 0, sizeof(g_bm));
+  errno = 0;
   FILE *f = fopen(FM_BM_FILE, "rb");
-  if(!f) return;
+  if(!f) {
+    if(errno != ENOENT) return errno ? errno : EIO;
+    g_bm_loaded = 1;
+    return 0;
+  }
   char *buf = malloc(128 * 1024);
-  if(!buf) { fclose(f); return; }
+  if(!buf) { fclose(f); return ENOMEM; }
   size_t n = fread(buf, 1, 128 * 1024 - 1, f);
+  const int bad = ferror(f);
   fclose(f);
+  if(bad) { free(buf); return EIO; }
   buf[n] = 0;
-  bm_parse(buf, &g_bm);
+  bm_parse(buf, &g_bm);                             /* a file nobody can read as a list is an empty one: it will not get better */
   free(buf);
+  g_bm_loaded = 1;
+  return 0;
 }
 
 #ifdef PS5TM_HOST_TEST
@@ -133,9 +144,17 @@ bm_array(const fm_bm_set_t *s) {
 static void
 bm_json(cJSON *o) {
   pthread_mutex_lock(&g_bm_lock);
-  bm_load_locked();
+  const int eno = bm_load_locked();
   cJSON_AddItemToObject(o, "bookmarks", bm_array(&g_bm));
   pthread_mutex_unlock(&g_bm_lock);
+  if(eno) {                                         /* none shown, and why: read again with the next list of places */
+    static int64_t said_s;
+    const int64_t now = (int64_t)time(NULL);
+    if(!__atomic_load_n(&said_s, __ATOMIC_RELAXED) || now - __atomic_load_n(&said_s, __ATOMIC_RELAXED) > 600) {
+      __atomic_store_n(&said_s, now, __ATOMIC_RELAXED);
+      PS5TM_WARN("files_bookmarks_read", "Dateien: Die Lesezeichen ließen sich nicht lesen: %s", io_words(eno));
+    }
+  }
 }
 
 static int
@@ -188,7 +207,15 @@ handle_bookmark(int fd, const ps5tm_request_t *req) {
   fm_bm_set_t *s = malloc(sizeof(*s));
   if(!s) { ps5tm_http_send_error(fd, 500, "alloc_failed", "Kein Speicher."); return; }
   pthread_mutex_lock(&g_bm_lock);
-  bm_load_locked();
+  const int lno = bm_load_locked();
+  if(lno) {                                         /* nothing is written over a list that could not be read */
+    pthread_mutex_unlock(&g_bm_lock);
+    free(s);
+    char m[300];
+    snprintf(m, sizeof(m), "Die Lesezeichen ließen sich nicht lesen: %s", io_words(lno));
+    ps5tm_http_send_error(fd, 500, "bookmark_failed", m);
+    return;
+  }
   *s = g_bm;
   int at = bm_find(s, path), change = 1, status = 200;
   const char *code = NULL, *msg = NULL;

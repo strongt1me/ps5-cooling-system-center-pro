@@ -735,6 +735,9 @@ struct SaveJob
     int ok_files = 0;
     int elapsed_s = 0;
     int finished_ago_s = -1;
+    int part = 0; // several games in one job (22.12.2026): this one of parts, 0 for one alone
+    int parts = 0;
+    std::string part_title; // ... and its title id ("" for one alone)
 };
 
 // The automatic backup after a game ends (GET /api/v1/saves → "auto", 07.12.2026).
@@ -1071,6 +1074,7 @@ struct FsArchive
     int files = 0;
     int folders = 0;
     int links = 0;
+    int parts = 1;           // the files the archive is made of ("Archiv danach löschen" takes all)
     std::uint64_t bytes = 0; // unpacked
     std::uint64_t packed = 0;
     bool can_unpack = false;

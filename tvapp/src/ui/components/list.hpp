@@ -95,7 +95,8 @@ class ListView
     {
         return items_[static_cast<std::size_t>(index)];
     }
-    void set_bounds(const gfx::Rect &bounds);
+    // snap = false keeps the highlight and the scrolling gliding (bounds that follow the focus).
+    void set_bounds(const gfx::Rect &bounds, bool snap = true);
     const gfx::Rect &bounds() const
     {
         return bounds_;

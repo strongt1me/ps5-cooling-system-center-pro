@@ -3,7 +3,7 @@
 #
 #   tools/pack-dumpforge.sh
 #
-# ⚠ Since 14.12.2026 the app embeds its OWN build of Dump Forge (since 19.12.2026 v0.7.0 plus the trophy entries of the PS4 writer; third_party/dump_forge/ORIGIN.md).
+# ⚠ Since 14.12.2026 the app embeds its OWN build of Dump Forge (since 22.12.2026 v0.7.1 plus the trophy entries of the PS4 writer; third_party/dump_forge/ORIGIN.md).
 #   This script would put the release back and lose the format "PS4-PKG": use tools/build-dumpforge-own.sh instead, unless the PS4 writer
 #   has reached a release of quer3q.
 #

@@ -197,12 +197,30 @@ main(void) {
   {
     const uint64_t I = 5012000768ull;
     uint64_t d = 7, t = 7;
-    CHECK(ps5tm_fpkgprog_ps4stage("compress", 0, 0, &d, &t) == 0 && d == 7 && t == 7, "ps4 0.7: nothing told, nothing changed");
-    CHECK(ps5tm_fpkgprog_ps4stage("plan", 1, 1, &d, &t) == 0 && d == 7, "ps4 0.7: another stage is no bar");
-    CHECK(ps5tm_fpkgprog_ps4stage("compress", I / 4, I, &d, &t) == 1 && d == I / 4 && t == I, "ps4 0.7: the writing bar is the image");
-    CHECK(ps5tm_fpkgprog_ps4stage("compress", I + 5, I, &d, &t) == 1 && d == I, "ps4 0.7: never past the end");
-    CHECK(ps5tm_fpkgprog_ps4stage("write", I / 2, I, &d, &t) == 2 && d == I / 2 && t == 2 * I, "ps4 0.7: the digests are the check's first half");
-    CHECK(ps5tm_fpkgprog_ps4stage("write", I, I, &d, &t) == 2 && d * 2 == t, "ps4 0.7: the digests end at the half");
+    CHECK(ps5tm_fpkgprog_ps4stage("compress", 0, 0, 0, &d, &t) == 0 && d == 7 && t == 7, "ps4 0.7: nothing told, nothing changed");
+    CHECK(ps5tm_fpkgprog_ps4stage("plan", 0, 1, 1, &d, &t) == 0 && d == 7, "ps4 0.7: another stage is no bar");
+    CHECK(ps5tm_fpkgprog_ps4stage("compress", 0, I / 4, I, &d, &t) == 1 && d == I / 4 && t == I, "ps4 0.7: the writing bar is the image");
+    CHECK(ps5tm_fpkgprog_ps4stage("compress", 0, I + 5, I, &d, &t) == 1 && d == I, "ps4 0.7: never past the end");
+    CHECK(ps5tm_fpkgprog_ps4stage("write", 0, I / 2, I, &d, &t) == 2 && d == I / 2 && t == 2 * I, "ps4 0.7: the digests are the check's first half");
+    CHECK(ps5tm_fpkgprog_ps4stage("write", 0, I, I, &d, &t) == 2 && d * 2 == t, "ps4 0.7: the digests end at the half");
+    /* compressed (0.7.1): both passes of "compress" on one scale of twice the image, shown in the game's own bytes */
+    CHECK(ps5tm_fpkgprog_ps4stage("compress", 1, I, 2 * I, &d, &t) == 1 && d == I / 2 && t == I, "ps4 0.7.1: the first pass ends at the half");
+    CHECK(ps5tm_fpkgprog_ps4stage("compress", 1, 2 * I, 2 * I, &d, &t) == 1 && d == I && t == I, "ps4 0.7.1: the second one at the end");
+    CHECK(ps5tm_fpkgprog_ps4stage("write", 1, I / 2, I, &d, &t) == 2 && d == I / 2 && t == 2 * I, "ps4 0.7.1: the digests as before");
+    d = t = 7;
+    CHECK(ps5tm_fpkgprog_ps4stage("compress", 1, 0, 1, &d, &t) == 0 && d == 7 && t == 7, "ps4 0.7.1: a scale of one is no bar");
+    /* the check bar of a compressed package (22.12.2026): 2 GB of package read for its digests, then 5 GB of files compared; one length from the start */
+    const uint64_t P = 2000000000ull, F = 5000000000ull;
+    ps5tm_fpkgprog_ps4hash(P / 2, P, F, &d, &t);
+    CHECK(d == P / 2 && t == P + F, "ps4 check: the first reading on the whole length");
+    ps5tm_fpkgprog_ps4hash(P + 9, P, F, &d, &t);
+    CHECK(d == P && t == P + F, "ps4 check: the first reading ends where the second begins");
+    CHECK(ps5tm_fpkgprog_ps4compare(P, 0, F, &d, &t) == 1 && d == P && t == P + F, "ps4 check: no jump at the change");
+    CHECK(ps5tm_fpkgprog_ps4compare(P, F + 1, F, &d, &t) == 1 && d == t, "ps4 check: it ends at the end");
+    ps5tm_fpkgprog_ps4hash(P / 4, P, 0, &d, &t);
+    CHECK(d == P / 4 && t == 2 * P, "ps4 check: files not known, as long as the package");
+    d = t = 7;
+    CHECK(ps5tm_fpkgprog_ps4compare(P, 0, 0, &d, &t) == 0 && d == 7 && t == 7, "ps4 check: nothing told, nothing changed");
   }
   /* Only a game (CATEGORY "gd") becomes a PS4 package: the plan's reason for any other category, and the same words for Dump Forge's refusal (19.12.2026:
      a PS2 classic, "gdo", was offered and refused two seconds after the start) */

@@ -28,7 +28,7 @@ jobs:
         run: |
           # every test runs even when an earlier one failed; the step fails at the end if any did
           failed=""
-          for t in account archive bgpause chives configoverheat configserial coolsuggest cvname cvpack cvsample convpfs dfcheck dlclist drivegate driveholders drivetemp dumpdest dumpdir dumplib dumpself dumpunpkg ejectmark emustore emuzip emuupdate filemgr fpkgdup fpkgprogress fsign fskind ftp dav fwimports httpserve imgjournal imgwalk indexlimit instlock jobreg klog krakenboot krakenampr krakenmig krakensmp loaderretry lz4pack ngkeep paycopy ntfsfm origafter paystore pkgadd pkgerr pkgindex pkgwait pngcheck probefail progressnote ps4old reqstats sandboxrest saveauto savebackup savedb saveimport savesfo savexport savezip selfupdate sha256 smpcfg smb smphold smpunreg tilekeep tvname ufs2plan unjail unpackfb upddns usbeject vercmp webfull zstdpack; do
+          for t in account archive bgpause chives configoverheat configserial coolsuggest cvname cvops cvpack cvsample convpfs dfcheck dlclist drivegate driveholders drivetemp dumpdest dumpdir dumplib dumpself dumpunpkg ejectmark emustore emuzip emuupdate filemgr fpkgdup fpkgprogress fsign fskind ftp dav fwimports httpserve imgjournal imgwalk indexlimit instlock jobreg klog krakenboot krakenampr krakenmig krakensmp loaderretry lz4pack ngkeep paycopy ntfsfm origafter paystore pkgadd pkgerr pkgeval pkgindex pkgwait pngcheck probefail progressnote ps4old reqstats sandboxrest saveauto savebackup savedb saveimport savesfo savexport savezip selfcopies selfupdate sfosafe sha256 smpcfg smb smphold smpunreg tilekeep tvname ufs2plan unjail unpackfb upddns usbeject vercmp webfull zstdpack; do
             echo "::group::test/$t"
             if sh "test/$t/run.sh"; then echo "ok: $t"; else echo "::error::test/$t failed"; failed="$failed $t"; fi
             echo "::endgroup::"
@@ -44,6 +44,23 @@ jobs:
           have="$(sha256sum /tmp/dump-forge.elf | cut -d' ' -f1)"
           test "$have" = "$want" || { echo "::error::the unpacked frame has SHA-256 $have, the .sha256 says $want"; exit 1; }
           python3 tools/patch_dumpforge.py --check /tmp/dump-forge.elf
+          # the check must not call a file fine that is no program: an empty one and a cut one (22.12.2026: an empty output file passed)
+          : > /tmp/df-empty.elf
+          head -c 4096 /tmp/dump-forge.elf > /tmp/df-cut.elf
+          for f in /tmp/df-empty.elf /tmp/df-cut.elf; do
+            if python3 tools/patch_dumpforge.py --check "$f" > /dev/null 2>&1; then echo "::error::--check calls $f fine"; exit 1; fi
+          done
+          # a Persian dictionary is told from an Arabic one by its own four letters. The sample is long enough to count as Arabic too (over 1500 letters of
+          # that block), so the order of the two questions is part of what is checked
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, "tools")
+          import patch_dumpforge as p
+          fa, ar = "پچژگ" * 500 + " متن", "ال" * 1000 + " نص"
+          assert p.language(fa) == "fa", p.language(fa)
+          assert p.language(ar) == "ar", p.language(ar)
+          print("language(): fa and ar are told apart")
+          PY
 
   web-and-data:
     name: Web scripts and JSON files
@@ -69,6 +86,10 @@ jobs:
           node test/padnav/run.mjs --only cooling,games,emulators,files,payloads,system,profile,log,credits
       - name: Messages that hide themselves, bar while a package is read in (test/webcards)
         run: node test/webcards/run.mjs
+      - name: No file chooser in the console's browser (test/webps5)
+        run: node test/webps5/run.mjs
+      - name: Levels of a PS4 package in the window "Konvertieren" (test/webconvert)
+        run: node test/webconvert/run.mjs
       - name: Load JSON files (docs_src.*.json, web/lang/*.json)
         run: |
           python3 - <<'PY'

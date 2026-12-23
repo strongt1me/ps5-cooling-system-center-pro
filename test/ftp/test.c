@@ -122,6 +122,25 @@ full(void) {
   CHECK(transfer("/api/v1/files/copy", "/ftp/NAS/kurz.bin", "/data", NULL) == 200 && has("\"state\":\"failed\"") && !exists("/data/kurz.bin"), "a file that ends too early is not a whole one");
   CHECK(transfer("/api/v1/files/copy", "/ftp/NAS/abbruch.bin", "/data", NULL) == 200 && has("\"state\":\"failed\"") && has("abgebrochen") && !exists("/data/abbruch.bin"), "the connection breaks");
   CHECK(list("path=/ftp/NAS") == 200, "a new connection after that");
+  /* a listing that is wrong about a file's size (review 22.12.2026): never an empty or a cut file that counts as done */
+  CHECK(transfer("/api/v1/files/copy", "/ftp/NAS/null.bin", "/data", NULL) == 200 && has("\"state\":\"failed\"") && has("mehr Daten") && !exists("/data/null.bin"),
+        "a file listed as empty that is not: %.300s", g_body);
+  CHECK(list("path=/ftp/NAS") == 200, "the connection goes on after it");
+  CHECK(transfer("/api/v1/files/copy", "/ftp/NAS/mehr.bin", "/data", NULL) == 200 && has("\"state\":\"failed\"") && has("mehr Daten") && !exists("/data/mehr.bin"),
+        "a file longer than its listing is not cut and called whole: %.300s", g_body);
+  CHECK(transfer("/api/v1/files/copy", "/ftp/NAS/genau.bin", "/data", NULL) == 200 && has("\"state\":\"done\""), "SIZE puts a listing right: %.300s", g_body);
+  {
+    struct stat gs;
+    CHECK(stat(FM_ROOT "/data/genau.bin", &gs) == 0 && gs.st_size == 1048576, "and the copy has what the server sent");
+  }
+  /* one name the server stumbles over (501) does not switch MLST and SIZE off for the files after it (review 22.12.2026) */
+  CHECK(transfer("/api/v1/files/copy", "/ftp/NAS/leer/wort.bin", "/data", NULL) == 200 && has("\"state\":\"done\""), "a name the server stumbles over: %.300s", g_body);
+  unlink(FM_ROOT "/data/genau.bin");
+  CHECK(transfer("/api/v1/files/copy", "/ftp/NAS/genau.bin", "/data", NULL) == 200 && has("\"state\":\"done\""), "and SIZE is still asked after it: %.300s", g_body);
+  callq("/api/v1/files/download", "path=/ftp/NAS/null.bin");
+  CHECK(g_status == 502 && has("smb_failed") && has("mehr Daten"), "a server in trouble is not \"no such file\" (%d)", g_status);
+  callq("/api/v1/files/view", "path=/ftp/NAS/gesperrt.bin");
+  CHECK(g_status == 502 && has("gesperrt"), "a file the server does not hand out is not \"no text file\" (%d)", g_status);
   sleep(5);
   CHECK(list("path=/ftp/NAS") == 200, "a connection that was idle");
   uint64_t t0 = ps5tm_mono_ms();

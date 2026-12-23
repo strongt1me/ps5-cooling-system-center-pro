@@ -9,6 +9,8 @@ command that would change something is noted in <root>/.geschrieben.
 User "spieler" with the password "geheim 42ü"; "zu" is a locked account. Prints "port N". Names with a meaning (they need not exist):
   file  gesperrt.bin  450 busy     kaputt.bin  451 after 1 MiB     abbruch.bin  everything ends after 1 MiB     stumm.bin  silence after 1 MiB
         kurz.bin      226 after 1 MiB, but MLST promised more
+        null.bin      MLST says 0 bytes, 1 MiB comes    mehr.bin  MLST says 10 bytes, 1 MiB comes    genau.bin  MLST says 0, SIZE says the 1 MiB that comes
+  SIZE is known to the styles new and dos; of the files above only genau.bin has one.   wort.bin  MLST and SIZE answer 501 for this name
   dir   verboten      550 denied   riesig      more entries than the client takes (100,002)       boese  names with slashes, "..", an empty one
 """
 import argparse
@@ -28,7 +30,9 @@ ap.add_argument("--tls-only", action="store_true")
 ap.add_argument("--no-data", action="store_true")
 A = ap.parse_args()
 MIB = 1 << 20
-ODD = ("gesperrt.bin", "kaputt.bin", "abbruch.bin", "stumm.bin", "kurz.bin")
+PARAM = "wort.bin"                      # a real file, but MLST and SIZE of its name are a "501 syntax error in parameters"
+ODD = ("gesperrt.bin", "kaputt.bin", "abbruch.bin", "stumm.bin", "kurz.bin", "null.bin", "mehr.bin", "genau.bin")
+LISTED = {"null.bin": 0, "mehr.bin": 10, "genau.bin": 0}         # what MLST says of them; the others: 3 MiB
 MONTH = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
@@ -78,9 +82,9 @@ class Client:
         return port
 
     @staticmethod
-    def fact(st, odd=0):
+    def fact(st, odd=None):
         kind = "dir" if stat.S_ISDIR(st.st_mode) else "OS.unix=slink:" if stat.S_ISLNK(st.st_mode) else "file"
-        size = "" if kind == "dir" else "size=%d;" % (odd or st.st_size)
+        size = "" if kind == "dir" else "size=%d;" % (st.st_size if odd is None else odd)
         return "Type=%s;%sModify=%s;Perm=r;" % (kind, size, time.strftime("%Y%m%d%H%M%S", time.gmtime(st.st_mtime)))
 
     def line(self, name, st):
@@ -190,11 +194,13 @@ class Client:
                 self.say("250 OK")
             else:
                 self.say("550 Failed to change directory.")
+        elif cmd in ("MLST", "SIZE") and new and os.path.basename(self.path(arg)) == PARAM:
+            self.say("501 Syntax error in parameters or arguments.")
         elif cmd == "MLST" and new:
             p = self.path(arg)
             n = os.path.basename(p)
             if n in ODD:
-                self.say("250-Listing\r\n %s %s\r\n250 End" % (self.fact(os.stat(A.root + "/Spiele/notiz.txt"), 3 * MIB), p))
+                self.say("250-Listing\r\n %s %s\r\n250 End" % (self.fact(os.stat(A.root + "/Spiele/notiz.txt"), LISTED.get(n, 3 * MIB)), p))
             elif n in ("riesig", "boese", "verboten"):
                 self.say("250-Listing\r\n %s %s\r\n250 End" % (self.fact(os.stat(A.root)), p))
             elif os.path.lexists(self.real(p)):
@@ -206,6 +212,14 @@ class Client:
         elif cmd == "LIST" and A.style != "console":
             assert not arg
             self.send([("\r\n".join(self.listing(self.cwd)) + "\r\n").encode("utf-8")])
+        elif cmd == "SIZE" and A.style in ("new", "dos"):
+            p = self.path(arg)
+            if os.path.basename(p) == "genau.bin":
+                self.say("213 %d" % MIB)
+            elif os.path.basename(p) not in ODD and os.path.isfile(self.real(p)):
+                self.say("213 %d" % os.path.getsize(self.real(p)))
+            else:
+                self.say("550 Could not get file size.")
         elif cmd == "RETR":
             self.retr(self.path(arg))
         elif cmd in ("STOR", "STOU", "APPE", "DELE", "RMD", "MKD", "RNFR", "RNTO", "SITE", "MFMT"):

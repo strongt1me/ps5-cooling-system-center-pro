@@ -529,7 +529,7 @@ savexport_run(const savexport_args_t *a, const savexport_hooks_t *h, savexport_r
       goto done;
     }
     sfo_len = (uint32_t)n;
-    if(pdiag[0]) snprintf(res->note, sizeof(res->note), "Die Metadaten stammen aus dem Spielstand selbst: Die Konsole gab die aus dem Kopf des Abbilds nicht heraus (%.300s).", pdiag);
+    if(pdiag[0]) snprintf(res->note, sizeof(res->note), "%.500s", pdiag);
   }
   {
     /* The ZIP travels (to another console, to a friend): the account of the user is not given away in it. ACCOUNT_ID goes in as zero; the putting-in writes the account of the

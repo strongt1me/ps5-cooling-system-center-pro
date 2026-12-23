@@ -614,13 +614,133 @@ TEST(SavesPage, TheStartOpensThePartsAndOGoesBack)
     for (int i = 0; i < 3; ++i)
         rig.nav(Direction::down, 0.1f);
     rig.press(Action::confirm); // "Andere Konsole"
-    ASSERT_TRUE(rig.offers("Auslesen"));
-    rig.press(Action::confirm);
+    ASSERT_TRUE(rig.offers("Auswählen"));
+    rig.press(Action::west); // this one alone, or the drive
     EXPECT_TRUE(rig.page->modal());
     rig.press(Action::back);
     rig.press(Action::back);
     EXPECT_TRUE(rig.offers("Öffnen"));
     EXPECT_EQ(rig.spy.count("saves_post"), 0);
+}
+
+// Ticks in "Zurückspielen" (user, 22.12.2026, as in "Jetzt sichern"): X ticks games of one backup,
+// X on the backup opens its menu, and the ticked ones go back in one job.
+TEST(SavesPage, TickedGamesOfABackupGoBackInOneJob)
+{
+    Rig rig(make_saves_page());
+    rig.data.saves.job = SaveJob();
+    rig.data.saves.game_running = false;
+    rig.open();
+    rig.nav(Direction::down, 0.1f);
+    rig.press(Action::confirm); // "Zurückspielen"
+    // the first game row, then the next game row of the same backup if there is one
+    ASSERT_TRUE(rig.down_to("Auswählen"));
+    rig.press(Action::confirm);
+    EXPECT_TRUE(rig.offers("Abwählen"));
+    rig.press(Action::west); // the backup's menu: one ticked
+    ASSERT_TRUE(rig.page->modal());
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.count("saves_post"), 1);
+    const std::string one = rig.spy.last("saves_post");
+    EXPECT_EQ(one.rfind("saves_post|restore|{\"path\":", 0), 0u);
+    EXPECT_NE(one.find("\"user\":"), std::string::npos);
+    EXPECT_NE(one.find("\"confirm\":true"), std::string::npos);
+    EXPECT_FALSE(rig.page->modal());
+    rig.data.saves.job = SaveJob();
+    rig.tell();
+    // all games of a backup with several: "Alle Spiele dieser Sicherung auswählen" (the focus
+    // starts there while none is ticked), then the first entry puts them back
+    bool several = false;
+    for (int i = 0; i < 40 && !several; ++i)
+    {
+        rig.nav(Direction::down, 0.1f);
+        rig.press(Action::west);
+        ASSERT_TRUE(rig.page->modal());
+        rig.press(Action::confirm);
+        if (rig.page->modal())
+            rig.press(Action::back);
+        rig.press(Action::west);
+        ASSERT_TRUE(rig.page->modal());
+        rig.press(Action::confirm);
+        if (rig.page->modal())
+            rig.press(Action::back);
+        const std::string last = rig.spy.last("saves_post");
+        several = last.rfind("saves_post|restore|", 0) == 0 &&
+                  last.find("\"titles\":[") != std::string::npos;
+    }
+    ASSERT_TRUE(several);
+    EXPECT_NE(rig.spy.last("saves_post").find("\"confirm\":true"), std::string::npos);
+}
+
+// A backup of many games shows its first twelve and a row that shows them all (22.12.2026): the
+// list has no page keys, and the next backup was as many rows away as the backup has games.
+TEST(SavesPage, ABigBackupShowsItsFirstGamesAndARowForTheRest)
+{
+    Rig rig(make_saves_page());
+    rig.data.saves.job = SaveJob();
+    rig.data.saves.game_running = false;
+    SaveBackup big;
+    big.created = 2000000000;
+    big.path = "/mnt/usb0/PS5-Sicherung/Spielstände/2033-05-18_05-33-20";
+    big.mount = "/mnt/usb0";
+    big.label = "usb0";
+    big.kind = "backup";
+    big.this_console = true;
+    for (int i = 0; i < 20; ++i)
+    {
+        SaveTitle t;
+        t.uid = "18161531";
+        t.id = "PPSA" + std::to_string(10000 + i);
+        t.name = "Spiel " + std::to_string(i + 1);
+        t.platform = "PS5";
+        big.titles.push_back(t);
+    }
+    rig.data.saves.backups.insert(rig.data.saves.backups.begin(), big);
+    rig.open();
+    rig.nav(Direction::down, 0.1f);
+    rig.press(Action::confirm); // "Zurückspielen": the focus is on the big backup
+    int games = 0;
+    for (int i = 0; i < 30 && !rig.offers("Alle zeigen"); ++i)
+    {
+        rig.nav(Direction::down, 0.1f);
+        games += rig.offers("Auswählen") ? 1 : 0;
+    }
+    ASSERT_TRUE(rig.offers("Alle zeigen"));
+    EXPECT_EQ(games, 12);
+    rig.press(Action::confirm); // every game is a row now, the focus is on the thirteenth
+    int rest = 0;
+    for (int i = 0; i < 30 && rig.offers("Auswählen"); ++i)
+    {
+        ++rest;
+        rig.nav(Direction::down, 0.1f);
+    }
+    EXPECT_EQ(rest, 8);
+    EXPECT_FALSE(rig.offers("Alle zeigen"));
+    EXPECT_EQ(rig.spy.count("saves_post"), 0);
+}
+
+// Ticks in "Andere Konsole": X ticks titles, Mehr reads out the ticked ones in one job to the
+// drive.
+TEST(SavesPage, TickedTitlesAreReadOutInOneJob)
+{
+    Rig rig(make_saves_page());
+    rig.data.saves.job = SaveJob();
+    rig.data.saves.game_running = false;
+    rig.open();
+    for (int i = 0; i < 3; ++i)
+        rig.nav(Direction::down, 0.1f);
+    rig.press(Action::confirm); // "Andere Konsole"
+    ASSERT_TRUE(rig.offers("Auswählen"));
+    rig.press(Action::confirm);
+    rig.nav(Direction::down, 0.1f);
+    rig.press(Action::confirm);
+    rig.press(Action::north);
+    ASSERT_TRUE(rig.page->modal());
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.count("saves_post"), 1);
+    const std::string sent = rig.spy.last("saves_post");
+    EXPECT_EQ(sent.rfind("saves_post|export|{\"titles\":[", 0), 0u);
+    EXPECT_NE(sent.find("\"mount\":"), std::string::npos);
 }
 
 // A game that lies on a drive twice (as a folder and as an image) has two rows with one title id.

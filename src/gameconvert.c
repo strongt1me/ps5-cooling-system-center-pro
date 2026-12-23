@@ -61,6 +61,7 @@
 #include "cvname.h"
 #include "conv_pfs.h"
 #include "conv_ufs2.h"
+#include "cvops.h"
 #include "cvsample.h"
 #include "dlclist.h"
 #include "dump_image.h"
@@ -72,6 +73,7 @@
 #include "lz4pack.h"
 #include "ngkeep.h"
 #include "pngcheck.h"
+#include "sfosafe.h"
 #include "sha256.h"
 #include "vercmp.h"
 #include "ps5tm.h"
@@ -163,7 +165,8 @@ typedef struct {
   ps5tm_cvpack_t pack;        /* exfat / ffpkg with the game packed into LZ4 or zstd packs on the way (Dump Forge writes the image), kind 0 = not */
   uint64_t pack_raw;          /* ... the game's own size by the plan (0 = not known): what the result is compared with at the end */
   uint64_t pack_src;          /* ... and the bytes of its files (0 = not known): the length of the measure pass is worked out from them (fpkgprogress.h) */
-  int  nroots;                /* a PS4 dump: the folders laid over each other (base, update, overlay), else 0 */
+  int  nroots;                /* the folders laid over each other, else 0: a PS4 dump (base, overlay), a folder with only its param.sfo laid over (sfo_only), and the folder of signed files as one more */
+  int  sfo_only;              /* ... of them only a blanked param.sfo over a folder that is otherwise taken as it is (cvops.h) */
   char roots[3][336];                 /* a target path (320) and the ending of the folder of signed files */
   char overlay[256];          /* the folder of our own files among them, removed when the job is over */
   int  ndlc;                  /* format FPKG: the DLC that get a package of their own after the game's (Dump Forge 0.6.1), 0 = none */
@@ -200,7 +203,9 @@ static void cv_fail(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 /* The job's timing (the speed window, the time it has run) is all differences,
    so it runs on the monotonic clock: the wall clock steps when the console
    syncs its time, and a difference across a step is garbage. */
-static struct { int qid, state; char error[300]; uint64_t bytes; } g_qres;   /* how the last job of a queue entry ended; the next start overwrites g_job */
+/* how the last job of a queue entry ended; the next start overwrites g_job. The text has the room of g_job.error: with 300 bytes a sentence that ends with
+   a path lost the path in the queue's list ("the package could not be removed, delete it by hand: ..."; third review 22.12.2026) */
+static struct { int qid, state; char error[640]; uint64_t bytes; } g_qres;
 
 static void
 cv_state(int s) {
@@ -415,25 +420,34 @@ ps4_npbind_bad(const char *source) {
   return bad;
 }
 
+/* 1 when a PS4 package from this game folder would carry an id or version field of the param.sfo that is not in its usual form (field gets its name).
+   Dump Forge takes such a field into the package as it is (tried with 0.7.1 at the PC, 22.12.2026: TITLE_ID, APP_VER, VERSION, and a CONTENT_ID of the
+   full length with small letters; a missing one or one of another length it refuses itself, "no usable CONTENT_ID"), the finished package is then read,
+   found bad and removed again (df_result_ok). Asked before the package is written, so that nobody waits an hour for that; the rule is the same
+   (sfosafe.h), without the comparison with the package's header, which is not there yet. 0 for an image (not looked into), a file that cannot be read, a
+   drive that is being ejected, and a file that is fine. */
+static int
+ps4pkg_sfo_odd(const char *source, char *field, size_t fn) {
+  if(fn) field[0] = 0;
+  if(!is_dir(source)) return 0;
+  const int gate = ps5tm_drive_enter(source);
+  const int odd = gate != 0 && dimg_sfo_odd_field(source, NULL, field, fn) == 1;
+  ps5tm_drive_leave(gate);
+  return odd;
+}
+
 /* The format "FPKG (Debug-.pkg)" (14.11.2026, dumpforge.c): op "fpkg" (Kraken level fast), "fpkg-bal" (balanced), "fpkg-min" (smallest), "fpkg-raw"
    (stored). Dump Forge's PS5 program writes the package; this file only gives it the job and shows its progress.
-   op "ps4pkg" (14.12.2026): the PS4 package of a PS4 game (folder or image), written by Dump Forge too (its PS4 writer, stored). The console registers a
+   op "ps4pkg" (14.12.2026): the PS4 package of a PS4 game (folder or image), written by Dump Forge too (its PS4 writer). The console registers a
    PS4 game's trophies only from a package: from a folder or an image it says "Trophy registration failed" (0x80551618) at every start; fake-installed by
-   Kraken Mount from such a package, they registered (Slim, 14.12.2026). It is one of the package ops: target, name rules and job are the FPKG's. */
-static int
-is_ps4pkg_op(const char *op) {
-  return !strcmp(op, "ps4pkg");
-}
-
-static int
-is_fpkg_op(const char *op) {
-  return !strcmp(op, "fpkg") || !strcmp(op, "fpkg-bal") || !strcmp(op, "fpkg-min") || !strcmp(op, "fpkg-raw") || is_ps4pkg_op(op);
-}
-
-static const char *
-fpkg_level(const char *op) {
-  return !strcmp(op, "fpkg-bal") ? "balanced" : !strcmp(op, "fpkg-min") ? "smallest" : !strcmp(op, "fpkg-raw") ? "stored" : "fast";
-}
+   Kraken Mount from such a package, they registered (Slim, 14.12.2026). It is one of the package ops: target, name rules and job are the FPKG's.
+   Since Dump Forge 0.7.1 (22.12.2026) that package is compressed too, with zlib instead of Kraken, at the same four levels: "ps4pkg" (fast, zlib 1),
+   "ps4pkg-bal" (6), "ps4pkg-min" (9) and "ps4pkg-raw" (stored, what "ps4pkg" was before).
+   The table and what hangs on it stand in cvops.h, where the PC tests them (test/cvops). */
+static int is_ps4pkg_op(const char *op) { return cvops_is_ps4pkg(op); }
+static int is_fpkg_op(const char *op) { return cvops_is_fpkg(op); }
+static const char *fpkg_level(const char *op) { return cvops_level(op); }
+static int fpkg_stored(const char *op) { return cvops_stored(op); }           /* the package is stored, nothing in it compressed */
 
 /* The words for a pack choice: "LZ4" / "zstd". */
 static const char *
@@ -1260,6 +1274,39 @@ df_result_ok(const cv_args_t *a, char *why, size_t why_len) {
       snprintf(why, why_len, "Das Ergebnis hat keinen gültigen Paketkopf: %s", a->target);
       return 0;
     }
+    /* A PS4 package is read once more as the installer reads it (pkgparse.c): Dump Forge blanks a damaged add-on field of the param.sfo only since 0.7.1,
+       and one from before that may be running (started by hand, kept over an update of the app). A package with such a field would be "done", the
+       original could go after it, and an installer that does not look can power the console off with it (review 22.12.2026). Only a field that was read
+       and found bad counts: a package this reader cannot read is as good as it was before.
+       Such a package does not stay at the target, where another installer would find it (second round): the file is this job's own, the start refuses a
+       target that is there already. An id or version field in that state comes from the game's own param.sfo, which no Dump Forge changes. */
+    if(is_ps4pkg_op(a->op)) {
+      ps5tm_pkg_t *pk = malloc(sizeof(*pk));                  /* never on this thread's stack */
+      const int rd = pk ? ps5tm_pkg_parse(a->target, pk) : -1;
+      const int bad = rd == 0 && pk->valid && (pk->sfo_bad == SFOSAFE_ADDCONT || pk->sfo_bad == SFOSAFE_FIELD);
+      if(bad) {
+        const char *field = pk->sfo_field[0] ? pk->sfo_field : "SERVICE_ID_ADDCONT_ADD";
+        const int gone = unlink(a->target) == 0;
+        /* said here, in a short line of its own: the job's sentence is cut in the log before its path, and a job that was asked to stop just
+           before ends as "cancelled" without it (third review 22.12.2026) */
+        if(gone) PS5TM_WARN("game_convert_ps4pkg_removed", "PS4-Paket von %s: Das Feld %s der param.sfo ist fehlerhaft, das fertige Paket wurde wieder entfernt: %s", a->title_id, field, a->target);
+        else PS5TM_WARN("game_convert_ps4pkg_left", "PS4-Paket von %s: Das Feld %s der param.sfo ist fehlerhaft, das fertige Paket ließ sich nicht entfernen: %s", a->title_id, field, a->target);
+        if(!gone)
+          snprintf(why, why_len, "Im fertigen PS4-Paket ist das Feld %s der param.sfo fehlerhaft, seine Installation kann die Konsole ausschalten. Es ließ sich nicht entfernen, bitte von Hand löschen: %s",
+                   field, a->target);
+        else if(pk->sfo_bad == SFOSAFE_ADDCONT)
+          snprintf(why, why_len, "Im fertigen PS4-Paket ist das Feld %s der param.sfo fehlerhaft, seine Installation kann die Konsole ausschalten (Dump Forge leert es erst ab 0.7.1). Das Paket wurde wieder entfernt: %s",
+                   field, a->target);
+        else
+          snprintf(why, why_len, "Im fertigen PS4-Paket hat das Feld %s der param.sfo nicht die übliche Form, seine Installation kann die Konsole ausschalten (es steht so in der param.sfo des Spiels). Das Paket wurde wieder entfernt: %s",
+                   field, a->target);
+      } else if(rd != 0 || !pk->valid)
+        PS5TM_WARN("game_convert_ps4pkg_unread", "PS4-Paket von %s: Das fertige Paket ließ sich nicht noch einmal lesen; seine param.sfo ist ungeprüft.", a->title_id);
+      else if(pk->sfo_bad)
+        PS5TM_WARN("game_convert_ps4pkg_nosfo", "PS4-Paket von %s: Die param.sfo des fertigen Pakets fehlt oder ist beschädigt.", a->title_id);
+      free(pk);
+      if(bad) return 0;
+    }
     return 1;
   }
   char e2[200] = "";
@@ -1274,7 +1321,7 @@ df_result_ok(const cv_args_t *a, char *why, size_t why_len) {
 #define CV_NG_FAIL  "Die neueste AMPR EMU NG ließ sich nicht ins Abbild setzen; es behält die Fassung von Dump Forge."
 #define CV_NG_KEEP  "Die neueste AMPR EMU NG ließ sich nicht ins Abbild setzen, und ob das Abbild heil ist, ist nicht sicher: Das Original bleibt liegen."
 
-/* An image with packs that Dump Forge wrote carries the AMPR EMU NG Dump Forge brings (releases 0.6.3 to 0.7.0: 0.5.1; the app's own build of 0.7.0 since 19.12.2026: 0.5.4, then
+/* An image with packs that Dump Forge wrote carries the AMPR EMU NG Dump Forge brings (releases 0.6.3 to 0.7.0: 0.5.1; release 0.7.1 and the app's own builds since 19.12.2026: 0.5.4, then
    there is nothing to do); the app may have a newer one (wish of the user,
    12.12.2026: "NG 0.5.3 wie von mir gewünscht"). It goes into the image afterwards, by Dump Forge's own edit job (ps5tm_dumpforge_job_start_put: undo
    journal, check through the image's reader, rollback on a failure), and is read back through the image's file system. Dump Forge keeps a newer NG
@@ -1407,7 +1454,31 @@ cv_run_dumpforge(const cv_args_t *a) {
     cv_state(CV_CANCELLED);
     return NULL;
   }
+  /* A Dump Forge newer than the built-in one (fetched, from the folder) says only when it runs whether it writes the trophies: without them the game stops at
+     start with NP-103284-8, so no package is made of it (22.12.2026; the check before the start sees only its version) */
+  char p4v[40] = "";
+  int p4ok = ps4pkg ? ps5tm_dumpforge_builds_ps4pkg(1, p4v, sizeof(p4v)) : 1;
+  for(int i = 0; p4ok < 0 && i < 10 && !__atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE); i++) {      /* it has just started: a moment more before it is called silent */
+    usleep(500 * 1000);
+    p4ok = ps5tm_dumpforge_builds_ps4pkg(1, p4v, sizeof(p4v));
+  }
+  if(p4ok < 0) {
+    if(__atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE)) cv_state(CV_CANCELLED);
+    else cv_fail("Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen.");
+    /* forced: the plain stop gives up at once on one that does not answer, and that is the case here. It was started for this job and has no job of ours;
+       left running, no later job would call it its own and end it (review 22.12.2026). */
+    if(started_here) ps5tm_dumpforge_stop(1);
+    return NULL;
+  }
+  if(!p4ok) {
+    cv_fail("Dump Forge %s baut keine PS4-Pakete mit Trophäen. Die in der App eingebaute Fassung kann es: Dump Forge beenden und eine eigene Datei aus dem Ordner %s entfernen.", p4v, PS5TM_DATA_DIR "/dumpforge");
+    if(started_here) ps5tm_dumpforge_stop(0);
+    return NULL;
+  }
   int job = 0;
+  /* a compressed PS4 package is written in two passes on one bar (fpkgprogress.h); a Dump Forge of the person's own from before 0.7.1 that runs already does
+     not know the level and stores it */
+  const int p4_squeezed = ps4pkg && !fpkg_stored(a->op) && !ps5tm_dumpforge_older_than("0.7.1", 1, NULL, 0);
   const int started = ps5tm_dumpforge_job_start(a->source, a->target, df_format(a), fpkg_level(a->op), !a->quick, a->unpack, packing ? &a->pack : NULL, &job, err, sizeof(err));
   if(started != 0) {
     cv_fail("%s", err);
@@ -1420,12 +1491,13 @@ cv_run_dumpforge(const cv_args_t *a) {
     PS5TM_INFO("game_convert_fpkg", "%s von %s (%s): Dump Forge, Auftrag %d, %s-Packs, Stufe %d%s.", what, a->title_id, a->op, job, pack_name(a->pack.kind), a->pack.level,
                a->pack.kind == 1 && a->pack.runtime == 1 ? ", Laufzeit ampr_emu" : "");
   else if(ps4pkg)
-    PS5TM_INFO("game_convert_fpkg", "PS4-Paket von %s: Dump Forge, Auftrag %d (ungepackt, mit den Trophäen des Spiels).", a->title_id, job);
+    PS5TM_INFO("game_convert_fpkg", "PS4-Paket von %s: Dump Forge, Auftrag %d, Stufe %s (mit den Trophäen des Spiels).", a->title_id, job, p4_squeezed ? fpkg_level(a->op) : "stored");
   else
     PS5TM_INFO("game_convert_fpkg", "Debug-FPKG von %s: Dump Forge, Auftrag %d, Stufe %s%s.", a->title_id, job, fpkg_level(a->op),
                a->unpack == 2 ? ", zstd-Packs werden ausgepackt" : a->unpack == 1 ? ", LZ4-Packs werden ausgepackt" : "");
   int cancel_sent = 0, lost = 0, final = -1, lost_out = 0, hung = 0, too_big = 0, list_big = 0, p4_split = 0, held_shown = 0;
   uint64_t last_ms = ps5tm_mono_ms(), last_done = 0, cancel_first_ms = 0, cancel_last_ms = 0, vlast_ms = 0, vlast_done = 0, mlast_ms = 0, mlast_done = 0;
+  uint64_t p4_pkg = 0;                                     /* a PS4 package: its size as the first reading of the check counted it */
   ps5tm_fpkgprog_t prog;                                   /* Dump Forge counts the whole job in one bar; the page has one for writing and one for reading back */
   memset(&prog, 0, sizeof(prog));
   ps5tm_dumpforge_job_t jb;
@@ -1461,7 +1533,7 @@ cv_run_dumpforge(const cv_args_t *a) {
        one poll still counts (review 19.12.2026) */
     if(ps4pkg && (jb.has_compress || !strcmp(jb.stage, "compress"))) p4_split = 1;
     const int p4 = !ps4pkg ? 0
-                 : p4_split ? ps5tm_fpkgprog_ps4stage(jb.stage, jb.stage_done, jb.stage_total, &p4_done, &p4_total)
+                 : p4_split ? ps5tm_fpkgprog_ps4stage(jb.stage, p4_squeezed, jb.stage_done, jb.stage_total, &p4_done, &p4_total)
                  : !strcmp(jb.stage, "write") ? ps5tm_fpkgprog_ps4write(jb.stage_done, jb.stage_total, &p4_done, &p4_total) : 0;
     if(p4 == 2) verifying = 1;
     if(g_job.state == CV_SCANNING && measuring && jb.total) {
@@ -1500,6 +1572,7 @@ cv_run_dumpforge(const cv_args_t *a) {
       else ps5tm_fpkgprog_write(&prog, !strcmp(jb.stage, "compress"), jb.done, jb.total, &g_job.done_bytes, &g_job.total_bytes);
       if(now > last_ms + 1500 && jb.done >= last_done) {
         double r = (double)(jb.done - last_done) * 1000.0 / (double)(now - last_ms);
+        if(p4_squeezed) r /= 2;                            /* its two passes count the game twice, the bar once */
         g_job.rate = g_job.rate > 0 ? g_job.rate * 0.6 + r * 0.4 : r;
         last_ms = now;
         last_done = jb.done;
@@ -1510,7 +1583,12 @@ cv_run_dumpforge(const cv_args_t *a) {
          bar ended at "4.1 of 4.1 GB" for a 5.0 GB package, Slim 14.12.2026): the stage's own numbers while it reads back, kept after it. The package is
          read twice, for its digests and to compare it (fpkgprogress.h) */
       if(!ps4pkg) ps5tm_fpkgprog_check(&prog, jb.done, jb.total, &g_job.check_done, &g_job.check_total);
+      else if(p4 == 2 && p4_split) {                       /* 0.7.x: the package read for its digests, then the files compared (fpkgprogress.h) */
+        p4_pkg = p4_total / 2;
+        ps5tm_fpkgprog_ps4hash(p4_done, p4_pkg, g_job.total_bytes, &g_job.check_done, &g_job.check_total);
+      }
       else if(p4 == 2) { g_job.check_done = p4_done; g_job.check_total = p4_total; }
+      else if(!strcmp(jb.stage, "verify") && p4_pkg) (void)ps5tm_fpkgprog_ps4compare(p4_pkg, jb.stage_done, jb.stage_total, &g_job.check_done, &g_job.check_total);
       else if(!strcmp(jb.stage, "verify")) ps5tm_fpkgprog_ps4check(jb.stage_done, jb.stage_total, &g_job.check_done, &g_job.check_total);
       if(!vlast_ms) {
         vlast_ms = now;
@@ -1532,7 +1610,7 @@ cv_run_dumpforge(const cv_args_t *a) {
   /* Dump Forge went silent and the job was not asked to stop yet: ask once, so that it does not write on without anyone watching. */
   if((lost_out || list_big) && !cancel_sent) ps5tm_dumpforge_job_cancel(job);
   const int cancelled = cancel_sent || __atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE);
-  char result_bad[360] = "";
+  char result_bad[520] = "";                              /* the longest sentence of df_result_ok and a path; it fits g_job.error with what cv_fail puts around it */
   if(final == CV_DONE && !df_result_ok(a, result_bad, sizeof(result_bad))) final = CV_FAILED;     /* the original stays (origafter.c needs CV_DONE) */
   if(final == CV_DONE) {
     pthread_mutex_lock(&g_lock);
@@ -1668,8 +1746,8 @@ cv_run(void *arg) {
   stamp_take(&stamp, NULL, a.source, a.folder);
   /* Unsigned PS5 executables (fsign.c): the console's loader refuses a plain ELF, so the image would not start the game. They are
      written as fake-signed SELFs into a small folder next to the result, which goes over the game as a second source (the way a
-     PS4 dump gets its param.json); the game folder itself is only read. A PS4 folder has none of these. */
-  if(a.folder && a.nroots == 0) {
+     PS4 dump gets its param.json); the game folder itself is only read. A PS4 folder (one that got a param.json built) has none of these. */
+  if(a.folder && (a.nroots == 0 || a.sfo_only)) {      /* ... and a folder that only got its param.sfo laid over is treated as without it (review 22.12.2026) */
     fsign_list_t sl;
     if(ps5tm_fsign_scan(a.source, &g_cancel, &sl) == 1) {
       cv_state(CV_CANCELLED);
@@ -1714,9 +1792,12 @@ cv_run(void *arg) {
       PS5TM_INFO("game_convert_signed", "Konvertieren von %s: %u unsignierte Programmdateien als FSELF in das Abbild geschrieben%s.",
                  a.title_id, sl.n, idx ? " (AMPR-Index angepasst)" : "");
       ps5tm_fsign_free(&sl);
-      snprintf(a.roots[0], sizeof(a.roots[0]), "%s", a.source);
-      snprintf(a.roots[1], sizeof(a.roots[1]), "%s", sign_dir);
-      a.nroots = 2;
+      if(a.nroots == 0) {
+        snprintf(a.roots[0], sizeof(a.roots[0]), "%s", a.source);
+        a.nroots = 1;
+      }
+      snprintf(a.roots[a.nroots], sizeof(a.roots[0]), "%s", sign_dir);          /* source, (the param.sfo laid over it,) the signed files */
+      a.nroots++;
     }
   }
   uint64_t need_bytes = 0;            /* what the target has to have room for */
@@ -2934,6 +3015,7 @@ plan_body(const char *title_id, char *err, size_t err_len) {
   if(can_exfat)  cJSON_AddItemToArray(ops, cJSON_CreateString("exfat"));
   if(can_fpkg)   cJSON_AddItemToArray(ops, cJSON_CreateString("fpkg"));
   if(can_ps4pkg) cJSON_AddItemToArray(ops, cJSON_CreateString("ps4pkg"));   /* a PS4 game: its PS4 package (trophies); its target is the "fpkg" one below */
+  if(can_ps4pkg) cJSON_AddBoolToObject(root, "ps4pkg_levels", 1);           /* "ps4pkg-bal", "ps4pkg-min" and "ps4pkg-raw" are known too (22.12.2026) */
   if(can_ps4pkg && folder && ps4_npbind_bad(source)) cJSON_AddBoolToObject(root, "ps4_npbind_bad", 1);
   cJSON_AddItemToObject  (root, "dumpforge", ps5tm_dumpforge_state());      /* the engine of the formats "fpkg" and "ps4pkg": there, running? */
   cJSON_AddBoolToObject  (root, "running", gs.title_id[0] && !strcmp(gs.title_id, title_id));
@@ -3127,6 +3209,12 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
     if(pc.folder && ps4_npbind_bad(pc.source))
       chk_add(arr, "ps4_npbind", "warn", "Die Abbilder dieser App korrigieren die Prüfsumme, das Paket nimmt die Datei, wie sie ist.",
               "Die npbind.dat des Ordners hat eine falsche Prüfsumme: Die Trophäen werden dann womöglich nicht angemeldet.");
+    char odd[40] = "";
+    if(ps4pkg_sfo_odd(pc.source, odd, sizeof(odd))) {      /* as the start refuses it */
+      chk_add(arr, "ps4pkg_sfo", "error", "Als Abbild konvertieren: Es übernimmt die Datei, wie sie ist.",
+              "Das Feld %s der param.sfo hat nicht die übliche Form: Ein PS4-Paket damit kann die Konsole bei der Installation ausschalten.", odd);
+      errors++;
+    }
   }
   if(is_ps4pkg_op(op) && dlc && dlc->n) {
     chk_add(arr, "dlc", "error", "Nimm die Haken bei den DLC heraus.", "Eigene DLC-Pakete gibt es nur beim Format FPKG eines PS5-Spiels.");
@@ -3204,10 +3292,13 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
       errors++;
     } else {
       chk_add(arr, "engine", "ok", NULL, packing ? "Dump Forge %s schreibt das Abbild" : "Dump Forge %s schreibt das Paket", dv[0] ? dv : "?");
-      if(is_ps4pkg_op(op) && !ps5tm_dumpforge_builds_ps4pkg(0, dv, sizeof(dv))) {
-        chk_add(arr, "ps4pkg_engine", "error", "Die in der App eingebaute Fassung kann es: die eigene Datei von Dump Forge aus dem Ordner dumpforge der App entfernen.",
-                "Dump Forge %s baut keine PS4-Pakete mit Trophäen.", dv);   /* 0.7.0 official: without them; older: none */
+      if(is_ps4pkg_op(op) && ps5tm_dumpforge_builds_ps4pkg(1, dv, sizeof(dv)) == 0) {   /* the one that runs says it, as the start asks it (review 22.12.2026); one that does not answer now is asked again at the start */
+        chk_add(arr, "ps4pkg_engine", "error", "Die in der App eingebaute Fassung kann es: Dump Forge beenden und eine eigene Datei von Dump Forge aus dem Ordner dumpforge der App entfernen.",
+                "Dump Forge %s baut keine PS4-Pakete mit Trophäen.", dv);   /* the official ones since 0.7.0: without them; older: none */
         errors++;
+      } else if(is_ps4pkg_op(op) && !fpkg_stored(op) && ps5tm_dumpforge_older_than("0.7.1", 1, dv, sizeof(dv))) {
+        chk_add(arr, "ps4pkg_level", "warn", "Das Paket wird so groß wie das Spiel. Dump Forge beenden: Dann startet die App die eingebaute Fassung.",
+                "Dump Forge %s komprimiert PS4-Pakete noch nicht.", dv);
       }
       if(packing && ps5tm_dumpforge_lacks_image_pack(0, dv, sizeof(dv))) {
         char hint2[260];
@@ -3323,15 +3414,23 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
         chk_add(arr, "space", "ok", NULL, "Platz auf %s: %s frei, gebraucht höchstens %s", label, size_text(avail + back, b1, sizeof(b1)),
                 size_text(need, b2, sizeof(b2)));
       }
-      if(!strcmp(fs, "msdosfs") && own > FAT32_MAX_FILE && is_fpkg_op(op) && strcmp(op, "fpkg-raw") && !is_ps4pkg_op(op)) {   /* a PS4 package is stored */
+      /* what FAT32 means for this result: cvops_fat32, tested on the PC */
+      const int fat = !strcmp(fs, "msdosfs") && own > FAT32_MAX_FILE ? cvops_fat32(op, packing) : 0;
+      if(fat == CVOPS_FAT_ERROR && is_ps4pkg_op(op) && !fpkg_stored(op)) {
+        /* compressed, but Dump Forge lays the file out for every block stored first and cuts it afterwards (its ps4_pkg_write.rs): FAT32 refuses that size */
+        chk_add(arr, "fat32", "error", "Wähle ein Laufwerk mit exFAT.",
+                "Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf. Dump Forge legt das PS4-Paket erst in voller Größe an (%s) und verkleinert es dann.",
+                size_text(own, b1, sizeof(b1)));
+        errors++;
+      } else if(fat == CVOPS_FAT_WARN && is_fpkg_op(op)) {
         chk_add(arr, "fat32", "warn", "Wähle ein Laufwerk mit exFAT, wenn das Paket über 4 GB wird.",
                 "Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf. Das Paket wird kleiner als das Spiel (%s), aber wie viel, weiß erst Dump Forge.",
                 size_text(own, b1, sizeof(b1)));
-      } else if(!strcmp(fs, "msdosfs") && own > FAT32_MAX_FILE && packing) {       /* packed, the image gets smaller than the game: not a reason, a warning */
+      } else if(fat == CVOPS_FAT_WARN) {                    /* packed, the image gets smaller than the game: not a reason, a warning */
         chk_add(arr, "fat32", "warn", "Wähle ein Laufwerk mit exFAT, wenn das Abbild über 4 GB wird.",
                 "Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf. Das Abbild wird kleiner als das Spiel (%s), aber wie viel, weiß erst Dump Forge.",
                 size_text(own, b1, sizeof(b1)));
-      } else if(!strcmp(fs, "msdosfs") && own > FAT32_MAX_FILE) {
+      } else if(fat == CVOPS_FAT_ERROR) {
         chk_add(arr, "fat32", "error", "Wähle ein Laufwerk mit exFAT.", "Das Ziel ist mit FAT32 formatiert und nimmt keine Datei über 4 GB auf. Das Abbild wird %s groß.",
                 size_text(own, b1, sizeof(b1)));
         errors++;
@@ -3540,8 +3639,13 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
   }
   if(want_ps4pkg) {
     char dv[40] = "";
-    if(!ps5tm_dumpforge_builds_ps4pkg(1, dv, sizeof(dv))) {      /* the one that runs too: a Dump Forge of the person's own may lack it */
-      snprintf(err, err_len, "Dump Forge %s baut keine PS4-Pakete mit Trophäen. Die in der App eingebaute Fassung kann es: die Datei aus dem Ordner %s entfernen.",
+    const int p4ok = ps5tm_dumpforge_builds_ps4pkg(1, dv, sizeof(dv));
+    if(p4ok < 0) {                                           /* it runs and is busy: not known, so not begun */
+      snprintf(err, err_len, "Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen.");
+      return 409;
+    }
+    if(!p4ok) {      /* the one that runs too: a Dump Forge of the person's own may lack it */
+      snprintf(err, err_len, "Dump Forge %s baut keine PS4-Pakete mit Trophäen. Die in der App eingebaute Fassung kann es: Dump Forge beenden und eine eigene Datei aus dem Ordner %s entfernen.",
                dv, PS5TM_DATA_DIR "/dumpforge");
       return 409;
     }
@@ -3655,6 +3759,13 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     }
   }
 
+  if(want_ps4pkg) {                                    /* said before the package is written, not after it (ps4pkg_sfo_odd) */
+    char odd[40] = "";
+    if(ps4pkg_sfo_odd(source, odd, sizeof(odd))) {
+      snprintf(err, err_len, "Das Feld %s der param.sfo dieses Spiels hat nicht die übliche Form. Ein PS4-Paket damit kann die Konsole bei der Installation ausschalten: bitte als Abbild konvertieren.", odd);
+      return 409;
+    }
+  }
   cv_args_t *a = calloc(1, sizeof(*a));
   if(!a) { snprintf(err, err_len, "Kein Speicher."); return 500; }
   char label[40], dir[128], stem[PS5TM_CVNAME_MAX + 1];
@@ -3721,17 +3832,33 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     for(char *p = e; *p; p++) if(*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32);
     snprintf(a->inner, sizeof(a->inner), "%s%s", title_id, e);
   }
-  /* the PS4 package reads the folder as it is (Dump Forge reads its param.sfo; the param.json overlay is for the images) */
-  if(!ps4 || want_ps4pkg) return cv_launch(a, title_id, name, source, op, mode, label, qid, err, err_len);
+  /* A folder of a PS4 title with a param.json of its own is no "PS4 folder" (ps4_folder), but its param.sfo goes into the image too: an overlay with that
+     file alone, when it has add-on service ids to blank (sfosafe.h; review 22.12.2026: only the folder without a param.json got them blanked) */
+  int lay = cvops_overlay(ps4, a->folder, a->folder && ps4_sfo(source), op, a->pack.kind != 0, title_id);
+  /* An image with packs is written by Dump Forge from the folder as it is: a blanked param.sfo of ours would not reach it. A field that would have to be
+     blanked is therefore a reason against this start, said before anything is written (review 22.12.2026, second round). */
+  if(lay == CVOPS_OVERLAY_SFO_CHECK) {
+    if(dimg_sfo_addcont_bad(source)) {
+      free(a);
+      snprintf(err, err_len, "Die param.sfo dieses Spiels hat ein fehlerhaftes Feld SERVICE_ID_ADDCONT_ADD. Beim Packen lässt es sich nicht leeren, und ein Abbild damit kann die Konsole ausschalten: bitte ohne Packen konvertieren.");
+      return 409;
+    }
+    lay = CVOPS_OVERLAY_NONE;
+  }
+  const int sfo_only = lay == CVOPS_OVERLAY_SFO;
+  /* the PS4 package reads the folder as it is (Dump Forge 0.7.1 reads its param.sfo and blanks them itself, and the finished package is read once more:
+     df_result_ok; the param.json overlay is for the images) */
+  if(lay == CVOPS_OVERLAY_NONE) return cv_launch(a, title_id, name, source, op, mode, label, qid, err, err_len);
 
-  /* A PS4 folder: the folder with our param.json (and a repaired npbind.dat, if needed) laid over it, as for a dump.
+  /* A PS4 folder: the folder with our param.json (and a repaired npbind.dat, if needed) laid over it, as for a dump; a folder of a PS4 title that has a
+     param.json of its own: only its param.sfo, when a field in it is to be blanked (sfo_only).
      The overlay is written only once this job may start, and the worker removes it when it is over.
      One start at a time: the overlay folder is named after the title, so two starts of the same title at once (a double
      click, the page and the fullscreen app) would both write it, and the one that is then refused would delete it under
      the one that runs. The first start has claimed the place when cv_launch returns; the second then sees it busy. */
   static pthread_mutex_t ps4_start_lock = PTHREAD_MUTEX_INITIALIZER;
   pthread_mutex_lock(&ps4_start_lock);
-  int rc, busy, repaired = 0;
+  int rc, busy, repaired = 0, blanked = 0;
   char overlay[256];
   if(other_job_active(1, err, err_len)) { free(a); rc = 409; goto ps4_done; }
   pthread_mutex_lock(&g_lock);
@@ -3739,20 +3866,41 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
   pthread_mutex_unlock(&g_lock);
   if(busy) { snprintf(err, err_len, "Es läuft schon eine Konvertierung."); free(a); rc = 409; goto ps4_done; }
   snprintf(a->overlay, sizeof(a->overlay), "%s/dump-image/%s", PS5TM_DATA_DIR, title_id);
-  if(dimg_write_overlay(source, NULL, a->overlay, &pi, &repaired, err, err_len) != 0) {
+  /* what a job that was cut off (power) left in the folder would be laid over this one too: only the param.sfo is written here (review 22.12.2026).
+     No job runs, and this start holds the lock. */
+  if(sfo_only) dimg_remove_overlay(a->overlay);
+  const int wrc = sfo_only ? dimg_write_sfo_overlay(source, a->overlay, &blanked, err, err_len)
+                           : dimg_write_overlay(source, NULL, a->overlay, &pi, &repaired, &blanked, err, err_len);
+  if(wrc != 0) {
     dimg_remove_overlay(a->overlay);
     free(a);
-    rc = 500;
+    rc = wrc == DIMG_ERR_APP ? 500 : 409;             /* the game's own files are the reason, or the app could not write its own (review 22.12.2026: 500 for both) */
     goto ps4_done;
   }
-  snprintf(a->roots[0], sizeof(a->roots[0]), "%s", source);
-  snprintf(a->roots[1], sizeof(a->roots[1]), "%s", a->overlay);
-  a->nroots = 2;
-  PS5TM_INFO("ps4_image", "PS4-Ordner %s: param.json aus der param.sfo gebaut%s.", title_id,
-             repaired ? ", npbind.dat-Prüfsumme korrigiert" : "");
+  if(sfo_only && !blanked) a->overlay[0] = 0;          /* nothing to lay over: the folder as it is, as before */
+  else {
+    snprintf(a->roots[0], sizeof(a->roots[0]), "%s", source);
+    snprintf(a->roots[1], sizeof(a->roots[1]), "%s", a->overlay);
+    a->nroots = 2;
+    a->sfo_only = sfo_only;
+  }
+  {
+    /* an id or version field that is not as the tools write it: the installer refuses a package with such a file. The image keeps the dump's file, said here. */
+    char odd[40] = "";
+    const int what = dimg_sfo_odd_field(source, a->overlay[0] ? a->overlay : NULL, odd, sizeof(odd));
+    if(what == 1)
+      PS5TM_WARN("ps4_image_sfo_odd", "PS4-Ordner %s: Das Feld %s der param.sfo hat nicht die übliche Form; das Abbild übernimmt die Datei, wie sie ist.", title_id, odd);
+    else if(what == 2)                                 /* only a folder with its own param.json comes this far with one (dimg_write_sfo_overlay) */
+      PS5TM_WARN("ps4_image_sfo_damaged", "PS4-Ordner %s: Die param.sfo ist beschädigt und lässt sich nicht prüfen; das Abbild übernimmt die Datei, wie sie ist.", title_id);
+  }
+  if(!sfo_only)
+    PS5TM_INFO("ps4_image", "PS4-Ordner %s: param.json aus der param.sfo gebaut%s.", title_id,
+               repaired ? ", npbind.dat-Prüfsumme korrigiert" : "");
+  if(blanked)
+    PS5TM_INFO("ps4_image_sfo", "PS4-Ordner %s: %d fehlerhafte(s) Feld(er) SERVICE_ID_ADDCONT_ADD in der param.sfo des Abbilds geleert; der Ordner bleibt, wie er ist.", title_id, blanked);
   snprintf(overlay, sizeof(overlay), "%s", a->overlay);
   rc = cv_launch(a, title_id, name, source, op, mode, label, qid, err, err_len);
-  if(rc != 200) dimg_remove_overlay(overlay);        /* cv_launch freed a; the worker would have removed it otherwise */
+  if(rc != 200 && overlay[0]) dimg_remove_overlay(overlay);        /* cv_launch freed a; the worker would have removed it otherwise */
 ps4_done:
   pthread_mutex_unlock(&ps4_start_lock);
   return rc;

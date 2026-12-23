@@ -310,6 +310,7 @@ Plan parse_plan(Tool tool, const PlanReply &reply)
         {
             p.ops.emplace_back("fpkg");
             p.ps4pkg = true;
+            p.ps4pkg_levels = flag(root, "ps4pkg_levels");
         }
     }
     const cJSON *engine = cJSON_GetObjectItemCaseSensitive(root, "dumpforge");
@@ -514,7 +515,8 @@ std::string drive_blocked(const Plan &p, const PlanChoice &c, const PlanDrive &d
         const bool ffpkg = c.op == 1;
         // A compressed FPKG gets smaller than the game, and so does an image with packs: the check
         // names a FAT32 drive, it is not turned away here.
-        // (the PS4 package is stored, as the level "Unkomprimiert")
+        // (not so a PS4 package: Dump Forge lays it out in the game's full size first, a compressed
+        // one too)
         const bool squeezed_fpkg =
             (c.op == kOpFpkg && c.level != kLevelRaw && !p.ps4pkg) || packing(p, c);
         const std::uint64_t need = ffpkg && p.ffpkg_bytes > 0 ? p.ffpkg_bytes
@@ -916,32 +918,33 @@ std::string op_key(const PlanChoice &c)
 std::string op_key(const Plan &p, const PlanChoice &c)
 {
     if (p.ps4pkg && c.op == kOpFpkg)
-        return "ps4pkg";
+        return kPs4LevelOps[p.ps4pkg_levels && c.level >= 0 && c.level < kLevels ? c.level : 0];
     return op_key(c);
 }
 
 bool is_fpkg_op(const std::string &op)
 {
-    return op.rfind("fpkg", 0) == 0 || op == "ps4pkg";
+    return op.rfind("fpkg", 0) == 0 || op.rfind("ps4pkg", 0) == 0;
 }
 
 bool squeezes(const std::string &op)
 {
-    return op == "ffpfsc" || (is_fpkg_op(op) && op != "fpkg-raw" && op != "ps4pkg");
+    return op == "ffpfsc" ||
+           (is_fpkg_op(op) && op != kLevelOps[kLevelRaw] && op != kPs4LevelOps[kLevelRaw]);
 }
 
 std::string op_label(const std::string &op, const std::string &pack)
 {
-    if (op == "ps4pkg")
-        return "PS4-PKG";
+    // (A job of an older console app that knows no levels says "ps4pkg" for its stored package and
+    // reads as "Schnell" here: the queue has no plan to tell it by. App and tile come together.)
     for (int l = 0; l < kLevels; ++l)
     {
+        // as the dictionaries have the names ("Schnell", "Ausgewogen" ...): a lower-case form is
+        // found in none of them
         if (op == kLevelOps[l])
-        {
-            // as the dictionaries have the names ("Schnell", "Ausgewogen" ...): a lower-case form
-            // is found in none of them
             return std::string("FPKG · ") + kLevelNames[l];
-        }
+        if (op == kPs4LevelOps[l])
+            return std::string("PS4-PKG · ") + kLevelNames[l];
     }
     const std::string packs = pack_label(pack);
     return packs.empty() ? op : op + " · " + packs;
@@ -1105,6 +1108,14 @@ std::string queue_summary(const ConvertQueue &q)
     if (q.failed > 0)
         text += " · " + std::to_string(q.failed) + " mit Fehler";
     return text;
+}
+
+int queue_detail_lines(float width, float room, std::size_t wrapped)
+{
+    if (width <= room)
+        return 0;
+    return static_cast<int>(
+        std::clamp<std::size_t>(wrapped, 1, static_cast<std::size_t>(kQueueDetailMax)));
 }
 
 // ---- "Original danach" (18.11.2026) ----

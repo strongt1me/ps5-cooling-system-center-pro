@@ -109,6 +109,7 @@ ps5tm_smb_words(int e) {
     case PS5TM_SMB_E_NODAV:    return "Unter dieser Adresse antwortet kein WebDAV-Server. Stimmen Adresse und Startordner?";
     case PS5TM_SMB_E_HTTPS:    return "Der Server verlangt eine verschlüsselte Verbindung (https). Das kann die App nicht.";
     case PS5TM_SMB_E_AUTH:     return "Der Server verlangt eine Anmeldung, die die App nicht kann. Möglich sind Basic und Digest.";
+    case PS5TM_SMB_E_SIZE:     return "Der Server liefert für diese Datei mehr Daten, als er angekündigt hat.";
     default:                   return "Netzwerkfehler.";
   }
 }
@@ -747,9 +748,14 @@ sv_shares_cb(struct smb2_context *c, int status, void *data, void *priv) {
   r->done = 1;
   if(status || !data) return;
   struct srvsvc_NetrShareEnum_rep *rep = data;
-  const uint32_t n = rep->ses.ShareInfo.Level1.EntriesRead;
-  for(uint32_t i = 0; !r->rc && rep->ses.ShareInfo.Level1.Buffer && i < n && i < 1024; i++) {
-    const struct srvsvc_SHARE_INFO_1 *sh = rep->ses.ShareInfo.Level1.Buffer->share_info_1 + i;
+  /* The count is a number the server wrote, and the array is as long as the library decoded it (max_count): a server that names more
+     entries than it sent had the loop read past the end, and one that sent none a null pointer (review 22.12.2026). */
+  const struct srvsvc_SHARE_INFO_1_carray *a = rep->ses.ShareInfo.Level1.Buffer;
+  uint32_t n = rep->ses.ShareInfo.Level1.EntriesRead;
+  if(!a || !a->share_info_1) n = 0;
+  else if(n > a->max_count) n = a->max_count;
+  for(uint32_t i = 0; !r->rc && i < n && i < 1024; i++) {
+    const struct srvsvc_SHARE_INFO_1 *sh = a->share_info_1 + i;
     const char *nm = sh->netname.utf8;
     if((sh->type & 3) != SHARE_TYPE_DISKTREE || !nm || !nm[0] || nm[strlen(nm) - 1] == '$' || strpbrk(nm, "/\\") || !sv_text_ok(nm)) continue;
     r->rc = r->cb(r->ctx, nm);
@@ -779,7 +785,18 @@ ps5tm_smb_shares(const ps5tm_smbconn_t *c, int (*cb)(void *ctx, const char *name
   return e;
 }
 
-/* The host without port and domain as a name ("192.168.1.20" stays whole). */
+/* s cut to at most chars characters and bytes bytes, between two characters. */
+static void
+sv_cut(char *s, unsigned chars, size_t bytes) {
+  unsigned k = 0;
+  for(char *c = s; *c; c++) {
+    if(((unsigned char)*c & 0xC0) == 0x80) continue;
+    if(k++ == chars || (size_t)(c - s) + 4 > bytes) { *c = 0; return; }
+  }
+}
+
+/* The host without port and domain as a name ("192.168.1.20" stays whole). At most as long as a name may be (sv_name_ok): a longer one
+   was saved, shown, and dropped as unreadable at the next start (review 22.12.2026). */
 static void
 sv_default_name(int kind, const char *server, char *out, size_t n) {
   char h[256];
@@ -788,8 +805,11 @@ sv_default_name(int kind, const char *server, char *out, size_t n) {
   const size_t digits = strspn(h, "0123456789.");
   if(h[digits] && server[0] != '[') h[strcspn(h, ".")] = 0;
   if(!sv_name_ok(h)) snprintf(h, sizeof(h), "%s", kind == PS5TM_NET_DAV ? "WebDAV" : kind == PS5TM_NET_FTP ? "FTP" : "Freigabe");
-  snprintf(out, n, "%.60s", h);
-  for(unsigned k = 2; sv_find(out, strlen(out)) >= 0 && k < 100; k++) snprintf(out, n, "%.60s (%u)", h, k);
+  sv_cut(h, SV_NAME_CHARS, n - 1);
+  snprintf(out, n, "%s", h);
+  if(sv_find(out, strlen(out)) < 0) return;
+  sv_cut(h, SV_NAME_CHARS - (unsigned)strlen(" (99)"), n - 1 - strlen(" (99)"));
+  for(unsigned k = 2; sv_find(out, strlen(out)) >= 0 && k < 100; k++) snprintf(out, n, "%s (%u)", h, k);
 }
 
 static int sv_any(void *ctx, const char *name, const ps5tm_smbstat_t *st) { (void)ctx; (void)name; (void)st; return -1; }

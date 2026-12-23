@@ -66,6 +66,10 @@ test_unpack(void) {
   CHECK(unpack("/data/arc/Sammlung.zip", "/data/aus/quer3", "") == 200 && has("\"state\":\"failed\"") && !exists("/data/fremd/a.txt"), "nothing is written through a link");
   /* 4. names that differ only in case, links, delete afterwards */
   CHECK(unpack("/data/arc/zwei.zip", "/data/aus/zwei", "") == 200 && has("im Archiv wie eine andere") == !exists("/data/aus/zwei/D.txt"), "two names in one");
+  /* a file with the name of a folder that comes after it in the archive ended the job before (review 22.12.2026) */
+  CHECK(unpack("/data/arc/davor.zip", "/data/aus/davor", "") == 200 && has("\"state\":\"done\"") && has("2 Dateien heißen im Archiv wie eine andere"), "a file before the folder of its name: %.300s", g_body);
+  CHECK(holds("/data/aus/davor/d (2)", "datei") && holds("/data/aus/davor/d/e.txt", "innen") && holds("/data/aus/davor/x/y", "zuerst") && holds("/data/aus/davor/x (2)", "danach"),
+        "both are there, the file with a number");
   CHECK(unpack("/data/arc/link.zip", "/data/aus/link", ",\"delete_after\":true") == 200 && has("Eine Verknüpfung im Archiv wurde ausgelassen.") && holds("/data/aus/link/echt.txt", "ja") && !exists("/data/aus/link/verweis") && exists("/data/arc/link.zip"), "a link is left out");
   CHECK(unpack("/data/arc/weg.zip", "/data/aus/weg", ",\"delete_after\":true") == 200 && has("Das Archiv wurde gelöscht.") && holds("/data/aus/weg/w.txt", "weg") && !exists("/data/arc/weg.zip"), "the archive goes");
   CHECK(unpack("/data/arc/teile.7z.001", "/data/aus/teile", ",\"delete_after\":true") == 200 && holds("/data/aus/teile/o/a.txt", "Hallo aus 7z\n") && holds("/data/aus/teile/Grüße.txt", "uml\n")

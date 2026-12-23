@@ -3238,8 +3238,13 @@ start_job(fm_args_t *a, uint64_t bytes_total, uint64_t files_total, char *err, s
   g_job.items = a->n;
   g_job.started_ms = ps5tm_mono_ms();
   g_job.ntfs_writes = fmn_job_writes_ntfs(a);
+  const int ntfs_writes = g_job.ntfs_writes;
   __atomic_store_n(&g_cancel, 0, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&g_lock);
+  /* The watcher hands the drives over first and stops the writing job after that (kraken.c ntfs_foreign_look). A job that pinned its
+     drive before the hand-over and became visible only now was missed by that stop, and wrote until the next look: it stops itself
+     (review 22.12.2026). It ends as the watcher's stop ends it, with the reason. */
+  if(ntfs_writes && ps5tm_ntfs_yielding()) (void)ps5tm_filemgr_ntfs_taken();
   PS5TM_INFO("files_job_start", "Dateien: %s beginnt: %u Einträge, %llu MB%s%.100s.", a->kind, a->n,
              (unsigned long long)(bytes_total >> 20), a->dest[0] ? " nach " : "", a->dest);
   pthread_t th;

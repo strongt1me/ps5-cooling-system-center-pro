@@ -205,8 +205,9 @@
                 <p class="muted" id="av-empty">noch kein Bild gewählt</p>
               </div>
               <div class="avatar-ctl">
-                <span class="av-pick-label">Eigenes Bild von diesem Gerät:</span>
-                <input type="file" id="av-file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" title="Profilbild auswählen">
+                <span class="av-pick-label pc-only">Eigenes Bild von diesem Gerät:</span>
+                <p class="muted ps5-only">Dateien auswählen geht nur am PC oder Handy; der Browser der PS5 kann es nicht.</p>
+                <input type="file" class="pc-only" id="av-file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" title="Profilbild auswählen">
                 <div class="row-gap">
                   <label class="choice"><input type="radio" name="av-mode" value="crop" checked>
                     <span><b>Zuschneiden</b><small>füllt das Quadrat, die langen
@@ -252,7 +253,7 @@
               Schreibt in <code>/system_data/priv/home/&lt;uid&gt;/</code></p>
           </article>
 
-          <article class="card">
+          <article class="card pc-only">
             <div class="card-head"><div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-transfer"/></svg></span><div class="ck-text"><h2>Profile sichern und übertragen</h2>
               <p class="sub">als Datei speichern und auf einem anderen Gerät wieder einlesen</p></div></div></div>
             <p class="note">Das <b>Web-Profil</b> enthält die Einstellungen dieses
@@ -260,13 +261,13 @@
               sind die Zieltemperaturen je Spiel von der Kühlungsseite.</p>
             <div class="row-gap mt-12">
               <button class="btn" id="webprofile-export">Web-Profil exportieren</button>
-              <label class="file-inline"><span>Profildatei</span><input type="file" id="webprofile-import-file" accept="application/json"></label>
-              <button class="btn" id="webprofile-import">Web-Profil importieren</button>
+              <label class="file-inline pc-only"><span>Profildatei</span><input type="file" id="webprofile-import-file" accept="application/json"></label>
+              <button class="btn pc-only" id="webprofile-import">Web-Profil importieren</button>
             </div>
             <div class="row-gap mt-12">
               <button class="btn" id="rules-export">Spielprofile exportieren</button>
-              <label class="file-inline"><span>Importdatei</span><input type="file" id="rules-import-file" accept="application/json"></label>
-              <button class="btn" id="rules-import">Spielprofile importieren</button>
+              <label class="file-inline pc-only"><span>Importdatei</span><input type="file" id="rules-import-file" accept="application/json"></label>
+              <button class="btn pc-only" id="rules-import">Spielprofile importieren</button>
             </div>
           </article>
         </section>
@@ -360,7 +361,7 @@
               <div class="card-head">
                 <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-clock"/></svg></span><div class="ck-text"><h2>Spielzeit</h2><p class="sub" id="pt-sub">wird gelesen …</p></div></div>
                 <div class="row-gap">
-                  <button class="btn ghost" id="pt-export" type="button">Als Tabelle speichern</button>
+                  <button class="btn ghost pc-only" id="pt-export" type="button">Als Tabelle speichern</button>
                   <button class="btn ghost" id="pt-reset" type="button">Verlauf löschen</button>
                 </div>
               </div>
@@ -444,12 +445,13 @@
               <div class="card-head">
                 <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-upload"/></svg></span><div class="ck-text"><h2>Vom PC installieren</h2><p class="sub" id="pk-live-sub">Eine .pkg-Datei von diesem Rechner direkt installieren</p></div></div>
                 <div class="row-gap">
-                  <label class="btn" for="pk-live-file" id="pk-live-pick" tabindex="0" role="button">Paketdatei wählen …</label>
+                  <label class="btn pc-only" for="pk-live-file" id="pk-live-pick" tabindex="0" role="button">Paketdatei wählen …</label>
                   <input type="file" id="pk-live-file" accept=".pkg" hidden>
                   <button class="btn ghost" id="pk-live-cancel" type="button" hidden>Abbrechen</button>
                 </div>
               </div>
-              <div class="pk-drop" id="pk-live-drop" tabindex="0">Oder eine .pkg-Datei hierher ziehen. Sie wird nicht auf der Konsole gespeichert, sondern während der Installation übertragen.</div>
+              <p class="muted ps5-only">Dateien auswählen geht nur am PC oder Handy; der Browser der PS5 kann es nicht.</p>
+              <div class="pk-drop pc-only" id="pk-live-drop" tabindex="0">Oder eine .pkg-Datei hierher ziehen. Sie wird nicht auf der Konsole gespeichert, sondern während der Installation übertragen.</div>
               <div id="pk-live"></div>
             </article>
 
@@ -780,8 +782,8 @@
               <div class="card-head">
                 <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-undo"/></svg></span><div class="ck-text"><h2>Zurückspielen</h2><p class="sub" id="sv-bk-sub"></p></div></div>
               </div>
-              <p class="muted sv-intro">Jedes Spiel einer Sicherung hat seinen eigenen Knopf. Der jetzige Stand wird vorher gesichert;
-                zurückgespielt wird nur, wenn kein Spiel läuft.</p>
+              <p class="muted sv-intro">Hake in einer Sicherung die Spiele an, die zurückkommen sollen, und drücke dort „Zurückspielen“.
+                Der jetzige Stand jedes Spiels wird vorher gesichert; zurückgespielt wird nur, wenn kein Spiel läuft.</p>
               <div id="sv-backups"></div>
               <p class="muted sv-hint sv-unfinished" id="sv-unfinished" hidden></p>
             </article>
@@ -792,20 +794,26 @@
               </div>
               <p class="pt-note sv-not-here">Nicht für diese Konsole: Zum Sichern für diese Konsole nimm „Jetzt sichern“ in der Übersicht.</p>
               <p class="muted sv-intro">Um einen Spielstand (PS5 oder PS4) auf einer zweiten Konsole zu benutzen, liest die Konsole ihn mit ihren
-                eigenen Mitteln aus und die App packt die Dateien in eine ZIP-Datei: beim Titel auf „Für andere Konsole auslesen“ drücken.
+                eigenen Mitteln aus und die App packt die Dateien in eine ZIP-Datei: die Titel anhaken und „Für andere Konsole auslesen“ drücken.
                 Die Datei erscheint darunter zum Herunterladen. Sie ist nicht verschlüsselt: Behandle sie wie den Spielstand selbst und gib
                 sie nur weiter, wenn du es willst. Nichts wird ins Internet geschickt; ausgelesen wird nur, wenn kein Spiel läuft.</p>
               <p class="cp-step">Spielstand auslesen</p>
               <div id="sv-tr-titles"></div>
+              <div class="cp-actions sv-actions">
+                <p class="muted sv-hint" id="sv-tr-hint"></p>
+                <button type="button" class="btn primary" id="sv-tr-go" disabled>Für andere Konsole auslesen</button>
+              </div>
               <p class="cp-step">Bereit zum Herunterladen</p>
+              <p class="muted ps5-only">Herunterladen geht nur am PC oder Handy; der Browser der PS5 kann nichts speichern.</p>
               <div id="sv-exports"></div>
               <p class="cp-step">Spielstand einspielen</p>
               <p class="muted sv-intro">Hier kommt ein Spielstand (PS5 oder PS4) an, der auf einer anderen Konsole ausgelesen wurde (mit „Für andere Konsole auslesen“ oder mit Garlic SaveMgr). Du wählst die
                 ZIP-Datei am Rechner; die App prüft sie, bevor sie etwas ändert. Dann wählst du den Benutzer dieser Konsole, dem der Spielstand gehören soll. Die Konsole legt
                 dafür ein neues, eigenes Abbild an; ein vorhandener Spielstand desselben Titels wird vorher gesichert. Eingespielt wird nur, wenn kein Spiel läuft.</p>
               <div class="row-gap">
-                <label class="btn" for="sv-im-file" id="sv-im-pick" tabindex="0" role="button">ZIP-Datei wählen …</label>
+                <label class="btn pc-only" for="sv-im-file" id="sv-im-pick" tabindex="0" role="button">ZIP-Datei wählen …</label>
                 <input type="file" id="sv-im-file" accept=".zip,application/zip" multiple hidden>
+                <span class="muted ps5-only">Dateien auswählen geht nur am PC oder Handy; der Browser der PS5 kann es nicht.</span>
                 <span class="muted" id="sv-im-state"></span>
               </div>
               <div id="sv-im-plan"></div>
@@ -868,8 +876,8 @@
             <div class="pl-hero-btns">
               <button class="btn" id="pl-refresh" type="button">Aktualisieren</button>
               <button class="btn primary" id="pl-prof-new" type="button">Neues Profil</button>
-              <button class="btn" id="pl-prof-export" type="button">Profile sichern</button>
-              <label class="btn" for="pl-prof-import-file" tabindex="0" role="button">Profile laden</label>
+              <button class="btn pc-only" id="pl-prof-export" type="button">Profile sichern</button>
+              <label class="btn pc-only" for="pl-prof-import-file" tabindex="0" role="button">Profile laden</label>
               <input type="file" id="pl-prof-import-file" accept=".json,application/json" hidden>
             </div>
           </div>
@@ -909,12 +917,12 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3.5 7.5v9L12 21l8.5-4.5v-9L12 3z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg>
               <h3 id="pl-h-stored">Gespeicherte Payloads</h3>
               <span class="pl-count" id="pl-count-stored">–</span>
-              <span class="pl-head-actions">
-                <label class="btn" for="pl-import-file" tabindex="0" role="button">Vom PC importieren</label>
+              <span class="pl-head-actions pc-only">
+                <label class="btn pc-only" for="pl-import-file" tabindex="0" role="button">Vom PC importieren</label>
                 <input type="file" id="pl-import-file" accept=".elf" multiple hidden>
               </span>
             </header>
-            <p class="pl-where">Ordner auf der Konsole: <code id="pl-dir">/data/PS5-Cooling-Center/payloads</code> <span class="pl-drop-hint">ELF-Dateien vom PC lassen sich auch hierher ziehen.</span></p>
+            <p class="pl-where">Ordner auf der Konsole: <code id="pl-dir">/data/PS5-Cooling-Center/payloads</code> <span class="pl-drop-hint pc-only">ELF-Dateien vom PC lassen sich auch hierher ziehen.</span><span class="ps5-only">Dateien auswählen geht nur am PC oder Handy; der Browser der PS5 kann es nicht.</span></p>
             <div class="pl-grid" id="pl-stored"><p class="muted">wird gelesen …</p></div>
           </section>
 
@@ -1697,6 +1705,7 @@
               <p class="sub">Ein eigenes Bild für jeden Bereich</p></div></div></div>
             <div class="bd-grid" id="bd-grid"><p class="muted">wird gelesen …</p></div>
             <input type="file" id="bd-file" accept="image/*" hidden>
+            <p class="muted ps5-only">Dateien auswählen geht nur am PC oder Handy; der Browser der PS5 kann es nicht.</p>
             <p class="note">Jedes Bild wird auf 1280 × 720 zugeschnitten und als JPEG gespeichert. Die Vollbild-App zeigt es nach wenigen Sekunden.</p>
           </article>
 
@@ -1794,14 +1803,14 @@
               <img class="card-ico" src="/img/icon-shield.png" alt="">
               <div class="card-head"><div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-pulse"/></svg></span><div class="ck-text"><h2>Live-Status und Warnungen</h2>
                 <p class="sub">aktueller Betriebszustand in einem Blick</p></div></div>
-                <button class="btn ghost" id="snapshot-export">Diagnose-Snapshot exportieren</button>
+                <button class="btn ghost pc-only" id="snapshot-export">Diagnose-Snapshot exportieren</button>
               </div>
-              <div class="row-gap mt-12">
-                <label class="file-inline"><span>Referenz-Snapshot</span><input type="file" id="snapshot-compare-file" accept="application/json"></label>
-                <button class="btn ghost" id="snapshot-compare-run">Snapshot vergleichen</button>
-                <button class="btn ghost" id="snapshot-compare-clear">Vergleich löschen</button>
+              <div class="row-gap mt-12 pc-only">
+                <label class="file-inline pc-only"><span>Referenz-Snapshot</span><input type="file" id="snapshot-compare-file" accept="application/json"></label>
+                <button class="btn ghost pc-only" id="snapshot-compare-run">Snapshot vergleichen</button>
+                <button class="btn ghost pc-only" id="snapshot-compare-clear">Vergleich löschen</button>
               </div>
-              <div class="kv-list mt-10" id="snapshot-compare-result">
+              <div class="kv-list mt-10 pc-only" id="snapshot-compare-result">
                 <p class="muted">Kein Snapshot-Vergleich aktiv.</p>
               </div>
               <div class="kv-list" id="health-live-list"><p class="muted">wird gelesen …</p></div>
@@ -1906,10 +1915,10 @@
                 <span><b>Nur bestätigte Rohsensorwerte</b><small>blendet unbestätigte Kanal-Heuristiken aus</small></span>
                 <span class="switch"><input type="checkbox" id="chanraw-confirmed-only"><i></i></span>
               </label>
-              <div class="row-gap mt-12">
-                <button class="btn" id="config-export">Konfiguration exportieren</button>
-                <label class="file-inline"><span>Importdatei</span><input type="file" id="config-import-file" accept="application/json"></label>
-                <button class="btn" id="config-import">Konfiguration importieren</button>
+              <div class="row-gap mt-12 pc-only">
+                <button class="btn pc-only" id="config-export">Konfiguration exportieren</button>
+                <label class="file-inline pc-only"><span>Importdatei</span><input type="file" id="config-import-file" accept="application/json"></label>
+                <button class="btn pc-only" id="config-import">Konfiguration importieren</button>
               </div>
               <div class="row-gap mt-12">
                 <button class="btn ghost" id="log-tail-toggle">Live-Protokoll starten</button>
@@ -2040,7 +2049,7 @@
                 <div class="ck-title"><span class="ck-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#ck-list"/></svg></span><div class="ck-text"><h2>Ereignisse</h2><p class="sub" id="log-count">--</p></div></div>
                 <div class="row-gap">
                   <button class="btn ghost" id="reload-log">Aktualisieren</button>
-                  <button class="btn ghost" id="export-log">Exportieren</button>
+                  <button class="pc-only btn ghost" id="export-log">Exportieren</button>
                 </div>
               </div>
               <div class="log" id="log-list"><p class="muted">wird geladen …</p></div>
@@ -2058,7 +2067,7 @@
                           title="Die Konsole schreibt das Kernel-Log fortlaufend in eine Datei im Ordner klog-live-log, auch bei geschlossener Seite">Aufnahme</button>
                   <button class="btn ghost" id="kl-save" type="button"
                           title="Legt die Zeilen, die der Filter durchlässt, als Datei im Ordner klog-live-log auf der Konsole ab">Speichern</button>
-                  <button class="btn ghost" id="kl-dl" type="button"
+                  <button class="btn ghost pc-only" id="kl-dl" type="button"
                           title="Lädt die Zeilen, die der Filter durchlässt, als Datei im Browser herunter">Herunterladen</button>
                 </div>
               </div>
@@ -2111,9 +2120,9 @@
               <button class="btn ghost" id="fm-up" type="button" title="Eine Ebene höher">↑ Hoch</button>
               <button class="btn ghost" id="fm-mkdir" type="button">Neuer Ordner</button>
               <button class="btn ghost" id="fm-newfile" type="button">Neue Textdatei</button>
-              <label class="btn ghost fm-upload" id="fm-upload-lbl" tabindex="0" role="button">Hochladen
+              <label class="btn ghost fm-upload pc-only" id="fm-upload-lbl" tabindex="0" role="button">Hochladen
                 <input type="file" id="fm-upload" multiple hidden></label>
-              <label class="btn ghost fm-upload" id="fm-updir-lbl" tabindex="0" role="button">Ordner hochladen
+              <label class="btn ghost fm-upload pc-only" id="fm-updir-lbl" tabindex="0" role="button">Ordner hochladen
                 <input type="file" id="fm-updir" webkitdirectory multiple hidden></label>
               <button class="btn ghost" id="fm-reload" type="button">Aktualisieren</button>
               <button class="btn ghost" id="fm-results" type="button" title="Die letzten Kopier-, Verschiebe- und Löschaufträge">Ergebnisse</button>

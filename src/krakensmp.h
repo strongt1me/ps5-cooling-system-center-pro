@@ -13,6 +13,7 @@
 #define PS5TM_KRAKENSMP_H
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +23,12 @@
 
 #include "third_party/cJSON.h"
 #include "titleid.h"
+
+/* A stamp of one of the app's tiles that is there and does not go (ps5tm_krsmp_own_tiles): kraken.c says it in the log. Without a hook
+   (the host test) it is only left out of the count. */
+#ifndef PS5TM_KRSMP_LEFT
+#define PS5TM_KRSMP_LEFT(tile, eno) ((void)(tile), (void)(eno))
+#endif
 
 /* Is this source gone? 1 yes, 0 no, -1 not to be said now (a drive being ejected, a read error): then the stamp stays. */
 typedef int (*ps5tm_krsmp_gone_fn)(const char *source, void *ctx);
@@ -105,7 +112,13 @@ ps5tm_krsmp_own_tiles(const char *caches, char *names, size_t n) {
   size_t o = 0;
   for(size_t i = 0; i < sizeof own / sizeof *own; i++) {
     char stamp[512];
-    if(snprintf(stamp, sizeof stamp, "%s/%s/.done", caches, own[i]) >= (int)sizeof stamp || unlink(stamp) != 0) continue;
+    if(snprintf(stamp, sizeof stamp, "%s/%s/.done", caches, own[i]) >= (int)sizeof stamp) continue;
+    if(unlink(stamp) != 0) {
+      /* there, and it does not go: Kraken Mount will take this tile for one of its games, and that is what powered the console off. The
+         one line that would explain it was missing (review 22.12.2026). */
+      if(errno != ENOENT && errno != ENOTDIR) PS5TM_KRSMP_LEFT(own[i], errno);
+      continue;
+    }
     count++;
     if(names && o + 12 < n) o += (size_t)snprintf(names + o, n - o, "%s%s", o ? ", " : "", own[i]);
   }

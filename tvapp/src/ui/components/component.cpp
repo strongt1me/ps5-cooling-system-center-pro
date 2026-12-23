@@ -8,6 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <string>
+#include <vector>
 
 namespace hui::ui
 {
@@ -50,27 +53,64 @@ Event refuse(Feedback &feedback, const ComponentStyle &style, const InputFrame &
 namespace
 {
 
-// Removes whole UTF-8 characters from the end until the text and "..." fit.
+// Where each character starts (UTF-8), so no cut lands inside one: a lead byte left alone draws as
+// "?".
+std::vector<std::size_t> char_starts(std::string_view text)
+{
+    std::vector<std::size_t> starts;
+    starts.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i)
+        if ((static_cast<unsigned char>(text[i]) & 0xc0) != 0x80)
+            starts.push_back(i);
+    return starts;
+}
+
+// The most of `count` characters, but never all of them, for which fits() holds; 0 when it holds
+// for none. Halved instead of tried one by one: this runs for every cut line in every frame, and
+// one message of 640 bytes took 12 ms that way, on a PC.
+template <typename Fits> int most_kept(int count, Fits fits)
+{
+    int low = 0;
+    int high = std::max(count - 1, 0);
+    while (low < high)
+    {
+        const int middle = (low + high + 1) / 2;
+        if (fits(middle))
+            low = middle;
+        else
+            high = middle - 1;
+    }
+    // kerning can make a text with one more character a hair narrower
+    for (int step = 1; step <= 2 && low + step < count; ++step)
+    {
+        if (fits(low + step))
+        {
+            low += step;
+            step = 0;
+        }
+    }
+    return low;
+}
+
+// The text, or as many whole characters of it as fit with "..." behind them.
 template <typename Measure> std::string fit(std::string_view text, float width, Measure measure)
 {
     text = gfx::filter_text(text); // cut the translation, not the original
     const gfx::RawText raw;
     if (measure(text) <= width)
         return std::string(text);
-    std::string cut(text);
-    while (!cut.empty())
+    const std::vector<std::size_t> starts = char_starts(text);
+    const auto cut = [&](int keep)
     {
-        // continuation bytes first, then the lead byte: a lead byte left alone draws as "?"
-        while (!cut.empty() && (static_cast<unsigned char>(cut.back()) & 0xc0) == 0x80)
-            cut.pop_back();
-        if (!cut.empty())
-            cut.pop_back();
-        while (!cut.empty() && cut.back() == ' ')
-            cut.pop_back();
-        if (measure(cut + "...") <= width)
-            break;
-    }
-    return cut + "...";
+        std::string out(text.substr(0, starts[static_cast<std::size_t>(keep)]));
+        while (!out.empty() && out.back() == ' ')
+            out.pop_back();
+        return out + "...";
+    };
+    if (starts.empty())
+        return "...";
+    return cut(most_kept(static_cast<int>(starts.size()),
+                         [&](int keep) { return measure(cut(keep)) <= width; }));
 }
 
 } // namespace
@@ -89,24 +129,22 @@ std::string fit_body_middle(const Painter &paint, std::string_view text, float s
 {
     if (paint.body_width(text, size) <= width)
         return std::string(text);
-    // where each character starts (UTF-8), so no cut lands inside one
-    std::vector<std::size_t> starts;
-    for (std::size_t i = 0; i < text.size(); ++i)
-        if ((static_cast<unsigned char>(text[i]) & 0xc0) != 0x80)
-            starts.push_back(i);
+    const std::vector<std::size_t> starts = char_starts(text);
     const int count = static_cast<int>(starts.size());
     // a third from the front, the rest from the end: in a path the end tells it apart
-    for (int keep = count - 1; keep > 1; --keep)
+    const auto cut = [&](int keep)
     {
         const int front = keep / 3;
         const int back = keep - front;
         std::string out(text.substr(0, starts[static_cast<std::size_t>(front)]));
         out += "...";
-        out += text.substr(starts[static_cast<std::size_t>(count - back)]);
-        if (paint.body_width(out, size) <= width)
-            return out;
-    }
-    return fit_body(paint, text, size, width);
+        if (back > 0)
+            out += text.substr(starts[static_cast<std::size_t>(count - back)]);
+        return out;
+    };
+    const int keep =
+        most_kept(count, [&](int kept) { return paint.body_width(cut(kept), size) <= width; });
+    return keep > 1 ? cut(keep) : fit_body(paint, text, size, width);
 }
 
 void Highlight::snap(const Rect &r)

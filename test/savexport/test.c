@@ -290,7 +290,7 @@ main(int argc, char **argv) {
   ps5tm_savemnt_test_param_rc = -2;
   a.zip_name = "enotty.zip";
   rc = savexport_run(&a, hooks(&pr), &res, err, sizeof(err));
-  CHECK(rc == 0 && res.sfo_from_header == 0 && !strcmp(res.title_id, "PPSA09999") && strstr(res.note, "aus dem Spielstand selbst") && strstr(res.note, "pfsctldev:9116=25"));
+  CHECK(rc == 0 && res.sfo_from_header == 0 && !strcmp(res.title_id, "PPSA09999") && strstr(res.note, "pfsctldev:9116=25"));
   CHECK(count_dir(WORK) == 0);
   /* ... and when the file system holds only zeros as well: refused, with the console's answer in the message */
   reset_dirs();

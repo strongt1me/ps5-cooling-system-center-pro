@@ -25,6 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "ioerr.h"
 #include "pkginst.h"
 #include "ps5tm.h"
 #include "third_party/cJSON.h"
@@ -349,7 +350,12 @@ ps5tm_pkgscan_add(const char *path, char id[17], char *err, size_t err_len) {
   unsigned nd = 0, n = 0;
   ps5tm_pkg_t *got = calloc(PK_MAX_PARTS + 1, sizeof(*got));
   if(!got) { http = 503; snprintf(err, err_len, "Zu wenig Speicher."); }
-  else if(lstat(path, &st) != 0) { http = 404; snprintf(err, err_len, "Die Datei gibt es nicht (mehr)."); }
+  else if(lstat(path, &st) != 0) {
+    /* "is not there (any more)" only where that is the reason (review 22.12.2026) */
+    const int e = errno;
+    if(e == ENOENT || e == ENOTDIR) { http = 404; snprintf(err, err_len, "Die Datei gibt es nicht (mehr)."); }
+    else { http = 500; snprintf(err, err_len, "Die Datei lässt sich nicht lesen: %s", ps5tm_io_strerror(e)); }
+  }
   else if(!S_ISREG(st.st_mode) || st.st_size < PK_MIN_SIZE || ps5tm_pkg_parse(path, &got[0]) != 0) {
     http = 400;
     snprintf(err, err_len, "Das ist kein lesbares Paket.");

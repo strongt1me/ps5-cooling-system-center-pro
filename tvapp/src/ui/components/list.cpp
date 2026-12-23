@@ -32,10 +32,10 @@ void ListView::set_items(std::vector<ListItem> items)
     retarget(true);
 }
 
-void ListView::set_bounds(const Rect &bounds)
+void ListView::set_bounds(const Rect &bounds, bool snap)
 {
     bounds_ = bounds;
-    retarget(true);
+    retarget(snap);
 }
 
 void ListView::set_focus(int index, bool snap)

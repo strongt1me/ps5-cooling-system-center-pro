@@ -129,17 +129,40 @@ ps5tm_fpkgprog_ps4write(uint64_t sdone, uint64_t stotal, uint64_t *done, uint64_
 
 /* Dump Forge 0.7.0 writes the PS4 package itself (core's ps4.rs, the app's own build adds only the trophy entries): the files go into the image in the
  * stage "compress" (bytes of the image), the image is hashed for the container's digests in "write", then the package is compared in "verify". The same
- * two bars: "compress" is the writing bar as it is; "write" is the first half of the check bar. 0: nothing yet; 1: the writing bar; 2: the check bar. */
+ * two bars: "compress" is the writing bar as it is; "write" is the first half of the check bar. 0: nothing yet; 1: the writing bar; 2: the check bar.
+ * squeezed: a compressed package (0.7.1) goes through "compress" twice, the blocks compressed and then moved to their place, signed and encrypted, both
+ * on one scale of twice the image; halved, the bar says "2.5 of 5 GB" for a game of 5 GB, not "5 of 10 GB". */
 static inline int
-ps5tm_fpkgprog_ps4stage(const char *stage, uint64_t sdone, uint64_t stotal, uint64_t *done, uint64_t *total) {
-  if(!stotal) return 0;
+ps5tm_fpkgprog_ps4stage(const char *stage, int squeezed, uint64_t sdone, uint64_t stotal, uint64_t *done, uint64_t *total) {
+  const int two = squeezed && !strcmp(stage, "compress") ? 2 : 1;
+  if(stotal < (uint64_t)two) return 0;
   const uint64_t d = sdone < stotal ? sdone : stotal;
-  if(!strcmp(stage, "compress")) { *done = d; *total = stotal; return 1; }
+  if(!strcmp(stage, "compress")) { *done = d / two; *total = stotal / two; return 1; }
   if(!strcmp(stage, "write"))    { *done = d; *total = stotal * 2; return 2; }
   return 0;
 }
 
-/* ... and the check bar while the package is compared (stage "verify", counted in the package's bytes): its second half. */
+/* The check bar of a PS4 package that may be compressed (0.7.1): its two readings are not the same length any more. The first one ("write") counts the
+ * package's own bytes, the second one ("verify") the files' bytes, which are more when the package is compressed. Counted as twice the first, the bar's
+ * length doubled at the change and the time to go jumped (22.12.2026). So the bar is the package plus the files from the start: `files` is what the second
+ * reading will count, known from the writing bar (the image's size); 0 when not known, then it is taken to be as long as the first. */
+static inline void
+ps5tm_fpkgprog_ps4hash(uint64_t sdone, uint64_t pkg, uint64_t files, uint64_t *done, uint64_t *total) {
+  *done = sdone < pkg ? sdone : pkg;
+  *total = pkg + (files ? files : pkg);
+}
+
+/* ... and its second reading, after `pkg` bytes of the first. 0: the stage tells nothing yet. */
+static inline int
+ps5tm_fpkgprog_ps4compare(uint64_t pkg, uint64_t sdone, uint64_t stotal, uint64_t *done, uint64_t *total) {
+  if(!stotal) return 0;
+  *done = pkg + (sdone < stotal ? sdone : stotal);
+  *total = pkg + stotal;
+  return 1;
+}
+
+/* ... and the check bar while the package is compared (stage "verify", counted in the package's bytes): its second half. For a job whose first reading was
+ * not seen (it was over between two looks). */
 static inline int
 ps5tm_fpkgprog_ps4check(uint64_t sdone, uint64_t stotal, uint64_t *done, uint64_t *total) {
   if(!stotal) return 0;

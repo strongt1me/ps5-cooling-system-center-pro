@@ -12,6 +12,7 @@
 #include "ps5cc/data.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -54,6 +55,8 @@ constexpr int kLevels = 4;
 constexpr const char *kLevelOps[kLevels] = {"fpkg", "fpkg-bal", "fpkg-min", "fpkg-raw"};
 constexpr const char *kLevelNames[kLevels] = {"Schnell", "Ausgewogen", "Kleinste", "Unkomprimiert"};
 constexpr int kLevelRaw = 3; // stored: nothing is compressed
+// The same levels of the PS4 package of a PS4 game (Dump Forge 0.7.1, 22.12.2026: zlib).
+constexpr const char *kPs4LevelOps[kLevels] = {"ps4pkg", "ps4pkg-bal", "ps4pkg-min", "ps4pkg-raw"};
 
 // Packing the game into LZ4 or zstd asset packs while an exFAT or ffpkg image is written
 // (19.11.2026): Dump Forge does it. The levels are the ones the page offers (the middle one first,
@@ -171,8 +174,10 @@ struct Plan
     std::vector<std::string> ops; // the formats the console app knows by name, in its order
     // A PS4 game whose console app offers "ps4pkg" (14.12.2026): its package is the PS4 package
     // with the trophies, not the debug FPKG. It is the format kOpFpkg on this screen (ops holds
-    // "fpkg" for it; the targets are the FPKG's), with no levels and no DLC; op_key(p, c) names it.
+    // "fpkg" for it; the targets are the FPKG's), with no DLC; op_key(p, c) names it. It has the
+    // levels when the console app says so (an older one stores the package).
     bool ps4pkg = false;
+    bool ps4pkg_levels = false;
     StreamRisk stream;
     UnsignedExec unsigned_exec;
     Engine dumpforge;         // the format "fpkg"
@@ -313,11 +318,13 @@ PlanChoice first_choice(const Plan &plan, const Game *game);
 // The op the console app is given for this choice ("ffpfsc", "fpkg-min" ...); "" when none is
 // chosen.
 std::string op_key(const PlanChoice &choice);
-// The same for this plan: "ps4pkg" for the format kOpFpkg of a PS4 game (Plan::ps4pkg).
+// The same for this plan: "ps4pkg" (or one of its levels) for the format kOpFpkg of a PS4 game
+// (Plan::ps4pkg).
 std::string op_key(const Plan &plan, const PlanChoice &choice);
-// True for the console app's ops of the debug FPKG ("fpkg", "fpkg-bal", "fpkg-min", "fpkg-raw").
+// True for the console app's ops of a package: the debug FPKG ("fpkg", "fpkg-bal", "fpkg-min",
+// "fpkg-raw") and the PS4 package ("ps4pkg" and its levels).
 bool is_fpkg_op(const std::string &op);
-// True when the result gets smaller than the game (ffpfsc and a compressed FPKG): the step is
+// True when the result gets smaller than the game (ffpfsc and a compressed package): the step is
 // "Komprimieren".
 bool squeezes(const std::string &op);
 // The op in words for the queue: "FPKG · schnell", the others as they are; with `pack` ("lz4" or
@@ -363,6 +370,14 @@ std::string duration_text(double ms);
 std::vector<StageText> stage_texts(const Job &job);
 // The words under the "Warteschlange" line: "2 offen · 1 fertig · 1 mit Fehler".
 std::string queue_summary(const ConvertQueue &queue);
+// The queue's list shows an entry's words in one line. When that line cuts them (an error that
+// ends with a path), the focused entry's words are written out below the list: the lines to keep
+// free for them, 0 when the row shows them whole. width is what the words measure in the row's
+// size, room what the row has for them, wrapped the lines they take below the list.
+// Eight lines hold the longest message the console sends (640 bytes) unless it is all capitals;
+// the list keeps four of its rows then.
+inline constexpr int kQueueDetailMax = 8;
+int queue_detail_lines(float width, float room, std::size_t wrapped);
 
 // ---- "Original danach" (18.11.2026) ----
 // A drive the original may be moved to.

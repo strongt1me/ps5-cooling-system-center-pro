@@ -29,6 +29,9 @@ typedef struct {
    ".ps5cc-*.part" files. */
 int ps5tm_sc_scan(const char *target, ps5tm_sc_copy_t *out, int max);
 
+/* 1: the file at path is a copy of the app of exactly this version (the search lists only older ones). Unreadable or gone: 0. */
+int ps5tm_sc_is_version(const char *path, const char *ver);
+
 /* Replaces a folder copy by src (a checked ELF of version new_ver on /data): the new file first, then autoload.txt, then the old file.
    0 done, else -1 with why (the copy is then as it was). */
 int ps5tm_sc_replace(const ps5tm_sc_copy_t *c, const char *src, const char *new_ver, char *why, size_t wn);

@@ -48,7 +48,7 @@ typedef struct {
   unsigned skipped;        /* entries of the save that are neither a file nor a folder (left out) */
   char     title_id[16];   /* as the save's metadata says */
   char     save_dir[96];
-  char     note[560];      /* something the person should know although it worked (empty mostly) */
+  char     note[560];      /* for the log: what the console said when the metadata came from the save itself (else empty) */
 } savexport_result_t;
 
 /* 0 on success; ECANCELED when stopped; any other value is a failure, err holds a sentence for the person. */

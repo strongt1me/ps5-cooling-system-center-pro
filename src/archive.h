@@ -26,7 +26,7 @@ typedef struct {
   char    *name;                                      /* UTF-8 */
   uint64_t size;
   char     type;                                      /* 'f' file, 'd' folder, 'o' a link or device (left out) */
-  uint8_t  twin;                                      /* a name that an earlier entry has already (upper and lower case are the same) */
+  uint8_t  twin;                                      /* ARC_TWIN_*; 0 for a name of its own (upper and lower case are the same) */
 } arc_entry_t;
 
 typedef struct {
@@ -36,9 +36,13 @@ typedef struct {
   char        why[200];                               /* why it cannot be unpacked; "" when it can */
 } arc_info_t;
 
-#define ARC_SPLIT 1                                   /* arc_open: the last part of a ZIP in parts (.z01 ...): give all of them */
+#define ARC_TWIN_FILE 1                               /* an earlier file of the archive has this name */
+#define ARC_TWIN_DIR  2                               /* a folder of the archive has this name, before or after this file */
 
-/* 0, ARC_SPLIT, or -1 with a sentence in err. What cannot be unpacked (a password, an unknown method) still opens: its list can be seen.
+#define ARC_SPLIT 1                                   /* arc_open: the last part of a ZIP in parts (.z01 ...): give all of them */
+#define ARC_FAULT (-2)                                /* arc_open: not the archive's fault - it could not be read, or there was no memory */
+
+/* 0, ARC_SPLIT, or below 0 with a sentence in err (ARC_FAULT, else -1: this is no archive the app can open). What cannot be unpacked (a password, an unknown method) still opens: its list can be seen.
    io's part_start must stay until arc_close. */
 int                arc_open(const arc_io_t *io, arc_t **out, char *err, size_t en);
 void               arc_close(arc_t *a);
@@ -56,5 +60,8 @@ typedef struct {
 
 /* Every entry in the archive's order. 0, 1 when the sink stopped it, or -1 with a sentence in err (the archive is broken there). */
 int arc_extract(arc_t *a, const arc_sink_t *s, char *err, size_t en);
+
+/* for the host test: the memory the lists of all open 7z archives hold at this moment; 0 when none is open */
+uint64_t arc_test_head_used(void);
 
 #endif

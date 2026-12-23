@@ -1435,6 +1435,13 @@ html.ps5 .cp-x { min-width: 44px; min-height: 44px; margin: -11px -14px -11px 0;
 .sv-bk-row { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--hairline); }
 .sv-bk-row:first-child { border-top: 0; }
 .sv-bk-row .btn { padding: 7px 12px; font-size: 12.5px; }
+/* ticked games to put back or to read out (22.12.2026), as the games of "Jetzt sichern" */
+.sv-bk-pick { cursor: pointer; }
+.sv-bk-pick:hover { background: rgba(255, 255, 255, 0.03); }
+.sv-bk-pick input, .sv-bk-all input, .sv-tr-all input { width: 18px; height: 18px; flex: 0 0 auto; }
+.sv-bk-all, .sv-tr-all { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
+.sv-tr-all { margin: 0 0 8px 14px; }
+.sv-tr-row.sv-bk-pick { display: flex; align-items: center; gap: 10px; }
 .sv-unfinished { margin: 10px 0 0; line-height: 1.5; }
 .sv-job-path { margin: 6px 0 0; font-size: 12px; overflow-wrap: anywhere; }
 .sv-job-path code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
@@ -1468,6 +1475,11 @@ html.ps5 .cp-x { min-width: 44px; min-height: 44px; margin: -11px -14px -11px 0;
 .integ-grid label { display: block; }
 .integ-grid input { width: 100%; margin-top: 6px; padding: 9px 11px; border-radius: 9px;
   border: 1px solid var(--hairline); background: var(--inset); color: var(--ink); font: inherit; }
+/* Dateiauswahl und Speichern: nicht im Browser der PS5 (app.js, onPs5); dort steht der Satz mit ps5-only. Klasse ps5 an <html>: theme-boot.js */
+html.ps5 .pc-only, html.ps5 a[download] { display: none !important; }
+html:not(.ps5) .ps5-only { display: none !important; }
+.pl-where .ps5-only { display: block; }
+.row-gap > .ps5-only { align-self: center; }
 .file-inline { display: inline-flex; flex-direction: column; gap: 4px; color: var(--ink-2); font-size: 12px; }
 .file-inline input[type=file] { color: var(--ink-2); font: inherit; font-size: 13px; }
 .log-tail-box { max-height: 220px; margin-top: 10px; border: 1px solid var(--hairline);
@@ -1896,6 +1908,7 @@ a.tab { text-decoration: none; color: inherit; }
 .fm-imghint { font-size: 12.5px; margin-left: auto; }
 .fm-imgwrap { position: relative; overflow: hidden; height: 60vh; margin: 0 0 8px; border-radius: 10px; background: var(--inset);
   border: 1px solid var(--hairline); touch-action: none; user-select: none; }
+.fm-imgwrap:focus-visible { outline: 2px solid rgba(255,255,255,.35); outline-offset: -2px; }
 .fm-imgwrap.fm-imgmove { cursor: grab; }
 .fm-imgwrap.fm-imgmove:active { cursor: grabbing; }
 .fm-imgpic { position: absolute; left: 50%; top: 50%; max-width: none; transform-origin: 50% 50%; pointer-events: none; }

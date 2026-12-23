@@ -31,6 +31,10 @@
 #define FC_LIST_BYTES  (64u << 20)
 #define FC_LIST_MAX    100000u
 #define FC_ABORT_MS    5000              /* the server's last word on a transfer that was cut off */
+#define FC_LIST_S      180               /* a listing as a whole: a server that sends a byte now and then holds nobody for ever */
+#define FC_SLICE_MS    2000              /* a read hands over what it has after this long */
+#define FC_SKIP_MS     30000             /* reading over to a place further on: at least FC_SKIP_MIN in every such while */
+#define FC_SKIP_MIN    (1u << 20)
 #define FC_FRESH_MS    5000              /* a listing answers for its files this long; without MLST: longer */
 #define FC_FRESH_OLD   60000
 
@@ -45,7 +49,7 @@ struct ps5tm_ftp {
   struct sockaddr_storage peer;          /* data connections go to the same address, whatever PASV answers */
   socklen_t               peer_len;
   int                     bad;
-  int                     no_mlst, no_mlsd, no_rest, epsv;
+  int                     no_mlst, no_mlsd, no_rest, no_size, epsv;
   char                    in[8192];      /* read from the control connection, not used yet */
   size_t                  in_at, in_n;
   char                    line[FC_LINE]; /* the last line of the last answer */
@@ -63,6 +67,7 @@ struct ps5tm_ftp {
 struct ps5tm_ftpfile {
   ps5tm_ftp_t *c;
   uint64_t     size;
+  int          sure;                     /* the size is the server's own word on the file (SIZE), not a line of a listing */
   char         path[];
 };
 
@@ -206,6 +211,8 @@ fc_refused(ps5tm_ftp_t *c, int r) {
 }
 
 static int fc_unknown(int r) { return r == 500 || r == 501 || r == 502 || r == 504; }
+/* The command itself is not known, whatever it is asked for. 501 and 504 speak of its parameter: one odd name is no reason never to ask again. */
+static int fc_no_command(int r) { return r == 500 || r == 502; }
 
 /* ------------------------------------------------------------------ transfers */
 
@@ -507,7 +514,9 @@ fc_list(ps5tm_ftp_t *c, const char *path) {
   char *b = NULL;
   size_t n = 0, cap = 0;
   int whole = 0;
+  const uint64_t all = fc_until(FC_LIST_S);
   while(c->data >= 0 && !err && !whole) {
+    if(ps5tm_mono_ms() > all) { err = PS5TM_SMB_E_LOST; break; }
     if(cap - n < 16384) {
       const size_t nc = cap ? cap * 2 : 65536;
       char *nb = nc > FC_LIST_BYTES ? NULL : realloc(b, nc);
@@ -577,7 +586,11 @@ ps5tm_ftp_stat(ps5tm_ftp_t *c, const char *path, ps5tm_smbstat_t *st) {
     if(r / 100 == 2 && fact[0] && fc_facts(fact, st, &self)) { free(up); return 0; }
     if(!r) { free(up); return err; }
     if(r / 100 != 2 && !fc_unknown(r)) { free(up); return fc_refused(c, r); }
-    c->no_mlst = 1;
+    /* Only a server that does not know the command is never asked again. One answer without facts anybody can read (a name the server
+       stumbles over) switched MLST off for the whole connection before, and every file after it was looked up in a listing of its
+       folder (review 22.12.2026). */
+    if(fc_no_command(r)) c->no_mlst = 1;
+    memset(st, 0, sizeof(*st));
   }
   err = c->bad ? PS5TM_SMB_E_LOST : name ? fc_list(c, up) : ENOENT;
   if(!err) {
@@ -607,7 +620,7 @@ int
 ps5tm_ftp_fopen(ps5tm_ftp_t *c, const char *path, ps5tm_ftpfile_t **out, uint64_t *size) {
   ps5tm_smbstat_t st;
   *out = NULL;
-  const int rc = ps5tm_ftp_stat(c, path, &st);
+  int rc = ps5tm_ftp_stat(c, path, &st);
   if(rc) return rc;
   if(st.type != 'f') return EISDIR;
   const size_t l = strlen(path) + 1;
@@ -615,9 +628,39 @@ ps5tm_ftp_fopen(ps5tm_ftp_t *c, const char *path, ps5tm_ftpfile_t **out, uint64_
   if(!f) return ENOMEM;
   f->c = c;
   f->size = st.size;
+  f->sure = 0;
   memcpy(f->path, path, l);
+  /* The size so far is a line of a listing, and such a line can be wrong: a format nobody reads gives 0, and a server may list less
+     than it sends. The copy was an empty or a cut file then, and counted as done (review 22.12.2026). SIZE is the server's own word on
+     the file as it sends it; where a server has no SIZE, a file listed as empty is looked into, and one that turns out longer than
+     listed is an error at its end (ps5tm_ftp_pread). */
+  (void)fc_end(c, 0);
+  if(!c->bad && !c->no_size) {
+    int err;
+    const int r = fc_ask(c, "SIZE", path, NULL, 0, &err);
+    if(!r) { free(f); return err; }
+    if(r == 213) {
+      const char *p = c->line + 3;
+      while(*p == ' ') p++;
+      errno = 0;
+      const unsigned long long v = isdigit((unsigned char)*p) ? strtoull(p, NULL, 10) : 0;
+      if(isdigit((unsigned char)*p) && !errno) { f->size = v; f->sure = 1; }
+    } else if(fc_no_command(r)) c->no_size = 1;
+  }
+  if(!f->sure && !f->size) {
+    int r;
+    rc = c->bad ? PS5TM_SMB_E_LOST : fc_start(c, "RETR", path, 0, &r);
+    if(!rc && c->data >= 0) {
+      char one;
+      const ssize_t k = fc_recv(c, &one, 1);
+      if(k > 0) { (void)fc_end(c, 0); rc = PS5TM_SMB_E_SIZE; }
+      else if(k < 0) rc = (int)-k;
+      else rc = fc_end(c, 1);
+    }
+    if(rc) { free(f); return rc; }
+  }
   *out = f;
-  *size = st.size;
+  *size = f->size;
   return 0;
 }
 
@@ -636,12 +679,17 @@ fc_seek(ps5tm_ftpfile_t *f, uint64_t off) {
     c->cur = f;
     c->pos = from;
   }
+  /* Reading over is not a wait for one byte after the other: a server that only trickles ends it (review 22.12.2026). */
   char skip[16384];
+  uint64_t until = ps5tm_mono_ms() + FC_SKIP_MS, got = 0;
   while(c->pos < off) {
     const uint64_t left = off - c->pos;
     const ssize_t k = fc_recv(c, skip, left > sizeof(skip) ? sizeof(skip) : (size_t)left);
     if(k <= 0) { (void)fc_end(c, 0); return PS5TM_SMB_E_LOST; }
     c->pos += (uint64_t)k;
+    got += (uint64_t)k;
+    if(got >= FC_SKIP_MIN) { got = 0; until = ps5tm_mono_ms() + FC_SKIP_MS; }
+    else if(ps5tm_mono_ms() > until) { (void)fc_end(c, 0); return PS5TM_SMB_E_LOST; }
   }
   return 0;
 }
@@ -655,6 +703,9 @@ ps5tm_ftp_pread(ps5tm_ftpfile_t *f, void *buf, size_t len, uint64_t off) {
   if(len > (1u << 20)) len = 1u << 20;
   const int e = fc_seek(f, off);
   if(e) return -e;
+  /* What came in during FC_SLICE_MS is handed over, len full or not: whoever reads asks between two calls whether to stop, and a
+     server that sends a byte every half minute held a job that could not be cancelled until len was full (review 22.12.2026). */
+  const uint64_t slice = ps5tm_mono_ms() + FC_SLICE_MS;
   size_t n = 0;
   while(n < len) {
     const ssize_t k = fc_recv(c, (char *)buf + n, len - n);
@@ -662,11 +713,13 @@ ps5tm_ftp_pread(ps5tm_ftpfile_t *f, void *buf, size_t len, uint64_t off) {
     if(!k) { (void)fc_end(c, 1); return -PS5TM_SMB_E_LOST; }         /* shorter than it was said to be: never a whole file */
     n += (size_t)k;
     c->pos += (uint64_t)k;
+    if(ps5tm_mono_ms() >= slice) break;
   }
   if(c->pos == f->size) {
     char more;
-    const ssize_t k = fc_recv(c, &more, 1);       /* the server closes; a file that has grown since is cut here */
+    const ssize_t k = fc_recv(c, &more, 1);       /* the server closes; a file that has grown since SIZE is cut here */
     if(k < 0) return k;
+    if(k > 0 && !f->sure) { (void)fc_end(c, 0); return -PS5TM_SMB_E_SIZE; }      /* longer than its listing said: not cut and called whole */
     const int rc = fc_end(c, k == 0);
     if(rc) return -rc;
   }

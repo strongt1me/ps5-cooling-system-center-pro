@@ -36,7 +36,7 @@ typedef struct {
   int      orig_mode;         /* what to do with the original afterwards (PS5TM_ORIG_*, origafter.c) */
   char     orig_dest[300];    /* move: where it goes */
   char     orig_path[320];    /* the original the person confirmed when the entry was added: the entry starts only when the title still lies there (audit 18.11.2026, F-301) */
-  char     msg[300];
+  char     msg[640];          /* as long as the job's own text (gameconvert.c): a sentence that ends with a path keeps the path (third review 22.12.2026) */
   uint64_t out_bytes, started_ms, finished_ms;
 } cq_item_t;
 
@@ -71,7 +71,7 @@ static void
 wait_for_job(int qid) {
   for(;;) {
     sleep(1);
-    char s[16] = "", err[300] = "";
+    char s[16] = "", err[640] = "";
     uint64_t ob = 0;
     int have = ps5tm_gameconvert_queue_result(qid, s, sizeof(s), err, sizeof(err), &ob);
     if(!have) {

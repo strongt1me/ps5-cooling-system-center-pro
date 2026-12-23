@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
-work=${TMPDIR:-/tmp}/ps5tm-pkgadd
+# always below /tmp: the folders here stand for drives, and a drive has room for 39 characters in the list ("/mnt/usb0"); a long TMPDIR was cut
+work=/tmp/ps5tm-pkgadd
 rm -rf "$work"
 mkdir -p "$work"
 gcc -std=gnu11 -O1 -w -Isrc/third_party -c -o "$work/cJSON.o" src/third_party/cJSON.c

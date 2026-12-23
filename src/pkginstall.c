@@ -45,6 +45,7 @@
 #include "pkginst.h"
 #include "pkginst_ipc.h"
 #include "ps5tm.h"
+#include "sfosafe.h"
 #include "third_party/cJSON.h"
 
 #ifndef PS5TM_LOADER_PORT
@@ -57,7 +58,8 @@ extern const unsigned long ps5tm_pkginst_helper_len;     /* the zlib stream of t
 extern const unsigned long ps5tm_pkginst_helper_raw_len;
 
 #define PI_MAX_SLICES   512
-#define PI_SPACE_SLACK  (1ull << 30)         /* what the console wants free besides the package */
+/* What the console wants free for a package: its size, a fifth of it again and 2 GB more (Kraken Mount 0.6.1, its words for the refusal 0x80B21104) */
+#define PI_SPACE_NEED(t) ((t) + (t) / 5 + (2ull << 30))
 #define PI_ATTEMPTS     3
 
 /* The waits; the tests shorten them. */
@@ -290,6 +292,7 @@ describe_native(int code, char *out, size_t n) {
   case 0x80A30011u: t = "Die Version des Pakets passt nicht zum installierten Stand"; break;
   case 0x80A30019u: t = "Dieses Update-Paket ist fehlerhaft oder passt nicht zum installierten Spiel"; break;
   case 0x80A30010u: t = "Auf der Konsole ist nicht genug Speicherplatz frei"; break;
+  case 0x80B21104u: t = "Auf dem Laufwerk, auf das die Konsole installiert, ist nicht genug Platz frei: Sie verlangt die Größe des Pakets, ein Fünftel davon zusätzlich und 2 GB mehr, und sie zählt weniger freien Platz, als das Dateisystem zeigt"; break;
   case 0x80B21121u: t = "Die Konsole hat keine Netzwerkverbindung. Ein Paket in einer Datei auf einem Laufwerk liest sie dann selbst; dieses hier (geteilt oder aus dem Browser) nimmt sie nur über das Netzwerk an: bitte mit LAN oder WLAN verbinden (Internet ist nicht nötig)"; break;
   case 0x80B21164u: t = "Die Inhalts-ID des Pakets ist der Konsole unbekannt"; break;
   case 0x80B21167u: t = "Die Inhalts-ID des Pakets passt nicht zum installierten Spiel"; break;
@@ -556,7 +559,7 @@ typedef struct {
   char             block[512];                   /* why it cannot be installed; "" when it can */
   int              http;                         /* the status a refused start answers with */
   int              transient;                    /* the refusal is "not now" (a game runs, a job is under way), not "never" */
-  char             warn[512];
+  char             warn[1024];                   /* three sentences can come together (kind, version, room): 512 cut the last one (review 22.12.2026) */
 } eval_t;
 
 static int
@@ -628,6 +631,8 @@ evaluate(const char *id, eval_t *e) {
       add_warn(e, "Der Kopf der Teile nennt die Art „%s“, das Paket darin ist aber „%s“. Es gilt, was im Paket steht.", p->kind, real.kind);
     snprintf(e->pkg.kind, sizeof(e->pkg.kind), "%s", real.kind);
     e->pkg.index_size = real.index_size;
+    e->pkg.sfo_bad = real.sfo_bad;
+    snprintf(e->pkg.sfo_field, sizeof(e->pkg.sfo_field), "%s", real.sfo_field);
     if(real.version[0]) snprintf(e->pkg.version, sizeof(e->pkg.version), "%s", real.version);
     if(real.plat) e->pkg.plat = real.plat;
   }
@@ -643,6 +648,18 @@ evaluate(const char *id, eval_t *e) {
   }
   if(strcmp(p->kind, "base") && strcmp(p->kind, "update") && strcmp(p->kind, "dlc")) {
     snprintf(e->block, sizeof(e->block), "Die Art des Pakets ist unbekannt.");
+    e->http = 409;
+    return;
+  }
+  /* A PS4 game or update whose param.sfo has a damaged id field: installing it can power the console off (sfosafe.h, 22.12.2026; Kraken Mount 0.6.1 refuses
+     the same). There is no way around it here: a console that goes off in the middle of an installation is worse than a package that is not installed. */
+  if(p->sfo_bad) {
+    if(p->sfo_bad == SFOSAFE_ADDCONT)
+      snprintf(e->block, sizeof(e->block), "In der param.sfo dieses PS4-Pakets ist das Feld %s fehlerhaft. Die Installation kann die Konsole ausschalten, deshalb installiert die App das Paket nicht. Dump Forge ab Version 0.7.1 leert solche Felder, wenn es das Paket neu baut.", p->sfo_field);
+    else if(p->sfo_field[0])
+      snprintf(e->block, sizeof(e->block), "In der param.sfo dieses PS4-Pakets ist das Feld %s fehlerhaft oder passt nicht zum Paket. Die Installation kann die Konsole ausschalten, deshalb installiert die App das Paket nicht.", p->sfo_field);
+    else
+      snprintf(e->block, sizeof(e->block), "Die param.sfo dieses PS4-Pakets fehlt oder ist beschädigt. Die Installation kann die Konsole ausschalten, deshalb installiert die App das Paket nicht.");
     e->http = 409;
     return;
   }
@@ -721,11 +738,12 @@ evaluate(const char *id, eval_t *e) {
     if(dr[i].internal) { e->free_bytes = dr[i].free_bytes; e->free_known = 1; break; }
   if(!e->free_known)
     add_warn(e, "Wie viel Platz auf der Konsole frei ist, ließ sich nicht feststellen.");
-  else if(e->free_bytes < e->total + PI_SPACE_SLACK)
+  else if(e->free_bytes < PI_SPACE_NEED(e->total))
   {
-    char d1[32], d2[32];
-    add_warn(e, "Auf dem internen Speicher sind %s GB frei, das Paket ist %s GB groß. Je nach Einstellung installiert die Konsole auf der M.2-Erweiterung, sonst meldet sie bei Platzmangel selbst einen Fehler.",
-             ps5tm_decimal(d1, sizeof(d1), (double)e->free_bytes / 1073741824.0, 1), ps5tm_decimal(d2, sizeof(d2), (double)e->total / 1073741824.0, 1));
+    char d1[32], d2[32], d3[32];
+    add_warn(e, "Auf dem internen Speicher sind %s GB frei, das Paket ist %s GB groß, und die Konsole verlangt dafür rund %s GB. Je nach Einstellung installiert sie auf der M.2-Erweiterung, sonst meldet sie bei Platzmangel selbst einen Fehler.",
+             ps5tm_decimal(d1, sizeof(d1), (double)e->free_bytes / 1073741824.0, 1), ps5tm_decimal(d2, sizeof(d2), (double)e->total / 1073741824.0, 1),
+             ps5tm_decimal(d3, sizeof(d3), (double)PI_SPACE_NEED(e->total) / 1073741824.0, 1));
   }
 }
 
@@ -759,7 +777,7 @@ ps5tm_pkginst_plan_json(const char *id, int *http) {
     cJSON *sp = cJSON_AddObjectToObject(o, "space");
     cJSON_AddBoolToObject(sp, "known", e->free_known);
     cJSON_AddNumberToObject(sp, "free", (double)e->free_bytes);
-    cJSON_AddNumberToObject(sp, "needed", (double)e->total);
+    cJSON_AddNumberToObject(sp, "needed", (double)PI_SPACE_NEED(e->total));     /* what the console asks for, as the warning counts (review 22.12.2026: it was the bare size) */
   }
   free(e);
   return o;

@@ -102,7 +102,7 @@ fl_walk(fmn_node_t *n, fl_walk_t *w, int depth, uint64_t *bytes, uint64_t *files
     if(c) { w->stop = c == 2 ? ENODEV : ECANCELED; return; }
   }
   if(ps5tm_usbeject_settling(w->v) || (!w->ntfs && ps5tm_usbeject_settling(n->p))) { w->stop = ENODEV; return; }
-  if(depth > FM_DEPTH) return;
+  if(depth > FM_DEPTH) { w->unread++; return; }                              /* not looked into: counted as such, the sizes above are too small by it */
   fmn_dir_t d;
   memset(&d, 0, sizeof(d));
   int rc = fmn_list(n, &d);
@@ -137,7 +137,7 @@ fl_walk(fmn_node_t *n, fl_walk_t *w, int depth, uint64_t *bytes, uint64_t *files
     if(n->ntfs && (st->attrs & NTFS_FA_SYSTEM) && !strcmp(d.e[i].name, "$Extend")) continue;
     size_t nl = strlen(d.e[i].name);
     int vroot = w->vl == 1 && w->v[0] == '/';
-    if(w->vl + 1 + nl >= FM_PATH || fmn_push(n, d.e[i].name) != 0) continue;  /* too deep a path: passed by */
+    if(w->vl + 1 + nl >= FM_PATH || fmn_push(n, d.e[i].name) != 0) { w->unread++; continue; }   /* too deep a path: passed by, and counted as not read */
     if(!vroot) w->v[w->vl++] = '/';
     memcpy(w->v + w->vl, d.e[i].name, nl + 1);
     w->vl += nl;
@@ -190,10 +190,13 @@ fl_thread(void *arg) {
   fmn_node_t n;
   int rc = fmn_make(a->root, &n);
   fmn_st_t st;
-  if(!rc && (rc = fmn_stat(&n, &st)) != 0) { fmn_unmake(&n); if(!ps5tm_smb_is_error(rc)) rc = ENOENT; }
+  if(!rc && (rc = fmn_stat(&n, &st)) != 0) fmn_unmake(&n);
   if(!rc && st.type != 'd') { fmn_unmake(&n); rc = ENOTDIR; }
   if(rc) {
-    fl_finish(gen, FS_FAILED, ps5tm_smb_is_error(rc) ? ps5tm_smb_words(rc) : rc == ENODEV ? "Das NTFS-Laufwerk ist nicht (mehr) da." : "Den Ordner gibt es nicht (mehr).", NULL, NULL, NULL);
+    /* "is not there (any more)" only where that is the reason: a console without memory or a drive that does not answer said the same
+       before (review 22.12.2026) */
+    fl_finish(gen, FS_FAILED, ps5tm_smb_is_error(rc) ? ps5tm_smb_words(rc) : rc == ENODEV ? "Das NTFS-Laufwerk ist nicht (mehr) da."
+                              : rc == ENOENT || rc == ENOTDIR ? "Den Ordner gibt es nicht (mehr)." : ntfs_words(rc), NULL, NULL, NULL);
     free(a);
     return NULL;
   }

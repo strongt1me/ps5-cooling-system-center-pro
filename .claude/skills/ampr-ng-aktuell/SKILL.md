@@ -14,9 +14,9 @@ an eine Konsole senden ohne neues „Ja“ des Users. Kein „Sony“ in Texten.
 | Stelle | Woher | Wie aktualisieren |
 |---|---|---|
 | App: zwei eingebettete Fassungen (die zwei neuesten, je normal + debug) | `third_party/ampr_emu/libSceAmpr.sprx-<v>-ng[-debug]`, `tools/gen_emu_blob.py` | Schritt 2 |
-| Dump Forge: die Laufzeit, die es in Abbilder und Ordner mit Packs legt | eigener Bau, Zweig `ps4-pkg-trophies-070` (Fork `strongt1me/ps5-dump-forge`), `vendor/ampr-emu-ng/` | Schritt 3 |
+| Dump Forge: die Laufzeit, die es in Abbilder und Ordner mit Packs legt | eigener Bau, Zweig `ps4-pkg-trophies-071` (Fork `strongt1me/ps5-dump-forge`), `vendor/ampr-emu-ng/` | Schritt 3 |
 | Abbilder, die Dump Forge schreibt | `cv_ng_upgrade` in `src/gameconvert.c` setzt danach die neueste NG der App ein, wenn Dump Forge eine ältere mitbringt | nichts zu tun: wirkt von selbst |
-| Kraken Mount: bringt selbst eine ältere NG mit | `seed_ampr` in `src/kraken.c` legt vor jedem Start die neueste NG der App nach `/data/krakenmount/ampr` (`src/krakenampr.h`: nie über eine eigene oder neuere) | nichts zu tun, solange `check` „ja (seed_ampr)“ zeigt; ein schon laufendes Kraken Mount nimmt sie erst nach seinem Neustart |
+| Kraken Mount: bringt selbst eine NG mit (0.6.1: 0.5.4, gleich der App; frühere Fassungen eine ältere) | `seed_ampr` in `src/kraken.c` legt vor jedem Start die neueste NG der App nach `/data/krakenmount/ampr` (`src/krakenampr.h`: nie über eine eigene oder neuere) | nichts zu tun, solange `check` „ja (seed_ampr)“ zeigt; ein schon laufendes Kraken Mount nimmt sie erst nach seinem Neustart |
 
 Ein neues Kraken Mount oder ein neues Dump Forge selbst arbeitet der Skill `upstream-update` ein (Einträge `kraken-mount` und
 `dump-forge` in `tools/upstream.json`). Danach hier weitermachen, damit beide die neueste NG bekommen.
@@ -49,7 +49,7 @@ Ein neues Kraken Mount oder ein neues Dump Forge selbst arbeitet der Skill `upst
    - Vollbild-Tests im WSL-Baum laufen lassen, wenn `tvapp/` geändert ist.
 
 3. **Neue NG in den eigenen Dump-Forge-Bau** (wenn „swap“ in der Liste steht):
-   - Im WSL-Klon des Zweigs (`~/df070`, sonst neu klonen: `git clone --branch ps4-pkg-trophies-070 https://github.com/strongt1me/ps5-dump-forge.git ~/df070`):
+   - Im WSL-Klon des Zweigs (`~/df070`, sonst neu klonen: `git clone --branch ps4-pkg-trophies-071 https://github.com/strongt1me/ps5-dump-forge.git ~/df070`):
      ```
      python3 "/mnt/c/…/PS5_Temperature_Manager_src/tools/dumpforge_ng.py" swap --fork ~/df070
      ```
@@ -89,9 +89,9 @@ Ein neues Kraken Mount oder ein neues Dump Forge selbst arbeitet der Skill `upst
      - `CHANGELOG.md`
 
 4. **Bauen und prüfen:**
+   - Vor dem Bau: `python ~/.claude/skills/ps5-payload-verweise/scripts/pruefe_verweise.py "<Projektordner>"` (0 FEHLER; die eine Stelle „PRÜFEN“ in `src/platform.c` ist bekannt und richtig).
    - `bash tools/build-windows.sh`, danach `bash tools/make_starter.sh` (beide Kacheln).
    - Host-Tests laufen lassen.
-   - `python ~/.claude/skills/ps5-payload-verweise/scripts/pruefe_verweise.py "<Projektordner>"`.
 
 5. **Bericht (deutsch):**
    - je Stelle „alt → neu“; was übernommen wurde und was nicht.

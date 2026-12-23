@@ -48,6 +48,22 @@ inline std::string zip_stamp(const std::string &name)
     return stamp;
 }
 
+// What a job of several games says about one of them begins with "[PPSA19015] " on the console's
+// side (src/savebackup.c, 22.12.2026): the title id of such a sentence, "" for any other. The
+// sentence itself begins twelve bytes in; the pages put the game's name in front.
+inline std::string series_title(const std::string &sentence)
+{
+    if (sentence.size() < 13 || sentence[0] != '[' || sentence[10] != ']' || sentence[11] != ' ')
+        return {};
+    for (std::size_t i = 1; i < 10; ++i)
+    {
+        const char c = sentence[i];
+        if (i < 5 ? (c < 'A' || c > 'Z') : (c < '0' || c > '9'))
+            return {};
+    }
+    return sentence.substr(1, 9);
+}
+
 // The slot between the title and the date ("sce_sdmemory" in the example); "" when the name does
 // not have the form (a slot can hold "_", so it is what lies between the first and the last "_").
 inline std::string zip_slot(const std::string &name)

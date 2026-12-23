@@ -36,6 +36,8 @@
 #include "krakenampr.h"
 #include "krakenboot.h"
 #include "krakenmig.h"
+static void own_tile_left(const char *tile, int eno);
+#define PS5TM_KRSMP_LEFT(tile, eno) own_tile_left(tile, eno)
 #include "krakensmp.h"
 #include "lhttp.h"
 #include "ntfsvol.h"
@@ -47,10 +49,10 @@
 #include "upd_http.h"
 
 #define KR_PORT              8097
-/* The release v0.6.0 (19.12.2026), unchanged apart from tools/patch_kraken.py (since 0.6.0 also: its NTFS detection off, patch_ntfs). From 13. to
+/* The release v0.6.1 (22.12.2026), unchanged apart from tools/patch_kraken.py (since 0.6.0 also: its NTFS detection off, patch_ntfs). From 13. to
    14.12.2026 the app embedded its own build of v0.5.0 with the M.2 fix and three more (PRs quer3q/kraken-mount#163, #165, #166, #168); v0.5.1 and
    later contain all of them (third_party/kraken_mount/ORIGIN.md). */
-#define KR_EMBEDDED_VERSION  "0.6.0"
+#define KR_EMBEDDED_VERSION  "0.6.1"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"
@@ -1163,8 +1165,22 @@ kr_source_gone(const char *source, void *ctx) {
   return gone;
 }
 
+/* A stamp of one of the app's tiles that would not go (krakensmp.h). Asked again at every look while ShadowMountPlus runs beside it:
+   said every ten minutes at most. */
+static void
+own_tile_left(const char *tile, int eno) {
+  static int64_t said_s;
+  const int64_t now = (int64_t)(ps5tm_now_ms() / 1000);
+  const int64_t was = __atomic_load_n(&said_s, __ATOMIC_RELAXED);
+  if(was && now - was < 600) return;
+  __atomic_store_n(&said_s, now, __ATOMIC_RELAXED);
+  PS5TM_WARN("kraken_own_tile_stamp", "Kraken Mount: Der Eintrag für die Kachel %s ließ sich nicht entfernen (%s). Bitte die Kachel schließen, bevor Kraken Mount läuft.", tile, strerror(eno));
+}
+
 /* The app's tiles out of Kraken Mount's list (krakensmp.h ps5tm_krsmp_own_tiles, 19.12.2026): before every start by the app, and while
-   ShadowMountPlus runs beside it (a start the app does not make then finds none either). */
+   ShadowMountPlus runs beside it (a start the app does not make then finds none either). Kraken Mount 0.6.1 no longer takes over a /app0 it did not mount
+   itself (quer3q/kraken-mount#182, from this project), which was what powered the console off. This stays for the older ones: one that still runs after an
+   update of the app, and one fetched or sent by hand. */
 static void
 own_tiles_keep(void) {
   char dir[sizeof(g_cache_dir)], names[64];
@@ -1214,24 +1230,36 @@ ntfs_foreign_look(void) {
   const int own_start = g_started_ms && now - g_started_ms < 20000;
   pthread_mutex_unlock(&g_lock);
   if(own_start) return;
-  int foreign = 0;
-  if(port_state(KR_PORT) == 2 && kr_app_copy() == 0) {
+  /* 1 one sent by hand that mounts NTFS, 0 none such, -1 not known. Only what is known changes anything: "no answer within 2 s" stood for
+     "it is gone" before, and a Kraken Mount busy with a scan got the sticks taken up again beside it, writable, until the next look
+     (review 22.12.2026; port_state and kr_app_copy say themselves that no answer is not "off"). */
+  int foreign;
+  const int taken = port_state(KR_PORT), app = taken == 2 ? kr_app_copy() : 0;
+  if(taken == 1 || (taken == 2 && app == 1)) {    /* nothing listens there, or it is the app's own copy */
+    foreign = 0;
+    ver[0] = 0;
+  } else if(taken != 2 || app < 0) {
+    foreign = -1;
+  } else {
     int st = 1;
     if(!ver[0] || now - ver_ms >= 60000u) {
       char v[24];
       st = ps5tm_kraken_running_version(v, sizeof v);
       if(st == 1) { snprintf(ver, sizeof ver, "%s", v[0] ? v : "?"); ver_ms = now; }   /* no version: older than 0.5.0, no NTFS ("?") */
-      else if(st == 0) ver[0] = 0;
     }
-    /* busy with its first scan (no answer in 2 s) and no version known yet: taken as one with NTFS (the safe side; asked again in 5 s) */
-    foreign = ver[0] ? kr_version_at_least(ver, 0, 6, 0) : st == -2;
-  } else {
-    ver[0] = 0;
+    /* it listens and gave no answer that can be read: with a version known from before, that one still counts (asked again at the next
+       look); busy with its first scan and no version known yet: taken as one with NTFS, the safe side; else not known */
+    foreign = st == 1 || ver[0] ? kr_version_at_least(ver, 0, 6, 0) : st == -2 ? 1 : -1;
   }
-  /* a job writing to an NTFS drive stops at once (a copy off one reads to its end): the stick is mostly free before it mounts it, seen 17 s
-     after this look on the Slim (19.12.2026) */
+  if(foreign < 0) return;
+  /* The job that writes is stopped after the drives are refused to new steps too: only before it, a job that became
+     visible between the two calls kept writing until the next look (review 22.12.2026; start_job asks ps5tm_ntfs_yielding for the
+     same reason). A job writing to an NTFS drive stops at once (a copy off one reads to its end): the stick is mostly free before the
+     other program mounts it, seen 17 s after this look on the Slim (19.12.2026). */
+  /* Asked twice: the yield can wait for a drive that is being mounted, and the job already seen must not write that long. */
   if(foreign) (void)ps5tm_filemgr_ntfs_taken();
   if(foreign || yielding) ps5tm_ntfs_yield(foreign);
+  if(foreign) (void)ps5tm_filemgr_ntfs_taken();
   yielding = foreign;
 }
 

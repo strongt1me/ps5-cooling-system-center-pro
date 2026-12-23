@@ -568,6 +568,39 @@ bool Translator::via_segments(std::string_view core, int depth, std::string *out
     return changed;
 }
 
+// A chain of whole sentences (the notes of a job): sentence by sentence, before the patterns. A
+// short pattern took a word out of the middle otherwise ("{0} · {1} Einträge{2}" out of "… · Seit
+// dem Zählen fehlen Einträge; …"), and the rest stayed German. Only when every sentence is found;
+// else the usual order (review of 22.12.2026). As viaSentences in web/i18n.js.
+bool Translator::via_sentences(std::string_view core, int depth, std::string *out)
+{
+    std::vector<std::string> parts;
+    for (std::size_t from = 0;;)
+    {
+        const std::size_t at = core.find(kSeparator, from);
+        std::string part = collapse(
+            core.substr(from, at == std::string_view::npos ? std::string_view::npos : at - from));
+        if (part.empty() || (part.back() != '.' && part.back() != '!' && part.back() != '?'))
+            return false;
+        parts.push_back(std::move(part));
+        if (at == std::string_view::npos)
+            break;
+        from = at + kSeparator.size();
+    }
+    std::string result;
+    for (const std::string &part : parts)
+    {
+        std::string t;
+        if (!lookup(part, depth + 1, &t))
+            return false;
+        if (!result.empty())
+            result += kSeparator;
+        result += t;
+    }
+    *out = std::move(result);
+    return true;
+}
+
 // A chain ("a.elf → Pause 2 s → b.elf"): whatever is a text in it is looked up on its own, the
 // names stay. Only after the whole and its " · " segments found nothing, so a pattern with an arrow
 // ("Kopie fertig: „{0}“ → {1}") still wins.
@@ -639,6 +672,11 @@ bool Translator::lookup(std::string_view core, int depth, std::string *out)
     {
         result.hit = true;
         result.out = e->second;
+    }
+    else if (depth < 3 && core.find(kSeparator) != std::string_view::npos &&
+             via_sentences(core, depth, &result.out))
+    {
+        result.hit = true;
     }
     else
     {

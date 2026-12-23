@@ -185,6 +185,21 @@
     return changed ? out.join(SEP) : undefined;
   }
 
+  /* Eine Kette ganzer Sätze (die Hinweise eines Auftrags): Satz für Satz, vor den Mustern. Ein kurzes Muster nahm sich sonst ein Wort
+     aus der Mitte („{0} · {1} Einträge{2}“ aus „… · Seit dem Zählen fehlen Einträge; …“), und der Rest blieb deutsch. Nur wenn jeder
+     Satz gefunden wird; sonst gilt die gewohnte Reihenfolge (Prüfung 22.12.2026). Wie Translator::via_sentences der Vollbild-App. */
+  var SENTENCE = /[.!?]$/;
+  function viaSentences(core, depth) {
+    var parts = core.split(SEP), out = [];
+    for (var i = 0; i < parts.length; i++) if (!SENTENCE.test(parts[i].trim())) return undefined;
+    for (i = 0; i < parts.length; i++) {
+      var t = lookup(parts[i].trim(), depth + 1);
+      if (t === null) return undefined;
+      out.push(t);
+    }
+    return out.join(SEP);
+  }
+
   /* ein Satzende oder eine offene Klammer, die die Seite aus einem anderen Stück anklebt (". Am häufigsten zieht", "als Erster nach (") */
   var LEAD_MARK = /^[.\s]+/;
   var TAIL_MARK = /[\s.(:]+$/;
@@ -202,6 +217,7 @@
     var hit = cache.get(core);
     if (hit !== undefined) return hit;
     var out = exact.get(core);
+    if (out === undefined && depth < 3 && core.indexOf(SEP) > 0) out = viaSentences(core, depth);
     if (out === undefined) {
       var list = byLead.get(core.slice(0, 2).toLowerCase());
       if (list) out = tryList(list, core, depth);

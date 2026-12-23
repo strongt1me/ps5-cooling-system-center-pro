@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <string>
 #include <utility>
@@ -25,6 +26,7 @@ using hui::Direction;
 using hui::audio::Cue;
 using hui::ui::CalendarDate;
 using hui::ui::Event;
+namespace ui = hui::ui;
 
 class ComponentsData : public hui::testing::ComponentFixture
 {
@@ -93,6 +95,72 @@ class ComponentsData : public hui::testing::ComponentFixture
     hui::ui::DonutChart donut_;
     hui::ui::Calendar calendar_;
 };
+
+// The cut of a long line is found by halving; it must be the one that trying every length from the
+// end finds, for every width, with umlauts, Cyrillic letters and spaces at the cut.
+TEST_F(ComponentsData, ACutLineIsTheLongestThatFits)
+{
+    const ui::Theme theme{};
+    ui::Painter paint(list_, fonts_, theme);
+    const auto start = [](const std::string &t, std::size_t at)
+    { return (static_cast<unsigned char>(t[at]) & 0xc0) != 0x80; };
+    const auto one_by_one = [&](const std::string &text, float width)
+    {
+        if (paint.body_width(text, 18.0f) <= width)
+            return text;
+        std::string cut = text;
+        while (!cut.empty())
+        {
+            while (!start(cut, cut.size() - 1))
+                cut.pop_back();
+            cut.pop_back();
+            while (!cut.empty() && cut.back() == ' ')
+                cut.pop_back();
+            if (paint.body_width(cut + "...", 18.0f) <= width)
+                break;
+        }
+        return cut + "...";
+    };
+    const auto middle_one_by_one = [&](const std::string &text, float width)
+    {
+        if (paint.body_width(text, 18.0f) <= width)
+            return text;
+        std::vector<std::size_t> starts;
+        for (std::size_t i = 0; i < text.size(); ++i)
+            if (start(text, i))
+                starts.push_back(i);
+        for (std::size_t keep = starts.size() - 1; keep > 1; --keep)
+        {
+            const std::size_t front = keep / 3;
+            const std::string out = text.substr(0, starts[front]) + "..." +
+                                    text.substr(starts[starts.size() - (keep - front)]);
+            if (paint.body_width(out, 18.0f) <= width)
+                return out;
+        }
+        return one_by_one(text, width);
+    };
+    const std::string texts[] = {
+        "",
+        "A",
+        "Größe",
+        "Die Quelle hat sich während des Konvertierens geändert. Das Ergebnis wurde nicht "
+        "übernommen: /mnt/usb0/PS5-Sicherung/Spiele/Mein Spiel 2026 (Update 01.05).pkg",
+        "Источник изменился во время преобразования  ,  результат не принят",
+        "AVAVAVAV To. Ty. Ta. LT. PA. P. T. V. W. Y. AVAVAVAV To. Ty. Ta. LT. PA. P. T. V. W. Y.",
+        "ein   paar     Leerzeichen          am          Schnitt"};
+    for (const std::string &text : texts)
+    {
+        for (int step = 0; step < 352; ++step)
+        {
+            const float width = static_cast<float>(step) * 3.7f;
+            ASSERT_EQ(ui::fit_body(paint, text, 18.0f, width), one_by_one(text, width))
+                << text << " in " << width;
+            ASSERT_EQ(ui::fit_body_middle(paint, text, 18.0f, width),
+                      middle_one_by_one(text, width))
+                << text << " in " << width;
+        }
+    }
+}
 
 TEST_F(ComponentsData, TableSortMovesRowsAndKeepsTheFocusOnItsRow)
 {

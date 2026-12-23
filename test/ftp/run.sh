@@ -26,6 +26,7 @@ r = sys.argv[1]
 open(r + "/gross.bin", "wb").write(bytes((i * 131 + (i >> 9)) & 255 for i in range(5 * 1024 * 1024 + 12345)))
 open(r + "/notiz.txt", "w").write("Hallo Netz")
 open(r + "/leer.txt", "w").close()
+open(r + "/leer/wort.bin", "w").write("Wort")
 open(r + "/Ordner/Übung ä #1.txt", "w").write("Umlaut")
 open(r + "/Ordner/tief/ende.txt", "w").write("Ende")
 open(r + "/paket.pkg", "w").write("x")

@@ -478,6 +478,37 @@ main(int argc, char **argv) {
     CHECK(!strcmp(state, "failed") || !strcmp(state, "done"));
   }
 
+  /* ---- several titles in one read-out (22.12.2026): wrong lists start nothing; a series ends at its first failure and says where */
+  reset();
+  {
+    char d[600], p[700];
+    const char *ids[] = { "PPSA01234", "PPSA05678" };
+    for(int t = 0; t < 2; t++) {
+      snprintf(d, sizeof(d), "%s/%s/savedata_prospero/%s", HOME_, UID, ids[t]);
+      mkdirs(d);
+      snprintf(p, sizeof(p), "%s/sdimg_SAVE0", d); wfile(p, "img", 3);
+    }
+    const char *both[] = { "18161531/PPSA01234", "18161531/PPSA05678" };
+    const char *dup[] = { "18161531/PPSA01234", "18161531/PPSA01234" };
+    const char *missing[] = { "18161531/PPSA01234", "18161531/PPSA09999" };
+    CHECK(ps5tm_saves_export_many_start(dup, 2, NULL, err, sizeof(err)) == 400);
+    CHECK(ps5tm_saves_export_many_start(both, 0, NULL, err, sizeof(err)) == 400);
+    CHECK(ps5tm_saves_export_many_start(missing, 2, NULL, err, sizeof(err)) == 404 && !ps5tm_saves_busy());
+    g_game = 1;
+    CHECK(ps5tm_saves_export_many_start(both, 2, NULL, err, sizeof(err)) == 409);
+    g_game = 0;
+    CHECK(ps5tm_saves_export_many_start(both, 2, NULL, err, sizeof(err)) == 200);
+    wait_job(state, sizeof(state), jerr, sizeof(jerr));                                    /* no real images: the first fails, the second is not tried */
+    CHECK(!strcmp(state, "failed"));
+    cJSON *j = ps5tm_saves_job_json();
+    CHECK(j && cJSON_GetObjectItem(j, "part")->valueint == 1 && cJSON_GetObjectItem(j, "parts")->valueint == 2);
+    /* the error names the game that failed and how far the series came */
+    CHECK(j && !strncmp(cJSON_GetObjectItem(j, "error")->valuestring, "[PPSA01234] ", 12));
+    CHECK(j && strstr(cJSON_GetObjectItem(j, "error")->valuestring, " \xc2\xb7 Fertig sind 0 von 2 Spielen; die ZIP-Dateien fertiger Spiele bleiben liegen."));
+    CHECK(j && !strcmp(cJSON_GetObjectItem(j, "part_title")->valuestring, "PPSA01234"));
+    cJSON_Delete(j);
+  }
+
   rmtree(ROOT);
   printf("%d checks, %d failed\n", g_n, g_fail);
   return g_fail ? 1 : 0;

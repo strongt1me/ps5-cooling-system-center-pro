@@ -64,6 +64,10 @@ build)
   sed "s#CARGO_TARGET_X86_64_PS5_FREEBSD_LINKER=/work/ps5/linker.sh#CARGO_TARGET_X86_64_PS5_FREEBSD_LINKER=$work/ps5/linker-native.sh#" \
     ps5/build.sh > ps5/build-native.sh
   grep -q linker-native.sh ps5/build-native.sh || fail "ps5/build.sh changed: the linker line was not found"
+  # The paths of this machine stay out of the program (22.12.2026: the panic texts of the crates and of std carried /home/<name>/.cargo/... and
+  # /home/<name>/.rustup/..., 290 of them): rustc writes /build for the home folder and /work for the tree (/work is where the release's Docker build has it).
+  sed -i "s#^export CARGO_TARGET_X86_64_PS5_FREEBSD_RUSTFLAGS='\\(.*\\)'\$#export CARGO_TARGET_X86_64_PS5_FREEBSD_RUSTFLAGS='\\1 --remap-path-prefix=$HOME=/build --remap-path-prefix=$work=/work'#" ps5/build-native.sh
+  grep -q -- "--remap-path-prefix=$HOME=/build" ps5/build-native.sh || fail "ps5/build.sh changed: the RUSTFLAGS line was not found"
   mkdir -p "$out"
   echo "==> PS5 build, two stages (several minutes; log: $out/build.log)" >&2
   if ! bash ps5/build-native.sh --inside > "$out/build.log" 2>&1; then
@@ -72,6 +76,8 @@ build)
   fi
   name="ps5-dump-forge-$version-ps5.elf"
   cp target/ps5/ps5-dump-forge.elf "$out/$name"
+  left=$({ grep -a -o "$HOME/[A-Za-z0-9._/-]*" "$out/$name" || true; } | sort -u)      # no match is the good case (grep ends with 1 then)
+  [[ -z $left ]] || echo "==> NOTE: $(printf '%s\n' "$left" | wc -l) paths of this machine are still in the program (first: $(printf '%s\n' "$left" | head -1))" >&2
   printf '%s\n' "$commit" > "$out/commit.txt"
   printf '%s\n' "$name" > "$out/name.txt"
   ;;

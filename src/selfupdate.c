@@ -273,8 +273,13 @@ hl_load(const cJSON *o) {
   }
 }
 
-static void
+/* 0, or -1 when check.json could not be written (said in the log). One at a time, from the snapshot to the rename: the daily check, a
+   choice on the page and the copies job each save, write_file_atomic has one temporary name, and two of them at once left a file made of
+   both, or the older state as the last one written (review 22.12.2026). */
+static int
 state_save(void) {
+  static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+  pthread_mutex_lock(&one);
   cJSON *j = cJSON_CreateObject();
   pthread_mutex_lock(&g_mu);
   cJSON_AddNumberToObject(j, "checked_s", (double)g.checked_s);
@@ -299,12 +304,20 @@ state_save(void) {
     cJSON_AddItemToArray(a, o);
   }
   pthread_mutex_unlock(&g_mu);
-  char *s = cJSON_PrintUnformatted(j);
+  char *s = j ? cJSON_PrintUnformatted(j) : NULL;
   cJSON_Delete(j);
-  if(!s) return;
-  mkdir_p(SU_DIR);
-  write_file_atomic(SU_STATE, s, strlen(s));
-  free(s);
+  int rc = s ? 0 : -1;
+  if(s) {
+    (void)mkdir_p(SU_DIR);
+    errno = 0;
+    rc = write_file_atomic(SU_STATE, s, strlen(s));
+    if(rc) PS5TM_WARN("update_state_save", "Update: Der Stand ließ sich nicht speichern (%s). Nach dem nächsten Start fragt die App manches noch einmal.", strerror(errno ? errno : EIO));
+    free(s);
+  } else {
+    PS5TM_WARN("update_state_save", "Update: Der Stand ließ sich nicht speichern (%s). Nach dem nächsten Start fragt die App manches noch einmal.", strerror(ENOMEM));
+  }
+  pthread_mutex_unlock(&one);
+  return rc;
 }
 
 static const char *
@@ -914,6 +927,7 @@ install_thread(void *arg) {
       const char *base = strrchr(elf, '/');
       snprintf(kp, sizeof kp, SU_KEEP "%s", base ? base : "/x.elf");
       if(rename(elf, kp) == 0) { snprintf(elf, sizeof elf, "%s", kp); kept = 1; }
+      else PS5TM_WARN("copies_keep", "Die geprüfte App-ELF ließ sich nicht für die neue Version aufheben (%s). Sie lädt sie zum Ersetzen der älteren Kopien noch einmal.", strerror(errno));
     }
     if(decision_write(ver, dec) != 0) PS5TM_WARN("copies_decision", "Die Wahl für die älteren Kopien ließ sich nicht ablegen; die neue Version fragt selbst.");
   }
@@ -995,10 +1009,16 @@ copies_target(char *out, size_t n) {
   pthread_mutex_unlock(&g_mu);
 }
 
+/* Held while the copies are searched or replaced: a search that ran beside the job read a file the job was writing, and listed as
+   "older" a copy that was being replaced in that moment (review 22.12.2026). Taken before g_mu, never inside it. */
+static pthread_mutex_t g_copies_work = PTHREAD_MUTEX_INITIALIZER;
+
 static void
 scan_copies(const char *target) {
   ps5tm_sc_copy_t *list = malloc(PS5TM_SC_MAX * sizeof *list);
+  pthread_mutex_lock(&g_copies_work);
   int n = list ? ps5tm_sc_scan(target, list, PS5TM_SC_MAX) : 0;
+  pthread_mutex_unlock(&g_copies_work);
   pthread_mutex_lock(&g_mu);
   int changed = n != g_ncopies || strcmp(target, g_copies_target);
   for(int i = 0; !changed && i < n; i++) changed = strcmp(list[i].id, g_copies[i].id) || strcmp(list[i].version, g_copies[i].version);
@@ -1149,8 +1169,10 @@ copies_job_thread(void *arg) {
   ps5tm_sc_copy_t *list = malloc(PS5TM_SC_MAX * sizeof *list);
   char *okm = calloc(1, 450), *bad = calloc(1, 450);
   char why[300] = "", src[256] = "";
+  char now[450] = "";                                  /* chosen, and of this version already */
   int n = 0, nok = 0, nbad = 0, need_elf = 0, elf_tried = 0, elf_ok_ = 0;
   unsigned char replaced[PS5TM_SC_MAX] = { 0 };
+  pthread_mutex_lock(&g_copies_work);
   if(!list || !okm || !bad) { nbad = 1; goto end; }
   cj_text("Sucht die älteren Kopien …");
   n = ps5tm_sc_scan(PS5TM_VERSION, list, PS5TM_SC_MAX);
@@ -1175,7 +1197,8 @@ copies_job_thread(void *arg) {
       nok++;
       replaced[i] = 1;
       /* "Ersetzt: A · B (jetzt x.elf) · C": the page translates each part on its own */
-      if(c->kind == PS5TM_SC_AUTOLOADER && c->rename) msg_add(okm, 450, "%s (jetzt %s)", c->place, c->new_name);
+      if(c->kind == PS5TM_SC_AUTOLOADER && c->rename && why[0]) msg_add(okm, 450, "%s (jetzt %s; %s)", c->place, c->new_name, why);   /* why on a success: a note */
+      else if(c->kind == PS5TM_SC_AUTOLOADER && c->rename) msg_add(okm, 450, "%s (jetzt %s)", c->place, c->new_name);
       else msg_add(okm, 450, "%s", c->place);
       if(c->kind == PS5TM_SC_AUTOLOADER && c->rename)
         PS5TM_INFO("copies_replaced", "Ältere Kopie ersetzt: %s (v%s) durch v%s, jetzt %s.", c->id, c->version, PS5TM_VERSION, c->new_name);
@@ -1187,7 +1210,28 @@ copies_job_thread(void *arg) {
       PS5TM_WARN("copies_not_replaced", "Ältere Kopie nicht ersetzt: %s (v%s): %s", c->kind == PS5TM_SC_PLDMGR ? c->slot : c->id, c->version, why);
     }
   }
+  /* Chosen, and the search of this job did not find it: the stick is out, the Payload Manager answered too late, the file could not be
+     read. That is not "replaced", and not "none is there any more" either - it was left out without a word before, and the job ended as
+     done (review 22.12.2026). */
+  for(int k = 0; k < rq->n; k++) {
+    int found = 0;
+    for(int i = 0; i < n && !found; i++) found = !strcmp(rq->ids[k], list[i].id);
+    if(found) continue;
+    char place[200] = "";
+    pthread_mutex_lock(&g_mu);
+    for(int i = 0; i < g_ncopies && !place[0]; i++)
+      if(!strcmp(g_copies[i].id, rq->ids[k])) snprintf(place, sizeof place, "%s", g_copies[i].place);
+    pthread_mutex_unlock(&g_mu);
+    /* not in the last search either (the choice came with the update, the new version has not searched yet): the file's path says which */
+    if(!place[0]) snprintf(place, sizeof place, "%.*s", (int)sizeof place - 1, !strncmp(rq->ids[k], "pldmgr:", 7) ? "Payload Manager" : rq->ids[k]);
+    /* a page that was opened before the last replacing still offers it: of this version by now, nothing is wrong with that */
+    if(ps5tm_sc_is_version(rq->ids[k], PS5TM_VERSION)) { msg_add(now, sizeof now, "Schon aktuell: %s", place); continue; }
+    nbad++;
+    msg_add(bad, 450, "Nicht ersetzt: %s (%s)", place, "nicht gefunden");
+    PS5TM_WARN("copies_not_found", "Ältere Kopie nicht ersetzt: %s wurde bei der Suche nicht gefunden.", rq->ids[k]);
+  }
 end:
+  pthread_mutex_unlock(&g_copies_work);
   rm_tree(SU_KEEP);                                    /* the kept ELF and the choice: used */
   pthread_mutex_lock(&g_mu);
   if(rq->from_update) {
@@ -1207,11 +1251,11 @@ end:
   g_cj.msg[0] = 0;
   const int quiet = rq->n == 0;                        /* nothing was ticked before the update: only remembered */
   if(nok) msg_add(g_cj.msg, sizeof g_cj.msg, "Ersetzt: %s", okm);
+  if(now[0]) msg_add(g_cj.msg, sizeof g_cj.msg, "%s", now);
   if(nbad) {
     if(!okm || !bad) msg_add(g_cj.msg, sizeof g_cj.msg, "Kein Speicher.");
     else msg_add(g_cj.msg, sizeof g_cj.msg, "%s", bad);
   }
-  if(!nok && !nbad) snprintf(g_cj.msg, sizeof g_cj.msg, "Keine der älteren Kopien ist mehr da.");
   g_cj.state = quiet ? CJ_IDLE : nbad ? CJ_FAILED : CJ_DONE;
   g_cj.text[0] = 0;
   if(quiet) g_cj.msg[0] = 0;
@@ -1236,6 +1280,18 @@ end:
   scan_copies(t);
   return NULL;
 }
+
+#ifdef PS5TM_HOST_TEST
+/* the host test: the job for these ids, run here to its end; how it ended is in the answer of ps5tm_selfupdate_json */
+void ps5tm_selfupdate_test_copies_job(const char *const *ids, int n);
+void
+ps5tm_selfupdate_test_copies_job(const char *const *ids, int n) {
+  cj_req_t *rq = calloc(1, sizeof *rq);
+  if(!rq) return;
+  for(int i = 0; i < n && rq->n < PS5TM_SC_MAX; i++) snprintf(rq->ids[rq->n++], sizeof rq->ids[0], "%s", ids[i]);
+  (void)copies_job_thread(rq);
+}
+#endif
 
 /* 0 started; 1 something runs; -1 no thread. rq is the thread's (freed by it, or here when it does not start). */
 static int
@@ -1266,11 +1322,17 @@ start_copies_job(cj_req_t *rq) {
 static cj_req_t *
 decision_read(void) {
   FILE *f = fopen(SU_DECISION, "r");
-  if(!f) return NULL;
+  if(!f) {
+    if(errno != ENOENT) PS5TM_WARN("copies_decision_read", "Die Wahl für die älteren Kopien ließ sich nicht lesen (%s). Die App fragt selbst.", strerror(errno));
+    return NULL;
+  }
   char *buf = malloc(16 << 10);
   size_t n = buf ? fread(buf, 1, (16 << 10) - 1, f) : 0;
   fclose(f);
-  if(!buf) return NULL;
+  if(!buf) {
+    PS5TM_WARN("copies_decision_read", "Die Wahl für die älteren Kopien ließ sich nicht lesen (%s). Die App fragt selbst.", strerror(ENOMEM));
+    return NULL;
+  }
   buf[n] = 0;
   cJSON *j = cJSON_Parse(buf);
   free(buf);
@@ -1335,7 +1397,7 @@ declined_locked(const char *id) {
 
 /* "Nicht ersetzen": the copies of the last search stay in this version, the page does not ask about them again. ids NULL: all of them,
    else only those named (and found). Saved in check.json. */
-static void
+static int
 decline(const cJSON *ids) {
   pthread_mutex_lock(&g_mu);
   if(strcmp(g_cdecl_ver, PS5TM_VERSION)) { snprintf(g_cdecl_ver, sizeof g_cdecl_ver, "%s", PS5TM_VERSION); g_ncdecl = 0; }
@@ -1346,7 +1408,7 @@ decline(const cJSON *ids) {
     if(pick && !declined_locked(g_copies[i].id)) snprintf(g_cdecl[g_ncdecl++], sizeof g_cdecl[0], "%s", g_copies[i].id);
   }
   pthread_mutex_unlock(&g_mu);
-  state_save();
+  return state_save();
 }
 
 /* ------------------------------------------------------------------ the background thread: daily check, waiting tiles */
@@ -1678,14 +1740,21 @@ ps5tm_selfupdate_action(const cJSON *b, char *msg, size_t mn) {
     int r = start_copies_job(rq);
     if(r > 0) { snprintf(msg, mn, "Es läuft schon eine Aktualisierung oder ein Ersetzen."); return 409; }
     if(r < 0) { snprintf(msg, mn, "Das Ersetzen ließ sich nicht starten."); return 500; }
-    if(cJSON_IsArray(skip) && cJSON_GetArraySize(skip) > 0) decline(skip);
-    snprintf(msg, mn, "Ersetzt die älteren Kopien der App …");
+    /* the job runs already: no 500, but what could not be stored is said here too (review 22.12.2026) */
+    if(cJSON_IsArray(skip) && cJSON_GetArraySize(skip) > 0 && decline(skip) != 0)
+      snprintf(msg, mn, "Ersetzt die älteren Kopien der App … Welche bleiben sollen, ließ sich nicht speichern; nach dem nächsten Start fragt die App noch einmal.");
+    else
+      snprintf(msg, mn, "Ersetzt die älteren Kopien der App …");
     return 200;
   }
   /* {"copies": [ids] shown: these stay}; without it all of the last search */
   if(!strcmp(a, "copies_skip")) {
     const cJSON *ids = cJSON_GetObjectItemCaseSensitive(b, "copies");
-    decline(cJSON_IsArray(ids) && cJSON_GetArraySize(ids) > 0 ? ids : NULL);
+    /* they stay either way; what could not be stored is asked again after the next start, and that is said (review 22.12.2026) */
+    if(decline(cJSON_IsArray(ids) && cJSON_GetArraySize(ids) > 0 ? ids : NULL) != 0) {
+      snprintf(msg, mn, "Die älteren Kopien bleiben, wie sie sind. Die Wahl ließ sich aber nicht speichern; nach dem nächsten Start fragt die App noch einmal.");
+      return 500;
+    }
     snprintf(msg, mn, "Die älteren Kopien bleiben, wie sie sind.");
     return 200;
   }

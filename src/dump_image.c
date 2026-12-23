@@ -20,6 +20,11 @@
 #include <unistd.h>
 
 #include "dump_image.h"
+#include "sfosafe.h"
+
+/* a malformed add-on service id that cannot be blanked (a number, a file not laid out as the tools write it): no image of it */
+#define DIMG_SFO_BAD  "Die param.sfo des Dumps ist beschädigt."
+#define DIMG_SFO_LEFT "Die param.sfo des Spiels hat ein fehlerhaftes Feld SERVICE_ID_ADDCONT_ADD, das sich nicht leeren lässt. Ein Abbild damit kann die Konsole ausschalten, deshalb entsteht keines."
 #include "ps5tm.h"                                    /* ps5tm_path_drive_present */
 
 #define SFO_MAX      (256u * 1024)
@@ -507,27 +512,40 @@ dimg_check(const char *base, const char *patch, dimg_info_t *info, char *err, si
 
 int
 dimg_write_overlay(const char *base, const char *patch, const char *overlay_dir, const dimg_info_t *info,
-                   int *npbind_repaired, char *err, size_t err_len) {
+                   int *npbind_repaired, int *sfo_blanked, char *err, size_t err_len) {
   char p[1100], dst[1100];
   size_t n = 0;
   *npbind_repaired = 0;
+  *sfo_blanked = 0;
   final_file(base, patch, "sce_sys/param.sfo", p, sizeof(p));
   uint8_t *sfo = read_file(p, SFO_MAX, &n, err, err_len);
   if(!sfo) return -1;
   size_t jl = 0;
   char *json = dimg_param_json(sfo, n, info->title_id, info->title, &jl);
-  free(sfo);
-  if(!json) { snprintf(err, err_len, "Die param.json ließ sich nicht aus der param.sfo bauen."); return -1; }
+  if(!json) { free(sfo); snprintf(err, err_len, "Die param.json ließ sich nicht aus der param.sfo bauen."); return -1; }
 
   if(snprintf(dst, sizeof(dst), "%s/sce_sys", overlay_dir) >= (int)sizeof(dst) || mkdir_p(dst) != 0) {
     free(json);
+    free(sfo);
     snprintf(err, err_len, "Der Ordner für die zusätzlichen Dateien ließ sich nicht anlegen.");
-    return -1;
+    return DIMG_ERR_APP;
   }
   snprintf(dst, sizeof(dst), "%s/sce_sys/param.json", overlay_dir);
   int wrc = write_atomic(dst, json, jl);
   free(json);
-  if(wrc != 0) { snprintf(err, err_len, "Die param.json ließ sich nicht schreiben."); return -1; }
+  if(wrc != 0) { free(sfo); snprintf(err, err_len, "Die param.json ließ sich nicht schreiben."); return DIMG_ERR_APP; }
+
+  /* An add-on service id with rubbish in it (line breaks) can power the console off when the title is set up (sfosafe.h, 22.12.2026): blanked in the image's
+     param.sfo, as Dump Forge 0.7.1 does; the dump itself stays as it is. */
+  snprintf(dst, sizeof(dst), "%s/sce_sys/param.sfo", overlay_dir);
+  unlink(dst);
+  const int blanked = sfosafe_blank(sfo, n);
+  const int left = sfosafe_left(sfo, n);
+  if(left) { free(sfo); snprintf(err, err_len, "%s", left == SFOSAFE_DAMAGED ? DIMG_SFO_BAD : DIMG_SFO_LEFT); return -1; }
+  wrc = blanked > 0 ? write_atomic(dst, sfo, n) : 0;
+  free(sfo);
+  if(wrc != 0) { snprintf(err, err_len, "Die korrigierte param.sfo ließ sich nicht schreiben."); return DIMG_ERR_APP; }
+  if(blanked > 0) *sfo_blanked = blanked;
 
   snprintf(dst, sizeof(dst), "%s/sce_sys/npbind.dat", overlay_dir);
   unlink(dst);
@@ -540,7 +558,7 @@ dimg_write_overlay(const char *base, const char *patch, const char *overlay_dir,
         if(write_atomic(dst, nb, n) != 0) {
           free(nb);
           snprintf(err, err_len, "Die korrigierte npbind.dat ließ sich nicht schreiben.");
-          return -1;
+          return DIMG_ERR_APP;
         }
         *npbind_repaired = 1;
       }
@@ -550,12 +568,78 @@ dimg_write_overlay(const char *base, const char *patch, const char *overlay_dir,
   return 0;
 }
 
+/* The same for a folder of a PS4 title that has a param.json of its own (some dumpers lay one in, a folder written by Dump Forge always has one): its
+   param.sfo goes into the image all the same, so malformed add-on service ids are blanked in a copy laid over it. Nothing is written when there is nothing
+   to blank (*sfo_blanked 0). */
+int
+dimg_write_sfo_overlay(const char *base, const char *overlay_dir, int *sfo_blanked, char *err, size_t err_len) {
+  char p[1100], dst[1100], e2[200];
+  size_t n = 0;
+  *sfo_blanked = 0;
+  struct stat st;
+  if(snprintf(p, sizeof(p), "%s/sce_sys/param.sfo", base) >= (int)sizeof(p)) return 0;
+  /* not there, or a link or the like: the images take ordinary files only, so nothing of it goes in and there is nothing to blank */
+  if(lstat(p, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
+  e2[0] = 0;
+  uint8_t *sfo = read_file(p, SFO_MAX, &n, e2, sizeof(e2));
+  /* it is there and cannot be read: no image of it, it would go in unlooked at; said as what it is, not as "damaged" (review 22.12.2026) */
+  if(!sfo) { snprintf(err, err_len, "Die Datei lässt sich nicht lesen: %s", e2[0] ? e2 : "sce_sys/param.sfo"); return DIMG_ERR_GAME; }
+  const int blanked = sfosafe_blank(sfo, n);
+  const int left = sfosafe_left(sfo, n);
+  /* damaged as a whole: there is no field to blank. The folder has a param.json of its own and became an image as it is before this file was looked at
+     (a homebrew folder with a stray one); it still does, and the log says so (review 22.12.2026, second round: it was refused) */
+  if(left == SFOSAFE_DAMAGED) { free(sfo); return 0; }
+  if(left) { free(sfo); snprintf(err, err_len, "%s", DIMG_SFO_LEFT); return DIMG_ERR_GAME; }
+  if(blanked <= 0) { free(sfo); return 0; }
+  if(snprintf(dst, sizeof(dst), "%s/sce_sys", overlay_dir) >= (int)sizeof(dst) || mkdir_p(dst) != 0) {
+    free(sfo);
+    snprintf(err, err_len, "Der Ordner für die zusätzlichen Dateien ließ sich nicht anlegen.");
+    return DIMG_ERR_APP;
+  }
+  snprintf(dst, sizeof(dst), "%s/sce_sys/param.sfo", overlay_dir);
+  const int wrc = write_atomic(dst, sfo, n);
+  free(sfo);
+  if(wrc != 0) { snprintf(err, err_len, "Die korrigierte param.sfo ließ sich nicht schreiben."); return DIMG_ERR_APP; }
+  *sfo_blanked = blanked;
+  return 0;
+}
+
+int
+dimg_sfo_odd_field(const char *base, const char *patch, char *field, size_t fn) {
+  char p[1100], e2[200];
+  size_t n = 0;
+  if(fn) field[0] = 0;
+  final_file(base, patch, "sce_sys/param.sfo", p, sizeof(p));
+  uint8_t *sfo = read_file(p, SFO_MAX, &n, e2, sizeof(e2));
+  if(!sfo) return 0;
+  const int what = sfosafe_check(sfo, n, NULL, field, fn);
+  free(sfo);
+  if(what == SFOSAFE_DAMAGED && fn) field[0] = 0;
+  return what == SFOSAFE_FIELD ? 1 : what == SFOSAFE_DAMAGED ? 2 : 0;
+}
+
+int
+dimg_sfo_addcont_bad(const char *base) {
+  char p[1100], e2[200];
+  size_t n = 0;
+  struct stat st;
+  if(snprintf(p, sizeof(p), "%s/sce_sys/param.sfo", base) >= (int)sizeof(p)) return 0;
+  if(lstat(p, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
+  uint8_t *sfo = read_file(p, SFO_MAX, &n, e2, sizeof(e2));
+  if(!sfo) return 0;
+  const int bad = sfosafe_left(sfo, n) == SFOSAFE_ADDCONT;      /* before anything is blanked: every malformed one counts */
+  free(sfo);
+  return bad;
+}
+
 void
 dimg_remove_overlay(const char *overlay_dir) {
   char p[1100];
   snprintf(p, sizeof(p), "%s/sce_sys/param.json", overlay_dir);
   unlink(p);
   snprintf(p, sizeof(p), "%s/sce_sys/npbind.dat", overlay_dir);
+  unlink(p);
+  snprintf(p, sizeof(p), "%s/sce_sys/param.sfo", overlay_dir);
   unlink(p);
   snprintf(p, sizeof(p), "%s/sce_sys", overlay_dir);
   rmdir(p);

@@ -1470,6 +1470,22 @@ main(void) {
     call("GET", "/api/v1/files/places", NULL);
     const char *a = strstr(g_body, "/mnt/usb0/Spiele"), *bq = strstr(g_body, "\"path\":\"/data/src\""), *c = strstr(g_body, "{\"label\":\"/\"");
     CHECK(a && bq && c && a < bq && bq < c, "after a restart, in order: %s", g_body);
+    /* a file that is there and cannot be read now (review 22.12.2026): that is not "no bookmarks" - nothing is written over it, and it
+       is read again at the next look */
+    {
+      char sh[1200];
+      snprintf(sh, sizeof(sh), "mv '%s/data/PS5-Cooling-Center/files-bookmarks.json' '%s/data/bm.keep' && mkdir '%s/data/PS5-Cooling-Center/files-bookmarks.json'", ROOT, ROOT, ROOT);
+      if(system(sh) != 0) exit(2);
+      fm_test_bm_restart();
+      call("POST", "/api/v1/files/bookmark", "{\"action\":\"add\",\"path\":\"/data/neu\"}");
+      CHECK(g_status == 500 && strstr(g_body, "bookmark_failed") && strstr(g_body, "nicht lesen"), "a list that cannot be read is not added to: %d %s", g_status, g_body);
+      call("GET", "/api/v1/files/places", NULL);
+      CHECK(g_status == 200 && !strstr(g_body, "/mnt/usb0/Spiele"), "the places come without bookmarks meanwhile: %d", g_status);
+      snprintf(sh, sizeof(sh), "rmdir '%s/data/PS5-Cooling-Center/files-bookmarks.json' && mv '%s/data/bm.keep' '%s/data/PS5-Cooling-Center/files-bookmarks.json'", ROOT, ROOT, ROOT);
+      if(system(sh) != 0) exit(2);
+      call("GET", "/api/v1/files/places", NULL);
+      CHECK(strstr(g_body, "/mnt/usb0/Spiele") && strstr(g_body, "\"path\":\"/data/src\"") && !strstr(g_body, "/data/neu"), "and they are back, all of them, once the file can be read: %s", g_body);
+    }
     /* at most 32 */
     char req[200];
     for(int i = 0; i < 40; i++) {

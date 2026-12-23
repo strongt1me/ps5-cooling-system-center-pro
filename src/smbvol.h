@@ -40,6 +40,7 @@ enum {
   PS5TM_SMB_E_NODAV,                     /* something answers there, but it is no WebDAV */
   PS5TM_SMB_E_HTTPS,                     /* the server wants https */
   PS5TM_SMB_E_AUTH,                      /* WebDAV: a login other than Basic and Digest (MD5) */
+  PS5TM_SMB_E_SIZE,                      /* FTP, WebDAV: more bytes of a file than the server said it has */
   PS5TM_SMB_E_END
 };
 

@@ -4764,6 +4764,9 @@ SaveJob read_save_job(const cJSON *j)
     x.ok_files = static_cast<int>(num(j, "ok_files"));
     x.elapsed_s = static_cast<int>(num(j, "elapsed_s"));
     x.finished_ago_s = static_cast<int>(num(j, "finished_ago_s", -1));
+    x.part = static_cast<int>(num(j, "part"));
+    x.parts = static_cast<int>(num(j, "parts"));
+    x.part_title = str(j, "part_title");
     return x;
 }
 
@@ -5423,6 +5426,7 @@ void HttpSource::look_into_archive(const std::string &json)
         a.files = static_cast<int>(num(root, "files"));
         a.folders = static_cast<int>(num(root, "folders"));
         a.links = static_cast<int>(num(root, "links"));
+        a.parts = static_cast<int>(num(root, "parts", 1));
         a.bytes = static_cast<std::uint64_t>(num(root, "bytes"));
         a.packed = static_cast<std::uint64_t>(num(root, "packed"));
         a.can_unpack = flag(root, "can_unpack");

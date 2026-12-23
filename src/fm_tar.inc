@@ -140,6 +140,7 @@ typedef struct {
   dev_t      dev;
   int        err;                                /* ETIMEDOUT, E2BIG (count); EFBIG, EPIPE, ECANCELED, ENODEV (send); EIO */
   int        short_files;                        /* send: files that were shorter than counted */
+  int        bad_files;                          /* send: files that could not be read, or not to their end */
   char      *buf;
   char       why[FM_PATH];                       /* the page path of the entry that ended it */
   const char *vroot;                             /* the page path of the selected entry being walked, and its length in tname */
@@ -224,6 +225,7 @@ ft_entry(ft_walk_t *w, fmn_node_t *n, const char *tname, char type, uint64_t siz
   if(type != '0') { ft_progress(w, tname, 0); return; }
   fmn_rf_t f;
   int rc = fmn_ropen(n, &f);
+  int unread = rc != 0;                           /* not "shorter now": it would not open, or a read failed */
   uint64_t off = 0;
   if(rc == PS5TM_SMB_E_LOST) { w->err = rc; return; }
   if(!rc) {
@@ -232,6 +234,7 @@ ft_entry(ft_walk_t *w, fmn_node_t *n, const char *tname, char type, uint64_t siz
       size_t want = size - off < FT_CHUNK ? (size_t)(size - off) : FT_CHUNK;
       ssize_t r = fmn_read(&f, w->buf, want, off);
       if(r == -PS5TM_SMB_E_LOST) { w->err = PS5TM_SMB_E_LOST; break; }        /* no file after this one could be read either: the download ends */
+      if(r < 0) unread = 1;
       if(r <= 0) break;                                                      /* shorter now, or not readable any more: filled up below */
       if(ft_write(w, w->buf, (size_t)r) != 0) break;
       off += (uint64_t)r;
@@ -241,7 +244,7 @@ ft_entry(ft_walk_t *w, fmn_node_t *n, const char *tname, char type, uint64_t siz
     fmn_rclose(&f);
   }
   if(w->err) return;
-  if(off < size) w->short_files++;
+  if(off < size) { if(unread) w->bad_files++; else w->short_files++; }
   uint64_t rest = ft_pad(size) - off;                                       /* what is missing of the file, and the padding of its last block */
   memset(w->buf, 0, FT_CHUNK);
   while(rest > 0) {
@@ -604,11 +607,14 @@ ft_send(int fd, const char *id) {
   } else if(ps5tm_smb_is_error(w.err)) { state = FT_FAILED; snprintf(err, sizeof(err), "%s", ps5tm_smb_words(w.err)); }
   else if(w.err) { state = FT_FAILED; snprintf(err, sizeof(err), "Der Download ließ sich nicht fertig machen."); }
   else {
-    if(w.short_files) snprintf(note, sizeof(note), "%d Dateien waren beim Laden kürzer als beim Zählen; der Rest ist mit Nullen gefüllt.", w.short_files);
-    if(w.total > 0 && (w.files < s->files || w.folders < s->folders)) {
-      size_t nl = strlen(note);
-      snprintf(note + nl, sizeof(note) - nl, "%sSeit dem Zählen fehlen Einträge; sie sind nicht in der Datei.", nl ? " " : "");
-    }
+    /* A file that could not be read is not one that "got shorter": its place in the TAR is zeros, and that is a warning, said first
+       (review 22.12.2026). The parts are joined with " · ": both interfaces translate them one by one. */
+#define FT_NOTE(...) do { size_t nl = strlen(note); if(nl) snprintf(note + nl, sizeof(note) - nl, " · "); \
+                          nl = strlen(note); snprintf(note + nl, sizeof(note) - nl, __VA_ARGS__); } while(0)
+    if(w.bad_files) FT_NOTE("Achtung: %d Dateien ließen sich nicht lesen; in der TAR-Datei stehen an ihrer Stelle Nullen.", w.bad_files);
+    if(w.short_files) FT_NOTE("%d Dateien waren beim Laden kürzer als beim Zählen; der Rest ist mit Nullen gefüllt.", w.short_files);
+    if(w.total > 0 && (w.files < s->files || w.folders < s->folders)) FT_NOTE("Seit dem Zählen fehlen Einträge; sie sind nicht in der Datei.");
+#undef FT_NOTE
   }
   cut_utf8(err);
   PS5TM_INFO("files_tar_end", "Dateien: TAR-Download %.100s %s (%llu von %llu Bytes)%s%.150s", s->name,

@@ -256,11 +256,12 @@ read_small(const char *p, char **out, size_t *n) {
   return rc;
 }
 
-/* The version mark of an ELF, read a stretch at a time. 0 found, -1 none (or no ELF), -2 the drive is being ejected. */
+/* The version mark of an ELF, read a stretch at a time. 0 found, -1 none (or no ELF), -2 the drive is being ejected, -3 the file could
+   not be read (or there was no memory): that is not "no copy of the app", and it is not remembered as one (review 22.12.2026). */
 static int
 file_mark(const char *path, int64_t size, char *ver, size_t vn) {
   unsigned char *buf = malloc(SC_CHUNK + SC_OVERLAP);
-  if(!buf) return -1;
+  if(!buf) return -3;
   int64_t off = 0;
   size_t keep = 0;
   int rc = -1;
@@ -269,9 +270,20 @@ file_mark(const char *path, int64_t size, char *ver, size_t vn) {
     if(g == 0) { rc = -2; break; }
     int fd = open(path, O_RDONLY);
     ssize_t r = fd >= 0 ? pread(fd, buf + keep, SC_CHUNK, off) : -1;
+    const int e = fd < 0 || r < 0 ? errno : 0;
     if(fd >= 0) close(fd);
     ps5tm_drive_leave(g);
-    if(r <= 0) break;
+    if(r < 0) {
+      static int64_t said_s;                                         /* a stick that cannot be read is asked at every search: said now and then */
+      const int64_t now = (int64_t)time(NULL);
+      if(!__atomic_load_n(&said_s, __ATOMIC_RELAXED) || now - __atomic_load_n(&said_s, __ATOMIC_RELAXED) > 600) {
+        __atomic_store_n(&said_s, now, __ATOMIC_RELAXED);
+        PS5TM_WARN("copies_unreadable", "Ältere Kopien: %s ließ sich nicht lesen (%s). Ob es eine Kopie der App ist, bleibt offen.", path, strerror(e ? e : EIO));
+      }
+      rc = -3;
+      break;
+    }
+    if(r == 0) break;
     if(off == 0 && (r < 4 || memcmp(buf, "\x7f" "ELF", 4))) break;
     const size_t have = keep + (size_t)r;
     if(ps5tm_sc_mark_version(buf, have, ver, vn) == 0) { rc = 0; break; }
@@ -302,6 +314,7 @@ cached_mark(const char *path, int64_t size, int64_t mtime, char *ver, size_t vn)
   char v[24] = "";
   const int rc = file_mark(path, size, v, sizeof v);
   if(rc == -2) return -2;                                        /* not known: asked again next time */
+  if(rc == -3) return -1;                                        /* not read: no copy for this search, and asked again at the next one */
   pthread_mutex_lock(&g_cache_mu);
   const unsigned i = g_cache_next++ % 32;
   snprintf(g_cache[i].path, sizeof g_cache[i].path, "%s", path);
@@ -314,6 +327,14 @@ cached_mark(const char *path, int64_t size, int64_t mtime, char *ver, size_t vn)
   return rc;
 }
 
+int
+ps5tm_sc_is_version(const char *path, const char *ver) {
+  struct stat st;
+  char v[24] = "";
+  if(path[0] != '/' || gated_stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < SC_ELF_MIN || st.st_size > SC_ELF_MAX) return 0;
+  return cached_mark(path, (int64_t)st.st_size, (int64_t)st.st_mtime, v, sizeof v) == 0 && !strcmp(v, ver);
+}
+
 static int
 scan_folder(const char *dir, const char *target, ps5tm_sc_copy_t *out, int max) {
   char (*names)[128] = malloc(SC_NAMES * sizeof *names);
@@ -324,6 +345,8 @@ scan_folder(const char *dir, const char *target, ps5tm_sc_copy_t *out, int max) 
   const int g = ps5tm_drive_enter(dir);
   if(g == 0) { free(names); return 0; }
   DIR *d = opendir(dir);
+  if(!d && errno != ENOENT && errno != ENOTDIR)                      /* there, and not to be looked into: its copies are not found, and that is said */
+    PS5TM_WARN("copies_folder", "Ältere Kopien: Der Ordner %s ließ sich nicht öffnen (%s).", dir, strerror(errno));
   if(d) {
     struct dirent *e;
     while((e = readdir(d)) != NULL) {
@@ -880,7 +903,16 @@ replace_copy(const ps5tm_sc_copy_t *c, const char *src, const char *new_ver, cha
       free(nt);
     }
   }
-  if(gated_unlink(old) != 0) PS5TM_WARN("copies_old_left", "Die alte Kopie %s ließ sich nicht löschen.", old);
+  if(gated_unlink(old) != 0) {
+    /* The new file is in place and autoload.txt names it: replaced. But the old file lies beside it, and the next search lists it as an
+       older copy again - said with the result, not only in the log (review 22.12.2026). why on a 0: a note. */
+    const char *base = strrchr(old, '/');
+    base = base ? base + 1 : old;
+    size_t bl = strlen(base);
+    if(bl > 80) for(bl = 80; bl > 0 && ((unsigned char)base[bl] & 0xC0) == 0x80; bl--) ;      /* not in the middle of a character */
+    PS5TM_WARN("copies_old_left", "Die alte Kopie %s ließ sich nicht löschen.", old);
+    snprintf(why, wn, "die alte Datei %.*s ließ sich nicht löschen", (int)bl, base);
+  }
   return 0;
 }
 

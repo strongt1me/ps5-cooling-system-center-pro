@@ -390,7 +390,7 @@ auch der Speicher der Konsole. Aus einem Ordner oder Abbild meldet die Konsole b
 (`0x80551618`), und manche bleiben bei „Bitte warten“ stehen.
 
 **PS4-PKG (mit Trophäen).** Die Trophäen eines PS4-Spiels meldet die Konsole nur aus einem Paket an. Dieses Format baut aus
-einem PS4-Ordner oder einem PS4-Abbild ein unkomprimiertes PS4-Paket (`.pkg`) mit den Trophäen; Dump Forge schreibt es mit
+einem PS4-Ordner oder einem PS4-Abbild ein PS4-Paket (`.pkg`) mit den Trophäen; Dump Forge schreibt es mit
 seinem PS4-Schreiber, Kraken Mount richtet es aus dem Ordner `Kraken-Games` ein wie eine Installation. **Übergabe:**
 Kraken Mount nimmt das Paket erst an, wenn das Original nirgends mehr angemeldet ist (weder bei ShadowMountPlus noch bei
 Kraken Mount). Darum wählt das Fenster bei „Original danach“ **Verschieben** vor, solange Kraken Mount läuft (ist es aus,
@@ -399,6 +399,15 @@ Original ab, räumt es weg, und Kraken Mount sucht gleich neu und richtet das Pa
 bleibt das Paket liegen, bis du das Original in der Spieleliste löschst und im Reiter KrakenMount „Jetzt suchen“ wählst.
 Ein Dump-Ordner oder ein Abbild selbst bekommt die Trophäen nie, auch nicht aus einem PKG gebaut. Der Ordner bleibt unverändert; hat seine `npbind.dat` eine falsche Prüfsumme, sagt es die Prüfung vor
 dem Start. Kein DLC, kein Packen; die Prüfung danach liest immer jede Datei zurück.
+
+- **Stufen** (seit Dump Forge 0.7.1, 22.12.2026): **Schnell** (zlib 1, empfohlen), **Ausgewogen** (zlib 6), **Kleinste** (zlib 9) und **Unkomprimiert** (wie
+  bisher; falls die Konsole ein komprimiertes nicht startet). Wie viel kleiner das Paket wird, hängt vom Spiel ab.
+- **Platz:** Dump Forge legt die Datei erst in voller Größe an und verkleinert sie dann. Auf dem Ziel muss deshalb Platz für das ganze Spiel sein, und auf FAT32 geht
+  es bei jeder Stufe nur bis 4 GB.
+- **Fehlerhafte Felder:** Ein `SERVICE_ID_ADDCONT_ADD_n` der `param.sfo`, das weder leer noch eine gültige Kennung ist, kann die Konsole ausschalten. Dump Forge leert
+  es im Paket, die App in den Abbildern aus einem PS4-Ordner, auch aus einem mit eigener `param.json` (`src/sfosafe.h`, `dimg_write_overlay`,
+  `dimg_write_sfo_overlay`; Protokoll `ps4_image_sfo`). Der Ordner bleibt, wie er ist. Lässt sich ein Feld nicht leeren (es ist eine Zahl, oder die Datei ist
+  ungewöhnlich aufgebaut), entsteht kein Abbild.
 
 **Ruckler-Warnung bei ffpfsc.** Ein komprimiertes Abbild muss beim Spielen ständig entpackt werden. Der Plan
 (`GET /api/v1/library/convert/plan`) liefert `stream_risk` bei mehr als 40 GB Daten, großen Streaming-Containern (`.ucas`,
@@ -476,7 +485,7 @@ Der Name der Ausgabe darf höchstens 63 Bytes haben. **Ausgegraut** bei PS4-Spie
 entpacken) und wenn sich das nicht prüfen lässt; für **ffpfsc** gibt es die Wahl nicht. Am Ende steht „<Größe> statt
 <Größe des Spiels> (n %)“. Ob ein gepacktes Spiel läuft, hängt von AMPR EMU NG ab: zuerst an einem kleinen Spiel probieren.
 
-**Neueste NG ins Abbild (seit 12.12.2026, Wunsch des Users):** Die Veröffentlichungen von Dump Forge bringen eine ältere NG mit (0.6.3 bis 0.7.0: 0.5.1),
+**Neueste NG ins Abbild (seit 12.12.2026, Wunsch des Users):** Die Veröffentlichungen von Dump Forge bringen oft eine ältere NG mit (0.6.3 bis 0.7.0: 0.5.1; 0.7.1: 0.5.4),
 der eigene Bau der App seit dem 19.12.2026 die neueste (0.5.4; Skill `ampr-ng-aktuell`, `tools/dumpforge_ng.py`): dann ist hier nichts zu tun. Ist
 die neueste der App (`ps5tm_amprlib_ng_data`, zurzeit 0.5.4) neuer als die im fertigen Abbild, legt die App sie als
 `/data/PS5-Cooling-Center/ng-fuer-abbild.sprx` bereit und lässt sie Dump Forge mit seinem **Bearbeitungsauftrag** (`edits`:
@@ -490,7 +499,7 @@ nennt es im Hinweis. Eine `.pkg` hat keine Laufzeit (die gibt Kraken Mount, auch
 ### Debug-FPKG mit Dump Forge
 
 Das Format **FPKG (Debug-.pkg)** schreibt **Dump Forge** (quer3q, GPL-3.0-or-later), ein eigenes PS5-Programm, das in der App steckt
-(Fassung 0.7.0, eigener Bau mit den Trophäen-Einträgen für PS4-Pakete, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
+(Fassung 0.7.1, eigener Bau mit den Trophäen-Einträgen für PS4-Pakete, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
 prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schritte und beendet es danach.
 
 - **Stufen:** **Schnell** (Kraken, empfohlen), **Ausgewogen** und **Kleinste** (rund 2,6 % kleiner, aber etwa 6- bzw.
@@ -512,7 +521,7 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
   gedacht zum Installieren über „Pakete“. Ein gescheitertes DLC-Paket ändert nichts am fertigen Paket des Spiels. Nicht bei
   Spielen mit AMPR-Packs (Dump Forge packt in diesem Auftrag nicht aus). Ein DLC nur mit Lizenz eines Spiels mit Symbolbild
   (`sce_sys/icon0.png` oder `.dds`) baut Dump Forge 0.6.1 aus dem Spielordner nicht: Es packt das Symbolbild mit ein und verwirft das
-  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 19.12.2026 die Fassung 0.7.0 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
+  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 22.12.2026 die Fassung 0.7.1 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
   oder älter läuft, baut die App ein solches DLC in einem zweiten Auftrag aus einem Hilfsordner
   `/data/PS5-Cooling-Center/dlc-licence/<Titel-ID>/`, der nur die `dlc_emu.ini` und `sce_sys/param.json` des Spiels enthält (aus dem
   Ordner oder dem Abbild kopiert), und entfernt ihn danach; am PC mit der CLI von 0.6.1 geprüft: aus dem Spielordner „unexpected:
@@ -747,10 +756,10 @@ die Liste der losen Dateien, die Rechte 0777, die Reparatur beim Prüfen und die
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren, ab 0.5.0 auch PS4-Spiele (siehe
 [PS4-Spiele mit Kraken Mount](#ps4-spiele-mit-kraken-mount)). Dafür bringt die App **Kraken Mount** von quer3q mit
-(GPL-3.0-or-later, Version 0.6.0; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+(GPL-3.0-or-later, Version 0.6.1; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
-Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.6.0: AMPR EMU NG 0.5.3). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
+Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.6.1: AMPR EMU NG 0.5.4). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
 nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte `libSceAmpr.sprx` bleibt.
 
 **Neben ShadowMountPlus:** Drei Fälle.
@@ -842,7 +851,8 @@ eines Laufwerks spielt es ohne Installation.
   Programmordner `/app0` aus, den das System selbst eingehängt hatte. Die Konsole schaltete sich dabei ab (an der Slim zweimal
   hintereinander, Fehler CE-108262-9). Eine Kachel, deren Start Kraken Mount selbst sieht, lässt es in Ruhe. Die App entfernt die
   Einträge der Kacheln (nur die Datei `.done`, wie oben) vor jedem Start von Kraken Mount durch die App und, solange
-  ShadowMountPlus daneben läuft, einmal in der Minute (`src/krakensmp.h` `ps5tm_krsmp_own_tiles`). Protokoll `kraken_own_tiles`.
+  ShadowMountPlus daneben läuft, einmal in der Minute (`src/krakensmp.h` `ps5tm_krsmp_own_tiles`). Protokoll `kraken_own_tiles`. Seit Kraken Mount
+  0.6.1 übernimmt es ein fremdes `/app0` gar nicht mehr (quer3q/kraken-mount#182, aus diesem Projekt); das gilt auch für andere Homebrew-Apps.
 - **Lämpchen** im Reiter (Browser und Vollbild, `smp_folders` in `GET /api/v1/kraken`): **grün pulsierend** = Kraken Mount
   hat die Ordner, **gelb blinkend** = Übernahme gleich oder Rückgabe läuft, **blau** = ShadowMountPlus hat sie, **grau** = von
   Hand geänderte Liste; bei der Grundeinstellung von Kraken Mount (leere Liste) sagt es die Zeile „Suchordner“. Protokoll
@@ -879,6 +889,8 @@ Spiel die Art `ps4pkg`; der Reiter KrakenMount zeigt „PS4-PKG“.
   Forge; Dateien in „Files“, Pakete eines gewählten Ordners in „Install“, Zugangsdaten in `/data/krakenmount/network.json`), eine Warnung in
   „Install“ bei offiziellen Updates über fake-signierten Spielen, `/data` und Laufwerk auch für installierte FPKG ohne AMPR EMU NG, Aufräumen der
   Sandbox nach Spielende, schon angemeldete PS4-Fake-Installationen sofort beim Start.
+- **Neu in 0.6.1:** Eine Homebrew-App, die beim Start von Kraken Mount schon lief, schaltet die Konsole beim Schließen nicht mehr aus; „Install“ lehnt PS4-Pakete
+  mit fehlerhafter `param.sfo` ab und erklärt den Fehler `0x80B21104`; Abbilder aus Werkzeugen auf Basis von MkPFS werden gelesen; mitgebracht wird ampr-emu-ng 0.5.4.
 - **NTFS (ab 0.6.0):** Kraken Mount liest und beschreibt NTFS-USB-Laufwerke auch selbst. In der Fassung der App ist das ausgeschaltet (wie der
   Reiter „Fan“), weil zwei Treiber auf einem Stick sein Dateisystem beschädigen können; NTFS-Sticks öffnet nur der Dateimanager der App
   ([NTFS-Laufwerke](#ntfs-laufwerke)). Eine von GitHub geladene Fassung bekommt dieselbe Änderung, sonst verwirft die App sie.
@@ -1049,7 +1061,11 @@ ersten Zurückspielen daraus zieht die App sie in den neuen Ordner um (ohne Kopi
   (außer älteren automatischen, wenn „Behalten je Spiel“ es verlangt, siehe unten): Das geht am PC, per FTP oder im
   Dateimanager.
 
-**Zurückspielen** (Feld „Zurückspielen“; jede Sicherung zeigt alle ihre Spiele, jedes mit eigenem Knopf):
+**Zurückspielen** (Feld „Zurückspielen“; jede Sicherung zeigt alle ihre Spiele mit einem Kästchen davor). Die Spiele, die
+zurückkommen sollen, anhaken und bei der Sicherung „Zurückspielen“ drücken (Vollbild-App: die X-Taste hakt an, X auf der
+Sicherung öffnet „Ausgewählte zurückspielen“). Mehrere Spiele laufen nacheinander in einem Vorgang („Spiel 2 von 3“); für
+jedes gelten die Schritte unten. Geht eins schief oder wird abgebrochen, hört der Vorgang dort auf: die schon fertigen bleiben
+zurückgespielt, die übrigen unverändert, und die Meldung nennt, wie viele es waren.
 
 1. Die Sicherung wird ganz geprüft; ist eine Datei des Titels beschädigt, wird nichts geändert.
 2. Der jetzige Stand wird als eigene Sicherung abgelegt (`…_vor-Zurueckspielen_<Titel-ID>`), die sich ebenso zurückspielen lässt.
@@ -1128,8 +1144,9 @@ Konsole auslesen“ und Einspielen** gibt es dafür nicht (die Schnittstelle ant
 
 ### Auf eine andere Konsole übertragen (Feld „Andere Konsole“)
 
-**Für andere Konsole auslesen** (im Feld „Andere Konsole“ bei jedem Titel; bis 21.12.2026 „Als ZIP“) liest alle
-Spielstände des Titels aus, eine ZIP-Datei je Spielstand (`<Titel-ID>_<Spielstand>_<Zeit>.zip` in
+**Für andere Konsole auslesen** (im Feld „Andere Konsole“: die Titel anhaken, dann den Knopf darunter; Vollbild-App: X hakt
+an, „Mehr → Ausgewählte auslesen“; bis 21.12.2026 „Als ZIP“ bei jedem Titel) liest alle Spielstände jedes gewählten Titels
+aus, mehrere nacheinander in einem Vorgang, eine ZIP-Datei je Spielstand (`<Titel-ID>_<Spielstand>_<Zeit>.zip` in
 `/data/PS5-Cooling-Center/savexport`). Die Konsole hängt dafür eine **Kopie** des Abbilds ein und liest es mit eigenen Mitteln im Klartext; die App entschlüsselt nichts selbst, das Original wird nie eingehängt.
 Die ZIP-Datei (gespeichert, nicht komprimiert) enthält die Dateien, das echte `sce_sys/param.sfo` und bei PS5 `chives.json`
 (Größe und Aufbau des Abbilds, Besitzer und Rechte jeder Datei). Darunter listet „Bereit zum Herunterladen“ die
@@ -1219,7 +1236,10 @@ Gelb warnt, „Jetzt installieren“ geht nur ohne Rot.
 - *das Paket stimmt nicht:* seit der Suche verändert, ein Link, unbekannte Plattform oder Kennung; bei geteilten Paketen
   falsch beschriftete, fehlende, doppelte, komprimierte oder nicht lückenlos passende Teile (geprüft wird das Paket in den
   Teilen, nicht der Kopf).
-- *Warnungen:* wenig oder unbekannter Platz (weniger als Paketgröße plus 1 GB), unbekannte Versionen.
+- *die `param.sfo` eines PS4-Spiels oder -Updates ist fehlerhaft* (seit 22.12.2026, `src/sfosafe.h`): Sie fehlt, ist beschädigt, oder Titel-ID, Inhalts-ID, Version oder ein
+  `SERVICE_ID_ADDCONT_ADD_n` haben nicht die vorgeschriebene Form (Titel- und Inhalts-ID müssen auch zum Kopf des Pakets passen). So ein Paket kann die Konsole bei der
+  Installation ausschalten; Kraken Mount ab 0.6.1 lehnt es ebenso ab. Beurteilt wird der Eintrag mit der festen Kennung `0x1000`. Zusatzinhalte (Inhaltstyp `0x1B`, `0x1C`, `0x21`) und PS5-Pakete betrifft das nicht. Dump Forge ab 0.7.1 leert ein fehlerhaftes `SERVICE_ID_ADDCONT_ADD_n`, wenn es das Paket neu baut.
+- *Warnungen:* wenig oder unbekannter Platz (die Konsole verlangt die Paketgröße, ein Fünftel davon zusätzlich und 2 GB mehr; sonst Fehler `0x80B21104`), unbekannte Versionen.
 
 **Wie das Paket zur Konsole kommt.** Die App öffnet für diese eine Installation einen Server nur auf der Konsole selbst
 (`127.0.0.1:18851`), der genau diese Datei unter einem einmaligen Namen liefert (Bereichsanfragen, bis 16 zugleich; geteilte
@@ -1293,7 +1313,9 @@ Im Browser der Konsole wirkt die Kreis-Taste wie „↑ Hoch“: eine Ebene nach
   Textdateien bis 64 KB im Editor (`POST /api/v1/files/write`).
 - **Ändern geht überall**, auch in `/user` und im Ordner der App: **Neuer Ordner**, **Hochladen** (mehrere Dateien, am PC auch
   per Ziehen), **Ordner hochladen** (vorhandene Dateien werden übersprungen, nie überschrieben), **Umbenennen**, **Kopieren**,
-  **Ausschneiden**, **Löschen**. Schreibgeschützte Bereiche der Konsole (`/system` u. a.) lehnen selbst ab.
+  **Ausschneiden**, **Löschen**. Im Browser der PS5 fehlen die beiden Hochladen-Knöpfe und jede andere Dateiauswahl: Er kann keine Dateien
+  auswählen und meldet dabei CE-116960-3. Speichern kann er auch nichts: Export- und Herunterladen-Knöpfe fehlen dort auf
+  allen Seiten. Schreibgeschützte Bereiche der Konsole (`/system` u. a.) lehnen selbst ab.
 - **Berechtigungen** (Menü **⋯**, Vollbild-App: Aktionsmenü): die Zugriffsrechte einer Datei oder eines Ordners, als Häkchen
   (Besitzer, Gruppe, Andere × Lesen, Schreiben, Ausführen), als Zahl oder mit 777/755/644; bei Ordnern auf Wunsch auch für alles
   darin (`POST /api/v1/files/chmod`). Hilft, wenn sich ein Ordner sonst nicht ersetzen lässt („Zugriff verweigert“, auch über FTP).
