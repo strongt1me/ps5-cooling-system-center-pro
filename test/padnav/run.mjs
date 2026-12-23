@@ -80,11 +80,27 @@ try {
   sock.onmessage = (m) => { const d = JSON.parse(m.data); if (wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } };
   const send = (method, params = {}) => new Promise((r) => { wait.set(++id, r); sock.send(JSON.stringify({ id, method, params })); });
   const run = async (f, ...a) => { const d = await send("Runtime.evaluate", { expression: typeof f === "string" ? f : `(${f})(${a.map((x) => JSON.stringify(x)).join(",")})`, awaitPromise: true, returnByValue: true });
+    /* no result at all: the page went away while it was asked (load() below waits that out) */
+    if (d.error) throw Object.assign(new Error(`no answer from the page: ${d.error.message}`), { swapped: true });
     if (d.result.exceptionDetails) throw new Error(JSON.stringify(d.result.exceptionDetails.exception || d.result.exceptionDetails).slice(0, 600)); return d.result.result.value; };
   const shot = async (n) => { if (shots) writeFileSync(join(shots, `${n}.png`), Buffer.from((await send("Page.captureScreenshot")).result.data, "base64")); };
   /* a busy machine takes longer than any fixed time: wait for what the next step needs */
   const until = async (sel) => { for (let i = 0; i < 80; i++) { if (await run((q) => { const e = document.querySelector(q); return !!e && e.getClientRects().length > 0; }, sel)) return; await sleep(250); } throw new Error(`not on the page: ${sel}`); };
-  const load = async (h = 720) => { await send("Emulation.setDeviceMetricsOverride", { width: 1540, height: h, deviceScaleFactor: 1, mobile: false }); await send("Page.navigate", { url: `http://127.0.0.1:${port}/` }); await sleep(500); await until('.tab[data-page="files"]'); await sleep(2000); await run(NATIVE); };
+  /* the old page still answers, or breaks off in mid-answer, until the new one has taken its place: on a slow machine well after any fixed wait (two red runs
+     on GitHub, 23.12.2026). So the old page is marked, and the new one counts once the mark is gone and the app has its first answer. */
+  const asked = async (f) => { try { return await run(f); } catch (e) { if (!e.swapped) throw e; return undefined; } };   /* undefined: the page went away meanwhile */
+  const load = async (h = 720) => {
+    await send("Emulation.setDeviceMetricsOverride", { width: 1540, height: h, deviceScaleFactor: 1, mobile: false });
+    for (let i = 0; i < 40 && !(await asked("window.OLD_PAGE = 1")); i++) await sleep(250);   /* even the browser's empty first page may still be on its way */
+    await send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+    let there = false;
+    for (let i = 0; i < 240 && !there; i++) {
+      await sleep(250);
+      there = await asked(() => { const c = document.querySelector("#conn-text"); return !window.OLD_PAGE && document.readyState === "complete" && !!c && !/Verbinde/.test(c.textContent); });
+    }
+    if (!there) throw new Error("the page did not load");
+    await until('.tab[data-page="files"]'); await sleep(2000); await run(NATIVE);
+  };
   await load();
   if (arg("--eval")) { const { readFileSync } = await import("node:fs"); console.log(JSON.stringify(await run(readFileSync(arg("--eval"), "utf8")), null, 1)); throw new Error("eval only"); }
   const only = arg("--only");
