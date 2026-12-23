@@ -50,6 +50,7 @@
 - **Browser der PS5:** Knöpfe, die eine Datei auswählen oder speichern (Hochladen, Profile laden und sichern, Exporte), fehlen dort jetzt. Der Browser der Konsole kann das nicht und meldete dabei CE-116960-3.
 - **Spielstände zurückspielen:** Die falsche Warnung „haben keinen Eintrag in der Liste der Konsole“ bei vielen PS5-Spielen ist behoben.
 - **Warteschlange in der Vollbild-App:** Eine Meldung, die länger ist als ihre Zeile (ein Fehler mit Pfad), steht jetzt vollständig unter der Liste.
+- **Dumpen auf Firmware 14.00 bis 14.23:** Das Entschlüsseln fehlte dort und geht jetzt auch (von ZigZagBoi1). An einer Konsole mit 14.xx noch nicht ausprobiert.
 - **Viele kleinere Korrekturen** aus einer Durchsicht des ganzen Programms (Spielstände, Dateimanager, Netzwerk, Archive, Übersetzungen); die ganze Liste steht im CHANGELOG.
 
 ## Hinweise
@@ -70,6 +71,7 @@
 An alle, deren Arbeit in der App steckt oder sie möglich macht – die ganze Liste steht in der App unter „Credits“ bzw. Profil → Danke. Besonders:
 - **ItsBlurf** für BFpilot, das Vorbild für die neuen Teile des Dateimanagers und für den Browser über den ganzen Fernseher, und **owendswang** für die Idee,
 - **quer3q** für Kraken Mount, AMPR EMU NG und Dump Forge,
+- **ZigZagBoi1** für den Beitrag, der das Entschlüsseln beim Dumpen auf Firmware 14.00 bis 14.23 bringt,
 - **Ronnie Sahlberg** für libsmb2 und **Igor Pavlov** für das LZMA SDK,
 - **drakmor** für ShadowMountPlus,
 - **BlackBearReloaded** für den ProsperoStore und ps5-homebrew-ui, auf dem die Vollbild-App aufbaut,

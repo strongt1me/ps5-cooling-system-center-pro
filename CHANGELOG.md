@@ -32,6 +32,11 @@
 - **Tests:** neu `test/sfosafe` (Regeln für die `param.sfo`, Paketleser, Abbild aus einem PS4-Ordner mit und ohne `param.json`), `test/pkgeval` (die Entscheidung des Installers, auch bei geteilten Paketen), `test/cvops` (die acht Paket-Stufen, FAT32-Regel, und dass ihre Namen an allen vier Stellen gleich sind) und `test/webconvert` (das Konvertieren-Fenster im Browser: Stufen, FAT32, was der Start sendet); alle auch in der Prüfung auf GitHub, dort jetzt auch `test/selfcopies` und Gegenfälle für `patch_dumpforge.py --check`. Erweitert: `test/fsign` (drei Ordner übereinander: die geleerte `param.sfo` steht im Abbild, die des Spiels nicht), `test/fpkgprogress`, `test/pkgerr` und die Unit-Tests der Vollbild-App.
 - 40 neue oder geänderte Texte in allen sechs Übersetzungen, vier davon nur für die Vollbild-App; ein verwaister Text und ein doppelter Schlüssel entfernt; Anrede in drei französischen und russischen Texten angeglichen. Handbuch in sieben Sprachen (Stand 22.12.2026), `docs/HANDBUCH.md`, `docs/API.md`.
 
+### Dumpen: Entschlüsseln auf Firmware 14.00 bis 14.23 (23.12.2026)
+
+- **Entschlüsseln beim Dumpen** gibt es jetzt auch auf Firmware 14.00, 14.10, 14.20, 14.22 und 14.23. Vorher endete die Tabelle bei 13.60, der Schritt fehlte dort. Beitrag von ZigZagBoi1 (PR #5).
+- **Geprüft am PC:** Alle 72 Einträge der Tabelle stimmen mit ftpsrv (ps5-payload-dev) überein; `test/dumpself` besteht mit jeder der fünf Fassungen, eine nicht eingetragene (14.24) wird abgelehnt. **An einer Konsole mit 14.xx nicht geprüft.** Vor dem Schreiben prüft die App wie bisher, ob beide Einträge wie Kernel-Zeiger aussehen, und bricht sonst ab.
+
 ### Spielstände: einfachere Seite (22.12.2026)
 
 - **Vier Felder zum Start:** „Jetzt sichern“, „Zurückspielen“, „Automatisch sichern“ und „Andere Konsole“. Jedes öffnet nur seinen Teil; „Zur Übersicht“ führt zurück, in der Vollbild-App die Kreis-Taste. Auf jedem Feld steht, was dahinter ist (Zahl der Titel und Ziel, Zahl der Sicherungen und die neueste, An/Aus, Zahl der ZIP-Dateien).

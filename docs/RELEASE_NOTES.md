@@ -50,6 +50,7 @@
 - **PS5 browser:** buttons that choose or save a file (upload, load and back up profiles, exports) are gone there. The console's browser cannot do that and reported CE-116960-3.
 - **Restoring saves:** the wrong warning "have no entry in the console's list" for many PS5 games is fixed.
 - **Queue in the fullscreen app:** a message longer than its line (an error with a path) is now written out in full below the list.
+- **Dumping on firmware 14.00 to 14.23:** the decrypt step was missing there and is available now (by ZigZagBoi1). Not tried on a console with 14.xx yet.
 - **Many smaller fixes** from a review of the whole program (saves, file manager, network, archives, translations); the full list is in the CHANGELOG.
 
 ## Notes
@@ -70,6 +71,7 @@
 To everyone whose work is in the app or makes it possible – the full list is in the app under "Credits" or Profile → Thanks. Especially:
 - **ItsBlurf** for BFpilot, the model for the new file manager features and for the browser over the whole TV, and **owendswang** for the idea,
 - **quer3q** for Kraken Mount, AMPR EMU NG and Dump Forge,
+- **ZigZagBoi1** for the contribution that brings decrypting a dump to firmware 14.00 to 14.23,
 - **Ronnie Sahlberg** for libsmb2 and **Igor Pavlov** for the LZMA SDK,
 - **drakmor** for ShadowMountPlus,
 - **BlackBearReloaded** for the ProsperoStore and ps5-homebrew-ui, on which the fullscreen app is built,
