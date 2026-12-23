@@ -7,7 +7,9 @@
  * shadowmount_generation.py, and by ShadowMountPlus 1.7beta1 to 1.7beta7): first in
  * <scanpath>/backports/<TITLE_ID>/ (fakelib2, then fakelib; since beta6 also a folder that only begins with the title id,
  * "PPSA12345 Game Name": the exact name wins, else the first in byte order), then in the game (fakelib2 since 1.7beta1, then fakelib);
- * the first folder that exists wins, even an empty one, and only that one is used. Folders are named exactly fakelib
+ * the first folder that exists wins, even an empty one, and only that one is used. Since 1.7beta14 (23.12.2026) the fakelib of the backport
+ * folder and the fakelib of the game are put together, the backport's file wins where both have one of the same name; a fakelib2 still counts
+ * alone. So a file put into the backport folder counts in every version, and that is where this app puts it. Folders are named exactly fakelib
  * or fakelib2. Only the name fakelib is read by every version, so that is the one this app writes; a fakelib2 beside
  * it would win from 1.7beta1 on and leave the file unused, which is why the page warns about it.
  *
@@ -15,8 +17,8 @@
  *   game      a dump folder, an .exfat or an .ffpkg: <game>/fakelib/libSceAmpr.sprx. An image is mounted read-write
  *             through ShadowMountPlus for the job and released again (amprindex.c, the use the person allowed on 11.10.2026).
  *   backport  a compressed .ffpfsc cannot be written, so the file goes to <scanpath>/backports/<TITLE_ID>/fakelib, the
- *             game stays untouched. Because that folder hides the game's own fakelib, a new one is first given a copy of
- *             what the game's fakelib holds (read from the image, nothing mounted). A backport folder that is already
+ *             game stays untouched. Because that folder hides the game's own fakelib before 1.7beta14, a new one is first given a
+ *             copy of what the game's fakelib holds (read from the image, nothing mounted). A backport folder that is already
  *             there is used for every format, since it is what ShadowMountPlus reads first.
  *
  * The file the game brought itself is kept once as libSceAmpr.sprx.orig and never overwritten by a later change. A file
@@ -716,6 +718,12 @@ typedef struct {
   char     why_game[200], why_backport[200];   /* why one is not (empty when it is) */
 } al_probe_t;
 
+/* The backport folder has a fakelib without this library, and ShadowMountPlus (1.7beta14 on) takes the one from the game's own fakelib then. */
+static int
+game_lib_counts(const al_probe_t *p) {
+  return p->bp_exists && p->bp_fakelib && !p->bp_fakelib2 && !p->bp_lib_present && p->lib_present && ps5tm_smp_merges_fakelib();
+}
+
 static void
 parent_of(const char *path, char *out, size_t n) {
   snprintf(out, n, "%s", path);
@@ -835,7 +843,9 @@ probe_game(const al_kind_t *k, const char *id, const char *prefer, al_probe_t *p
      and since 05.12.2026 a folder may hold only the AMPR index of an image (amprindex.c) */
   const int bp_libs = p->bp_exists && (p->bp_fakelib || p->bp_fakelib2);
   p->forced = bp_libs || compressed;
-  if(p->folder) snprintf(p->why_backport, sizeof(p->why_backport), "Ein Spielordner wird direkt geändert, ein Backport-Ordner ist dafür nicht nötig.");
+  /* a game folder with a backport fakelib beside it is no exception: that one wins, so the file goes there (from 19.11. to 23.12.2026 such a game
+     could not be changed at all, with "Ein Spielordner wird direkt geändert") */
+  if(p->folder && !bp_libs) snprintf(p->why_backport, sizeof(p->why_backport), "Ein Spielordner wird direkt geändert, ein Backport-Ordner ist dafür nicht nötig.");
   else if(p->bp_exists && p->bp_fakelib2) snprintf(p->why_backport, sizeof(p->why_backport), "Im Backport-Ordner liegt ein fakelib2: ShadowMountPlus liest nur dieses, eine Datei in fakelib bliebe ungenutzt. Zuerst fakelib2 entfernen.");
   else if(!p->bp_exists && p->fakelib2) snprintf(p->why_backport, sizeof(p->why_backport), "Das Abbild enthält ein fakelib2; ein Backport-Ordner würde es verdecken. Zuerst entpacken.");
   else if(!p->forced && !p->li.smp) snprintf(p->why_backport, sizeof(p->why_backport), "Nur für Abbilder, die ShadowMountPlus verwaltet.");
@@ -992,6 +1002,7 @@ ps5tm_amprlib_state(const char *lib, const char *id, const char *prefer, int *ht
   if(use_bp) {
     cJSON_AddBoolToObject(inst, "game_lib", p->lib_present);
     cJSON_AddBoolToObject(inst, "game_lib_emu", p->lib_emu);
+    cJSON_AddBoolToObject(inst, "game_lib_used", game_lib_counts(p));   /* nothing hides it: ShadowMountPlus takes it from the game */
   }
   cJSON *bp = cJSON_AddObjectToObject(o, "backport");
   cJSON_AddStringToObject(bp, "dir", p->bp_dir);
@@ -1379,8 +1390,8 @@ ps5tm_amprlib_run(const char *lib, const char *op, const char *id, const char *r
     packed = p->packed;
     packed_zstd = p->packed_zstd;
     if(apply && !((packed && !ver.pack) || (packed_zstd && !ver.ng)) && !p->bp_fakelib) {
-      /* a new backport fakelib hides the game's own: it gets a copy of what is there first (also in a backport folder that held no fakelib yet,
-         e.g. only the AMPR index of the image, 05.12.2026) */
+      /* a new backport fakelib hides the game's own before ShadowMountPlus 1.7beta14: it gets a copy of what is there first (also in a backport folder
+         that held no fakelib yet, e.g. only the AMPR index of the image, 05.12.2026) */
       rc = mkdir_p(fakelib);
       if(rc) { say(why, why_len, "Der Backport-Ordner ließ sich nicht anlegen: %s", strerror(rc)); goto out; }
       al_img_t *m = calloc(1, sizeof(*m));
@@ -1404,7 +1415,7 @@ ps5tm_amprlib_run(const char *lib, const char *op, const char *id, const char *r
       *made = m->made;
       if(m->copied) {
         char t[200];
-        say(t, sizeof(t), "Der neue Backport-Ordner verdeckt die fakelib des Spiels; %u ihrer Dateien sind hineinkopiert.", m->copied);
+        say(t, sizeof(t), "Aus der fakelib des Spiels sind %u Dateien mitkopiert, denn ShadowMountPlus vor 1.7beta14 liest nur den Backport-Ordner.", m->copied);
         add_note(note, note_len, t);
       }
       free(m);
@@ -1654,7 +1665,7 @@ ps5tm_amprlib_ng_warning(const char *store_name, char *out, size_t n) {
 
 /* For the check of LZ4 packs (imgjob_lz4.inc, after LZ4 Compression 1.4.3, read on 15.10.2026): does the APR-EMU that
    ShadowMountPlus gives the game read packs? Counted is the folder that wins: the backport folder before the game, fakelib2
-   before fakelib, the first that exists. 0 it does; 1 it was missing or reads no packs, and with repair the built-in
+   before fakelib, the first that exists (since 1.7beta14 a file that the backport's fakelib lacks comes from the game's). 0 it does; 1 it was missing or reads no packs, and with repair the built-in
    0.4.2.1 test-pack is now in fakelib (the game's own file kept as .orig); 2 a fakelib2 without the reader wins, which this
    app leaves alone (why says so); -1 with why. warn: ShadowMountPlus would replace the file at the start of the game from
    its emulator folder by one that reads no packs. root: the game folder. */
@@ -1672,7 +1683,8 @@ ps5tm_amprlib_pack_check(const char *id, const char *root, int repair, int zstd,
   else if(p->fakelib2) { snprintf(dir, sizeof(dir), "%s/fakelib2", root); two = 1; }
   else snprintf(dir, sizeof(dir), "%s/fakelib", root);
   char f[PATH_MAX + 32];
-  snprintf(f, sizeof(f), "%s/%s", dir, K_AMPR.lib);
+  if(bp && game_lib_counts(p)) snprintf(f, sizeof(f), "%s/fakelib/%s", root, K_AMPR.lib);
+  else snprintf(f, sizeof(f), "%s/%s", dir, K_AMPR.lib);
   uint8_t *d = NULL;
   size_t n = 0;
   int ok = slurp(f, &d, &n, AL_MAX_BYTES) == 0 && (zstd ? reads_zstd(d, n) : reads_packs(d, n));
@@ -1692,6 +1704,7 @@ ps5tm_amprlib_pack_check(const char *id, const char *root, int repair, int zstd,
       else {                                                    /* a file of the person under that name is used instead of the app's */
         d = NULL;
         n = 0;
+        snprintf(f, sizeof(f), "%s/%s", dir, K_AMPR.lib);         /* where it was put: into the folder that wins */
         if(!(slurp(f, &d, &n, AL_MAX_BYTES) == 0 && (zstd ? reads_zstd(d, n) : reads_packs(d, n)))) {
           rc = -1;
           say(why, why_len, zstd ? "Die Datei %s im Ordner AMPR_EMU liest keine zstd-Pakete. Lösche sie dort, dann nimmt die App die mitgelieferte."

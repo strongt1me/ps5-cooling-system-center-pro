@@ -428,7 +428,8 @@ Skapa <code>.ffpkg</code>-avbilder från appversioner före 1.48.0 på nytt (gam
 <p><b>Var filen hamnar:</b> ShadowMountPlus letar först i backportmappen <code>&lt;Suchpfad&gt;/backports/&lt;Titel-ID&gt;/</code> (även en mapp vars namn börjar med titel-ID:t), sedan i spelet; den första mappen som finns gäller ensam.</p>
 <ul>
 <li><b>Spelmapp, .exfat, .ffpkg, .ffpfs:</b> till <code>fakelib/libSceAmpr.sprx</code> i spelet. I en <code>.ffpkg</code> eller <code>.ffpfs</code> skriver appen filen själv, som AMPR-indexet; en <code>.exfat</code> monterar ShadowMountPlus kort för skrivning. För en avbild kan du under ”Var hamnar filen?” också välja backportmappen; är avbilden full eller monterar ShadowMountPlus den bara för läsning (<code>.ffpkg</code>, <code>.ffpfs</code>) tar appen den själv.</li>
-<li><b>.ffpfsc:</b> går inte att skriva till. Filen hamnar i en backportmapp, och eftersom den döljer spelets <code>fakelib</code> kopieras dess filer med.</li>
+<li><b>.ffpfsc:</b> går inte att skriva till. Filen hamnar i en backportmapp. ShadowMountPlus före 1.7beta14 läser då bara den, därför kopieras filerna från spelets <code>fakelib</code> med. Från 1.7beta14 gäller båda tillsammans; har två filer samma namn vinner den i backportmappen.</li>
+<li><b>Det finns redan en backportmapp med <code>fakelib</code>:</b> då hamnar filen alltid där, även för en spelmapp.</li>
 <li>Finns redan en backportmapp gäller den för varje format.</li>
 <li>Fönstret varnar om det ligger en <code>fakelib2</code> bredvid <code>fakelib</code> (ShadowMountPlus läser då bara den) eller om ShadowMountPlus ersätter filen vid spelstart. Ett spel i LZ4-paket tar bara emot ”pack”-versioner, ett spel i zstd-paket bara NG.</li>
 </ul>

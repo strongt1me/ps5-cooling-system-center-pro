@@ -45,6 +45,7 @@
 #include "ps5tm.h"
 #include "smpmount.h"
 #include "smphold.h"
+#include "vercmp.h"
 #include "third_party/cJSON.h"
 
 #define SMP_PORT        10101
@@ -460,6 +461,16 @@ ps5tm_smp_can_cached(const char *capability) {
   snprintf(want, sizeof(want), ",%s,", capability);
   pthread_mutex_lock(&g_lock);
   int yes = g_games_ms != 0 && g_count >= 0 && strstr(g_caps, want) != NULL;
+  pthread_mutex_unlock(&g_lock);
+  return yes;
+}
+
+/* Does ShadowMountPlus put the fakelib of a game and that of its backport folder together (1.7beta14 on)? From what is known, never asking: the
+   callers have the list read just before. 0 while it does not answer. */
+int
+ps5tm_smp_merges_fakelib(void) {
+  pthread_mutex_lock(&g_lock);
+  const int yes = g_count >= 0 && ps5tm_smp_ver_merges(g_version);
   pthread_mutex_unlock(&g_lock);
   return yes;
 }

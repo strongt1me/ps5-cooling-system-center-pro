@@ -6106,7 +6106,7 @@
         why.push(`eboot.bin auf SDK ${m.eboot_sdk} abgesenkt (param.json: SDK ${x.sdk})`);
       if (m.backport_libs > 0)
         why.push(`${m.backport_libs} Systembibliothek(en) im Ordner ${m.fakelib2 ? "fakelib2" : "fakelib"}`
-          + (m.libs_from === "folder" ? " (Backport-Ordner neben dem Spiel)" : ""));
+          + (m.libs_from === "folder" ? " · Backport-Ordner neben dem Spiel" : m.libs_from === "both" ? " · Backport-Ordner und Spiel zusammen" : ""));
       t.push(`<span class="gm-tag bp" title="${esc(why.join(" · "))}">Backport</span>`);
       if (fw && fw.backport) t.push(gmFwTag(fw));
     }
@@ -6245,7 +6245,8 @@
       rows.push([m.fakelib2 ? "fakelib2" : "fakelib", m.fakelib.join(", ")
         + (m.fakelib_more ? ` +${m.fakelib_more}` : ""), "mono"]);
       rows.push(["Bibliotheken aus", m.libs_from === "folder"
-        ? `dem Backport-Ordner (…/backports/${x.title_id})` : "dem Spielordner bzw. Abbild"]);
+        ? `dem Backport-Ordner (…/backports/${x.title_id})`
+        : m.libs_from === "both" ? `dem Backport-Ordner (…/backports/${x.title_id}) und dem Spiel` : "dem Spielordner bzw. Abbild"]);
     }
 
     const initials = String(x.name || "").split(/\s+/)                 /* a game without a name must not empty the whole list */
@@ -10409,13 +10410,14 @@
     const ins = em.installed || {};
     const emuJob = j && j.id === apr.id && j.kind === "emu" && (j.lib || "ampr") === lib;
     let chip;
-    if (!ins.present) chip = `<span class="apr-state no">nicht eingebaut</span>`;
+    if (!ins.present) chip = ins.game_lib_used ? `<span class="apr-state ${ins.game_lib_emu ? "ok" : "no"}">aus dem Spiel selbst</span>` : `<span class="apr-state no">nicht eingebaut</span>`;
     else if (ins.known) chip = `<span class="apr-state ok">eingebaut: ${esc(ins.label)}</span>${ins.ng ? ` <span class="gm-tag ng">NG</span>` : ""}`;
     else if (ins.ng) chip = `<span class="apr-state ok"><span>eingebaut: AMPR EMU NG</span> ${esc(ins.ng_version || "")} <span>(nicht im Ordner AMPR_EMU)</span></span> <span class="gm-tag ng">NG</span>`;
     else if (ins.emu) chip = pg ? `<span class="apr-state ok">PlayGo-Stub, unbekannte Fassung (${bytes(ins.size)})</span>` : `<span class="apr-state ok">APR-EMU, unbekannte Fassung (${bytes(ins.size)})</span>`;
     else chip = pg ? `<span class="apr-state no">Datei des Spiels, kein PlayGo-Stub</span>` : `<span class="apr-state no">Datei des Spiels, kein APR-EMU</span>`;
     const notes = [];
     if (em.place === "backport") notes.push(`Ablage: Backport-Ordner <code>${esc(em.backport.dir)}/fakelib</code> – das Spiel bleibt unberührt.`);
+    if (ins.game_lib_used) notes.push("Im Backport-Ordner fehlt diese Datei: ShadowMountPlus ab 1.7beta14 nimmt dann die aus der fakelib des Spiels.");
     if (ins.has_orig) notes.push(`Die Datei, die das Spiel selbst mitbrachte, ist gesichert als <code>${APR_LIBS[lib].file}.orig</code>.`);
     if (em.fakelib2 && em.place === "game") notes.push("Im Spielordner liegt auch ein <code>fakelib2</code>: ShadowMountPlus ab 1.7beta1 liest dann nur dieses, die Datei in <code>fakelib</code> bliebe ungenutzt.");
     if (em.emus && em.emus.overrides) notes.push(`ShadowMountPlus ersetzt <code>${APR_LIBS[lib].file}</code> beim Spielstart aus <code>` + esc(em.emus.path) + "</code> (" + esc(em.emus.key || "update_emulators") + "=1): diese Datei gewinnt dann.");
@@ -10618,7 +10620,7 @@
     const list = v.versions.filter((x) => !lz4Only(x) && !ngOnly(x)).map(row).join("");
     const lz4List = v.versions.filter(lz4Only).sort((a, b) => (a.debug ? 1 : 0) - (b.debug ? 1 : 0)).map(row).join("");   /* ohne Protokoll zuerst */
     const cur = ins.present ? (ins.known ? esc(ins.label) : ins.ng ? `<span>AMPR EMU NG</span> ${esc(ins.ng_version || "")}` : ins.emu ? (pg ? `<span>PlayGo-Stub, unbekannte Fassung (${bytes(ins.size)})</span>` : `<span>APR-EMU, unbekannte Fassung (${bytes(ins.size)})</span>`)
-      : (pg ? `<span>die Datei des Spiels (kein PlayGo-Stub)</span>` : `<span>die Datei des Spiels (kein APR-EMU)</span>`)) : `<span>nichts</span>`;
+      : (pg ? `<span>die Datei des Spiels (kein PlayGo-Stub)</span>` : `<span>die Datei des Spiels (kein APR-EMU)</span>`)) : ins.game_lib_used ? `<span>aus dem Spiel selbst</span>` : `<span>nichts</span>`;
     const warn = [];
     if (em.fakelib2 && em.place === "game") warn.push(pg
       ? `<b>⚠ Im Spielordner liegt auch ein <code>fakelib2</code>.</b> ShadowMountPlus ab 1.7beta1 liest dann nur dieses; der PlayGo-Stub in <code>fakelib</code> bliebe ungenutzt.`
@@ -10644,13 +10646,13 @@
             ${po.game && po.game.ok === false ? `<span class="cp-why">${esc(po.game.why || "")}</span>` : ""}</span></button>
         <button type="button" class="cp-choice apr-drive${em.place === "backport" ? " on" : ""}${po.backport && po.backport.ok === false ? " off" : ""}" data-apr-place="backport" ${po.backport && po.backport.ok === false ? "disabled" : ""}>
           <span class="cp-choice-text"><b>Im Backport-Ordner</b>
-            <span class="muted">Die Datei kommt in den Ordner <code>backports/${esc(apr.id)}</code> neben dem Abbild; das Abbild selbst bleibt unberührt und wird nicht eingehängt. Der Ordner verdeckt die <code>fakelib</code> des Spiels, deshalb werden deren Dateien hineinkopiert.</span>
+            <span class="muted">Die Datei kommt in den Ordner <code>backports/${esc(apr.id)}</code> neben dem Abbild; das Abbild selbst bleibt unberührt und wird nicht eingehängt. <span>Die Dateien aus der fakelib des Spiels werden mitkopiert, denn ShadowMountPlus vor 1.7beta14 liest nur den Backport-Ordner.</span></span>
             ${po.backport && po.backport.ok === false ? `<span class="cp-why">${esc(po.backport.why || "")}</span>` : ""}</span></button>
       </div>` : "";
     const backportNote = em.place !== "backport" ? ""
-      : em.place_reason === "chosen" ? `<p class="muted">Die Datei kommt auf deinen Wunsch in den Backport-Ordner; das Spiel selbst bleibt unberührt. Ein neuer Backport-Ordner verdeckt die <code>fakelib</code> des Spiels, deshalb werden deren Dateien hineinkopiert.</p>`
+      : em.place_reason === "chosen" ? `<p class="muted">Die Datei kommt auf deinen Wunsch in den Backport-Ordner; das Spiel selbst bleibt unberührt. <span>Die Dateien aus der fakelib des Spiels werden mitkopiert, denn ShadowMountPlus vor 1.7beta14 liest nur den Backport-Ordner.</span></p>`
       : em.place_reason === "existing" ? `<p class="muted">Dieses Spiel hat schon einen Backport-Ordner, den ShadowMountPlus zuerst liest: Die Datei kommt dorthin, das Spiel selbst bleibt unberührt.</p>`
-      : `<p class="muted">Dieses Spiel bekommt die Datei im Backport-Ordner (ein komprimiertes Abbild lässt sich nicht beschreiben); das Spiel selbst bleibt unberührt. Ein neuer Backport-Ordner verdeckt die <code>fakelib</code> des Spiels, deshalb werden deren Dateien hineinkopiert.</p>`;
+      : `<p class="muted">Dieses Spiel bekommt die Datei im Backport-Ordner (ein komprimiertes Abbild lässt sich nicht beschreiben); das Spiel selbst bleibt unberührt. <span>Die Dateien aus der fakelib des Spiels werden mitkopiert, denn ShadowMountPlus vor 1.7beta14 liest nur den Backport-Ordner.</span></p>`;
     body.innerHTML = `
       <p class="cp-src"><span class="muted">Spiel</span> <code>${esc(em.place === "backport" ? em.backport.dir + "/fakelib" : (em.game_path + (em.format === "folder" ? "/fakelib" : " › fakelib")))}</code>
         <span><span>eingebaut:</span> <b>${cur}</b>${ins.has_orig ? ` · <span>Original des Spiels gesichert</span>` : ""}</span></p>

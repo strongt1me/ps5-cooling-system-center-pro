@@ -285,7 +285,7 @@ main(int argc, char **argv) {
   restart();
   /* ------------------------------------------------------------ which version is newer */
   static const struct { const char *a, *b; int want; } ver[] = {
-    { "1.7beta13b", "1.7beta13", 1 }, { "1.7beta13b", "1.7beta13a", 1 }, { "1.7beta14", "1.7beta13b", 1 },     /* a correction of a pre-release */
+    { "1.7beta13b", "1.7beta13", 1 }, { "1.7beta13b", "1.7beta13a", 1 }, { "1.7beta14", "1.7beta13b", 1 }, { "1.7beta14a", "1.7beta13b", 1 },     /* a correction of a pre-release */
     { "1.7", "1.7beta13b", 1 }, { "1.7", "1.7beta3", 1 }, { "2.5", "2.5B", 1 }, { "2.5C", "2.5B", 1 }, { "0.1", "v0.1b", 1 },
     { "1.7beta13", "1.7beta13-b", 1 }, { "1.7beta13", "1.7beta13rc", 1 }, { "1.7beta13.1", "1.7beta13b", 1 },
     { "v1.7beta13B", "1.7beta13b", 0 }, { "beta", "beta", 0 }, { "", "", 0 }, { "1.0.1", "1.0", 1 },

@@ -97,7 +97,7 @@ typedef struct {
   int      zstd;                 /* ampr_zstd.index: the game lies in zstd packs (06.11.2026) */
   int      extra_libs;           /* other libraries in fakelib              */
   int      fakelib2;             /* the libraries come from fakelib2 (it replaces fakelib, as ShadowMountPlus uses it) */
-  int      bp_from;              /* 0 none, 1 in the game, 2 from <scanpath>/backports/<TITLE_ID>                      */
+  int      bp_from;              /* 0 none, 1 in the game, 2 from <scanpath>/backports/<TITLE_ID>, 3 from both together (ShadowMountPlus 1.7beta14 on) */
   uint32_t eboot_sdk;            /* from eboot.bin, 0 = not readable        */
   int      nlibs;
   int      more_libs;
@@ -443,9 +443,40 @@ ps5tm_backport_dir(const char *scan_root, const char *title_id, char *out, size_
   return 1;
 }
 
+/* Is this library in the backport folder (its names are only kept up to MOD_LIB_NAMES, so the folder itself is asked too)? */
+static int
+bp_has_lib(const lib_mods_t *bp, const char *bp_dir, const char *nm) {
+  for(int k = 0; k < bp->nlibs; k++) if(!strcasecmp(bp->libs[k], nm)) return 1;
+  char path[600];
+  struct stat st;
+  snprintf(path, sizeof(path), "%s/%s", bp_dir, nm);
+  return stat(path, &st) == 0;
+}
+
+/* Adds the libraries of the game's own fakelib to those of its backport folder (bp_dir), those that folder does not bring itself. 1 when one was
+   added. Read from the game's folder; of an image that is not mounted only what is remembered of it (own) can be taken. */
+static int
+add_game_libs(lib_mods_t *bp, const char *bp_dir, const char *source, const lib_mods_t *own) {
+  char path[300];
+  const int had = bp->nlibs + bp->more_libs;
+  snprintf(path, sizeof(path), "%s/fakelib", source);
+  DIR *d = opendir(path);
+  if(d) {
+    struct dirent *e;
+    while((e = readdir(d)) != NULL) if(!bp_has_lib(bp, bp_dir, e->d_name)) fakelib_add(bp, e->d_name);
+    closedir(d);
+  } else {
+    for(int i = 0; i < own->nlibs; i++) if(!bp_has_lib(bp, bp_dir, own->libs[i])) fakelib_add(bp, own->libs[i]);
+    bp->more_libs += own->more_libs;                       /* without names: counted as they are */
+    bp->extra_libs += own->more_libs;
+  }
+  return bp->nlibs + bp->more_libs > had;
+}
+
 /* The external backport folder ShadowMountPlus prefers over the game's own libraries:
    <scanpath>/backports/<TITLE_ID>[ suffix]/fakelib2, else .../fakelib. Looked for beside the game (or its image) and in the
-   places ShadowMountPlus scans by default. Not cached: a few stat calls. */
+   places ShadowMountPlus scans by default. Not cached: a few stat calls. Before 1.7beta14 this folder alone counts; since then its
+   fakelib and the game's fakelib count together (a fakelib2, on either side, never does). */
 static void
 overlay_backports(const lib_game_t *g, lib_mods_t *m) {
   char roots[16][160];
@@ -477,6 +508,7 @@ overlay_backports(const lib_game_t *g, lib_mods_t *m) {
       if(!scan_libdir(p2, &t)) continue;
     }
     if(t.nlibs + t.more_libs == 0) continue;               /* an empty folder is not an overlay */
+    const int both = !is2 && !m->fakelib2 && ps5tm_smp_merges_fakelib() && add_game_libs(&t, p2, g->source, m);
     m->ampr = t.ampr;
     m->playgo = t.playgo;
     m->extra_libs = t.extra_libs;
@@ -484,7 +516,7 @@ overlay_backports(const lib_game_t *g, lib_mods_t *m) {
     m->more_libs = t.more_libs;
     memcpy(m->libs, t.libs, sizeof(m->libs));
     m->fakelib2 = is2;
-    m->bp_from = 2;
+    m->bp_from = both ? 3 : 2;
     return;
   }
   if(m->nlibs + m->more_libs > 0) m->bp_from = 1;
@@ -2040,7 +2072,7 @@ ps5tm_library_json(void) {
       cJSON_AddBoolToObject  (m, "zstd", md->zstd);
       cJSON_AddNumberToObject(m, "backport_libs", md->extra_libs);
       cJSON_AddBoolToObject  (m, "fakelib2", md->fakelib2);
-      cJSON_AddStringToObject(m, "libs_from", md->bp_from == 2 ? "folder" : md->bp_from == 1 ? "game" : "");
+      cJSON_AddStringToObject(m, "libs_from", md->bp_from == 3 ? "both" : md->bp_from == 2 ? "folder" : md->bp_from == 1 ? "game" : "");
       if(md->eboot_sdk) {
         snprintf(v, sizeof(v), "%x.%02x", (unsigned)(md->eboot_sdk >> 24) & 0xFF,
                  (unsigned)(md->eboot_sdk >> 16) & 0xFF);

@@ -4,6 +4,9 @@
 
 ## Unveröffentlicht
 
+- **ShadowMountPlus 1.7beta14a** (drakmor, 23.12.2026) ist gegengelesen und eingearbeitet. Eine Ordnerregel ist neu: Die `fakelib` im Backport-Ordner und die `fakelib` des Spiels gelten jetzt zusammen; bei gleichem Namen gewinnt die Datei im Backport-Ordner. Bisher zählte nur der Backport-Ordner. Die Marken und Details in der Spieleliste, das Fenster „AMPR & APR-EMU“ (Browser und Vollbild-App) und die Prüfung gepackter Spiele richten sich nach der laufenden Fassung. Schnittstelle und Einstellungsdatei sind für die App gleich geblieben. Neu geprüft von `test/backport` und `test/vercmp`.
+- **APR-EMU und PlayGo bei Spielordnern mit Backport-Ordner:** Lag neben einem Spielordner schon ein Backport-Ordner mit `fakelib`, ließ sich die Datei nicht ändern; als Grund stand dort „Ein Spielordner wird direkt geändert“. Jetzt kommt sie in den Backport-Ordner, wie im Handbuch beschrieben. Der Fehler steckte seit dem 19.11.2026 in der App.
+- **Marke „Backport“ in der Spieleliste:** Ihr Hinweis blieb in den anderen Sprachen deutsch, sobald die Dateien aus einem Backport-Ordner kamen. Er wird jetzt übersetzt.
 - **Update-Suche, wenn GitHub bremst:** GitHub nimmt von einem Internetanschluss höchstens 60 Anfragen je Stunde an, alle Geräte zusammen. Danach stand in der App nur „http_status 403“. Jetzt sagt sie, dass GitHub die Anfragen gerade begrenzt und man es später noch einmal versuchen soll. Dasselbe gilt beim Laden neuer Fassungen von Kraken Mount und Dump Forge.
 - **Test für ein hängendes Payload:** `test/procname` spielt jetzt auch das Beenden selbst durch (weg, langsam, hängt für immer, Prozessliste nicht lesbar).
 - **Test des Steuerkreuzes:** `test/padnav` wartet jetzt wirklich auf die neue Seite. Auf einem langsamen Rechner fragte es noch die alte und brach vor der ersten Prüfung ab.

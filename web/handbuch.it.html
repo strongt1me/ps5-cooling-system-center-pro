@@ -410,7 +410,8 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p><b>Dove va il file:</b> ShadowMountPlus cerca prima nella cartella backport <code>&lt;percorso di ricerca&gt;/backports/&lt;ID del titolo&gt;/</code> (anche una cartella il cui nome inizia con l’ID del titolo), poi nel gioco; vale solo la prima cartella esistente.</p>
 <ul>
 <li><b>Cartella di gioco, .exfat, .ffpkg, .ffpfs:</b> in <code>fakelib/libSceAmpr.sprx</code> nel gioco. In un <code>.ffpkg</code> o <code>.ffpfs</code> l’app scrive il file da sola, come l’indice AMPR; un <code>.exfat</code> ShadowMountPlus lo monta brevemente in scrittura. Per un’immagine, in «Dove va il file?» si può scegliere anche la cartella backport; se l’immagine è piena o ShadowMountPlus la monta solo in lettura (<code>.ffpkg</code>, <code>.ffpfs</code>), l’app la usa da sola.</li>
-<li><b>.ffpfsc:</b> non è scrivibile. Il file va in una cartella backport e, poiché questa nasconde la <code>fakelib</code> del gioco, vengono copiati anche i suoi file.</li>
+<li><b>.ffpfsc:</b> non è scrivibile. Il file va in una cartella backport. ShadowMountPlus prima della 1.7beta14 legge allora solo questa, perciò vengono copiati anche i file della <code>fakelib</code> del gioco. Dalla 1.7beta14 valgono entrambe insieme; se due file hanno lo stesso nome, vince quello nella cartella backport.</li>
+<li><b>C’è già una cartella backport con <code>fakelib</code>:</b> allora il file va sempre lì, anche per una cartella di gioco.</li>
 <li>Se esiste già una cartella backport, vale per ogni formato.</li>
 <li>La finestra avvisa se accanto a <code>fakelib</code> c’è un <code>fakelib2</code> (ShadowMountPlus legge allora solo quello) o se ShadowMountPlus sostituisce il file all’avvio del gioco. Un gioco in pacchetti LZ4 accetta solo versioni «pack», un gioco in pacchetti zstd solo NG.</li>
 </ul>

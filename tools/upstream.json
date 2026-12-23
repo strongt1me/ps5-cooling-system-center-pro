@@ -1,9 +1,9 @@
 {
   "_comment": "Stand der Fremdbausteine, die diese App nutzt. 'current' ist die Fassung, die im Projekt steckt (nicht die neueste). tools/upstream_check.py vergleicht mit GitHub; der Skill 'upstream-update' (.claude/skills) arbeitet die Unterschiede ab und trägt die neue Fassung hier ein.",
   "components": [
-    {"id": "shadowmountplus", "repo": "drakmor/ShadowMountPlus", "current": "1.7beta13b", "prereleases": true, "tag_names": {"1.17beta13b": "1.7beta13b"},
+    {"id": "shadowmountplus", "repo": "drakmor/ShadowMountPlus", "current": "1.7beta14a", "prereleases": true, "tag_names": {"1.17beta13b": "1.7beta13b"},
      "where": "src/smp.c (Schnittstelle), src/library.c + src/amprlib.c (Backport-Ordner), Handbuch/FAQ, THIRD_PARTY_NOTICES.md",
-     "how": "Quell-Diff der beiden Fassungen lesen (README Backport-Abschnitt, docs/api.md, sm_api_protocol.h, sm_path_utils.c); Config-Schlüssel mit amprlib.c abgleichen"},
+     "how": "Quell-Diff der beiden Fassungen lesen (README Backport-Abschnitt, docs/api.md, sm_api_protocol.h, sm_path_utils.c); Config-Schlüssel mit amprlib.c abgleichen; ab 1.7beta14 gelten fakelib im Backport-Ordner und im Spiel zusammen (ps5tm_smp_ver_merges in src/vercmp.h, test/backport)"},
     {"id": "ampr_emu", "repo": "drakmor/ampr_emu", "current": "0.4.2.1", "prereleases": false,
      "where": "third_party/ampr_emu/*, tools/gen_emu_blob.py, src/amprlib.c, Handbuch AMPR-Kapitel",
      "how": "Neue Anhänge laden, SELF-Kopf 4F153D1D und Kennung [AMPR_EMU] prüfen, als libSceAmpr.sprx-<ver>-<variante> ablegen, ORIGIN.md und THIRD_PARTY_NOTICES.md ergänzen; wenige Fassungen einbetten (Nutzlast sparsam halten, keine harte 10-MB-Grenze)"},

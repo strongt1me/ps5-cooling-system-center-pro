@@ -273,7 +273,9 @@ unter `/mnt/shadowmnt`), und „Gepackt“. **Pfad öffnen** (Vollbild-App: Quad
 **Woher die Bibliotheken kommen.** Die Marken folgen der Suchreihenfolge von ShadowMountPlus: Ein Backport-Ordner
 `<Suchpfad>/backports/<TITEL-ID>/` (auch `<TITEL-ID> Spielname`; der genau so benannte gewinnt, sonst der erste in
 Byte-Reihenfolge) geht vor dem Spiel, und in beiden geht `fakelib2` vor `fakelib`; der erste vorhandene Ordner gilt allein,
-auch ein leerer (`fakelib2` ersetzt, ergänzt nicht). Gesucht wird neben dem Spiel bzw. Abbild, in `/data/homebrew`,
+auch ein leerer (`fakelib2` ersetzt, ergänzt nicht). Ab ShadowMountPlus 1.7beta14 gelten `fakelib` im Backport-Ordner und
+`fakelib` im Spiel zusammen; bei gleichem Namen gewinnt die Datei im Backport-Ordner. Die Spieleliste richtet sich nach der
+laufenden Fassung. Gesucht wird neben dem Spiel bzw. Abbild, in `/data/homebrew`,
 `/data/etaHEN/games`, auf `ext0`/`ext1` und auf USB unter `etaHEN/games`; die Details nennen den Ordner. Die globale
 Bibliothek `/data/shadowmount/fakelib` gilt für alle und wird nicht je Spiel angezeigt.
 
@@ -612,7 +614,9 @@ erkennen**), festlegen lässt es sich dort mit **Ab 1.7beta12** oder **Vor 1.7be
   lässt das Abbild unberührt). Ist das Abbild voll oder hängt ShadowMountPlus es nur zum Lesen ein (`.ffpkg`, `.ffpfs`), nimmt
   die App von selbst den Backport-Ordner.
 - **`.ffpfsc`:** nicht beschreibbar, also immer ein Backport-Ordner; die übrigen Dateien der `fakelib` des Spiels werden
-  hineinkopiert, weil der Ordner sie verdeckt. Ein vorhandener Backport-Ordner gilt für jedes Format.
+  hineinkopiert, weil ShadowMountPlus vor 1.7beta14 dann nur den Backport-Ordner liest.
+- **Vorhandener Backport-Ordner mit `fakelib`:** Die Datei kommt immer dorthin, bei jedem Format, auch bei einem Spielordner.
+  Fehlt sie dort und bringt das Spiel selbst eine mit, zeigt das Fenster ab ShadowMountPlus 1.7beta14 „aus dem Spiel selbst“.
 - Die Datei des Spiels wird einmal als `libSceAmpr.sprx.orig` gesichert und nie überschrieben (ein früherer APR-EMU oder
   PlayGo-Stub gilt nicht als Original). Ein leer werdender Backport-Ordner wird entfernt.
 - Ein Spiel in LZ4-Packs nimmt nur Versionen mit „pack“ oder NG, ein zstd-Spiel nur NG.

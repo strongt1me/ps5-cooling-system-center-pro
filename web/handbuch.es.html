@@ -413,7 +413,8 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p><b>Dónde va el archivo:</b> ShadowMountPlus busca primero en la carpeta de backport <code>&lt;ruta de búsqueda&gt;/backports/&lt;ID del título&gt;/</code> (también una carpeta cuyo nombre empieza por el ID de título) y luego en el juego; solo vale la primera carpeta existente.</p>
 <ul>
 <li><b>Carpeta de juego, .exfat, .ffpkg, .ffpfs:</b> a <code>fakelib/libSceAmpr.sprx</code> en el juego. En un <code>.ffpkg</code> o <code>.ffpfs</code> la app escribe el archivo ella misma, como el índice AMPR; un <code>.exfat</code> lo monta ShadowMountPlus brevemente con escritura. En una imagen también se puede elegir la carpeta de backport en «¿Dónde va el archivo?»; si la imagen está llena o ShadowMountPlus la monta solo en lectura (<code>.ffpkg</code>, <code>.ffpfs</code>), la app la elige ella misma.</li>
-<li><b>.ffpfsc:</b> no se puede escribir. El archivo va a una carpeta de backport y, como esta oculta la <code>fakelib</code> del juego, se copian también sus archivos.</li>
+<li><b>.ffpfsc:</b> no se puede escribir. El archivo va a una carpeta de backport. ShadowMountPlus anterior a 1.7beta14 solo lee entonces esa carpeta, por eso se copian también los archivos de la <code>fakelib</code> del juego. A partir de 1.7beta14 cuentan las dos juntas; si dos archivos se llaman igual, gana el de la carpeta de backport.</li>
+<li><b>Ya hay una carpeta de backport con <code>fakelib</code>:</b> entonces el archivo va siempre allí, también en una carpeta de juego.</li>
 <li>Si ya existe una carpeta de backport, vale para cualquier formato.</li>
 <li>La ventana avisa si junto a <code>fakelib</code> hay una <code>fakelib2</code> (ShadowMountPlus solo lee entonces esta) o si ShadowMountPlus sustituye el archivo al iniciar el juego. Un juego en paquetes LZ4 solo acepta versiones «pack»; un juego en paquetes zstd, solo NG.</li>
 </ul>

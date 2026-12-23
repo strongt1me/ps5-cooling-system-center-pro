@@ -1334,6 +1334,7 @@ int           ps5tm_smp_answered_recently(unsigned ms);   /* ShadowMountPlus ans
 int           ps5tm_smp_port_kraken_after(uint64_t since_ms);   /* Kraken Mount answered on its port at an ask after since_ms (mono ms); no new ask (kraken.c) */
 /* 1 when it answers and lists this capability ("move_game_source", ...). */
 int           ps5tm_smp_can(const char *capability);
+int           ps5tm_smp_merges_fakelib(void);                       /* it puts the fakelib of a game and of its backport folder together (1.7beta14 on); from what is known, never asks */
 int           ps5tm_smp_can_cached(const char *capability);          /* the same from what is known, without asking (never refreshes); 0 when it was never asked */
 /* Drops the cached list, after a job has moved something. */
 void          ps5tm_smp_forget(void);

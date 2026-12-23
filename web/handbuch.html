@@ -413,7 +413,8 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p><b>Wohin die Datei kommt:</b> ShadowMountPlus sucht zuerst im Backport-Ordner <code>&lt;Suchpfad&gt;/backports/&lt;Titel-ID&gt;/</code> (auch ein Ordner, dessen Name mit der Titel-ID beginnt), dann im Spiel; der erste vorhandene Ordner gilt allein.</p>
 <ul>
 <li><b>Spielordner, .exfat, .ffpkg, .ffpfs:</b> nach <code>fakelib/libSceAmpr.sprx</code> im Spiel. In ein <code>.ffpkg</code> oder <code>.ffpfs</code> schreibt die App die Datei selbst, wie beim AMPR-Index; ein <code>.exfat</code> hängt ShadowMountPlus kurz zum Schreiben ein. Bei einem Abbild lässt sich unter „Wohin kommt die Datei?“ auch der Backport-Ordner wählen; ist das Abbild voll oder hängt ShadowMountPlus es nur zum Lesen ein (<code>.ffpkg</code>, <code>.ffpfs</code>), nimmt die App ihn selbst.</li>
-<li><b>.ffpfsc:</b> lässt sich nicht beschreiben. Die Datei kommt in einen Backport-Ordner, und weil der den <code>fakelib</code> des Spiels verdeckt, werden dessen Dateien mitkopiert.</li>
+<li><b>.ffpfsc:</b> lässt sich nicht beschreiben. Die Datei kommt in einen Backport-Ordner. ShadowMountPlus vor 1.7beta14 liest dann nur diesen, deshalb werden die Dateien aus dem <code>fakelib</code> des Spiels mitkopiert. Ab 1.7beta14 gelten beide zusammen; bei gleichem Namen gewinnt die Datei im Backport-Ordner.</li>
+<li><b>Schon ein Backport-Ordner mit <code>fakelib</code> da:</b> Dann kommt die Datei immer dorthin, auch bei einem Spielordner.</li>
 <li>Gibt es schon einen Backport-Ordner, gilt er für jedes Format.</li>
 <li>Das Fenster warnt, wenn neben <code>fakelib</code> ein <code>fakelib2</code> liegt (ShadowMountPlus liest dann nur diesen) oder wenn ShadowMountPlus die Datei beim Spielstart ersetzt. Ein Spiel in LZ4-Paketen nimmt nur „pack“-Versionen an, ein Spiel in zstd-Paketen nur NG.</li>
 </ul>

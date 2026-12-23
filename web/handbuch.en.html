@@ -410,7 +410,8 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p><b>Where the file goes:</b> ShadowMountPlus looks first in the backport folder <code>&lt;scan path&gt;/backports/&lt;title ID&gt;/</code> (also a folder whose name begins with the title ID), then in the game; the first folder that exists counts alone.</p>
 <ul>
 <li><b>Game folder, .exfat, .ffpkg, .ffpfs:</b> to <code>fakelib/libSceAmpr.sprx</code> in the game. Into a <code>.ffpkg</code> or <code>.ffpfs</code> the app writes the file itself, as with the AMPR index; an <code>.exfat</code> is briefly mounted for writing by ShadowMountPlus. For an image you can also choose the backport folder under “Where does the file go?”; if the image is full or ShadowMountPlus mounts it read-only (<code>.ffpkg</code>, <code>.ffpfs</code>), the app takes it by itself.</li>
-<li><b>.ffpfsc:</b> cannot be written to. The file goes into a backport folder, and because that hides the game's <code>fakelib</code>, its files are copied along.</li>
+<li><b>.ffpfsc:</b> cannot be written to. The file goes into a backport folder. ShadowMountPlus before 1.7beta14 then reads only that folder, so the files from the game's <code>fakelib</code> are copied along. From 1.7beta14 on both count together; if two files have the same name, the one in the backport folder wins.</li>
+<li><b>A backport folder with <code>fakelib</code> is already there:</b> the file then always goes there, even for a game folder.</li>
 <li>If a backport folder already exists, it applies to every format.</li>
 <li>The window warns when a <code>fakelib2</code> lies beside <code>fakelib</code> (ShadowMountPlus then reads only that one) or when ShadowMountPlus replaces the file at game start. A game in LZ4 packs accepts only “pack” versions, a game in zstd packs only NG.</li>
 </ul>

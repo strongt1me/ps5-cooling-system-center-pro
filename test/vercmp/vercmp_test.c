@@ -42,6 +42,14 @@ main(void) {
   CHECK(ps5tm_ver_known("abc") == 0, "garbage is not known");
   CHECK(ps5tm_ver_known("-pre") == 0, "dash is not known");
 
+  /* ShadowMountPlus puts both fakelib folders together from 1.7beta14 on; the names are those of its releases */
+  static const char *const both[] = { "1.7beta14a", "1.7beta14", "v1.7beta14a", "1.7beta14a-3-g1a2b3c", "1.7beta14a-dirty", "1.7beta15", "1.7-beta20", "1.7", "1.7-5-g1a2b3c",
+                                      "1.7.1", "1.7rc1", "1.8alpha1", "1.10", "2.0" };
+  static const char *const alone[] = { "", "1.7beta13", "1.7beta13b", "1.7beta13b-2-g1a2b3c", "1.17beta13b", "v1.17beta13b", "1.17beta13b-4-g1a2b3c", "1.7beta6-fix2", "1.7-beta5fix1",
+                                       "1.7beta", "1.7alpha13fix1", "1.7aplha5", "1.7test14", "1.6test15-fix2", "1.6beta16", "1.5beta6", "0.9", "unknown", "0431fd5", "34206a5", "1.", "1", "v", "-" };
+  for(unsigned i = 0; i < sizeof(both) / sizeof(both[0]); i++) CHECK(ps5tm_smp_ver_merges(both[i]) == 1, "%s: both together", both[i]);
+  for(unsigned i = 0; i < sizeof(alone) / sizeof(alone[0]); i++) CHECK(ps5tm_smp_ver_merges(alone[i]) == 0, "%s: the backport folder alone", alone[i]);
+
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }

@@ -463,11 +463,14 @@ void GameExtras::build_main()
         Json j(text);
         form_.add_header(title);
         const cJSON *inst = get(j.root, "installed");
-        std::string state = !yes(inst, "present") ? "nicht eingebaut"
-                            : yes(inst, "known")  ? "eingebaut: " + str(inst, "label")
+        // not in the backport folder: ShadowMountPlus takes the game's own from 1.7beta14 on
+        const bool from_game = !yes(inst, "present") && yes(inst, "game_lib_used");
+        std::string state = from_game               ? "aus dem Spiel selbst"
+                            : !yes(inst, "present") ? "nicht eingebaut"
+                            : yes(inst, "known")    ? "eingebaut: " + str(inst, "label")
                             : yes(inst, "ng") ? "AMPR EMU NG eingebaut · " + str(inst, "ng_version")
                                               : "eine unbekannte Fassung ist eingebaut";
-        if (str(j.root, "place") == "backport")
+        if (str(j.root, "place") == "backport" && !from_game)
             state += " · im Backport-Ordner";
         if (yes(inst, "has_orig"))
             state += " · Original gesichert";
