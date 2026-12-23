@@ -4,10 +4,12 @@
 
 ## Unveröffentlicht
 
-### Fremdbausteine: Kraken Mount v0.6.2 und Dump Forge v0.7.2 (quer3q), 23.12.2026
+### Fremdbausteine: Kraken Mount v0.6.2 und Dump Forge v0.7.2 (quer3q), ShadowMountPlus 1.7beta13b (drakmor), 23.12.2026
 
 - **Kraken Mount 0.6.2** startet auf jeder Firmware bis 14.42 (0.6.1: bis 14.22). Seine Seite nennt bei gesperrtem Start das laufende Spiel, hat in der leeren Bibliothek den Knopf „Rescan“ und „Stop“ jetzt unter „Settings“ → „Maintenance“. An der Schnittstelle zur App ist nichts anders.
 - **Dump Forge 0.7.2** wieder als eigener Bau mit den Trophäen-Einträgen für PS4-Pakete (Zweig `ps4-pkg-trophies-072` von strongt1me/ps5-dump-forge). Neu sind auf seiner eigenen Seite „Edit and retry“ in der Warteschlange und das Einarbeiten eines PS4-Updates, das als Ordner vorliegt. An den Aufträgen der App ändert sich nichts.
+- **ShadowMountPlus 1.7beta13b** (drakmor, 23.12.2026) ist gegengelesen. Neu gegenüber 1.7beta13: TestKit-Konsolen mit Firmware 14.00 und 14.10, eine neue Erkennung von TestKit und DevKit, und fehlende Ausführungsrechte setzt ShadowMountPlus in Spielordnern auf der internen SSD und der M.2-SSD jetzt beim Suchen selbst (`eboot.bin` und alle Module). Das steht im Handbuch. Schnittstelle, Einstellungsdatei und Ordnerregeln sind gleich geblieben.
+- **Payload-Liste, Versionsnummern:** Ein Buchstabe hinter einer Vorabfassung zählt als neuer („1.7beta13b“ nach „1.7beta13“); bisher galt er als älter, und ein Update wäre nicht angeboten worden. ShadowMountPlus 1.7beta13b trägt auf GitHub versehentlich die Marke „1.17beta13b“. Die App liest sie als 1.7beta13b, sonst stünde sie über jeder späteren 1.7. Dieselben Regeln gelten in `tools/upstream_check.py`; `test/paystore` prüft sie.
 
 ### Neues PS5-Payload-SDK 0.52: Firmware bis 14.40 (23.12.2026)
 

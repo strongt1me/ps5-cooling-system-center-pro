@@ -202,9 +202,12 @@ copy_field(const cJSON *o, const char *key, char *out, size_t n) {
    without case; where one ends, a further letter run counts lower ("1.7" is newer than "1.7beta3"), a further number
    higher. Two equal versions: the Payload Manager then compares the dates of the list (a newer date is an update even with
    the same file); here an equal version is an update only when the file differs (SHA-256) and the list's date is not
-   older - the same file is not downloaded again. */
+   older - the same file is not downloaded again.
+   One more difference: a single letter right behind the number of a pre-release is a correction of it and newer ("1.7beta13b"
+   after "1.7beta13", ShadowMountPlus 23.12.2026). Behind a plain number it stays older: "2.5B" can be the beta of "2.5". */
 static int
 ver_cmp(const char *a, const char *b) {
+  int pre = 0;                                         /* both went through the same letters, as "beta" */
   while(*a == ' ') a++;
   while(*b == ' ') b++;
   if(*a == 'v' || *a == 'V') a++;
@@ -216,6 +219,7 @@ ver_cmp(const char *a, const char *b) {
       if(!*a && !*b) return 0;
       const char *rest = *a ? a : b;
       int sign = *a ? 1 : -1;                          /* a has more */
+      if(pre && isalpha((unsigned char)rest[0]) && !rest[1] && isdigit((unsigned char)rest[-1])) return sign;
       return isdigit((unsigned char)*rest) ? sign : -sign;
     }
     if(isdigit((unsigned char)*a) && isdigit((unsigned char)*b)) {
@@ -238,10 +242,19 @@ ver_cmp(const char *a, const char *b) {
       }
       if(isalpha((unsigned char)*a)) return 1;
       if(isalpha((unsigned char)*b)) return -1;
+      pre = 1;
     } else {
       return isdigit((unsigned char)*a) ? 1 : -1;      /* a number beats a letter at the same place */
     }
   }
+}
+
+/* ShadowMountPlus 1.7beta13b carries the tag "1.17beta13b" (23.12.2026; the title of the release names the right one). In a list that takes
+   the tag over it would stand above every later 1.7, and an update would never be offered again. */
+static void
+ver_misprint(const char *id, char *ver) {
+  char *p = ver + (*ver == 'v' || *ver == 'V');
+  if(!strcmp(id, "shadowmountplus") && !strncmp(p, "1.17beta13", 10)) memmove(p + 2, p + 3, strlen(p + 3) + 1);
 }
 
 /* ---------------------------------------------------------------- the list */
@@ -284,6 +297,7 @@ parse_catalog(const char *json, int src, ps_item_t **out, int *count) {
     const cJSON *idv = cJSON_GetObjectItem(e, "id");
     if(cJSON_IsString(idv) && idv->valuestring[0]) slug(idv->valuestring, it->id, sizeof it->id);
     else slug(it->name, it->id, sizeof it->id);
+    ver_misprint(it->id, it->version);
     if(!it->id[0] || !it->name[0] || !filename_ok(it->filename) || !url_ok(it->url) || !hex64_ok(it->checksum)) continue;
     if(strncmp(it->source, "https://", 8)) it->source[0] = 0;
     int dup = 0;
@@ -903,9 +917,12 @@ ps5tm_paystore_json(int refresh) {
     const char *fn = idx_str(e, "filename");
     if(e && fn[0] && file_exists(fn)) {
       cJSON *ins = cJSON_AddObjectToObject(x, "installed");
-      cJSON_AddStringToObject(ins, "version", idx_str(e, "version"));
+      char have[sizeof it->version];
+      snprintf(have, sizeof have, "%s", idx_str(e, "version"));
+      ver_misprint(it->id, have);
+      cJSON_AddStringToObject(ins, "version", have);
       cJSON_AddStringToObject(ins, "filename", fn);
-      int c = ver_cmp(it->version, idx_str(e, "version"));
+      int c = ver_cmp(it->version, have);
       int upd = c > 0 || (c == 0 && strcmp(it->checksum, idx_str(e, "checksum")) && strcmp(it->last_update, idx_str(e, "last_update")) >= 0);
       cJSON_AddBoolToObject(x, "update", upd);
     } else {

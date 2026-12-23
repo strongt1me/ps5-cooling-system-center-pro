@@ -283,6 +283,44 @@ main(int argc, char **argv) {
   cJSON_Delete(o);
 
   restart();
+  /* ------------------------------------------------------------ which version is newer */
+  static const struct { const char *a, *b; int want; } ver[] = {
+    { "1.7beta13b", "1.7beta13", 1 }, { "1.7beta13b", "1.7beta13a", 1 }, { "1.7beta14", "1.7beta13b", 1 },     /* a correction of a pre-release */
+    { "1.7", "1.7beta13b", 1 }, { "1.7", "1.7beta3", 1 }, { "2.5", "2.5B", 1 }, { "2.5C", "2.5B", 1 }, { "0.1", "v0.1b", 1 },
+    { "1.7beta13", "1.7beta13-b", 1 }, { "1.7beta13", "1.7beta13rc", 1 }, { "1.7beta13.1", "1.7beta13b", 1 },
+    { "v1.7beta13B", "1.7beta13b", 0 }, { "beta", "beta", 0 }, { "", "", 0 }, { "1.0.1", "1.0", 1 },
+  };
+  for(size_t i = 0; i < sizeof ver / sizeof ver[0]; i++) {
+    CHECK(ver_cmp(ver[i].a, ver[i].b) == ver[i].want, "%s against %s: %d", ver[i].a, ver[i].b, ver_cmp(ver[i].a, ver[i].b));
+    CHECK(ver_cmp(ver[i].b, ver[i].a) == -ver[i].want, "%s against %s: %d", ver[i].b, ver[i].a, ver_cmp(ver[i].b, ver[i].a));
+  }
+  /* the tag of ShadowMountPlus 1.7beta13b: "1.17beta13b" */
+  static const char smp[] = "[{\"id\":\"shadowmountplus\",\"name\":\"ShadowMountPlus\",\"filename\":\"smp.elf\",\"url\":\"" GH "smp.elf\",\"version\":\"v1.17beta13b\",\"checksum\":\"" H "\"},"
+    "{\"id\":\"other\",\"name\":\"Other\",\"filename\":\"o.elf\",\"url\":\"" GH "o.elf\",\"version\":\"1.17beta13b\",\"checksum\":\"" H "\"}]";
+  ps_item_t *list = NULL;
+  int ln = 0;
+  CHECK(parse_catalog(smp, 0, &list, &ln) == 0 && ln == 2, "both read (%d)", ln);
+  CHECK(ln == 2 && !strcmp(list[0].version, "v1.7beta13b") && !strcmp(list[1].version, "1.17beta13b"), "only ShadowMountPlus is put right");
+  CHECK(ln == 2 && ver_cmp("1.7beta14", list[0].version) == 1, "the next beta is an update again");
+  /* installed by an app that did not know about it yet: the saved list and the note of what is installed still carry the tag */
+  if(ln == 2) {
+    snprintf(list[0].version, sizeof list[0].version, "1.7beta14");
+    g_sv[0].items = list;
+    g_sv[0].n = 1;
+    g_sv[0].at = (int64_t)(now_ms / 1000);
+    merge_locked();
+    mkdir(PS_DIR, 0777);
+    mkdir(PS_PAY_DIR, 0777);
+    const char note[] = "{\"shadowmountplus\":{\"filename\":\"smp.elf\",\"version\":\"1.17beta13b\",\"checksum\":\"" H "\"}}";
+    CHECK(write_atomic(PS_INDEX, note, sizeof note - 1) == 0 && write_atomic(PS_PAY_DIR "/smp.elf", "x", 1) == 0, "the note and the file are there");
+    o = ps5tm_paystore_json(0);
+    const cJSON *si = item(o, "shadowmountplus");
+    CHECK(si && cJSON_IsTrue(cJSON_GetObjectItem(si, "update")), "1.7beta14 is an update of the wrongly numbered one");
+    CHECK(si && !strcmp(str(cJSON_GetObjectItem(si, "installed"), "version"), "1.7beta13b"), "and it is shown as 1.7beta13b: %s", str(si ? cJSON_GetObjectItem(si, "installed") : NULL, "version"));
+    cJSON_Delete(o);
+  } else free(list);
+  restart();
+
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
 }

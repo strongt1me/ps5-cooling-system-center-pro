@@ -1,7 +1,7 @@
 {
   "_comment": "Stand der Fremdbausteine, die diese App nutzt. 'current' ist die Fassung, die im Projekt steckt (nicht die neueste). tools/upstream_check.py vergleicht mit GitHub; der Skill 'upstream-update' (.claude/skills) arbeitet die Unterschiede ab und trägt die neue Fassung hier ein.",
   "components": [
-    {"id": "shadowmountplus", "repo": "drakmor/ShadowMountPlus", "current": "1.7beta13", "prereleases": true,
+    {"id": "shadowmountplus", "repo": "drakmor/ShadowMountPlus", "current": "1.7beta13b", "prereleases": true, "tag_names": {"1.17beta13b": "1.7beta13b"},
      "where": "src/smp.c (Schnittstelle), src/library.c + src/amprlib.c (Backport-Ordner), Handbuch/FAQ, THIRD_PARTY_NOTICES.md",
      "how": "Quell-Diff der beiden Fassungen lesen (README Backport-Abschnitt, docs/api.md, sm_api_protocol.h, sm_path_utils.c); Config-Schlüssel mit amprlib.c abgleichen"},
     {"id": "ampr_emu", "repo": "drakmor/ampr_emu", "current": "0.4.2.1", "prereleases": false,

@@ -737,7 +737,8 @@ Danach **Mitschnitt beenden** (entfernt `fakelib2`).
 - **Erst klären, wer schuld ist:** entpacken und mit derselben APR-EMU-Version ungepackt starten. Stürzt es schon so ab,
   hilft nur eine andere APR-EMU (ältere Fassungen nimmt „Datei hinzufügen“) oder keine.
 - **„mount flag / attribute error“** im Protokoll von ShadowMountPlus: Der Bibliothek fehlt das Ausführungsrecht. Die App legt
-  sie mit 0755 an; selbst kopierte per FTP `SITE CHMOD 755`.
+  sie mit 0755 an; selbst kopierte per FTP `SITE CHMOD 755`. ShadowMountPlus ab 1.7beta13b setzt das Recht in Spielordnern
+  auf der internen SSD und der M.2-SSD beim Suchen selbst, bei `eboot.bin` und allen Modulen.
 - **SIGBUS oder CE-108255-1 beim Start:** `eboot.bin` oder Module ohne Ausführungsrecht (typisch nach einer Kopie aus einem
   `.exfat`). **Pakete prüfen** setzt die Rechte auf 0777.
 - **Absturz nach wenigen Sekunden, obwohl es ungepackt lief:** Das Spiel liest Dateien per **mmap** oder schreibend; diese

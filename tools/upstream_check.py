@@ -36,7 +36,8 @@ def tokens(v):
 
 
 def cmp_ver(a, b):
-    """-1, 0, 1. Wo eine Seite endet: eine weitere Buchstabenfolge zählt weniger ("1.7" > "1.7beta3"), eine weitere Zahl mehr."""
+    """-1, 0, 1. Wo eine Seite endet: eine weitere Buchstabenfolge zählt weniger ("1.7" > "1.7beta3"), eine weitere Zahl mehr, ein
+    einzelner Buchstabe hinter einer Vorabfassung auch ("1.7beta13b" > "1.7beta13"; dieselbe Regel wie ver_cmp in src/paystore.c)."""
     ta, tb = tokens(a), tokens(b)
     for x, y in zip(ta, tb):
         if x == y:
@@ -47,7 +48,10 @@ def cmp_ver(a, b):
     if len(ta) == len(tb):
         return 0
     longer, sign = (ta, 1) if len(ta) > len(tb) else (tb, -1)
-    extra = longer[min(len(ta), len(tb))]
+    same = min(len(ta), len(tb))
+    extra = longer[same]
+    if len(longer) == same + 1 and extra[0] == 1 and len(extra[1]) == 1 and same and longer[same - 1][0] == 0 and any(x[0] == 1 for x in longer[:same]):
+        return sign
     return sign if extra[0] == 0 or extra[1] in FIXES else -sign
 
 
@@ -63,18 +67,19 @@ def api(path):
 
 
 def latest(c):
+    name = lambda tag: c.get("tag_names", {}).get(tag, tag)      # eine vertippte Marke des Projekts -> die gemeinte Fassung
     if c.get("prereleases"):
         rel = api("repos/%s/releases?per_page=5" % c["repo"])
         rel = [r for r in rel if not r.get("draft")]
         best = None
         for r in rel:
-            if best is None or cmp_ver(r["tag_name"], best["tag_name"]) > 0:
+            if best is None or cmp_ver(name(r["tag_name"]), name(best["tag_name"])) > 0:
                 best = r
         rel = best
     else:
         rel = api("repos/%s/releases/latest" % c["repo"])
     return {
-        "tag": rel["tag_name"],
+        "tag": name(rel["tag_name"]),
         "date": (rel.get("published_at") or "")[:10],
         "prerelease": bool(rel.get("prerelease")),
         "url": rel.get("html_url", ""),
