@@ -37,7 +37,8 @@ try {
   let script = "";
   const open = async (clicks, mock) => {
     if (script) await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: script });
-    script = (await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(${STUB})(); Object.assign(window.MOCK, ${mock});` })).result.identifier;
+    // the page in German whatever the browser speaks: the texts below are German, the browser on GitHub is English (23.12.2026)
+    script = (await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.setItem("lang", "de"); } catch (e) {} (${STUB})(); Object.assign(window.MOCK, ${mock});` })).result.identifier;
     await cdp("Page.navigate", { url: "about:blank" }); await sleep(200);
     await cdp("Page.navigate", { url: `http://127.0.0.1:${port}/` });
     await until("document.readyState === 'complete' && !!document.querySelector('.tab[data-page=files]')"); await sleep(1500);
