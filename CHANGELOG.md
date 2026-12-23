@@ -20,6 +20,10 @@
 - **Umbenannte Payloads stehen in der Liste:** Die Seite „Payloads“ zeigte nur Programme, deren Name auf `.elf` endet. Ein Payload, das sich selbst umbenennt oder dessen langen Namen die Konsole kürzt, fehlte dort und ließ sich nicht beenden. Jetzt zählt auch, wer es gestartet hat: der Payload-Lader oder der Autostart. Programme des Systems und Spiele bleiben draußen.
 - **Hängendes Payload:** Hält die Konsole ein abgestürztes Programm fest, meldete die App trotzdem „beendet“. Jetzt sagt sie, dass erst ein Neustart der Konsole es beendet.
 
+### Browser-Oberfläche (23.12.2026)
+
+- **Spielstände:** „Aktualisieren“ und links daneben „Zur Übersicht“ (in den Unterseiten) stehen jetzt in der Zeile der Reiter, rechts außen, statt in einer eigenen Zeile darunter. Ist das Fenster dafür zu schmal (Handy), stehen sie darunter.
+
 ## v2.16.0 – 23.12.2026
 
 ### Fremdbausteine: Dump Forge v0.7.1, Kraken Mount v0.6.1 (quer3q) und ShadowMountPlus 1.7beta13 (drakmor), 22.12.2026

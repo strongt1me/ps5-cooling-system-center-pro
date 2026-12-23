@@ -288,6 +288,10 @@
               <button type="button" class="gm-chip" id="gm-tab-bk" role="tab" aria-selected="false">Sicherungen</button>
               <button type="button" class="gm-chip" id="gm-tab-hist" role="tab" aria-selected="false">Verlauf</button>
             </div>
+            <div class="pg-acts" id="sv-acts" hidden>
+              <button class="btn ghost" id="sv-back" type="button" hidden>Zur Übersicht</button>
+              <button class="btn ghost" id="sv-reload" type="button">Aktualisieren</button>
+            </div>
           </div>
 
           <div id="gm-pane-lib">
@@ -703,11 +707,6 @@
           <!-- Spielstände (Entwurf D, Wunsch des Users 22.12.2026): vier große Felder als Start und darunter die letzten Sicherungen;
                jedes Feld führt in seinen Teil (data-sv-view), „Zur Übersicht“ und die O-Taste zurück. -->
           <div id="gm-pane-saves" data-view="home" hidden>
-            <div class="sv-bar">
-              <button class="btn ghost" type="button" data-sv-go="home" id="sv-back">Zur Übersicht</button>
-              <span class="sv-bar-gap"></span>
-              <button class="btn ghost" id="sv-reload" type="button">Aktualisieren</button>
-            </div>
             <div class="pt-note" id="sv-game" hidden></div>
             <div data-sv-view="home">
               <div class="sv-tiles">

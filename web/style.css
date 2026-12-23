@@ -1225,9 +1225,13 @@ html.ps5 .cp-x { min-width: 44px; min-height: 44px; margin: -11px -14px -11px 0;
 
 /* Kernel-Log live (Protokoll, zweiter Reiter) */
 .pg-tabs { margin: 0 0 14px; }
-/* Spiele: die Reiter links, der Schalter für den Zwischenspeicher am rechten Ende der Zeile */
+/* Spiele: die Reiter links, am rechten Ende derselben Zeile „Zur Übersicht“ und „Aktualisieren“ der Spielstände (Wunsch des Users
+   23.12.2026); so hoch wie die Reiter, damit sie beim Wechseln nicht verrutschen */
 .pg-tabbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 14px; }
 .pg-tabbar .pg-tabs { margin: 0; }
+.pg-acts { display: flex; gap: 8px; margin-left: auto; scroll-margin-top: 12px; }
+.pg-acts[hidden] { display: none; }
+.pg-acts .btn { padding: 7px 15px; min-height: 0; font-size: 12.5px; }
 .kl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 4px 0 12px; }
 .kl-tools input[type=search] { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: 9px;
   border: 1px solid var(--hairline); background: var(--inset); color: var(--ink); font: inherit; }
@@ -1970,9 +1974,6 @@ html.i18n-wait body { visibility: hidden; }
 #gm-pane-saves[data-view="restore"] [data-sv-view="restore"], #gm-pane-saves[data-view="auto"] [data-sv-view="auto"],
 #gm-pane-saves[data-view="other"] [data-sv-view="other"] { display: block; }
 #gm-pane-saves [data-sv-view][hidden] { display: none; }
-#gm-pane-saves[data-view="home"] #sv-back { display: none; }
-.sv-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
-.sv-bar-gap { flex: 1; }
 .sv-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
 .sv-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 20px 22px; text-align: left;
   color: var(--ink); font: inherit; cursor: pointer; border: 1px solid var(--edge); border-radius: 18px;

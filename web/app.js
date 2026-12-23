@@ -9418,6 +9418,7 @@
     $("#gm-pane-lib").hidden   = which !== "lib";
     $("#gm-pane-time").hidden  = which !== "time";
     $("#gm-pane-saves").hidden = which !== "saves";
+    $("#sv-acts").hidden       = which !== "saves";
     $("#gm-pane-pkg").hidden   = which !== "pkg";
     $("#gm-pane-fpkg").hidden  = which !== "fpkg";
     $("#gm-pane-disc").hidden  = which !== "disc";
@@ -14552,6 +14553,7 @@
     const from = sv.view;
     sv.view = view;
     svPane.dataset.view = view;
+    $("#sv-back").hidden = view === "home";
     if (view !== "home" && from === "home")
       oPush(() => sv.view !== "home", () => svGo("home"), () => $(`#gm-pane-saves .sv-tile[data-sv-go="${view}"]`));
     const box = path ? $(`#gm-pane-saves .sv-bk[data-sv-bk="${CSS.escape(path)}"]`) : null;
@@ -14561,7 +14563,7 @@
       void box.offsetWidth;
       box.classList.add("sv-flash");
     } else {
-      svPane.scrollIntoView({ block: "start" });
+      $("#sv-acts").scrollIntoView({ block: "start" });   /* the way back and "Aktualisieren" stay in sight */
     }
     /* the tile that was pressed is hidden now: the focus goes to the way back (and to the tile again on the way home) */
     const a = document.activeElement;
@@ -14946,6 +14948,9 @@
     e.preventDefault();
     c.click();
   });
+  /* both stand in the row of the tabs, outside the pane */
+  $("#sv-back").addEventListener("click", () => svGo("home"));
+  $("#sv-reload").addEventListener("click", () => loadSaves());
   svPane.addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -14954,7 +14959,6 @@
     if (b.id === "sv-start") { svStart(); return; }
     if (b.id === "sv-im-go") { svImGo(); return; }
     if (b.dataset.svImdrop !== undefined) { svImDrop(); return; }
-    if (b.id === "sv-reload") { loadSaves(); return; }
     if (b.id === "sv-cancel") {
       if (svActive()) {
         try { svStarted(await api("/api/v1/saves/cancel", { method: "POST" })); } catch (err) { toast(err.message, "error"); }

@@ -98,6 +98,17 @@ try {
       const w = await run(() => T.walk(document.querySelector(".page.active") || document.body, false));
       console.log(`${p} ${s}: ${w.n} elements, ${w.lost.length} not reached`);
       is(`${p} ${s} reachable`, !w.lost.length, w.lost.slice(0, 12).join(" | "));
+      /* the four parts behind the tiles of the saves: the way back stands in the row of the tabs, left of "Aktualisieren" */
+      for (const v of s === "gm-tab-saves" ? ["backup", "restore", "auto", "other"] : []) {
+        await run((q) => document.querySelector(`#gm-pane-saves .sv-tile[data-sv-go="${q}"]`).click(), v); await sleep(500);
+        const row = await run(() => { const [h, k, r] = ["#gm-tab-hist", "#sv-back", "#sv-reload"].map((q) => document.querySelector(q).getBoundingClientRect()); return Math.abs(h.top - k.top) < 2 && Math.abs(k.top - r.top) < 2 && k.width > 0 && k.right <= r.left && k.top >= 0; });
+        is(`saves ${v}: the way back in the row of the tabs`, row);
+        const u = await run(() => T.walk(document.querySelector(".page.active"), false));
+        console.log(`${p} ${s} ${v}: ${u.n} elements, ${u.lost.length} not reached`);
+        is(`${p} ${s} ${v} reachable`, !u.lost.length, u.lost.slice(0, 12).join(" | "));
+        await run(() => document.querySelector("#sv-back").click()); await sleep(200);
+        is(`saves ${v}: back to the start`, await run((q) => document.querySelector("#gm-pane-saves").dataset.view === "home" && document.querySelector("#sv-back").hidden && document.activeElement.dataset.svGo === q, v));
+      }
     }
   }
   if (!only || only === "layers") {
