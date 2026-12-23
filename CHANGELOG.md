@@ -2,6 +2,24 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Fremdbausteine: Kraken Mount v0.6.2 und Dump Forge v0.7.2 (quer3q), 23.12.2026
+
+- **Kraken Mount 0.6.2** startet auf jeder Firmware bis 14.42 (0.6.1: bis 14.22). Seine Seite nennt bei gesperrtem Start das laufende Spiel, hat in der leeren Bibliothek den Knopf „Rescan“ und „Stop“ jetzt unter „Settings“ → „Maintenance“. An der Schnittstelle zur App ist nichts anders.
+- **Dump Forge 0.7.2** wieder als eigener Bau mit den Trophäen-Einträgen für PS4-Pakete (Zweig `ps4-pkg-trophies-072` von strongt1me/ps5-dump-forge). Neu sind auf seiner eigenen Seite „Edit and retry“ in der Warteschlange und das Einarbeiten eines PS4-Updates, das als Ordner vorliegt. An den Aufträgen der App ändert sich nichts.
+
+### Neues PS5-Payload-SDK 0.52: Firmware bis 14.40 (23.12.2026)
+
+- **Firmware 14.23 und 14.40:** Die App und ihr Dump Forge sind mit dem PS5-Payload-SDK v0.52 gebaut (EchoStretch/sdk, eine Abspaltung von ps5-payload-dev/sdk; vorher v0.50). Ein Programm startet nur auf einer Firmware, die der Startcode seines SDK kennt; das sind jetzt 1.00 bis 14.40. Ausprobiert ist weiter nur 12.00.
+- **Dump Forge ab Firmware 14.00:** Das eingebaute Dump Forge war noch mit SDK v0.43 gebaut, dessen Startcode bei 13.60 endet. Auf 14.00 und neuer konnte es darum nicht starten, und mit ihm kein Auftrag, der es braucht. Der Bau prüft das jetzt bei beiden eingebauten Programmen.
+- **Prüfung der Firmware genauer:** `tools/check_sdk_firmware.py` ließ bei einer fertigen Datei auch eine zufällig gleiche Bytefolge gelten. So hätte ein Bau mit dem alten SDK als „kennt 14.40“ gegolten. Gesucht wird jetzt nur im Programmcode der Datei selbst und nur nach dem Vergleichsbefehl.
+
+### Payloads beenden (23.12.2026)
+
+- **Umbenannte Payloads stehen in der Liste:** Die Seite „Payloads“ zeigte nur Programme, deren Name auf `.elf` endet. Ein Payload, das sich selbst umbenennt oder dessen langen Namen die Konsole kürzt, fehlte dort und ließ sich nicht beenden. Jetzt zählt auch, wer es gestartet hat: der Payload-Lader oder der Autostart. Programme des Systems und Spiele bleiben draußen.
+- **Hängendes Payload:** Hält die Konsole ein abgestürztes Programm fest, meldete die App trotzdem „beendet“. Jetzt sagt sie, dass erst ein Neustart der Konsole es beendet.
+
 ## v2.16.0 – 23.12.2026
 
 ### Fremdbausteine: Dump Forge v0.7.1, Kraken Mount v0.6.1 (quer3q) und ShadowMountPlus 1.7beta13 (drakmor), 22.12.2026

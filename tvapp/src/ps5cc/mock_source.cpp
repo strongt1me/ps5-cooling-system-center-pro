@@ -1190,8 +1190,8 @@ class MockSource final : public Source
         {
             if (data_.dumpforge.installed)
                 add("engine", "ok",
-                    packing ? "Dump Forge 0.7.1 schreibt das Abbild"
-                            : "Dump Forge 0.7.1 schreibt das Paket");
+                    packing ? "Dump Forge 0.7.2 schreibt das Abbild"
+                            : "Dump Forge 0.7.2 schreibt das Paket");
             else
                 add("engine", "error",
                     packing ? "Dump Forge, das die Abbilder packt, ist noch nicht da."
@@ -1714,9 +1714,9 @@ class MockSource final : public Source
     {
         data_.dumpforge.installed = true;
         data_.dumpforge.fetching = false;
-        data_.dumpforge.version = "0.7.1";
+        data_.dumpforge.version = "0.7.2";
         ++data_.dumpforge.epoch;
-        notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.7.1 ist geladen.");
+        notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.7.2 ist geladen.");
         changed();
     }
 
@@ -1733,7 +1733,7 @@ class MockSource final : public Source
             k.starting = false;
             k.version = "0.5.1";
             data_.ps4handover.kraken_running = true;
-            msg = "Kraken Mount 0.6.1 wird gestartet. Das dauert einige Sekunden.";
+            msg = "Kraken Mount 0.6.2 wird gestartet. Das dauert einige Sekunden.";
         }
         else if (has("\"stop\""))
         {
@@ -3925,7 +3925,7 @@ class MockSource final : public Source
             cJSON *engine = cJSON_AddObjectToObject(root, "dumpforge");
             cJSON_AddBoolToObject(engine, "installed", data_.dumpforge.installed);
             if (data_.dumpforge.installed)
-                cJSON_AddStringToObject(engine, "version", "0.7.1");
+                cJSON_AddStringToObject(engine, "version", "0.7.2");
             cJSON_AddStringToObject(engine, "folder", "/data/PS5-Cooling-Center/dumpforge");
             cJSON_AddBoolToObject(engine, "running", 0);
             cJSON_AddBoolToObject(root, "busy", job_active(JobKind::convert));

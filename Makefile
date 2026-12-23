@@ -25,13 +25,13 @@ PYTHON ?= python3
 # (crt1.o) holds the kernel offsets of every firmware it knows, and before
 # main() it refuses one it does not: with v0.41, which stops at 13.40, an app on
 # a console with 13.60 never gets going and writes no line anywhere. The case
-# for 13.60 came with v0.42, 14.00 and 14.10 with v0.45, 14.20 and 14.22 with v0.50 (which covers every firmware
-# from 1.00 to 14.22); this project builds with v0.50 (20.11.2026). The build checks
+# for 13.60 came with v0.42, 14.00 and 14.10 with v0.45, 14.20 and 14.22 with v0.50, 14.23 and 14.40 with v0.52
+# (EchoStretch/sdk, a fork of ps5-payload-dev/sdk), which this project builds with (23.12.2026). The build checks
 # the SDK before it starts (tools/check_sdk_firmware.py) and the ELF after it
 # is linked, and stops when a firmware named here has no case. FW_NEED= (empty)
 # switches the check off, for building with an older SDK on purpose; naming
 # fewer firmwares keeps it for those.
-FW_NEED ?= 01.00 02.70 03.21 04.03 04.51 05.50 06.50 07.61 08.60 09.60 10.60 11.60 12.00 12.70 13.00 13.20 13.40 13.60 14.00 14.10 14.22
+FW_NEED ?= 01.00 02.70 03.21 04.03 04.51 05.50 06.50 07.61 08.60 09.60 10.60 11.60 12.00 12.70 13.00 13.20 13.40 13.60 14.00 14.10 14.20 14.22 14.23 14.40
 
 BUILD_DATE_CMD := $(PYTHON) tools/build_date.py
 VERSION_CMD := $(PYTHON) tools/read_version.py
@@ -392,7 +392,7 @@ gen/npfakesignin_blob.c: $(NPFSI_ELF) tools/gen_blob.py | gen
 	$(PYTHON) tools/gen_blob.py $@ $(NPFSI_ELF) ps5tm_npfakesignin
 
 # Kraken Mount (quer3q, GPL-3.0): the released ELF, started from the page KrakenMount (src/kraken.c) over the loader on 127.0.0.1:9021.
-KRAKEN_ELF := third_party/kraken_mount/kraken-mount_v0.6.1.elf   # the release (ORIGIN.md); tools/patch_kraken.py changes six things
+KRAKEN_ELF := third_party/kraken_mount/kraken-mount_v0.6.2.elf   # the release (ORIGIN.md); tools/patch_kraken.py changes six things
 # Since v0.2.0 Kraken Mount waits for ShadowMountPlus to end before it mounts anything; this app runs both side by side (as with v0.0.1-beta),
 # so one string constant of the program is changed, and since v0.4.1 the port of its listener for ShadowMountPlus's API; besides, its self-update
 # address, its fan device, its settings file (config.toml -> appcfg.toml) and since v0.6.0 its NTFS detection (NTFS sticks stay with the app's
@@ -401,14 +401,15 @@ KRAKEN_ELF := third_party/kraken_mount/kraken-mount_v0.6.1.elf   # the release (
 KRAKEN_PATCHED := gen/kraken-mount-patched.elf
 $(KRAKEN_PATCHED): $(KRAKEN_ELF) third_party/kraken_mount/SHA256SUMS tools/patch_kraken.py | gen
 	@$(PYTHON) -c "import hashlib,sys; h=hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest(); w=[l.split()[0] for l in open(sys.argv[2]) if l.split()[1:] in (['kraken-mount.elf'],['*kraken-mount.elf'])]; sys.exit(0 if w and w[0]==h else 'Kraken Mount: SHA-256 von '+sys.argv[1]+' passt nicht zu '+sys.argv[2])" $(KRAKEN_ELF) third_party/kraken_mount/SHA256SUMS
+	@$(PYTHON) tools/check_sdk_firmware.py elf $(KRAKEN_ELF) $(FW_NEED) >/dev/null   # it brings the start-up code of the SDK it was built with
 	$(PYTHON) tools/patch_kraken.py $(KRAKEN_ELF) $@
 gen/kraken_blob.c: $(KRAKEN_PATCHED) tools/gen_blob.py | gen
 	$(PYTHON) tools/gen_blob.py $@ $(KRAKEN_PATCHED) ps5tm_kraken
 
-# Dump Forge (quer3q, GPL-3.0-or-later): the app's own build of the PS5 program (branch ps4-pkg-trophies-071 of the fork, third_party/dump_forge/ORIGIN.md), 20.7 MiB, with the name of
+# Dump Forge (quer3q, GPL-3.0-or-later): the app's own build of the PS5 program (branch ps4-pkg-trophies-072 of the fork, third_party/dump_forge/ORIGIN.md), 20.7 MiB, with the name of
 # the console maker taken out of its texts (tools/patch_dumpforge.py), kept as a zstd frame (level 19, 8.9 MiB) in third_party/dump_forge and put into the app as it is (tools/gen_zstd_blob.py). The app unpacks it in memory at the start of a conversion (src/dumpforge.c); a newer file in the folder of the app wins.
 # Made by tools/build-dumpforge-own.sh from the fork; the SHA-256 of the unpacked (patched) program stands in the .sha256 beside the frame.
-DF_ZST := third_party/dump_forge/ps5-dump-forge-0.7.1-ps5.elf.zst
+DF_ZST := third_party/dump_forge/ps5-dump-forge-0.7.2-ps5.elf.zst
 gen/dumpforge_blob.c: $(DF_ZST) $(DF_ZST:.zst=.sha256) tools/gen_zstd_blob.py | gen
 	$(PYTHON) tools/gen_zstd_blob.py $@ $(DF_ZST) ps5tm_dumpforge_zst
 

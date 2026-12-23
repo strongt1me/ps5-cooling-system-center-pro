@@ -7,7 +7,7 @@
 **Fan control, temperature monitoring and system hub for the jailbroken PlayStation 5,<br>used in a browser (console, phone, PC) or as a fullscreen app on the TV with the controller, in seven languages.**
 
 ![Version](https://img.shields.io/badge/Version-2.16.0-1f6feb)
-![Firmware](https://img.shields.io/badge/FW-1.00%20to%2014.22%20supported-2ea44f)
+![Firmware](https://img.shields.io/badge/FW-1.00%20to%2014.40%20supported-2ea44f)
 ![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue)
 ![Platform](https://img.shields.io/badge/Platform-PS5%20Payload-003791)
 ![Languages](https://img.shields.io/badge/Languages-DE%20%C2%B7%20EN%20%C2%B7%20IT%20%C2%B7%20ES%20%C2%B7%20FR%20%C2%B7%20RU%20%C2%B7%20SV-lightgrey)
@@ -222,7 +222,7 @@ One app, two ways to use it. The fullscreen app can do almost everything the bro
 | | |
 | --- | --- |
 | **Console** | Jailbroken PS5 with an ELF loader on port 9021 ([elfldr](https://github.com/ps5-payload-dev/elfldr) or similar) |
-| **Firmware** | **FW 1.00 to 14.22 supported** |
+| **Firmware** | **FW 1.00 to 14.40 supported** |
 | **Tested** | PS5 Pro (CFI-7021) and PS5 Slim (CFI-2116), firmware 12.00; several users report 4.xx to 10.xx and 13.60 working too |
 | **Fan** | [kstuff](https://github.com/EchoStretch/kstuff-lite) (without it, sensors and interface work, fan control does not) |
 | **Network** | A browser on the same network, or the console's own browser |
@@ -231,7 +231,7 @@ One app, two ways to use it. The fullscreen app can do almost everything the bro
 <details>
 <summary>Firmware and SDK in detail</summary>
 
-The ELF is built with PS5 payload SDK **v0.50**, whose start-up code knows every firmware **from 1.00 up to 14.22**. A firmware the start-up code does not know never reaches `main()`: the program then does not start at all and writes nothing to the log. The GPU temperature exists on the Pro only.
+The ELF is built with PS5 payload SDK **v0.52**, whose start-up code knows every firmware **from 1.00 up to 14.40**. A firmware the start-up code does not know never reaches `main()`: the program then does not start at all and writes nothing to the log. The GPU temperature exists on the Pro only.
 </details>
 
 ## Usage
@@ -267,7 +267,7 @@ The ELF is built with PS5 payload SDK **v0.50**, whose start-up code knows every
 <details>
 <summary><b>Building from source</b></summary>
 
-You need the [PS5 payload SDK](https://github.com/ps5-payload-dev/sdk) **v0.50**; the build checks that it knows every firmware from 1.00 to 14.22 and stops otherwise. On Windows, Git Bash with GNU Make and LLVM 21 is enough:
+You need the [PS5 payload SDK](https://github.com/EchoStretch/sdk/releases/tag/v0.52) **v0.52**; the build checks that it knows every firmware from 1.00 to 14.40 and stops otherwise. On Windows, Git Bash with GNU Make and LLVM 21 is enough:
 
 ```bash
 tools/build-windows.sh
@@ -324,7 +324,7 @@ This project stands on the shoulders of the PS5 homebrew community. **Thank you!
 - **[RenanGBarreto](https://github.com/RenanGBarreto), [rdmrocha](https://github.com/rdmrocha) and the contributors to [MkPFS](https://github.com/PSBrew/MkPFS)** ([PSBrew](https://github.com/PSBrew), GPL-3.0): exFAT, PFS and PFSC images.
 - **[SvenGDK](https://github.com/SvenGDK), [UFS2Tool](https://github.com/SvenGDK/UFS2Tool)** (BSD-2-Clause): the model for the UFS2/ffpkg writer.
 - **[drakmor](https://github.com/drakmor)**: [ampr_emu](https://github.com/drakmor/ampr_emu) (LZ4 asset packs, APR-EMU), [pgo_stub](https://github.com/drakmor/pgo_stub) and [dlc_emu](https://github.com/drakmor/dlc_emu) (embedded builds, GPL-3.0).
-- **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later): [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), a further development of ampr_emu that also reads zstd packs (0.5.4 and 0.5.3 embedded, newer ones on request); [Kraken Mount](https://github.com/quer3q/kraken-mount), the program behind the “KrakenMount” tab (embedded is the release 0.6.1, which contains six fixes from this project, with a few bytes patched to run next to ShadowMountPlus); [Dump Forge](https://github.com/quer3q/ps5-dump-forge), the engine of FPKG and of packing while converting (embedded as an own build of 0.7.1 that also writes PS4 packages, with its texts changed: see THIRD_PARTY_NOTICES.md). The app's zstd packs and fake signing follow their formats.
+- **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later): [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), a further development of ampr_emu that also reads zstd packs (0.5.4 and 0.5.3 embedded, newer ones on request); [Kraken Mount](https://github.com/quer3q/kraken-mount), the program behind the “KrakenMount” tab (embedded is the release 0.6.2, which contains six fixes from this project, with a few bytes patched to run next to ShadowMountPlus); [Dump Forge](https://github.com/quer3q/ps5-dump-forge), the engine of FPKG and of packing while converting (embedded as an own build of 0.7.2 that also writes PS4 packages, with its texts changed: see THIRD_PARTY_NOTICES.md). The app's zstd packs and fake signing follow their formats.
 - **BlackBearReloaded, [ProsperoStore](https://prosperostore.net)** (GPL-3.0-or-later): the model for the “Emulators” area (catalog, signature and archive rules, rewritten in C); its catalog is used there. **[Monocypher](https://monocypher.org/)** (BSD-2-Clause/CC0) checks the signature, **[miniz](https://github.com/richgel999/miniz)** (MIT) unpacks. The emulators belong to their developers.
 - **BlackBearReloaded, ps5-homebrew-ui, ps5-opengl and ps5-native-app-boilerplate** (GPL-3.0): the fullscreen app is built on ps5-homebrew-ui (from the preserved copy by [JMUtechnologies](https://github.com/JMUtechnologies/ps5-homebrew-ui)), the browser tile after the boilerplate.
 - **[itsPLK](https://github.com/itsPLK), [ps5-pkg-manager](https://github.com/itsPLK/ps5-pkg-manager)** (GPL-3.0): package layout and the install flow (own code after this model).

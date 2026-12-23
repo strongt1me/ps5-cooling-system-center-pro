@@ -7,7 +7,7 @@
 **Fläktstyrning, temperaturövervakning och systemcentral för den jailbreakade PlayStation 5,<br>som används i en webbläsare (konsol, mobil, dator) eller som helskärmsapp på TV:n med handkontrollen, på sju språk.**
 
 ![Version](https://img.shields.io/badge/Version-2.16.0-1f6feb)
-![Firmware](https://img.shields.io/badge/FW-1.00%20till%2014.22%20st%C3%B6d-2ea44f)
+![Firmware](https://img.shields.io/badge/FW-1.00%20till%2014.40%20st%C3%B6d-2ea44f)
 ![Licens](https://img.shields.io/badge/Licens-GPL--3.0--or--later-blue)
 ![Plattform](https://img.shields.io/badge/Plattform-PS5%20Payload-003791)
 ![Språk](https://img.shields.io/badge/Spr%C3%A5k-DE%20%C2%B7%20EN%20%C2%B7%20IT%20%C2%B7%20ES%20%C2%B7%20FR%20%C2%B7%20RU%20%C2%B7%20SV-lightgrey)
@@ -221,7 +221,7 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
 | | |
 | --- | --- |
 | **Konsol** | Jailbreakad PS5 med en ELF-laddare på port 9021 ([elfldr](https://github.com/ps5-payload-dev/elfldr) eller liknande) |
-| **Firmware** | **Stöd för FW 1.00 till 14.22** |
+| **Firmware** | **Stöd för FW 1.00 till 14.40** |
 | **Testad** | PS5 Pro (CFI-7021) och PS5 Slim (CFI-2116), firmware 12.00; flera användare rapporterar att även 4.xx till 10.xx och 13.60 fungerar |
 | **Fläkt** | [kstuff](https://github.com/EchoStretch/kstuff-lite) (utan den fungerar sensorer och gränssnitt, men inte fläktstyrningen) |
 | **Nätverk** | En webbläsare i samma nätverk, eller konsolens egen webbläsare |
@@ -230,7 +230,7 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
 <details>
 <summary>Firmware och SDK i detalj</summary>
 
-ELF-filen är byggd med PS5-payload-SDK **v0.50**, vars startkod känner till alla firmware **från 1.00 upp till 14.22**. En firmware som startkoden inte känner till når aldrig `main()`: programmet startar då inte alls och skriver ingenting i loggen. Grafiktemperaturen finns bara på Pro.
+ELF-filen är byggd med PS5-payload-SDK **v0.52**, vars startkod känner till alla firmware **från 1.00 upp till 14.40**. En firmware som startkoden inte känner till når aldrig `main()`: programmet startar då inte alls och skriver ingenting i loggen. Grafiktemperaturen finns bara på Pro.
 </details>
 
 ## Användning
@@ -266,7 +266,7 @@ ELF-filen är byggd med PS5-payload-SDK **v0.50**, vars startkod känner till al
 <details>
 <summary><b>Bygga från källkoden</b></summary>
 
-Du behöver [PS5-payload-SDK](https://github.com/ps5-payload-dev/sdk) **v0.50**; bygget kontrollerar att det känner varje firmware från 1.00 till 14.22 och avbryts annars. I Windows räcker Git Bash med GNU Make och LLVM 21:
+Du behöver [PS5-payload-SDK](https://github.com/EchoStretch/sdk/releases/tag/v0.52) **v0.52**; bygget kontrollerar att det känner varje firmware från 1.00 till 14.40 och avbryts annars. I Windows räcker Git Bash med GNU Make och LLVM 21:
 
 ```bash
 tools/build-windows.sh
@@ -323,7 +323,7 @@ Det här projektet står på axlarna av PS5-homebrew-gemenskapen. **Tack!** Ett 
 - **[RenanGBarreto](https://github.com/RenanGBarreto), [rdmrocha](https://github.com/rdmrocha) och de som bidrar till [MkPFS](https://github.com/PSBrew/MkPFS)** ([PSBrew](https://github.com/PSBrew), GPL-3.0): exFAT-, PFS- och PFSC-avbilder.
 - **[SvenGDK](https://github.com/SvenGDK), [UFS2Tool](https://github.com/SvenGDK/UFS2Tool)** (BSD-2-Clause): förebilden för UFS2-/ffpkg-skrivaren.
 - **[drakmor](https://github.com/drakmor)**: [ampr_emu](https://github.com/drakmor/ampr_emu) (LZ4-asset-paket, APR-EMU), [pgo_stub](https://github.com/drakmor/pgo_stub) och [dlc_emu](https://github.com/drakmor/dlc_emu) (inbyggda versioner, GPL-3.0).
-- **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later): [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), en vidareutveckling av ampr_emu som också läser zstd-paket (0.5.4 och 0.5.3 inbyggda, nyare på begäran); [Kraken Mount](https://github.com/quer3q/kraken-mount), programmet bakom fliken ”KrakenMount” (inbyggd är utgåvan 0.6.1, som innehåller sex rättelser från det här projektet, ändrad i några få byte för att köras bredvid ShadowMountPlus); [Dump Forge](https://github.com/quer3q/ps5-dump-forge), motorn för FPKG och för packning vid konvertering (inbyggt som eget bygge av 0.7.1 som även skriver PS4-paket, med ändrade texter: se THIRD_PARTY_NOTICES.md). Appens zstd-paket och fejksignering följer deras format.
+- **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later): [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), en vidareutveckling av ampr_emu som också läser zstd-paket (0.5.4 och 0.5.3 inbyggda, nyare på begäran); [Kraken Mount](https://github.com/quer3q/kraken-mount), programmet bakom fliken ”KrakenMount” (inbyggd är utgåvan 0.6.2, som innehåller sex rättelser från det här projektet, ändrad i några få byte för att köras bredvid ShadowMountPlus); [Dump Forge](https://github.com/quer3q/ps5-dump-forge), motorn för FPKG och för packning vid konvertering (inbyggt som eget bygge av 0.7.2 som även skriver PS4-paket, med ändrade texter: se THIRD_PARTY_NOTICES.md). Appens zstd-paket och fejksignering följer deras format.
 - **BlackBearReloaded, ps5-homebrew-ui, ps5-opengl och ps5-native-app-boilerplate** (GPL-3.0): helskärmsappen bygger på ps5-homebrew-ui (från den bevarade kopian hos [JMUtechnologies](https://github.com/JMUtechnologies/ps5-homebrew-ui)), webbläsarrutan efter boilerplaten.
 - **[itsPLK](https://github.com/itsPLK), [ps5-pkg-manager](https://github.com/itsPLK/ps5-pkg-manager)** (GPL-3.0): paketens uppbyggnad och installationsförloppet (egen kod efter denna förebild).
 - **[phantomptr](https://github.com/phantomptr), [ps5upload](https://github.com/phantomptr/ps5upload)** (GPL-3.0): profilfunktionen och profilbildens format; sättet att läsa temperaturen på en USB-enhet (SCSI LOG SENSE, sida 0x0D).

@@ -16,9 +16,9 @@ zlib_version="1.4"
 zlib_source="$zlib_directory/zlib-$zlib_version"
 zlib_archive="$zlib_directory/zlib-$zlib_version.tar.gz"
 zlib_stamp="$zlib_root/.source-version"
-# ps5cc: v0.50 like the rest of the project (kernel offsets for every firmware from 1.00 to 14.22); was v0.42 in the kit (8cfbc7cd...), v0.45 until 20.11.2026.
-sdk_url="https://github.com/ps5-payload-dev/sdk/releases/download/v0.50/ps5-payload-sdk.zip"
-sdk_hash="2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2"
+# ps5cc: v0.52 like the rest of the project (EchoStretch's fork: v0.50 plus firmware 14.23 and 14.40); was v0.42 in the kit (8cfbc7cd...), v0.45 until 20.11.2026, v0.50 until 23.12.2026.
+sdk_url="https://github.com/EchoStretch/sdk/releases/download/v0.52/ps5-payload-sdk.zip"
+sdk_hash="a34ae58be4eba89114845d43d833dc03357615b9aeeb7453b9c82d99b77f0873"
 sdk_stamp="$sdk/.pinned-sha256"
 zlib_urls=(
     "https://github.com/madler/zlib/releases/download/v$zlib_version/zlib-$zlib_version.tar.gz"

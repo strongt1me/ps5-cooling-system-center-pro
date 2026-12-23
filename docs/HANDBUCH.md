@@ -485,7 +485,7 @@ Der Name der Ausgabe darf höchstens 63 Bytes haben. **Ausgegraut** bei PS4-Spie
 entpacken) und wenn sich das nicht prüfen lässt; für **ffpfsc** gibt es die Wahl nicht. Am Ende steht „<Größe> statt
 <Größe des Spiels> (n %)“. Ob ein gepacktes Spiel läuft, hängt von AMPR EMU NG ab: zuerst an einem kleinen Spiel probieren.
 
-**Neueste NG ins Abbild (seit 12.12.2026, Wunsch des Users):** Die Veröffentlichungen von Dump Forge bringen oft eine ältere NG mit (0.6.3 bis 0.7.0: 0.5.1; 0.7.1: 0.5.4),
+**Neueste NG ins Abbild (seit 12.12.2026, Wunsch des Users):** Die Veröffentlichungen von Dump Forge bringen oft eine ältere NG mit (0.6.3 bis 0.7.0: 0.5.1; ab 0.7.1: 0.5.4),
 der eigene Bau der App seit dem 19.12.2026 die neueste (0.5.4; Skill `ampr-ng-aktuell`, `tools/dumpforge_ng.py`): dann ist hier nichts zu tun. Ist
 die neueste der App (`ps5tm_amprlib_ng_data`, zurzeit 0.5.4) neuer als die im fertigen Abbild, legt die App sie als
 `/data/PS5-Cooling-Center/ng-fuer-abbild.sprx` bereit und lässt sie Dump Forge mit seinem **Bearbeitungsauftrag** (`edits`:
@@ -499,7 +499,7 @@ nennt es im Hinweis. Eine `.pkg` hat keine Laufzeit (die gibt Kraken Mount, auch
 ### Debug-FPKG mit Dump Forge
 
 Das Format **FPKG (Debug-.pkg)** schreibt **Dump Forge** (quer3q, GPL-3.0-or-later), ein eigenes PS5-Programm, das in der App steckt
-(Fassung 0.7.1, eigener Bau mit den Trophäen-Einträgen für PS4-Pakete, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
+(Fassung 0.7.2, eigener Bau mit den Trophäen-Einträgen für PS4-Pakete, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
 prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schritte und beendet es danach.
 
 - **Stufen:** **Schnell** (Kraken, empfohlen), **Ausgewogen** und **Kleinste** (rund 2,6 % kleiner, aber etwa 6- bzw.
@@ -521,7 +521,7 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
   gedacht zum Installieren über „Pakete“. Ein gescheitertes DLC-Paket ändert nichts am fertigen Paket des Spiels. Nicht bei
   Spielen mit AMPR-Packs (Dump Forge packt in diesem Auftrag nicht aus). Ein DLC nur mit Lizenz eines Spiels mit Symbolbild
   (`sce_sys/icon0.png` oder `.dds`) baut Dump Forge 0.6.1 aus dem Spielordner nicht: Es packt das Symbolbild mit ein und verwirft das
-  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 22.12.2026 die Fassung 0.7.1 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
+  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 23.12.2026 die Fassung 0.7.2 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
   oder älter läuft, baut die App ein solches DLC in einem zweiten Auftrag aus einem Hilfsordner
   `/data/PS5-Cooling-Center/dlc-licence/<Titel-ID>/`, der nur die `dlc_emu.ini` und `sce_sys/param.json` des Spiels enthält (aus dem
   Ordner oder dem Abbild kopiert), und entfernt ihn danach; am PC mit der CLI von 0.6.1 geprüft: aus dem Spielordner „unexpected:
@@ -756,10 +756,10 @@ die Liste der losen Dateien, die Rechte 0777, die Reparatur beim Prüfen und die
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren, ab 0.5.0 auch PS4-Spiele (siehe
 [PS4-Spiele mit Kraken Mount](#ps4-spiele-mit-kraken-mount)). Dafür bringt die App **Kraken Mount** von quer3q mit
-(GPL-3.0-or-later, Version 0.6.1; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+(GPL-3.0-or-later, Version 0.6.2; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
-Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.6.1: AMPR EMU NG 0.5.4). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
+Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.6.2: AMPR EMU NG 0.5.4). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
 nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte `libSceAmpr.sprx` bleibt.
 
 **Neben ShadowMountPlus:** Drei Fälle.
@@ -891,6 +891,8 @@ Spiel die Art `ps4pkg`; der Reiter KrakenMount zeigt „PS4-PKG“.
   Sandbox nach Spielende, schon angemeldete PS4-Fake-Installationen sofort beim Start.
 - **Neu in 0.6.1:** Eine Homebrew-App, die beim Start von Kraken Mount schon lief, schaltet die Konsole beim Schließen nicht mehr aus; „Install“ lehnt PS4-Pakete
   mit fehlerhafter `param.sfo` ab und erklärt den Fehler `0x80B21104`; Abbilder aus Werkzeugen auf Basis von MkPFS werden gelesen; mitgebracht wird ampr-emu-ng 0.5.4.
+- **Neu in 0.6.2:** Kraken Mount startet auf jeder Firmware bis 14.42 (0.6.1: bis 14.22). Seine Seite sagt bei gesperrtem Start, welches Spiel gerade läuft, zeigt in
+  der leeren Bibliothek den Knopf „Rescan“ und hat „Stop“ jetzt unter „Settings“ → „Maintenance“.
 - **NTFS (ab 0.6.0):** Kraken Mount liest und beschreibt NTFS-USB-Laufwerke auch selbst. In der Fassung der App ist das ausgeschaltet (wie der
   Reiter „Fan“), weil zwei Treiber auf einem Stick sein Dateisystem beschädigen können; NTFS-Sticks öffnet nur der Dateimanager der App
   ([NTFS-Laufwerke](#ntfs-laufwerke)). Eine von GitHub geladene Fassung bekommt dieselbe Änderung, sonst verwirft die App sie.
@@ -1545,6 +1547,10 @@ sich löschen (mit Rückfrage).
   beginnt; die Seite nennt nie einen Pfad, nur Einträge aus der Liste der Konsole. Ein zweiter Klick während eines Starts wird
   abgewiesen. Startet ein Payload die App neu, findet die Seite sie von allein wieder.
 - Der Ordner wird nur angelegt, wenn es ihn nicht gibt; ein vorhandener bleibt unberührt.
+- Als laufendes Payload zählt ein Programm mit einem Namen auf `.elf` ohne App-Nummer. Hat es sich selbst umbenannt oder hat die Konsole
+  den langen Namen gekürzt, zählt es, wenn der Payload-Lader es gestartet hat oder es nach dem System an Prozess 1 hängt, ohne App-Nummer und
+  ohne Titel. Programme des Systems stehen nie in der Liste.
+- Ist ein Programm abgestürzt, kann die Konsole es festhalten; „Beenden“ sagt dann, dass erst ein Neustart der Konsole es entfernt.
 
 ### Payloads herunterladen
 
@@ -1741,7 +1747,7 @@ auf der Karte steht dann, dass die Abfrage aus ist. Die M.2-Erweiterung ist davo
 
 ### Firmware
 
-Die App ist mit dem PS5-Payload-SDK **v0.50** gebaut; dessen Startcode kennt jede Firmware **von 1.00 bis 14.22**. Eine
+Die App ist mit dem PS5-Payload-SDK **v0.52** gebaut; dessen Startcode kennt jede Firmware **von 1.00 bis 14.40**. Eine
 Firmware, die er nicht kennt, kommt nicht bis `main()`: Das Programm startet dann nicht und schreibt nichts ins Protokoll.
 Getestet ist die **Firmware 12.00** auf einer PS5 Pro; Nutzer melden auch 4.xx bis 10.xx und 13.60. Ob Lüftersteuerung und
 Sensoren auf anderen Ständen gleich arbeiten, ist nicht geprüft. Was die Konsole meldet, steht unter System („Firmware“) und im

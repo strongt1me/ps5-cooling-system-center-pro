@@ -292,8 +292,8 @@ ps5tm_dumpforge_lacks_image_pack(int probe_running, char *ver, size_t vn) {
 }
 
 /* Whether the Dump Forge a job would use builds the PS4 package of a PS4 game with its trophies (op "ps4pkg", 14.12.2026). The built-in one does (our
-   build of 0.7.1 with the trophy entries, 22.12.2026; its /api/session says "ps4_pkg": true). One that runs says so itself (probe_running): a person's
-   own official 0.7.1 has the same version and writes PS4 packages without the trophies (the game then stops at start with NP-103284-8), older ones
+   build of 0.7.2 with the trophy entries, 23.12.2026; its /api/session says "ps4_pkg": true). One that runs says so itself (probe_running): a person's
+   own official 0.7.2 has the same version and writes PS4 packages without the trophies (the game then stops at start with NP-103284-8), older ones
    none; their session has no such field. A file that is not running: one of the built-in version is the built-in one (file_whole), a
    newer one is let through (the job asks it again once it runs, gameconvert.c). ver gets the version.
    1 yes, 0 no, -1 one runs that does not answer in time (busy): not known, and not taken for a yes (review 22.12.2026: it was, and the job went to

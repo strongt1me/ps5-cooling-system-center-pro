@@ -49,10 +49,10 @@ static void own_tile_left(const char *tile, int eno);
 #include "upd_http.h"
 
 #define KR_PORT              8097
-/* The release v0.6.1 (22.12.2026), unchanged apart from tools/patch_kraken.py (since 0.6.0 also: its NTFS detection off, patch_ntfs). From 13. to
+/* The release v0.6.2 (23.12.2026), unchanged apart from tools/patch_kraken.py (since 0.6.0 also: its NTFS detection off, patch_ntfs). From 13. to
    14.12.2026 the app embedded its own build of v0.5.0 with the M.2 fix and three more (PRs quer3q/kraken-mount#163, #165, #166, #168); v0.5.1 and
    later contain all of them (third_party/kraken_mount/ORIGIN.md). */
-#define KR_EMBEDDED_VERSION  "0.6.1"
+#define KR_EMBEDDED_VERSION  "0.6.2"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"

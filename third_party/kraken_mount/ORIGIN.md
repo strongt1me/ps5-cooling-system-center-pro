@@ -1,14 +1,14 @@
 # Kraken Mount
 
-**Version:** v0.6.1 (22.12.2026)
+**Version:** v0.6.2 (23.12.2026; davor v0.6.1 vom 22.12.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.6.1`)
+**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.6.2`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext und Hinweise zu Fremdbausteinen im Quellprojekt: `LICENSE`, `THIRD_PARTY_NOTICES`)
-**Datei der Veröffentlichung:** `kraken-mount_v0.6.1.elf` (PS5-ELF, 7 947 952 Bytes), unverändert
-**SHA-256:** `7fcc34278ff285a813abdcd068cf5b2e15a1fd6a97e9c808561ee6be7d0a640c` (gleich `SHA256SUMS` der Veröffentlichung; am 22.12.2026 von der Veröffentlichung v0.6.1 geladen, Kennung `kraken-mount/0.6.1` geprüft)
+**Datei der Veröffentlichung:** `kraken-mount_v0.6.2.elf` (PS5-ELF, 7 947 888 Bytes), unverändert
+**SHA-256:** `ddad543c9ca071ec084b12cb677dc0f10804bccf965c09330f6bc3b9a203df84` (gleich `SHA256SUMS` der Veröffentlichung; am 23.12.2026 von der Veröffentlichung v0.6.2 geladen)
 
 `tools/patch_kraken.py` greift an allen sechs Stellen (2/2/2/4/2/6), und `src/kraken.c` (`patch_*`, für eine von GitHub geladene Fassung) ändert an
-dieser ELF genau dieselben 28 Bytes (am 22.12.2026 verglichen).
+dieser ELF genau dieselben 28 Bytes (am 23.12.2026 verglichen).
 
 ## Eigener Bau vom 13. bis 14.12.2026 (beendet)
 
@@ -39,7 +39,16 @@ Datei, und es entsteht keine Kachel (nur eine Zeile „not registered“ im Prot
 löscht die Markierung (`keep_tile_away` in `src/kraken.c`, `src/tilekeep.c`).
 
 Aus dem Quellcode von Kraken Mount ist nichts in diese App übernommen; die ELF wird nur weitergegeben. Den Quellcode zu dieser Fassung
-gibt es unter der oben genannten Adresse (Tag `v0.6.1`).
+gibt es unter der oben genannten Adresse (Tag `v0.6.2`).
+
+## Neu in v0.6.2 (23.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.6.1…v0.6.2, 53 Dateien)
+
+- **Firmware bis 14.42:** gebaut mit dem SDK v0.50 und dem Startcode aus dessen Entwicklungsstand (`ps5/Dockerfile`, Commit `dfcd88c`). `tools/check_sdk_firmware.py`
+  findet in der ELF jeden Fall von 01.00 bis 14.22, dazu 14.23, 14.40 und 14.42. v0.6.1 endete bei 14.22.
+- Seine Seite: Knopf „Rescan“ in der leeren Bibliothek, der Grund für ein gesperrtes „Play“ nennt das laufende Spiel, „Stop“ und der GitHub-Verweis stehen unter
+  „Settings“ → „Maintenance“, die Texte liegen im Quellprojekt jetzt in `locales/`.
+- Sein eigenes Update wartet bis zu einer Minute auf den laufenden Suchlauf (in der Kopie der App ohne Wirkung, ihre Update-Abfrage ist aus).
+- Unverändert: Schnittstelle auf Port 8097, Zustandsfelder, `install_bundled_ampr` und ampr-emu-ng 0.5.4, die sechs Stellen der App-Änderungen (2/2/2/4/2/6).
 
 ## Neu in v0.6.1 (22.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.6.0…v0.6.1)
 
@@ -366,9 +375,9 @@ eine Portnummer, ab v0.4.3 den Namen eines Geräts (ein Byte), seit 12.12.2026 d
    bleiben beim Dateimanager der App. Mount-Pfade `ntfs://` und der Rest seines Speicher-Reiters bleiben. Hat eine Fassung NTFS (`ntfs://`), aber diese
    Kennung nicht, bricht der Bau ab; eine so von GitHub geladene verwirft die App, und ein so gestartetes Programm ersetzt sie durch die eingebaute.
 
-Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.6.1.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
+Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.6.2.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
 oben, wird eingebettet); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
-`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.6.1`,
+`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.6.2`,
 dazu der Pfad der Einstellungsdatei (`config.toml`, siehe DESIGN.md des Quellprojekts) und die NTFS-Kennung in `vendor/ntfs-browser/part.c` und in
 NTFS-3G (`bootsect.c`, siehe `THIRD_PARTY_NOTICES` des Quellprojekts).
 

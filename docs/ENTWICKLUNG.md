@@ -8,10 +8,11 @@ Bauen, auf die Konsole senden, Fehlersuche, Tests, Aufbau des Quellcodes und Wer
 
 ## Bauen
 
-Voraussetzung: das [PS5-Payload-SDK](https://github.com/ps5-payload-dev/sdk)
-**v0.50** (seit 20.11.2026; es kennt jede Firmware von **1.00 bis 14.22**)
-(`ps5-payload-sdk.zip`, 8 839 112 Bytes, SHA-256
-`2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2`, so auch
+Voraussetzung: das PS5-Payload-SDK **v0.52** (seit 23.12.2026; es kennt jede
+Firmware von **1.00 bis 14.40**) aus [EchoStretch/sdk](https://github.com/EchoStretch/sdk/releases/tag/v0.52),
+einer Abspaltung von [ps5-payload-dev/sdk](https://github.com/ps5-payload-dev/sdk),
+dort als Vorabversion geführt (`ps5-payload-sdk.zip`, 8 839 116 Bytes, SHA-256
+`a34ae58be4eba89114845d43d833dc03357615b9aeeb7453b9c82d99b77f0873`, so auch
 von GitHub als Prüfsumme der Datei angegeben). Ein älteres SDK lehnt der Bau ab,
 weil ihm Firmware-Fälle fehlen (siehe unten; `make FW_NEED=…` schaltet das um).
 `tools/build-windows.sh` erwartet eine Kopie im Projektordner unter
@@ -37,14 +38,27 @@ v0.50 (19.11.2026) kennt **jede Firmware von 1.00 bis 14.22** (14.20 und 14.22 s
 findet alle Fälle von 01.00 bis 14.22, 14.30 fehlt). Gegenüber v0.45 sind nur sieben Dateien anders (gleiche Dateiliste mit
 2926 Dateien): `target/lib/crt1.o`, `target/include/ps5/kernel.h` und `iommu.h`, `target/lib/libc++abi.a` und `libunwind.a`,
 `bin/prospero-meson` und `win/prospero-lld.exe`. v0.45 liegt als Sicherung neben dem Projekt (`PS5_PAYLOAD_SDK-v0.45-Sicherung`).
+v0.52 (EchoStretch, 07.12.2026) ist v0.50 mit den Kernel-Offsets für **14.23 und 14.40** (`crt/kernel.c`, zwei Zeilen mehr; das
+Original hat nach v0.50 noch keine Veröffentlichung). Verglichen am 23.12.2026: gleiche Dateiliste mit 2926 Dateien, vier
+Dateien anders. In `target/lib/crt1.o` ist es nur `__kernel_init()`; `libc++abi.a` und `libunwind.a` haben denselben Maschinencode
+(anders ist der Name des Bau-Ordners in Texten), `win/prospero-lld.exe` unterscheidet sich im Zeitstempel. 14.30 und 14.42 fehlen.
+v0.50 liegt als Sicherung neben dem Projekt (`PS5_PAYLOAD_SDK-v0.50-Sicherung`).
+
+Jedes Programm trägt den Startcode **seines** SDK, auch die eingebauten. Dump Forge baut dieses Projekt selbst, ebenfalls mit v0.52
+(`tools/build-dumpforge-own.sh`; bis 23.12.2026 mit v0.43, dessen Startcode bei 13.60 endet). Kraken Mount ist die Veröffentlichung
+von quer3q: v0.6.2 kennt 1.00 bis 14.42 (v0.6.1 endete bei 14.22). Der Bau prüft beide gegen `FW_NEED`.
 
 Darum prüft der Bau selbst (`tools/check_sdk_firmware.py`, in `Makefile`):
 
 - **vor dem Bauen** das `crt1.o` des SDK: Hat es keinen Fall für 1.00, 2.70, 3.21, 4.03,
   4.51, 5.50, 6.50, 7.61, 8.60, 9.60, 10.60, 11.60, 12.00, 12.70, 13.00, 13.20, 13.40,
-  13.60, 14.00, 14.10 und 14.22, bricht `make` ab;
+  13.60, 14.00, 14.10, 14.20, 14.22, 14.23 und 14.40, bricht `make` ab;
 - **nach dem Binden** die fertige ELF, in die der Startcode eingelinkt ist:
-  Fehlt dort ein Fall, wird sie gelöscht.
+  Fehlt dort ein Fall, wird sie gelöscht. Gesucht wird nur in ihrem eigenen
+  Programmcode und nur nach einem echten Vergleichsbefehl (bis 23.12.2026 galt
+  auch eine zufällig gleiche Bytefolge als gefunden, etwa in einem eingebetteten
+  Programm). Bei den `eboot.bin` der Kacheln sagt die Prüfung nichts: Sie sind
+  Titel und haben diesen Startcode nicht.
 
 `make FW_NEED=` (leer) schaltet die Prüfung aus, etwa um bewusst mit einem
 älteren SDK zu bauen; `make FW_NEED="13.00 13.20"` prüft nur diese. Ein

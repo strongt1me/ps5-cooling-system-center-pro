@@ -7,7 +7,7 @@
 **Управление вентилятором, контроль температуры и системный центр для PlayStation 5 с джейлбрейком,<br>в браузере (консоль, телефон, ПК) или как полноэкранное приложение на телевизоре с геймпадом, на семи языках.**
 
 ![Версия](https://img.shields.io/badge/%D0%92%D0%B5%D1%80%D1%81%D0%B8%D1%8F-2.16.0-1f6feb)
-![Прошивка](https://img.shields.io/badge/FW-1.00%E2%80%9314.22%20%D0%BF%D0%BE%D0%B4%D0%B4%D0%B5%D1%80%D0%B6%D0%BA%D0%B0-2ea44f)
+![Прошивка](https://img.shields.io/badge/FW-1.00%E2%80%9314.40%20%D0%BF%D0%BE%D0%B4%D0%B4%D0%B5%D1%80%D0%B6%D0%BA%D0%B0-2ea44f)
 ![Лицензия](https://img.shields.io/badge/%D0%9B%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-GPL--3.0--or--later-blue)
 ![Платформа](https://img.shields.io/badge/%D0%9F%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B0-PS5%20Payload-003791)
 ![Языки](https://img.shields.io/badge/%D0%AF%D0%B7%D1%8B%D0%BA%D0%B8-DE%20%C2%B7%20EN%20%C2%B7%20IT%20%C2%B7%20ES%20%C2%B7%20FR%20%C2%B7%20RU%20%C2%B7%20SV-lightgrey)
@@ -221,7 +221,7 @@ Homebrew-пейлоад (ELF), который читает датчики тем
 | | |
 | --- | --- |
 | **Консоль** | PS5 с джейлбрейком и загрузчиком ELF на порту 9021 ([elfldr](https://github.com/ps5-payload-dev/elfldr) или аналог) |
-| **Прошивка** | **Поддержка FW 1.00–14.22** |
+| **Прошивка** | **Поддержка FW 1.00–14.40** |
 | **Проверено** | PS5 Pro (CFI-7021) и PS5 Slim (CFI-2116), прошивка 12.00; по сообщениям нескольких пользователей работает и на 4.xx–10.xx, и на 13.60 |
 | **Вентилятор** | [kstuff](https://github.com/EchoStretch/kstuff-lite) (без него работают датчики и интерфейс, но не регулировка) |
 | **Сеть** | Браузер в той же сети или браузер самой консоли |
@@ -230,7 +230,7 @@ Homebrew-пейлоад (ELF), который читает датчики тем
 <details>
 <summary>Прошивка и SDK подробно</summary>
 
-ELF собран с PS5 payload SDK **v0.50**, стартовый код которого знает все прошивки **с 1.00 до 14.22**. Прошивка, которую стартовый код не знает, не доходит до `main()`: программа вообще не запускается и ничего не пишет в журнал. Температура GPU есть только на Pro.
+ELF собран с PS5 payload SDK **v0.52**, стартовый код которого знает все прошивки **с 1.00 до 14.40**. Прошивка, которую стартовый код не знает, не доходит до `main()`: программа вообще не запускается и ничего не пишет в журнал. Температура GPU есть только на Pro.
 </details>
 
 ## Использование
@@ -266,7 +266,7 @@ ELF собран с PS5 payload SDK **v0.50**, стартовый код кот�
 <details>
 <summary><b>Сборка из исходного кода</b></summary>
 
-Нужен [PS5 payload SDK](https://github.com/ps5-payload-dev/sdk) **v0.50**; сборка проверяет, что он знает все прошивки от 1.00 до 14.22, и иначе останавливается. В Windows достаточно Git Bash с GNU Make и LLVM 21:
+Нужен [PS5 payload SDK](https://github.com/EchoStretch/sdk/releases/tag/v0.52) **v0.52**; сборка проверяет, что он знает все прошивки от 1.00 до 14.40, и иначе останавливается. В Windows достаточно Git Bash с GNU Make и LLVM 21:
 
 ```bash
 tools/build-windows.sh
@@ -323,7 +323,7 @@ make
 - **[RenanGBarreto](https://github.com/RenanGBarreto), [rdmrocha](https://github.com/rdmrocha) и участники [MkPFS](https://github.com/PSBrew/MkPFS)** ([PSBrew](https://github.com/PSBrew), GPL-3.0): образы exFAT, PFS и PFSC.
 - **[SvenGDK](https://github.com/SvenGDK), [UFS2Tool](https://github.com/SvenGDK/UFS2Tool)** (BSD-2-Clause): образец для записи UFS2/ffpkg.
 - **[drakmor](https://github.com/drakmor)**: [ampr_emu](https://github.com/drakmor/ampr_emu) (LZ4-ассет-паки, APR-EMU), [pgo_stub](https://github.com/drakmor/pgo_stub) и [dlc_emu](https://github.com/drakmor/dlc_emu) (встроенные сборки, GPL-3.0).
-- **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later): [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), развитие ampr_emu, которое читает и пакеты zstd (встроены 0.5.4 и 0.5.3, более новые — по запросу); [Kraken Mount](https://github.com/quer3q/kraken-mount), программа за вкладкой «KrakenMount» (встроен выпуск 0.6.1, содержащий шесть исправлений из этого проекта, изменённый в нескольких байтах, чтобы работать рядом с ShadowMountPlus); [Dump Forge](https://github.com/quer3q/ps5-dump-forge), движок FPKG и упаковки при конвертации (встроен как собственная сборка 0.7.1, которая также записывает пакеты PS4, с изменёнными текстами: см. THIRD_PARTY_NOTICES.md). Пакеты zstd и поддельная подпись приложения следуют их форматам.
+- **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later): [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), развитие ampr_emu, которое читает и пакеты zstd (встроены 0.5.4 и 0.5.3, более новые — по запросу); [Kraken Mount](https://github.com/quer3q/kraken-mount), программа за вкладкой «KrakenMount» (встроен выпуск 0.6.2, содержащий шесть исправлений из этого проекта, изменённый в нескольких байтах, чтобы работать рядом с ShadowMountPlus); [Dump Forge](https://github.com/quer3q/ps5-dump-forge), движок FPKG и упаковки при конвертации (встроен как собственная сборка 0.7.2, которая также записывает пакеты PS4, с изменёнными текстами: см. THIRD_PARTY_NOTICES.md). Пакеты zstd и поддельная подпись приложения следуют их форматам.
 - **BlackBearReloaded, ps5-homebrew-ui, ps5-opengl и ps5-native-app-boilerplate** (GPL-3.0): полноэкранное приложение построено на ps5-homebrew-ui (из сохранённой копии [JMUtechnologies](https://github.com/JMUtechnologies/ps5-homebrew-ui)), плитка браузера — по образцу boilerplate.
 - **[itsPLK](https://github.com/itsPLK), [ps5-pkg-manager](https://github.com/itsPLK/ps5-pkg-manager)** (GPL-3.0): структура пакетов и процесс установки (собственный код по этому образцу).
 - **[phantomptr](https://github.com/phantomptr), [ps5upload](https://github.com/phantomptr/ps5upload)** (GPL-3.0): функция профиля и формат изображения профиля; способ чтения температуры USB-накопителя (SCSI LOG SENSE, страница 0x0D).

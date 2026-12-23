@@ -87,8 +87,9 @@ stored in this repository; its license texts ship inside the SDK archive.
 
 The application build uses LLVM/Clang/lld, zlib 1.4, and the public
 [PS5 payload SDK](https://github.com/ps5-payload-dev/sdk). The bootstrapper
-downloads SDK v0.50 after verifying SHA-256
-`2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2`.
+downloads SDK v0.52 (from the fork [EchoStretch/sdk](https://github.com/EchoStretch/sdk):
+v0.50 plus the kernel offsets of firmware 14.23 and 14.40) after verifying SHA-256
+`a34ae58be4eba89114845d43d833dc03357615b9aeeb7453b9c82d99b77f0873`.
 It downloads zlib 1.4 from the upstream source archive after verifying
 SHA-256 `02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584`
 and compiles its static archive locally. Both dependencies remain under ignored

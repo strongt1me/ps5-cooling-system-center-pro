@@ -7,7 +7,7 @@
 **Contrôle du ventilateur, surveillance de la température et centre système pour la PlayStation 5 jailbreakée,<br>utilisable dans un navigateur (console, téléphone, PC) ou comme application plein écran sur le téléviseur avec la manette, en sept langues.**
 
 ![Version](https://img.shields.io/badge/Version-2.16.0-1f6feb)
-![Firmware](https://img.shields.io/badge/FW-1.00%20%C3%A0%2014.22%20pris%20en%20charge-2ea44f)
+![Firmware](https://img.shields.io/badge/FW-1.00%20%C3%A0%2014.40%20pris%20en%20charge-2ea44f)
 ![Licence](https://img.shields.io/badge/Licence-GPL--3.0--or--later-blue)
 ![Plateforme](https://img.shields.io/badge/Plateforme-PS5%20Payload-003791)
 ![Langues](https://img.shields.io/badge/Langues-DE%20%C2%B7%20EN%20%C2%B7%20IT%20%C2%B7%20ES%20%C2%B7%20FR%20%C2%B7%20RU%20%C2%B7%20SV-lightgrey)
@@ -221,7 +221,7 @@ Une seule application, deux façons de l'utiliser. L'application plein écran fa
 | | |
 | --- | --- |
 | **Console** | PS5 jailbreakée avec un chargeur ELF sur le port 9021 ([elfldr](https://github.com/ps5-payload-dev/elfldr) ou équivalent) |
-| **Firmware** | **Prise en charge de FW 1.00 à 14.22** |
+| **Firmware** | **Prise en charge de FW 1.00 à 14.40** |
 | **Testé** | PS5 Pro (CFI-7021) et PS5 Slim (CFI-2116), firmware 12.00 ; plusieurs utilisateurs signalent que 4.xx à 10.xx et 13.60 fonctionnent aussi |
 | **Ventilateur** | [kstuff](https://github.com/EchoStretch/kstuff-lite) (sans lui, capteurs et interface fonctionnent, pas la régulation) |
 | **Réseau** | Un navigateur sur le même réseau, ou le navigateur de la console |
@@ -230,7 +230,7 @@ Une seule application, deux façons de l'utiliser. L'application plein écran fa
 <details>
 <summary>Firmware et SDK en détail</summary>
 
-L'ELF est compilé avec le PS5 payload SDK **v0.50**, dont le code de démarrage connaît tous les firmwares **de 1.00 à 14.22**. Un firmware que le code de démarrage ne connaît pas n'atteint jamais `main()` : le programme ne démarre pas du tout et n'écrit rien dans le journal. La température du GPU n'existe que sur la Pro.
+L'ELF est compilé avec le PS5 payload SDK **v0.52**, dont le code de démarrage connaît tous les firmwares **de 1.00 à 14.40**. Un firmware que le code de démarrage ne connaît pas n'atteint jamais `main()` : le programme ne démarre pas du tout et n'écrit rien dans le journal. La température du GPU n'existe que sur la Pro.
 </details>
 
 ## Utilisation
@@ -266,7 +266,7 @@ L'ELF est compilé avec le PS5 payload SDK **v0.50**, dont le code de démarrage
 <details>
 <summary><b>Compiler depuis le code source</b></summary>
 
-Il faut le [PS5 payload SDK](https://github.com/ps5-payload-dev/sdk) **v0.50** ; la compilation vérifie qu'il connaît chaque firmware de 1.00 à 14.22 et s'arrête sinon. Sous Windows, Git Bash avec GNU Make et LLVM 21 suffit :
+Il faut le [PS5 payload SDK](https://github.com/EchoStretch/sdk/releases/tag/v0.52) **v0.52** ; la compilation vérifie qu'il connaît chaque firmware de 1.00 à 14.40 et s'arrête sinon. Sous Windows, Git Bash avec GNU Make et LLVM 21 suffit :
 
 ```bash
 tools/build-windows.sh
@@ -323,7 +323,7 @@ Ce projet repose sur les épaules de la communauté homebrew PS5. **Merci !** Un
 - **[RenanGBarreto](https://github.com/RenanGBarreto), [rdmrocha](https://github.com/rdmrocha) et les contributeurs de [MkPFS](https://github.com/PSBrew/MkPFS)** ([PSBrew](https://github.com/PSBrew), GPL-3.0) : images exFAT, PFS et PFSC.
 - **[SvenGDK](https://github.com/SvenGDK), [UFS2Tool](https://github.com/SvenGDK/UFS2Tool)** (BSD-2-Clause) : modèle de l'écriture UFS2/ffpkg.
 - **[drakmor](https://github.com/drakmor)** : [ampr_emu](https://github.com/drakmor/ampr_emu) (asset packs LZ4, APR-EMU), [pgo_stub](https://github.com/drakmor/pgo_stub) et [dlc_emu](https://github.com/drakmor/dlc_emu) (versions intégrées, GPL-3.0).
-- **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later) : [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), une évolution d'ampr_emu qui lit aussi les paquets zstd (0.5.4 et 0.5.3 intégrées, les plus récentes sur demande) ; [Kraken Mount](https://github.com/quer3q/kraken-mount), le programme derrière l'onglet « KrakenMount » (intégré : la version publiée 0.6.1, qui contient six corrections de ce projet, modifiée de quelques octets pour fonctionner à côté de ShadowMountPlus) ; [Dump Forge](https://github.com/quer3q/ps5-dump-forge), le moteur du FPKG et de la compression lors de la conversion (intégré comme compilation propre de la 0.7.1 qui écrit aussi des paquets PS4, avec ses textes modifiés : voir THIRD_PARTY_NOTICES.md). Les paquets zstd et la fausse signature de l'appli suivent leurs formats.
+- **[quer3q](https://github.com/quer3q)** (GPL-3.0-or-later) : [AMPR EMU NG](https://github.com/quer3q/ampr-emu-ng), une évolution d'ampr_emu qui lit aussi les paquets zstd (0.5.4 et 0.5.3 intégrées, les plus récentes sur demande) ; [Kraken Mount](https://github.com/quer3q/kraken-mount), le programme derrière l'onglet « KrakenMount » (intégré : la version publiée 0.6.2, qui contient six corrections de ce projet, modifiée de quelques octets pour fonctionner à côté de ShadowMountPlus) ; [Dump Forge](https://github.com/quer3q/ps5-dump-forge), le moteur du FPKG et de la compression lors de la conversion (intégré comme compilation propre de la 0.7.2 qui écrit aussi des paquets PS4, avec ses textes modifiés : voir THIRD_PARTY_NOTICES.md). Les paquets zstd et la fausse signature de l'appli suivent leurs formats.
 - **BlackBearReloaded, ps5-homebrew-ui, ps5-opengl et ps5-native-app-boilerplate** (GPL-3.0) : l'appli plein écran est construite sur ps5-homebrew-ui (à partir de la copie conservée par [JMUtechnologies](https://github.com/JMUtechnologies/ps5-homebrew-ui)), la vignette du navigateur d'après le boilerplate.
 - **[itsPLK](https://github.com/itsPLK), [ps5-pkg-manager](https://github.com/itsPLK/ps5-pkg-manager)** (GPL-3.0) : structure des paquets et déroulement de l'installation (code propre sur ce modèle).
 - **[phantomptr](https://github.com/phantomptr), [ps5upload](https://github.com/phantomptr/ps5upload)** (GPL-3.0) : fonction profil et format de l'image de profil ; la méthode pour lire la température d'un lecteur USB (SCSI LOG SENSE, page 0x0D).

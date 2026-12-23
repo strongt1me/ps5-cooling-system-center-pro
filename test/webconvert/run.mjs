@@ -75,7 +75,7 @@ try {
   };
   const PLAN = { ok: true, title_id: gid, name: "PS4-Beispiel", source: "/mnt/usb0/homebrew/PS4-Beispiel", kind: "folder", ps4: true, raw_bytes: 12600000000, ffpkg_bytes: 12700000000, files: 2312,
     ops: ["ffpfsc", "ffpkg", "exfat", "ps4pkg"], ps4pkg_levels: true, pack_ok: false, pack_error: "PS4-Spiele haben keine AMPR-Packs: Packen geht nur bei PS5-Spielen.",
-    dumpforge: { ok: true, installed: true, version: "0.7.1", running: false, folder: "/data/PS5-Cooling-Center/dumpforge" }, running: false, busy: false, other_busy: false,
+    dumpforge: { ok: true, installed: true, version: "0.7.2", running: false, folder: "/data/PS5-Cooling-Center/dumpforge" }, running: false, busy: false, other_busy: false,
     targets: [D("/data", "Interne SSD", "ufs", 640e9, false), D("/mnt/usb0", "usb0", "exfatfs", 900e9, false), D("/mnt/usb1", "usb1", "msdosfs", 59e9, true)] };
   const JOB = (o) => ({ ok: true, state: "writing", active: true, title_id: gid, name: "PS4-Beispiel", op: "ps4pkg", mode: "kraken", target: "/data/Kraken-Games/PS4-Beispiel.pkg", done_bytes: 4.1e9, total_bytes: 12.6e9, bytes_per_s: 9.1e7, eta_s: 93, stages: [], ...o });
   const IDLE = { ok: true, state: "idle", active: false };
