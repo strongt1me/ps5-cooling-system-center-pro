@@ -3653,9 +3653,9 @@ class FilesPage final : public Page
         case kArcDest:
             return base_of(arc_path_) + sep + "fehlt der Ordner, wird er angelegt";
         case kNetServer:
-            return net_.kind == "smb"   ? "zum Beispiel 192.168.178.20 oder der Name des Geräts"
-                   : net_.kind == "dav" ? "zum Beispiel http://192.168.178.20:5005"
-                                        : "zum Beispiel 192.168.178.20 oder 192.168.178.20:2121";
+            return net_.kind == "smb"   ? "zum Beispiel 192.168.1.20 oder der Name des Geräts"
+                   : net_.kind == "dav" ? "zum Beispiel http://192.168.1.20:5005"
+                                        : "zum Beispiel 192.168.1.20 oder 192.168.1.20:2121";
         case kNetName:
             return "zum Beispiel NAS; leer: wie die Adresse";
         case kNetUser:

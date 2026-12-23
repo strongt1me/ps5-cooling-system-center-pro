@@ -12588,7 +12588,7 @@
     const smb = kind === "smb", dav = kind === "dav";
     fmNet.kind = kind;
     txt("#fm-net-server-l", smb ? "Adresse (PC oder NAS)" : dav ? "Adresse des Servers (http://…)" : "Adresse des Servers");
-    $("#fm-net-server").placeholder = smb ? "192.168.178.20" : dav ? "http://192.168.178.20:5005" : "192.168.178.20:21";
+    $("#fm-net-server").placeholder = smb ? "192.168.1.20" : dav ? "http://192.168.1.20:5005" : "192.168.1.20:21";
     $("#fm-net-name").placeholder = smb ? "NAS" : dav ? "Cloud" : "Server";
     fmNetPwHint();
     txt("#fm-net-share-l", smb ? "Freigabe" : "Startordner");

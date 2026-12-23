@@ -1465,11 +1465,11 @@ Orten Dreieck-Taste → **Netzwerk verbinden …** (`GET`/`POST /api/v1/files/ne
 
 - **Verbinden:** Adresse, Benutzer, Kennwort; **Freigaben suchen** listet die Freigaben, **Speichern und öffnen** prüft die Verbindung und legt
   den Ort `/smb/<Name>` an. Ohne Benutzer: Anmeldung als Gast. Höchstens 16 Verbindungen. SMB 1 geht nicht.
-- **FTP-Server:** Art „FTP“, Adresse mit Port, wenn es nicht 21 ist (`192.168.178.20:2121`). Statt der Freigabe der **Startordner** (leer: der
+- **FTP-Server:** Art „FTP“, Adresse mit Port, wenn es nicht 21 ist (`192.168.1.20:2121`). Statt der Freigabe der **Startordner** (leer: der
   oberste Ordner), Ort `/ftp/<Name>`. Ohne Benutzer: „anonymous“. Kennwort und Dateien gehen unverschlüsselt durchs Netz, nur im Heimnetz
   benutzen. Der Server muss den passiven Modus können (der übliche). FTPS (verschlüsselt) geht nicht. Server ohne `MLSD` listet die App über
   `LIST`; deren Uhrzeiten sind dann die des Servers.
-- **WebDAV-Server:** Art „WebDAV“, für NAS und eigene Cloud-Server, Adresse mit `http://` (`http://192.168.178.20:5005`), Ort `/dav/<Name>`.
+- **WebDAV-Server:** Art „WebDAV“, für NAS und eigene Cloud-Server, Adresse mit `http://` (`http://192.168.1.20:5005`), Ort `/dav/<Name>`.
   Ein Ordner in der Adresse wird zum Startordner. Anmeldung Basic oder Digest (MD5); bietet der Server beides, nimmt die App Digest.
   Kennwort (Basic) und Dateien gehen unverschlüsselt durchs Netz, nur im Heimnetz benutzen. `https://` geht nicht.
 - **Kennwort:** nur mit **Kennwort auf der Konsole merken** gespeichert, dann unverschlüsselt in `files-network.json` im Datenordner der App;

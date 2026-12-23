@@ -2804,9 +2804,9 @@ class MockSource final : public Source
         {
             n.path = gone;
             n.kind = net_kind_of(gone);
-            n.server = n.kind == "ftp"   ? "192.168.0.20:2121"
-                       : n.kind == "dav" ? "192.168.0.20:5005"
-                                         : "192.168.0.20";
+            n.server = n.kind == "ftp"   ? "192.168.1.20:2121"
+                       : n.kind == "dav" ? "192.168.1.20:5005"
+                                         : "192.168.1.20";
             n.share = n.kind == "smb" ? "Spiele" : "/Sicherung";
             n.user = "spieler";
             n.remember = n.has_password = true;

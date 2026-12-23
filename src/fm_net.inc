@@ -152,9 +152,9 @@ fmnet_post(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 400, tidy == -2 ? "smb_bad_folder" : "smb_bad_address",
                           tidy == -2 ? ps5tm_smb_words(PS5TM_SMB_E_START)
                           : tidy == -3 ? ps5tm_smb_words(PS5TM_SMB_E_HTTPS)
-                          : c->kind == PS5TM_NET_SMB ? "Bitte die Adresse des PCs oder NAS eingeben, zum Beispiel 192.168.178.20."
-                          : c->kind == PS5TM_NET_DAV ? "Bitte die Adresse des Servers eingeben, zum Beispiel http://192.168.178.20:5005."
-                                                     : "Bitte die Adresse des Servers eingeben, zum Beispiel 192.168.178.20.");
+                          : c->kind == PS5TM_NET_SMB ? "Bitte die Adresse des PCs oder NAS eingeben, zum Beispiel 192.168.1.20."
+                          : c->kind == PS5TM_NET_DAV ? "Bitte die Adresse des Servers eingeben, zum Beispiel http://192.168.1.20:5005."
+                                                     : "Bitte die Adresse des Servers eingeben, zum Beispiel 192.168.1.20.");
   else {
     if(!c->has_password) ps5tm_smb_fill_password(old, c);
     if(shares) {
