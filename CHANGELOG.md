@@ -2,6 +2,12 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+- **Update-Suche, wenn GitHub bremst:** GitHub nimmt von einem Internetanschluss höchstens 60 Anfragen je Stunde an, alle Geräte zusammen. Danach stand in der App nur „http_status 403“. Jetzt sagt sie, dass GitHub die Anfragen gerade begrenzt und man es später noch einmal versuchen soll. Dasselbe gilt beim Laden neuer Fassungen von Kraken Mount und Dump Forge.
+- **Test für ein hängendes Payload:** `test/procname` spielt jetzt auch das Beenden selbst durch (weg, langsam, hängt für immer, Prozessliste nicht lesbar).
+- **Test des Steuerkreuzes:** `test/padnav` wartet jetzt wirklich auf die neue Seite. Auf einem langsamen Rechner fragte es noch die alte und brach vor der ersten Prüfung ab.
+
 ## v2.17.0 – 23.12.2026
 
 ### Fremdbausteine: Kraken Mount v0.6.2 und Dump Forge v0.7.2 (quer3q), ShadowMountPlus 1.7beta13b (drakmor), 23.12.2026

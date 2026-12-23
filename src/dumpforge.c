@@ -708,7 +708,8 @@ fetch_url(const char *url, size_t max, char **buf, size_t *len, char *why, size_
   upd_res_t res;
   if(upd_http_fetch(&r, max, buf, len, &res) != 0) {
     const char *step = res.step[0] ? res.step : "http";
-    if(res.status) snprintf(why, why_len, "%s ließ sich nicht laden (%s %d).", what, step, res.status);
+    if(res.status == 403 || res.status == 429) snprintf(why, why_len, "%s ließ sich nicht laden: GitHub begrenzt gerade die Anfragen von dieser Adresse (HTTP %d). Bitte später noch einmal.", what, res.status);
+    else if(res.status) snprintf(why, why_len, "%s ließ sich nicht laden (%s %d).", what, step, res.status);
     else snprintf(why, why_len, "%s ließ sich nicht laden (%s).", what, step);
     free(*buf);
     *buf = NULL;

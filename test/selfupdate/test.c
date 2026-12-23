@@ -29,7 +29,14 @@ int ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)sel
 int ps5tm_procmgr_title_running(const char *t) { (void)t; return 0; }
 int ps5tm_loader_inject_mem(const unsigned char *d, unsigned long n, const char **why) { (void)d; (void)n; (void)why; return -1; }
 int upd_http(const upd_req_t *r, upd_res_t *res) { (void)r; memset(res, 0, sizeof *res); return -1; }
-int upd_http_fetch(const upd_req_t *r, size_t m, char **o, size_t *l, upd_res_t *res) { (void)r; (void)m; *o = NULL; *l = 0; memset(res, 0, sizeof *res); return -1; }
+static int g_api_status;                         /* what GitHub's API says; 0: no answer at all */
+int upd_http_fetch(const upd_req_t *r, size_t m, char **o, size_t *l, upd_res_t *res) {
+  (void)r; (void)m; *o = NULL; *l = 0;
+  memset(res, 0, sizeof *res);
+  res->status = g_api_status;
+  if(g_api_status) snprintf(res->step, sizeof res->step, "http_status");
+  return -1;
+}
 /* the older copies (selfcopies.c): no drive, no Payload Manager */
 int ps5tm_drive_enter(const char *p) { (void)p; return -1; }
 void ps5tm_drive_leave(int t) { (void)t; }
@@ -265,6 +272,20 @@ main(int argc, char **argv) {
     char p2[700];
     snprintf(p2, sizeof p2, "%s/update/check.json", PS5TM_DATA_DIR);
     CHECK(exists(p2), "check.json ist wieder eine Datei");
+  }
+
+  /* GitHub takes only so many questions an hour from one internet connection: the answer says that, not just a number (23.12.2026) */
+  {
+    static const struct { int status; const char *say; } t[] = {
+      { 403, "begrenzt gerade die Anfragen" }, { 429, "begrenzt gerade die Anfragen" }, { 500, "nicht wie erwartet (http_status 500)" }, { 0, "nicht erreichbar" } };
+    for(size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+      char m[400];
+      g_api_status = t[i].status;
+      cJSON *b = cJSON_Parse("{\"action\":\"check\"}");
+      CHECK(ps5tm_selfupdate_action(b, m, sizeof m) == 502 && strstr(m, t[i].say), "Antwort %d: %s", t[i].status, m);
+      cJSON_Delete(b);
+    }
+    g_api_status = 0;
   }
 
   printf("%s (%d Fehler)\n", fails ? "FEHLER" : "ok", fails);

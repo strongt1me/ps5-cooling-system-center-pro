@@ -463,6 +463,15 @@ ps5tm_selfupdate_highlights(const char *body, int german, char out[][PS5TM_SU_HL
   return n;
 }
 
+/* Why GitHub's API gave no answer. Without a login it takes 60 questions an hour from one internet connection, all devices behind it counted
+   together; after that it says 403 or 429 (seen at home on 23.12.2026: "http_status 403" told nobody what to do). */
+static void
+api_why(char *why, size_t wn, const upd_res_t *res) {
+  if(res->status == 403 || res->status == 429) snprintf(why, wn, "GitHub begrenzt gerade die Anfragen von dieser Adresse (HTTP %d). Bitte später noch einmal.", res->status);
+  else if(res->status) snprintf(why, wn, "GitHub antwortete nicht wie erwartet (%s %d).", res->step[0] ? res->step : "http", res->status);
+  else snprintf(why, wn, "GitHub ist nicht erreichbar (%s).", res->step[0] ? res->step : "network");
+}
+
 /* Reads the newest release (not a draft, not a pre-release: GitHub's "latest"). 0, or -1 with check_err set. */
 static int
 do_check(int why) {
@@ -482,8 +491,7 @@ do_check(int why) {
   char err[200] = "";
   cJSON *j = NULL;
   if(upd_http_fetch(&r, 1 << 20, &body, &len, &res) != 0) {
-    if(res.status) snprintf(err, sizeof err, "GitHub antwortete nicht wie erwartet (%s %d).", res.step[0] ? res.step : "http", res.status);
-    else snprintf(err, sizeof err, "GitHub ist nicht erreichbar (%s).", res.step[0] ? res.step : "network");
+    api_why(err, sizeof err, &res);
   } else if(!(j = cJSON_Parse(body))) {
     snprintf(err, sizeof err, "Die Antwort von GitHub ließ sich nicht lesen.");
   }
@@ -1100,8 +1108,7 @@ self_elf(char *path, size_t pn, char *why, size_t wn) {
   cJSON *j = NULL;
   if(upd_http_fetch(&r, 1 << 20, &body, &len, &res) != 0) {
     if(res.status == 404) snprintf(why, wn, "Auf GitHub gibt es keine Release v%s.", PS5TM_VERSION);
-    else if(res.status) snprintf(why, wn, "GitHub antwortete nicht wie erwartet (%s %d).", res.step[0] ? res.step : "http", res.status);
-    else snprintf(why, wn, "GitHub ist nicht erreichbar (%s).", res.step[0] ? res.step : "network");
+    else api_why(why, wn, &res);
     free(body);
     return -1;
   }
