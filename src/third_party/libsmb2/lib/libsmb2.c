@@ -755,7 +755,9 @@ session_setup_cb(struct smb2_context *smb2, int status,
 #endif
 
 
-        if (smb2->sign || smb2->seal || smb2->dialect == SMB2_VERSION_0311) {
+        /* SMB 3.0 and 3.0.2 too: only the reply to the tree connect says that a share is encrypted, and then the keys have to be there */
+        if (smb2->sign || smb2->seal || smb2->dialect == SMB2_VERSION_0311 ||
+            smb2->dialect == SMB2_VERSION_0300 || smb2->dialect == SMB2_VERSION_0302) {
                 uint8_t zero_key[SMB2_KEY_SIZE] = {0};
                 int have_valid_session_key = 1;
 
@@ -789,7 +791,8 @@ session_setup_cb(struct smb2_context *smb2, int status,
 
                 smb2_create_signing_key(smb2);
 
-                if (smb2->hdr.flags & SMB2_FLAGS_SIGNED) {
+                if ((smb2->hdr.flags & SMB2_FLAGS_SIGNED) &&
+                    (smb2->sign || smb2->seal || smb2->dialect == SMB2_VERSION_0311)) {
                         uint8_t signature[16] _U_;
 
                         memcpy(&signature[0], &smb2->in.iov[1].buf[48], 16);

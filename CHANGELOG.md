@@ -2,6 +2,12 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+- **Verschlüsselte Netzwerkfreigaben:** Verlangt eine SMB-Freigabe Verschlüsselung, ließ sie sich in zwei Fällen nicht öffnen („Die Verbindung zum Server ist abgebrochen.“): wenn der Server zusätzlich Signaturen verlangt, und immer bei SMB 3.0 und 3.0.2. Beides war ein Fehler in libsmb2 und ist behoben. Freigaben ohne Verschlüsselung waren nicht betroffen.
+- **Mit echtem Samba geprüft:** `test/smb` prüft die Netzwerkfreigaben jetzt auch gegen Samba (SMB 3.1.1 und 3.0.2, mit und ohne Verschlüsselung und Signaturpflicht). Bisher übersprang sich dieser Teil überall, auch auf GitHub, weil Samba dort fehlte.
+- **Test des Steuerkreuzes:** `test/padnav` fordert die Seite noch einmal an, wenn sie beim Laden verdrängt wird; der Vorschau-Server nimmt mehr Verbindungen zugleich an.
+
 ## v2.17.1 – 24.12.2026
 
 - **ShadowMountPlus 1.7beta14a** (drakmor, 23.12.2026) ist gegengelesen und eingearbeitet. Eine Ordnerregel ist neu: Die `fakelib` im Backport-Ordner und die `fakelib` des Spiels gelten jetzt zusammen; bei gleichem Namen gewinnt die Datei im Backport-Ordner. Bisher zählte nur der Backport-Ordner. Die Marken und Details in der Spieleliste, das Fenster „AMPR & APR-EMU“ (Browser und Vollbild-App) und die Prüfung gepackter Spiele richten sich nach der laufenden Fassung. Schnittstelle und Einstellungsdatei sind für die App gleich geblieben. Neu geprüft von `test/backport` und `test/vercmp`.

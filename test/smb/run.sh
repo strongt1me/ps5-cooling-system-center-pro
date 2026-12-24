@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Network shares in the file manager (21.12.2026): src/filemgr.c (fm_net.inc, fm_ntfs.inc), src/smbvol.c and libsmb2 against a small SMB 2 server
 # written for this test (server.py, nothing of libsmb2 in it) in five ways: SMB 2.1, SMB 2.1 with required signing, SMB 2.0.2 with small reads,
-# SMB 3.0.2, and one that wants a login. With Samba installed (smbd) also against that. Needs clang, gcc, python3; Linux/WSL.
+# SMB 3.0.2, and one that wants a login. With Samba installed (smbd, pdbedit) also against that. Needs clang, gcc, python3; Linux/WSL.
 [ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"      # the list of tests starts every run.sh with sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -70,7 +70,8 @@ for n in smb21 signed smb202 smb302 anon odd smb1; do
 done
 [ ! -e "$srv/.geschrieben" ] || { echo "FAIL something asked the server to write"; fail=1; }
 
-# Samba itself, when it is there (GitHub's runner): SMB 3.1.1, and with required encryption
+# Samba itself, when it is there (tests.yml installs it): a share as usual and one with required encryption, once with SMB 3.1.1 and required signing, once
+# with SMB 3.0.2 and Samba's own signing settings. Both encrypted shares failed until 24.12.2026 (two bugs in libsmb2, see its ORIGIN.md).
 if command -v smbd >/dev/null; then
   sm="$work/samba"
   mkdir -p "$sm"/{state,cache,lock,pid,priv,ncalrpc,log}
@@ -104,15 +105,22 @@ if command -v smbd >/dev/null; then
 [Versteckt\$]
   path = $srv/Musik
 C
-  if printf 'geheim 42ü\ngeheim 42ü\n' | smbpasswd -c "$sm/smb.conf" -L -s -a "$me" >"$sm/pw.log" 2>&1; then
-    smbd -F -s "$sm/smb.conf" --debug-stdout > "$sm/out" 2>&1 &
-    pids+=($!)
-    for _ in $(seq 100); do (exec 3<>/dev/tcp/127.0.0.1/4455) 2>/dev/null && break; sleep 0.1; done
+  if printf 'geheim 42ü\ngeheim 42ü\n' | pdbedit -s "$sm/smb.conf" -a -t -u "$me" >"$sm/pw.log" 2>&1; then   # smbpasswd wants root
     build "$work/samba/test" "$work/samba"
-    if timeout 170 "$work/samba/test" samba 127.0.0.1:4455 "$me" > "$work/samba.log" 2>&1; then tail -3 "$work/samba.log" | sed 's/^/   samba: /'
-    else echo "FAIL samba:"; tail -25 "$work/samba.log"; tail -15 "$sm/out"; fail=1; fi
+    for v in 3.1.1 3.0.2; do
+      if [ $v = 3.0.2 ]; then sed -i 's/^  server signing = mandatory$/  server signing = default\n  server max protocol = SMB3_02/' "$sm/smb.conf"; fi
+      rm -rf "$sm/netz.json" "$sm/root"
+      smbd -F -s "$sm/smb.conf" --debug-stdout > "$sm/out" 2>&1 &
+      pid=$!
+      pids+=("$pid")
+      for _ in $(seq 100); do (exec 3<>/dev/tcp/127.0.0.1/4455) 2>/dev/null && break; sleep 0.1; done
+      if timeout 170 "$work/samba/test" samba 127.0.0.1:4455 "$me" > "$work/samba.log" 2>&1; then tail -3 "$work/samba.log" | sed "s/^/   samba $v: /"
+      else echo "FAIL samba $v:"; tail -25 "$work/samba.log"; tail -15 "$sm/out"; fail=1; fi
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    done
   else
-    echo "   samba: smbpasswd does not work for this user, not tested"; tail -3 "$sm/pw.log"
+    echo "   samba: pdbedit does not work for this user, not tested"; tail -3 "$sm/pw.log"
   fi
 else
   echo "   samba: no smbd here, not tested"

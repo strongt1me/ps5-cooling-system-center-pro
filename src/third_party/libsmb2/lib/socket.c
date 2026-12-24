@@ -711,7 +711,7 @@ read_more_data:
          * setup has completed, so we can not yet verify the signature
          * of the final leg of session setup.
          */
-        if (smb2->sign &&
+        if (smb2->sign && !smb2->enc &&   /* a decrypted reply carries no signature: [MS-SMB2] 3.2.5.1.3 */
             (smb2->hdr.flags & SMB2_FLAGS_SIGNED) &&
             (smb2->hdr.command != SMB2_SESSION_SETUP) ) {
                 uint8_t signature[16] _U_;

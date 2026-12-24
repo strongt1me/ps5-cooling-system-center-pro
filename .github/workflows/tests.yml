@@ -22,8 +22,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Tools (gcc, clang, python3, ntfs-3g and sfdisk for test/ntfsfm)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc clang python3 ntfs-3g fdisk
+      - name: Tools (gcc, clang, python3, ntfs-3g and sfdisk for test/ntfsfm, samba for test/smb)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc clang python3 ntfs-3g fdisk samba
       - name: Host tests
         run: |
           # every test runs even when an earlier one failed; the step fails at the end if any did
