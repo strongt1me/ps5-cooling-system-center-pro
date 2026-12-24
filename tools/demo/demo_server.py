@@ -218,6 +218,7 @@ def main():
     ap.add_argument("--lang", default="de", choices=sorted(GAME))
     a = ap.parse_args()
     Demo.lang = a.lang
+    ThreadingHTTPServer.request_queue_size = 128   # as in the app (src/http.c); with Python's 5 a browser that asks for all pictures at once was refused
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Demo)
     print("demo mode on http://127.0.0.1:%d/ (names of games: %s)" % (a.port, GAME[a.lang]), flush=True)
     srv.serve_forever()

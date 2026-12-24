@@ -87,19 +87,32 @@ try {
   /* a busy machine takes longer than any fixed time: wait for what the next step needs */
   const until = async (sel) => { for (let i = 0; i < 80; i++) { if (await run((q) => { const e = document.querySelector(q); return !!e && e.getClientRects().length > 0; }, sel)) return; await sleep(250); } throw new Error(`not on the page: ${sel}`); };
   /* the old page still answers, or breaks off in mid-answer, until the new one has taken its place: on a slow machine well after any fixed wait (two red runs
-     on GitHub, 23.12.2026). So the old page is marked, and the new one counts once the mark is gone and the app has its first answer. */
-  const asked = async (f) => { try { return await run(f); } catch (e) { if (!e.swapped) throw e; return undefined; } };   /* undefined: the page went away meanwhile */
+     on GitHub, 23.12.2026). So the old page is marked, and the new one counts once the mark is gone and the app has its first answer. Even then the
+     page can still be pushed aside (a third red run, 24.12.2026; most likely by the browser's own empty first page coming late): then the app is asked for
+     again, and the page counts only if it is still the same one after the pause. */
+  const asked = async (f, ...a) => { try { return await run(f, ...a); } catch (e) { if (!e.swapped) throw e; return undefined; } };   /* undefined: the page went away meanwhile */
   const load = async (h = 720) => {
     await send("Emulation.setDeviceMetricsOverride", { width: 1540, height: h, deviceScaleFactor: 1, mobile: false });
-    for (let i = 0; i < 40 && !(await asked("window.OLD_PAGE = 1")); i++) await sleep(250);   /* even the browser's empty first page may still be on its way */
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
-    let there = false;
-    for (let i = 0; i < 240 && !there; i++) {
+    const state = (own) => {
+      if (window.OLD_PAGE) return "old";
+      if (location.port !== own) return "other";
+      const c = document.querySelector("#conn-text"), tab = document.querySelector('.tab[data-page="files"]');
+      return document.readyState === "complete" && !!c && !/Verbinde/.test(c.textContent) && !!tab && tab.getClientRects().length > 0 ? "there" : "loading";
+    };
+    const go = async () => {
+      for (let i = 0; i < 40 && !(await asked("window.OLD_PAGE = 1")); i++) await sleep(250);
+      await send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+    };
+    await go();
+    for (let i = 0, again = 0; i < 240; i++) {
       await sleep(250);
-      there = await asked(() => { const c = document.querySelector("#conn-text"); return !window.OLD_PAGE && document.readyState === "complete" && !!c && !/Verbinde/.test(c.textContent); });
+      const s = await asked(state, String(port));
+      if (s === "other" && again++ < 5) { console.log("the browser's first page came late: asked for the app again"); await go(); }
+      if (s !== "there" || !(await asked("window.NEW_PAGE = 1"))) continue;
+      await sleep(2000);
+      if (await asked("window.NEW_PAGE === 1")) return run(NATIVE);
     }
-    if (!there) throw new Error("the page did not load");
-    await until('.tab[data-page="files"]'); await sleep(2000); await run(NATIVE);
+    throw new Error("the page did not load");
   };
   await load();
   if (arg("--eval")) { const { readFileSync } = await import("node:fs"); console.log(JSON.stringify(await run(readFileSync(arg("--eval"), "utf8")), null, 1)); throw new Error("eval only"); }
