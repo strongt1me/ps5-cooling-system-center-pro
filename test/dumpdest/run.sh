@@ -10,7 +10,7 @@ ROOT=${DUMPDESTROOT:-/tmp/ps5tm-dumpdest-root}
 mkdir -p "$OUT"
 rm -rf "$ROOT"
 gcc -std=gnu11 -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Wno-format-truncation -Wno-restrict -Wno-unknown-pragmas -Isrc -Isrc/third_party \
-  -DPS5TM_HOST_TEST "-DDD_ROOT=\"$ROOT\"" "-DDJ_SANDBOX=\"$ROOT/sandbox\"" "-DPS5TM_DATA_DIR=\"$ROOT/data\"" \
+  -DPS5TM_HOST_TEST "-DDD_ROOT=\"$ROOT\"" "-DDJ_SANDBOX=\"$ROOT/sandbox\"" "-DPS5TM_DATA_DIR=\"$ROOT/data\"" "-DDJ_TROPHY_CONF=\"$ROOT/conf\"" \
   -o "$OUT/test" test/dumpdest/dumpdest_test.c src/third_party/cJSON.c -lpthread -lm
 "$OUT/test"
 rm -rf "$ROOT"

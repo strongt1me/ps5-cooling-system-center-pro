@@ -34,7 +34,7 @@ make_sfo(uint8_t *o, const char *ver, const char *cat) {
   return 84;
 }
 
-typedef struct { uint32_t type; const char *name; const void *data; size_t len; } ent_t;
+typedef struct { uint32_t type; const char *name; const void *data; size_t len; int enc; } ent_t;
 
 static void
 make_pkg(const char *path, const ent_t *e, unsigned n) {
@@ -48,6 +48,7 @@ make_pkg(const char *path, const ent_t *e, unsigned n) {
     uint8_t *t = o + 0x100 + 32 * (i + 1);
     be(t, e[i].type, 4);
     be(t + 4, nl, 4);
+    if(e[i].enc) be(t + 8, 0x80000000u, 4);
     strcpy((char *)o + names + nl, e[i].name);
     nl += (uint32_t)strlen(e[i].name) + 1;
     be(t + 16, at, 4);
@@ -83,11 +84,11 @@ main(int argc, char **argv) {
   snprintf(sce, sizeof(sce), "%s/sce_sys", dir);
   uint8_t s1[128], s2[128];
   const size_t n1 = make_sfo(s1, "01.00", "gd"), n2 = make_sfo(s2, "01.02", "gp");
-  const ent_t a[] = { { 0x1000, "param.sfo", s1, n1 }, { 0x1200, "icon0.png", "altes Bild", 10 }, { 0x1400, "trophy/trophy00.trp", "alt", 3 },
-                      { 0x1001, "playgo-chunk.dat", "Spiel", 5 }, { 0x400, "license.dat", "L1", 2 }, { 0x1006, "pic1.png", "nur im Spiel", 12 } };
-  const ent_t u[] = { { 0x1000, "param.sfo", s2, n2 }, { 0x1200, "icon0.png", "neues Bild", 10 }, { 0x1400, "trophy/trophy00.trp", "neu", 3 },
-                      { 0x1001, "playgo-chunk.dat", "Update", 6 }, { 0x400, "license.dat", "L2", 2 }, { 0x409, "psreserved.dat", "P", 1 },
-                      { 0x1260, "changeinfo/changeinfo.xml", "<xml>", 5 } };
+  const ent_t a[] = { { 0x1000, "param.sfo", s1, n1, 0 }, { 0x1200, "icon0.png", "altes Bild", 10, 0 }, { 0x1400, "trophy/trophy00.trp", "alt", 3, 0 },
+                      { 0x1001, "playgo-chunk.dat", "Spiel", 5, 0 }, { 0x400, "license.dat", "L1", 2, 0 }, { 0x1006, "pic1.png", "nur im Spiel", 12, 0 } };
+  const ent_t u[] = { { 0x1000, "param.sfo", s2, n2, 0 }, { 0x1200, "icon0.png", "neues Bild", 10, 0 }, { 0x1400, "trophy/trophy00.trp", "neu", 3, 0 },
+                      { 0x1001, "playgo-chunk.dat", "Update", 6, 0 }, { 0x400, "license.dat", "L2", 2, 0 }, { 0x409, "psreserved.dat", "P", 1, 0 },
+                      { 0x1260, "changeinfo/changeinfo.xml", "<xml>", 5, 0 } };
   make_pkg(app, a, 6);
   make_pkg(upd, u, 7);
 
@@ -104,6 +105,23 @@ main(int argc, char **argv) {
   CHECK(ps5tm_dump_unpkg_ps4(upd, sce, ".teil", NULL, NULL, NULL, &r) == 0);
   CHECK(r.extracted == 1 && r.deferred[1] == 0 && !strcmp(text(sce, "license.dat"), "L1") && !strcmp(text(sce, "psreserved.dat"), "P"));
   CHECK(!memcmp(text(sce, "param.sfo.teil"), s1, n1));
+
+  /* Encrypted entries (24.12.2026) are no files: the game's readable trophy file stays the one that counts, whatever the update holds; the license
+     files, encrypted by nature, are written as before. */
+  {
+    char sce2[520];
+    snprintf(sce2, sizeof(sce2), "%s/sce_sys2", dir);
+    const ent_t a2[] = { { 0x1000, "param.sfo", s1, n1, 0 }, { 0x403, "npbind.dat", "xx", 2, 1 }, { 0x402, "nptitle.dat", "yy", 2, 1 },
+                         { 0x1400, "trophy/trophy00.trp", "lesbar", 6, 0 }, { 0x400, "license.dat", "L1", 2, 1 }, { 0x401, "license.info", "L3", 2, 1 } };
+    const ent_t u2[] = { { 0x1000, "param.sfo", s2, n2, 0 }, { 0x1400, "trophy/trophy00.trp", "Salat", 5, 1 }, { 0x1200, "icon0.png", "neues Bild", 10, 0 } };
+    make_pkg(app, a2, 6);
+    make_pkg(upd, u2, 3);
+    CHECK(ps5tm_dump_unpkg_ps4_update(upd, sce2, NULL, NULL, NULL, &r) == 0 && r.extracted == 1 && r.skipped == 1 && !strcmp(r.app_ver, "01.02"));
+    CHECK(ps5tm_dump_unpkg_ps4(app, sce2, ".teil", NULL, NULL, NULL, &r) == 0 && r.extracted == 4 && r.skipped == 2);
+    CHECK(!strcmp(text(sce2, "trophy/trophy00.trp"), "lesbar"));
+    CHECK(!strcmp(text(sce2, "npbind.dat"), "(fehlt)") && !strcmp(text(sce2, "nptitle.dat"), "(fehlt)"));
+    CHECK(!strcmp(text(sce2, "license.dat"), "L1") && !strcmp(text(sce2, "license.info"), "L3"));
+  }
 
   /* the version */
   char v[16];

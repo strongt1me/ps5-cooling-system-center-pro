@@ -36,7 +36,8 @@ int ps5tm_dump_backport_run(const char *dst_root, int is_ps4, int level, volatil
 }
 uint32_t ps5tm_dump_bp_ps4_target(int level) { (void)level; return 0; }
 void ps5tm_dump_bp_ps5_target(int level, uint32_t *ps5_sdk, uint32_t *ps4_sdk) { (void)level; *ps5_sdk = 0; *ps4_sdk = 0; }
-int ps5tm_dump_npwr(const char *npbind, char *out, size_t n) { (void)npbind; (void)out; (void)n; return -1; }
+static const char *g_npwr;                                   /* the trophy ID the game's npbind.dat names; NULL: none */
+int ps5tm_dump_npwr(const char *npbind, char *out, size_t n) { (void)npbind; if(!g_npwr) return -1; snprintf(out, n, "%s", g_npwr); return 0; }
 int ps5tm_dump_pfs_extract(const char *img, const char *out_dir, const char *defer_suffix, volatile int *cancel, dj_pfs_progress_cb pcb, dj_pfs_file_cb fcb,
                            void *ctx, int want_crc, int *cb_rc, char *why, size_t wn) {
   (void)img; (void)out_dir; (void)defer_suffix; (void)cancel; (void)pcb; (void)fcb; (void)ctx; (void)want_crc; (void)cb_rc; (void)why; (void)wn; return -1;
@@ -257,6 +258,50 @@ main(void) {
     CHECK(remove_dump_folder(AR, DJ_ASIDE_PREFIX "PPSA00005-app0") == ENOTDIR && exists(DD_ROOT "/aside/outside2/wichtig.txt"),
           "aside: remove_dump_folder went through a link");
 #undef AR
+  }
+
+  /* The trophy file of a PS4 game (24.12.2026): the console's copy of the first set is added only when the game brought none. With several sets
+     the files are trophy01.trp, trophy02.trp ...; a trophy00.trp beside them made packages the console refuses. */
+  {
+    static const struct { const char *name, *have[3]; int added; const char *game; } k[] = {
+      { "none",     { NULL },                                                              1, NULL },
+      { "one",      { "trophy/trophy00.trp" },                                             0, NULL },
+      { "several",  { "trophy/trophy01.trp", "trophy/trophy02.trp", "trophy/trophy03.trp" }, 0, NULL },
+      { "capitals", { "TROPHY/TROPHY00.TRP" },                                             0, NULL },
+      { "others",   { "trophy/readme.txt", "trophy2/trophy01.trp", "trophy/trophy1.trp" }, 1, NULL },
+      { "update",   { NULL },                                                              0, "several" },   /* the update in a folder of its own */
+      { "update2",  { NULL },                                                              1, "bare" },      /* ... of a game that has none */
+    };
+    g_npwr = "NPWR01234_00";
+    put(DJ_TROPHY_CONF "/NPWR01234_00/TROPHY.TRP", "von der Konsole", 0);
+    char *buf = malloc(DJ_BUF);
+    CHECK(buf != NULL, "trophy: no buffer");
+    for(size_t i = 0; buf && i < sizeof(k) / sizeof(k[0]); i++) {
+      static ps4_part_t pt;
+      static dj_args_t a;
+      static cp_ctx_t cx;
+      memset(&pt, 0, sizeof(pt)); memset(&a, 0, sizeof(a)); memset(&cx, 0, sizeof(cx));
+      snprintf(a.title_id, sizeof(a.title_id), "CUSA00001");
+      pt.kind = "app";
+      snprintf(pt.folder, sizeof(pt.folder), "%s", k[i].name);
+      snprintf(pt.dpath, sizeof(pt.dpath), "%s/trophy/%s", DD_ROOT, k[i].name);
+      char p[PATH_MAX], where[PATH_MAX] = "";
+      snprintf(p, sizeof(p), "%s/sce_sys/npbind.dat", pt.dpath);
+      put(p, "npbind", 0);
+      for(int j = 0; j < 3 && k[i].have[j]; j++) { snprintf(p, sizeof(p), "%s/sce_sys/%s", pt.dpath, k[i].have[j]); put(p, "vom Spiel", 0); }
+      int rc = 0;
+      char game[PATH_MAX];
+      snprintf(game, sizeof(game), "%s/trophy/%s", DD_ROOT, k[i].game ? k[i].game : "");
+      ps4_extras(&a, &pt, 0, k[i].game ? game : NULL, buf, &cx, &rc, where, sizeof(where));
+      CHECK(rc == 0, "trophy %s: %d at %s", k[i].name, rc, where);
+      snprintf(p, sizeof(p), "%s/sce_sys/trophy/trophy00.trp", pt.dpath);
+      char *got = exists(p) ? read_small(p, 64) : NULL;
+      const int added = got && !strcmp(got, "von der Konsole");
+      CHECK(added == k[i].added, "trophy %s: the console's file was %s", k[i].name, added ? "added" : "not added");
+      free(got);
+    }
+    free(buf);
+    g_npwr = NULL;
   }
 
   if(g_fail) { printf("%d of %d failed\n", g_fail, g_checks); return 1; }

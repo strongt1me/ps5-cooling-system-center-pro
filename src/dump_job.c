@@ -40,6 +40,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/param.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -1646,10 +1647,38 @@ ps4_update_version(const char *sce, const char *ver) {
   close(fd);
 }
 
+#ifndef DJ_TROPHY_CONF
+#define DJ_TROPHY_CONF "/user/trophy/conf"
+#endif
+
+/* Does the game's sce_sys hold a trophy file already (trophy/trophyNN.trp, in any letter case)? A game with several trophy sets has
+   trophy01.trp, trophy02.trp ... and no trophy00.trp. Until 24.12.2026 the dump added the console's copy of the first set under that name all the
+   same: one file more than npbind.dat names, and a package built from such a folder by a program that takes every file is refused at the start
+   ("The data is corrupted"; found by ps5upload, v13.1.33). */
+static int
+ps4_has_trophy(const char *sce) {
+  int found = 0;
+  DIR *d = opendir(sce);
+  if(!d) return 0;
+  for(struct dirent *e; !found && (e = readdir(d));) {
+    char sub[PATH_MAX];
+    if(strcasecmp(e->d_name, "trophy") || snprintf(sub, sizeof(sub), "%s/%s", sce, e->d_name) >= (int)sizeof(sub)) continue;
+    DIR *t = opendir(sub);
+    if(!t) continue;
+    for(struct dirent *f; !found && (f = readdir(t));) {
+      const char *n = f->d_name;
+      found = strlen(n) == 12 && !strncasecmp(n, "trophy", 6) && isdigit((unsigned char)n[6]) && isdigit((unsigned char)n[7]) && !strcasecmp(n + 8, ".trp");
+    }
+    closedir(t);
+  }
+  closedir(d);
+  return found;
+}
+
 /* The metadata files and the trophy file that the dumper adds to every part, and the package's own files. A missing one is a hint.
-   with_update: this is the game, and its update follows into the same folder. */
+   with_update: this is the game, and its update follows into the same folder. game: the folder of the game when this is its update, else NULL. */
 static void
-ps4_extras(const dj_args_t *a, const ps4_part_t *pt, int with_update, char *buf, const cp_ctx_t *cx, int *rc, char *where, size_t wn) {
+ps4_extras(const dj_args_t *a, const ps4_part_t *pt, int with_update, const char *game, char *buf, const cp_ctx_t *cx, int *rc, char *where, size_t wn) {
   char sce[PATH_MAX], src[PATH_MAX], dst[PATH_MAX];
   snprintf(sce, sizeof(sce), "%s/sce_sys", pt->dpath);
   mkdir(sce, 0777);
@@ -1680,17 +1709,21 @@ ps4_extras(const dj_args_t *a, const ps4_part_t *pt, int with_update, char *buf,
   if(ver[0]) ps4_update_version(sce, ver);
   if(cancelled()) return;
 
+  if(ps4_has_trophy(sce)) return;                       /* the image or the package brought them, all of them */
+  if(game) {                                            /* an update lies over its game: the file would come to the game's own ones */
+    snprintf(src, sizeof(src), "%s/sce_sys", game);
+    if(ps4_has_trophy(src)) return;
+  }
   char npwr[32];
   snprintf(src, sizeof(src), "%s/npbind.dat", sce);
   if(ps5tm_dump_npwr(src, npwr, sizeof(npwr)) == 0) {
     char tsrc[PATH_MAX], tdir[PATH_MAX], tdst[PATH_MAX];
-    snprintf(tsrc, sizeof(tsrc), "/user/trophy/conf/%s/TROPHY.TRP", npwr);
+    snprintf(tsrc, sizeof(tsrc), DJ_TROPHY_CONF "/%s/TROPHY.TRP", npwr);
     snprintf(tdir, sizeof(tdir), "%s/trophy", sce);
     snprintf(tdst, sizeof(tdst), "%s/trophy00.trp", tdir);
-    struct stat st;
     if(!lis_reg(tsrc, NULL)) {
       dlog("Trophäendatei nicht gefunden: %s", tsrc);
-    } else if(lstat(tdst, &st) != 0) {
+    } else {
       mkdir(tdir, 0777);
       char nm[PATH_MAX + 64];
       snprintf(nm, sizeof(nm), "%s/sce_sys/trophy/trophy00.trp", pt->folder);
@@ -2056,7 +2089,7 @@ dump_run(void *arg) {
         rc = copy_folder(pt->mnt, pt->dpath, src, dst, buf, &pcx);
         if(rc) snprintf(where, sizeof(where), "%s", strlen(src) > strlen(pt->mnt) ? src + strlen(pt->mnt) + 1 : "");
       }
-      if(!rc && !cancelled()) ps4_extras(&a, pt, pl4->single && pl4->n > 1, buf, &pcx, &rc, where, sizeof(where));
+      if(!rc && !cancelled()) ps4_extras(&a, pt, pl4->single && pl4->n > 1, i > 0 ? pl4->part[0].dpath : NULL, buf, &pcx, &rc, where, sizeof(where));
       if(!rc && !cancelled() && a.cfg.decrypt && run_decrypt(&a, pt->mnt, pt->dpath, pt->kind) == 0) run_backport(&a, pt->dpath, 1);
     }
     if(!rc && cancelled()) rc = ECANCELED;

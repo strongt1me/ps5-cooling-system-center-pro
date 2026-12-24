@@ -12,7 +12,7 @@ typedef void (*dj_unpkg_cb_t)(void *ctx, const char *current, const char *line);
 typedef struct {
   unsigned extracted;     /* files written */
   unsigned existing;      /* files that were there already and stay */
-  unsigned skipped;       /* entries left out: no usable name, outside the file, too big */
+  unsigned skipped;       /* entries left out: no usable name, outside the file, too big, encrypted (PS4) */
   uint64_t bytes;
   int      deferred[2];   /* param.json and param.sfo were written under defer_suffix */
   char     app_ver[16];   /* ps5tm_dump_unpkg_ps4_update: the version the update's param.sfo names, or empty */

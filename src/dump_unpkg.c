@@ -39,6 +39,7 @@
 #define PS4_FILE_MAX   (100u * 1024 * 1024)
 #define ENTRY_SIZE     32u
 #define HDR_SIZE       0x20u
+#define PS4_ENTRY_ENC  0x80000000u          /* first word of flags of a PS4 package's entry: its bytes are encrypted */
 
 static const char k_magic[5] = { 0x7F, 0x43, 0x4E, 0x54, (char)0x83 };
 
@@ -383,6 +384,15 @@ unpkg_core(const char *pkg, const char *sce_dir, const char *defer_suffix, volat
     if(cnt + off > fsize || sz > fsize - (cnt + off) || sz > FILE_MAX) {
       res->skipped++;
       say(cb, ctx, "%s übersprungen: liegt außerhalb des Pakets oder ist zu groß (%u Bytes)", name, sz);
+      continue;
+    }
+    /* An encrypted entry is no file: its bytes say nothing to the game or to a program that builds a package. Real packages keep npbind.dat and
+       nptitle.dat that way (read on a PS5 Slim, 24.12.2026), updates at times the trophy file too, and that one then took the place of the game's
+       readable one ("The data is corrupted" at the start; ps5upload v13.1.31). The console's own copies come from its metadata folders
+       (dump_job.c, ps4_extras). license.* is encrypted by nature and describes the package: it stays as it is. */
+    if(ps4 && (be32(e + 8) & PS4_ENTRY_ENC) && strncmp(name, "license.", 8)) {
+      res->skipped++;
+      say(cb, ctx, "%s übersprungen: im Paket verschlüsselt", name);
       continue;
     }
     if(update && update_own(name)) {
