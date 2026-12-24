@@ -1,37 +1,36 @@
-# PS5 Cooling & System Center – Pro v2.17.1
+# PS5 Cooling & System Center – Pro v2.17.2
 
 ## Highlights
-- **APR-EMU und PlayGo lassen sich bei Spielordnern mit Backport-Ordner wieder einbauen.** Bisher lehnte die App das ab.
-- **Passt zu ShadowMountPlus 1.7beta14a**, das eine neue Regel für Backport-Ordner hat.
+- **Netzwerkfreigaben, die Verschlüsselung verlangen, lassen sich jetzt öffnen.** Bei manchen Servern meldete der Dateimanager bisher nur, die Verbindung sei abgebrochen.
+- **Kennt Firmware 14.42.** Bisher ging es von 1.00 bis 14.40.
 
 ## Verbesserungen
-- **ShadowMountPlus 1.7beta14a:** Ab 1.7beta14 gelten die `fakelib` im Backport-Ordner und die `fakelib` des Spiels zusammen; bei gleichem Namen gewinnt die Datei im Backport-Ordner. Bisher zählte nur der Backport-Ordner. Die Marken und Details in der Spieleliste, das Fenster „AMPR & APR-EMU“ (Browser und Vollbild-App) und die Prüfung gepackter Spiele richten sich nach der laufenden Fassung.
-- **Update-Suche, wenn GitHub bremst:** GitHub nimmt von einem Internetanschluss höchstens 60 Anfragen je Stunde an, alle Geräte zusammen. Danach stand in der App nur „http_status 403“. Jetzt sagt sie, dass GitHub die Anfragen gerade begrenzt und man es später noch einmal versuchen soll. Dasselbe gilt beim Laden neuer Fassungen von Kraken Mount und Dump Forge.
+- **Firmware 14.42:** Die App, ihre Hilfsprogramme und das eingebaute Dump Forge sind mit dem neuesten Startcode des PS5-Payload-SDK gebaut, der diese Firmware kennt. Auf einer Firmware, die er nicht kennt, startet ein Programm gar nicht. Kraken Mount kannte 14.42 schon. Der Startcode behebt außerdem drei Fehler des SDK (zwei mögliche Speicherüberläufe und Reste beim Schließen von Bibliotheken).
 
 ## Fehlerbehebungen
-- **Spielordner mit Backport-Ordner:** Lag neben einem Spielordner ein Backport-Ordner mit `fakelib`, ließ sich die APR-EMU- oder PlayGo-Datei nicht ändern. Jetzt kommt sie in den Backport-Ordner, wie im Handbuch beschrieben.
-- **AMPR-Index bei Spielordnern mit Backport-Ordner:** Der Index nannte die Dateien des Backport-Ordners nicht. Lag eine Spieldatei nur dort, endete das Spiel gleich nach dem Start. Jetzt stehen diese Dateien mit im Index, und beim Packen in LZ4- oder zstd-Pakete bleiben sie lose. Wer einen solchen Spielordner hat: den AMPR-Index einmal neu bauen.
-- **Mit LZ4 gepackte Spiele, die gleich beim Start enden:** Die App legt beim LZ4-Packen jetzt AMPR EMU NG ein statt `0.4.2.1 test-pack`. Mit der älteren Datei startete ein Testspiel gepackt nicht, mit AMPR EMU NG lief es aus denselben Paketen. Liegt schon eine Datei im Spiel, die Pakete liest, bleibt sie; im Backport-Ordner wurde sie bisher immer ersetzt.
-- **Marke „Backport“ in der Spieleliste:** Ihr Hinweis blieb in den anderen Sprachen deutsch, wenn die Dateien aus einem Backport-Ordner kamen.
+- **Verschlüsselte Netzwerkfreigaben (SMB) im Dateimanager:** Verlangt eine Freigabe Verschlüsselung, ließ sie sich in zwei Fällen nicht öffnen: wenn der Server zusätzlich Signaturen verlangt, und immer bei SMB 3.0 und 3.0.2. Freigaben ohne Verschlüsselung waren nicht betroffen.
 
 ## Hinweise
 - **Aktualisieren:** „Jetzt aktualisieren“ in der App genügt (ab v2.8.0). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
-- **An einer PS5 Slim ausprobiert (Firmware 12.00, ShadowMountPlus 1.7beta12):** eine APR-EMU-Datei bei einem PS5-Spielordner mit Backport-Ordner einbauen und entfernen, und das Spiel damit starten. Der AMPR-Index: Mit einer Spieldatei, die nur im Backport-Ordner liegt, endete das Spiel mit dem alten Index gleich nach dem Start und lief mit dem neuen wieder. Packen mit LZ4 (mit und ohne Backport-Ordner) und mit zstd, danach Start aus den Paketen mit AMPR EMU NG. Mehrere Spielstände in einem Vorgang: zwei Spiele zusammen gesichert, zurückgespielt und ausgelesen. Der Dateimanager an einem echten FTP-Server (dem der Konsole selbst): Ordner und Dateien lesen, auf die Konsole kopieren, Schreiben wird abgelehnt.
-- **Ein schon gepacktes Spiel (LZ4) endet gleich beim Start?** Dann unter „APR-EMU im Spiel“ AMPR EMU NG einbauen; die Pakete können bleiben.
-- **Nicht an einer Konsole ausprobiert:** die neue Regel von ShadowMountPlus ab 1.7beta14 und die Meldung zur Grenze von GitHub (beides nur am PC geprüft), und jede Firmware ab 14.00 – wer eine solche Konsole hat, hilft mit einer kurzen Rückmeldung sehr.
+- **An einer PS5 Slim ausprobiert (Firmware 12.00):** eine verschlüsselte Freigabe eines PCs mit Windows 11, der auch Signaturen verlangt (SMB 3.1.1): öffnen, Ordner lesen und 311 Dateien (167 MB) kopieren; alle Kopien waren gleich den Originalen. Verschwand die Freigabe mitten im Kopieren, endete der Auftrag mit einer klaren Meldung und ohne halbe Datei.
+- **An einer PS5 Slim und einer PS5 Pro ausprobiert (Firmware 12.00), mit dem neuen Startcode:** die App, Start und Ende eines PS5-Spiels und ein Paket, das Dump Forge baut. An der Pro auch das Pausieren eines Spiels im Hintergrund, an der Slim ein Paket installieren, das Spiel daraus starten und es wieder deinstallieren.
+- **ShadowMountPlus 1.7beta14a, nach v2.17.1 an der PS5 Slim ausprobiert:** Die `fakelib` des Spiels und die im Backport-Ordner gelten zusammen; bei gleichem Namen gewinnt der Backport-Ordner. Die App zeigt es richtig an.
+- **Verschlüsselte Freigaben mit SMB 3.0, 3.0.2 und 3.1.1, an der PS5 Slim gegen Samba ausprobiert**, den Server der meisten NAS-Geräte: Ein Testprogramm mit dem Code des Dateimanagers hat sich angemeldet, Ordner gelesen und Dateien kopiert, alle Kopien waren gleich.
+- **Entschlüsseln beim Dumpen geht weiter nur bis Firmware 14.23.** Die Adresse, die es auf 14.40 und 14.42 braucht, ist noch nicht bekannt; die App lässt den Schritt dort weg.
+- **Nicht an einer Konsole ausprobiert:** ein echtes NAS und jede Firmware ab 14.00, auch 14.42 (am PC nimmt der Startcode sie an) – wer eines davon hat, hilft mit einer kurzen Rückmeldung sehr.
 
 ## Downloads
 | Datei | Wofür |
 |---|---|
-| `PS5_Cooling_System_Center_v2.17.1.elf` | Das Hauptprogramm (an Port 9021 senden) |
+| `PS5_Cooling_System_Center_v2.17.2.elf` | Das Hauptprogramm (an Port 9021 senden) |
 | `FAKE86921.zip` | Vollbild-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `FAKE86922.zip` | Browser-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `LIESMICH.txt` | Anleitung |
 | `payload-manager.json` | Liste für den Payload Manager von itsPLK: `https://github.com/strongt1me/ps5-cooling-system-center-pro/releases/latest/download/payload-manager.json` als Quelle eintragen, dann lädt er die App von GitHub (mit SHA-256-Prüfung) |
 
 ## Danke
-An alle, deren Arbeit in der App steckt oder sie möglich macht – die ganze Liste steht in der App unter „Credits“ bzw. Profil → Danke. Für diese Fassung besonders **drakmor** für ShadowMountPlus.
+An alle, deren Arbeit in der App steckt oder sie möglich macht – die ganze Liste steht in der App unter „Credits“ bzw. Profil → Danke. Für diese Fassung besonders **Ronnie Sahlberg** und den Mitwirkenden von libsmb2, und dem Team von **Samba**, dessen Server die Fehler gezeigt hat, sowie **John Törnblom** und **EchoStretch** für das SDK.
 
 Und den Testern, die Fehler melden, ihre Protokolle schicken und Testfassungen ausprobieren.
 
-**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.17.0...v2.17.1
+**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.17.1...v2.17.2
