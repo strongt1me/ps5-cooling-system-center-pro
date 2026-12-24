@@ -1,36 +1,30 @@
-# PS5 Cooling & System Center – Pro v2.17.2
+# PS5 Cooling & System Center – Pro v2.17.3
 
 ## Highlights
-- **Netzwerkfreigaben, die Verschlüsselung verlangen, lassen sich jetzt öffnen.** Bei manchen Servern meldete der Dateimanager bisher nur, die Verbindung sei abgebrochen.
-- **Kennt Firmware 14.42.** Bisher ging es von 1.00 bis 14.40.
-
-## Verbesserungen
-- **Firmware 14.42:** Die App, ihre Hilfsprogramme und das eingebaute Dump Forge sind mit dem neuesten Startcode des PS5-Payload-SDK gebaut, der diese Firmware kennt. Auf einer Firmware, die er nicht kennt, startet ein Programm gar nicht. Kraken Mount kannte 14.42 schon. Der Startcode behebt außerdem drei Fehler des SDK (zwei mögliche Speicherüberläufe und Reste beim Schließen von Bibliotheken).
+- **Dumps von PS4-Spielen: zwei Fehler mit Trophäen-Dateien behoben.** Ein Paket, das ein anderes Programm aus so einem Dump baut, startete unter Umständen nicht („Die Daten sind beschädigt“).
 
 ## Fehlerbehebungen
-- **Verschlüsselte Netzwerkfreigaben (SMB) im Dateimanager:** Verlangt eine Freigabe Verschlüsselung, ließ sie sich in zwei Fällen nicht öffnen: wenn der Server zusätzlich Signaturen verlangt, und immer bei SMB 3.0 und 3.0.2. Freigaben ohne Verschlüsselung waren nicht betroffen.
+- **PS4-Spiele mit mehreren Trophäen-Listen:** Der Dump legte immer eine Datei `trophy00.trp` dazu, auch wenn das Spiel eigene Dateien ab `trophy01.trp` hat. Das ist eine Datei zu viel. Jetzt kommt sie nur noch dazu, wenn das Spiel selbst keine Trophäen-Datei hat.
+- **Verschlüsselte Dateien aus PS4-Paketen:** Der Dump schrieb auch Einträge, die im Paket verschlüsselt sind und die als Datei niemand lesen kann. Beim Dump von Spiel und Update zusammen konnte so eine unlesbare Trophäen-Datei des Updates die lesbare des Spiels ersetzen. Solche Einträge bleiben jetzt weg, und das Protokoll des Dumps nennt sie.
 
 ## Hinweise
 - **Aktualisieren:** „Jetzt aktualisieren“ in der App genügt (ab v2.8.0). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
-- **An einer PS5 Slim ausprobiert (Firmware 12.00):** eine verschlüsselte Freigabe eines PCs mit Windows 11, der auch Signaturen verlangt (SMB 3.1.1): öffnen, Ordner lesen und 311 Dateien (167 MB) kopieren; alle Kopien waren gleich den Originalen. Verschwand die Freigabe mitten im Kopieren, endete der Auftrag mit einer klaren Meldung und ohne halbe Datei.
-- **An einer PS5 Slim und einer PS5 Pro ausprobiert (Firmware 12.00), mit dem neuen Startcode:** die App, Start und Ende eines PS5-Spiels und ein Paket, das Dump Forge baut. An der Pro auch das Pausieren eines Spiels im Hintergrund, an der Slim ein Paket installieren, das Spiel daraus starten und es wieder deinstallieren.
-- **ShadowMountPlus 1.7beta14a, nach v2.17.1 an der PS5 Slim ausprobiert:** Die `fakelib` des Spiels und die im Backport-Ordner gelten zusammen; bei gleichem Namen gewinnt der Backport-Ordner. Die App zeigt es richtig an.
-- **Verschlüsselte Freigaben mit SMB 3.0, 3.0.2 und 3.1.1, an der PS5 Slim gegen Samba ausprobiert**, den Server der meisten NAS-Geräte: Ein Testprogramm mit dem Code des Dateimanagers hat sich angemeldet, Ordner gelesen und Dateien kopiert, alle Kopien waren gleich.
-- **Entschlüsseln beim Dumpen geht weiter nur bis Firmware 14.23.** Die Adresse, die es auf 14.40 und 14.42 braucht, ist noch nicht bekannt; die App lässt den Schritt dort weg.
-- **Nicht an einer Konsole ausprobiert:** ein echtes NAS und jede Firmware ab 14.00, auch 14.42 (am PC nimmt der Startcode sie an) – wer eines davon hat, hilft mit einer kurzen Rückmeldung sehr.
+- **Wen es betrifft:** nur Dumps von PS4-Spielen. Das eingebaute Dump Forge hat die überzählige Trophäen-Datei beim Paketbau schon weggelassen. Startet ein Paket nicht, das ein anderes Programm aus einem älteren Dump gebaut hat, das Spiel neu dumpen.
+- **An einer PS5 Slim ausprobiert (Firmware 12.00):** ein PS4-Spiel zusammen mit seinem Update gedumpt. Die drei verschlüsselten Einträge blieben weg; Trophäen-Datei, `npbind.dat`, `nptitle.dat` und `param.sfo` im Dump waren lesbar.
+- **Nur am PC geprüft:** Spiele mit mehreren Trophäen-Listen und Updates mit verschlüsselter Trophäen-Datei. Beides war auf der Konsole nicht installiert.
 
 ## Downloads
 | Datei | Wofür |
 |---|---|
-| `PS5_Cooling_System_Center_v2.17.2.elf` | Das Hauptprogramm (an Port 9021 senden) |
+| `PS5_Cooling_System_Center_v2.17.3.elf` | Das Hauptprogramm (an Port 9021 senden) |
 | `FAKE86921.zip` | Vollbild-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `FAKE86922.zip` | Browser-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `LIESMICH.txt` | Anleitung |
 | `payload-manager.json` | Liste für den Payload Manager von itsPLK: `https://github.com/strongt1me/ps5-cooling-system-center-pro/releases/latest/download/payload-manager.json` als Quelle eintragen, dann lädt er die App von GitHub (mit SHA-256-Prüfung) |
 
 ## Danke
-An alle, deren Arbeit in der App steckt oder sie möglich macht – die ganze Liste steht in der App unter „Credits“ bzw. Profil → Danke. Für diese Fassung besonders **Ronnie Sahlberg** und den Mitwirkenden von libsmb2, und dem Team von **Samba**, dessen Server die Fehler gezeigt hat, sowie **John Törnblom** und **EchoStretch** für das SDK.
+An alle, deren Arbeit in der App steckt oder sie möglich macht – die ganze Liste steht in der App unter „Credits“ bzw. Profil → Danke. Für diese Fassung besonders **phantomptr** (ps5upload) und **Casaca87**, die beide Ursachen gefunden und beschrieben haben.
 
 Und den Testern, die Fehler melden, ihre Protokolle schicken und Testfassungen ausprobieren.
 
-**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.17.1...v2.17.2
+**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.17.2...v2.17.3
