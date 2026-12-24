@@ -36,7 +36,7 @@ VORAUSSETZUNGEN
 ===============
 
 - PS5 mit Jailbreak und ELF-Lader auf Port 9021 (z. B. elfldr),
-  Firmware 1.00 bis 14.40.
+  Firmware 1.00 bis 14.42.
 - kstuff für die Lüftersteuerung. Ohne kstuff laufen Messwerte und
   Oberfläche, die Regelung nicht.
 - Optional ShadowMountPlus (Verschieben, Entpacken, Kacheln; für den

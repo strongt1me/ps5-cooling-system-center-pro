@@ -5,8 +5,9 @@ Thank you for contributing.
 ## Development setup
 
 1. Clone the repository and open the project folder.
-1. Ensure the PS5 payload SDK **v0.52** is available locally (the build checks that it knows every
-   firmware from 1.00 to 14.40 and stops with an older one).
+1. Ensure the PS5 payload SDK **v0.52** with the start-up code for 14.42 is available locally
+   (docs/ENTWICKLUNG.md says how to put it in; the build checks that it knows every firmware from
+   1.00 to 14.42 and stops with an older one).
 1. Set the SDK environment variable before building:
 
 ```powershell

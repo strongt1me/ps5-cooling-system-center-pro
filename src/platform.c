@@ -1414,8 +1414,9 @@ ps5tm_platform_probe_risky_once(ps5tm_sensors_t *out) {
  * project earlier; 13.00 to 13.60 came with SDK v0.40 to v0.42 (13.00, 13.20,
  * 13.40, 13.42 and 13.60 are the versions it has a case for), 14.00 and 14.10
  * with v0.45. SDK v0.50 (20.11.2026) covers every firmware from 1.00 to 14.22,
- * v0.52 (23.12.2026) also 14.23 and 14.40 (tools/check_sdk_firmware.py sdk lists
- * them), so the groups run over that range.
+ * v0.52 (23.12.2026) also 14.23 and 14.40, the start-up code built with since
+ * 24.12.2026 also 14.42 (tools/check_sdk_firmware.py sdk lists them), so the
+ * groups run over that range.
  * kernel_get_fw_version() returns a packed BCD word, e.g. 0x03000000 for 3.00
  * and 0x13600000 for 13.60; the two high bytes carry major/minor.
  */
@@ -1463,7 +1464,7 @@ ps5tm_platform_firmware_group(uint32_t fw) {
   if(v >= 1100 && v <= 1160) return "11.00-11.60";
   if(v >= 1200 && v <= 1270) return "12.00-12.70";
   if(v >= 1300 && v <= 1360) return "13.00-13.60";
-  if(v >= 1400 && v <= 1440) return "14.00-14.40";
+  if(v >= 1400 && v <= 1442) return "14.00-14.42";
   return "unbekannt";
 }
 

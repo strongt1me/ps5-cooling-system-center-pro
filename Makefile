@@ -26,12 +26,13 @@ PYTHON ?= python3
 # main() it refuses one it does not: with v0.41, which stops at 13.40, an app on
 # a console with 13.60 never gets going and writes no line anywhere. The case
 # for 13.60 came with v0.42, 14.00 and 14.10 with v0.45, 14.20 and 14.22 with v0.50, 14.23 and 14.40 with v0.52
-# (EchoStretch/sdk, a fork of ps5-payload-dev/sdk), which this project builds with (23.12.2026). The build checks
+# (EchoStretch/sdk, a fork of ps5-payload-dev/sdk), 14.42 with the start-up code of ps5-payload-dev/sdk, commit dfcd88c5 (23.12.2026; no
+# release has it yet). This project builds with v0.52 plus that start-up code (docs/ENTWICKLUNG.md). The build checks
 # the SDK before it starts (tools/check_sdk_firmware.py) and the ELF after it
 # is linked, and stops when a firmware named here has no case. FW_NEED= (empty)
 # switches the check off, for building with an older SDK on purpose; naming
 # fewer firmwares keeps it for those.
-FW_NEED ?= 01.00 02.70 03.21 04.03 04.51 05.50 06.50 07.61 08.60 09.60 10.60 11.60 12.00 12.70 13.00 13.20 13.40 13.60 14.00 14.10 14.20 14.22 14.23 14.40
+FW_NEED ?= 01.00 02.70 03.21 04.03 04.51 05.50 06.50 07.61 08.60 09.60 10.60 11.60 12.00 12.70 13.00 13.20 13.40 13.60 14.00 14.10 14.20 14.22 14.23 14.40 14.42
 
 BUILD_DATE_CMD := $(PYTHON) tools/build_date.py
 VERSION_CMD := $(PYTHON) tools/read_version.py

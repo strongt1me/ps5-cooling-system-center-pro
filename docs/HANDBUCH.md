@@ -1764,7 +1764,7 @@ auf der Karte steht dann, dass die Abfrage aus ist. Die M.2-Erweiterung ist davo
 
 ### Firmware
 
-Die App ist mit dem PS5-Payload-SDK **v0.52** gebaut; dessen Startcode kennt jede Firmware **von 1.00 bis 14.40**. Eine
+Die App ist mit dem PS5-Payload-SDK **v0.52** und dessen neuestem Startcode gebaut; er kennt jede Firmware **von 1.00 bis 14.42**. Eine
 Firmware, die er nicht kennt, kommt nicht bis `main()`: Das Programm startet dann nicht und schreibt nichts ins Protokoll.
 Getestet ist die **Firmware 12.00** auf einer PS5 Pro; Nutzer melden auch 4.xx bis 10.xx und 13.60. Ob Lüftersteuerung und
 Sensoren auf anderen Ständen gleich arbeiten, ist nicht geprüft. Was die Konsole meldet, steht unter System („Firmware“) und im

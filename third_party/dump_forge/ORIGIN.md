@@ -7,8 +7,8 @@
 
 > **Seit 14.12.2026 ein eigener Bau, nicht die Veröffentlichung** (Abschnitt „Eigener Bau: PS4-Pakete mit Trophäen“ unten): seit 23.12.2026 v0.7.2 plus die
 > Trophäen-Einträge im PS4-Schreiber (Zweig `ps4-pkg-trophies-072` von strongt1me/ps5-dump-forge, ab Tag `v0.7.2`, Stand Commit `511b849`, drei Commits: `6e925fd` Trophäen-Einträge, `7d89e71` Prüfung des Eintrags, `511b849` Vergleich nur für den Trophäen-Eintrag; AMPR EMU NG 0.5.4 bringt v0.7.2 selbst mit), gebaut mit dem PS5-Payload-SDK v0.52. Eingebettet ist `ps5-dump-forge-0.7.2-ps5.elf` aus diesem Bau, 21 679 984 Bytes,
-> SHA-256 des Baus `47f39ccff7db89ded02fe31028ca05975cdfd8a6098cf1f238ef3716686f5c2f`, nach `tools/patch_dumpforge.py` `3a710f11b46fac111f544561ba8c83f94d34c8269b9c0d468004873042c0a968`
-> (steht in der `.sha256`), zstd-Rahmen 9 330 697 Bytes. Die Angaben zur Veröffentlichung darunter gelten für deren Datei. **`tools/pack-dumpforge.sh` nicht laufen lassen,
+> SHA-256 des Baus `29ce5834ffb2055bead6d940c19c96410d1c993d10c21e99347ac2a05edec095`, nach `tools/patch_dumpforge.py` `0fb425434c75d7ea5b35462eb1da11da0e68b16f7da7955caec308c11a296361`
+> (steht in der `.sha256`), zstd-Rahmen 9 330 667 Bytes. Die Angaben zur Veröffentlichung darunter gelten für deren Datei. **`tools/pack-dumpforge.sh` nicht laufen lassen,
 > solange keine Veröffentlichung die Trophäen-Einträge enthält:** es lädt die offizielle Datei und ersetzt den Bau; deren PS4-Pakete hätten keine Trophäen (Start bleibt mit NP-103284-8 stehen).
 **Datei der Veröffentlichung:** `ps5-dump-forge-0.7.2-ps5.elf` (PS5-ELF, 21 647 144 Bytes; die Angaben bis zum Ende dieses Absatzes gelten noch für die zuletzt eingebettete offizielle Datei 0.6.4, 20 581 568 Bytes), **in seinen Texten geändert: der Name des Konsolenherstellers
 steht nicht mehr darin** (seit 03.12.2026, siehe „Änderung an der Kopie“ unten; gleiche Länge, jede andere Stelle bleibt, `tools/patch_dumpforge.py`). Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
@@ -124,6 +124,8 @@ rief den mitgebrachten PS4-Schreiber von ps5upload nie auf; dieser hatte in der 
   Die Aufträge der App (Felder, Stufen, Ablehnungen) sind unverändert; der Rest sind Seite und Sprachen.
 - **SDK v0.52 statt v0.43 (23.12.2026):** Mit v0.43 endete der Startcode bei Firmware 13.60, das eingebettete Dump Forge konnte auf 14.xx nicht starten (die Veröffentlichung hatte bis 0.7.1 dieselbe Grenze;
   0.7.2 kennt 14.42). `tools/build-dumpforge-own.sh` prüft den fertigen Bau jetzt gegen `FW_NEED` im Makefile.
+- **Startcode für Firmware 14.42 (24.12.2026):** derselbe Commit `511b849`, neu gebaut mit dem SDK v0.52 und dem Startcode aus ps5-payload-dev/sdk, Commit `dfcd88c5` (`docs/ENTWICKLUNG.md`). Der Bau vom 23.12.2026 kannte
+  Firmware bis 14.40 (SHA-256 des Baus `47f39ccf…`, geändert `3a710f11…`).
 - **Bau ohne die Pfade des Bau-Rechners (22.12.2026):** `tools/lib/dumpforge-own-wsl.sh` gibt rustc `--remap-path-prefix` für den Heimordner (`/build`) und den Baum (`/work`) mit; vorher standen 290 Pfade der
   Form `/home/<Name>/.cargo/…` und `/home/<Name>/.rustup/…` in den Meldungen des Programms. Geprüft: kein solcher Pfad mehr im Bau, das Skript meldet einen Rest.
 - Rückweg: Sobald eine Veröffentlichung die Trophäen-Einträge enthält (und `GET /api/session` das passend meldet), wieder die offizielle Datei mit `tools/pack-dumpforge.sh` einbetten und diesen Abschnitt streichen. Bringt sie eine ältere NG mit als die neueste, bleibt der eigene Bau (nur mit `swap`).

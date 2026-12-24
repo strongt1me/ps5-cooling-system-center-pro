@@ -6,8 +6,8 @@
 #                                                                     the paths of this tree instead of Docker's /work), copy it to <out>
 #   dumpforge-own-wsl.sh pack <patched.elf> <dest.zst>                zstd -19 from the file, unpack again and compare, write <dest>.sha256
 #
-# The build needs what the Docker image of ps5/Dockerfile has, with a newer PS5 payload SDK: 0.52 (~/ps5-payload-sdk-0.52, /opt/ps5-payload-sdk-0.52 or
-# $PS5_PAYLOAD_SDK; docs/ENTWICKLUNG.md names the file and its checksum). Until 23.12.2026 it was 0.43 as in the image, whose start-up code ends at
+# The build needs what the Docker image of ps5/Dockerfile has, with a newer PS5 payload SDK: 0.52 with the start-up code for firmware 14.42
+# (~/ps5-payload-sdk-0.52-fw1442, /opt/ps5-payload-sdk-0.52-fw1442 or $PS5_PAYLOAD_SDK; docs/ENTWICKLUNG.md says how to make it). Until 23.12.2026 it was 0.43 as in the image, whose start-up code ends at
 # firmware 13.60: that Dump Forge could not start on 14.xx. Also LLVM 19 (llvm-config-19), Rust 1.100.0 with rust-src (ps5/prepare-rust-std.py is applied to it, it does nothing a second time), node and npm.
 # npm: a Linux one; without it (Ubuntu's nodejs package has none) node's corepack brings npm $FORGE_NPM (default 10.9.4). The npm of
 # Windows, which WSL also finds under /mnt/c, cannot work in a Linux folder (19.12.2026: "UNC-Pfade werden nicht unterstützt").
@@ -23,8 +23,8 @@ build)
   # shellcheck disable=SC1091
   [[ -f $HOME/.cargo/env ]] && source "$HOME/.cargo/env"
   if [[ -z ${PS5_PAYLOAD_SDK:-} ]]; then
-    PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk-0.52
-    [[ -d $HOME/ps5-payload-sdk-0.52 ]] && PS5_PAYLOAD_SDK=$HOME/ps5-payload-sdk-0.52
+    PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk-0.52-fw1442
+    [[ -d $HOME/ps5-payload-sdk-0.52-fw1442 ]] && PS5_PAYLOAD_SDK=$HOME/ps5-payload-sdk-0.52-fw1442
   fi
   export PS5_PAYLOAD_SDK
   export LLVM_CONFIG=${LLVM_CONFIG:-/usr/bin/llvm-config-19}

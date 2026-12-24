@@ -10,7 +10,8 @@ versions it has kernel offsets for, one case after the other:
 A firmware that has no case there makes the start fail before main(), with no
 line in any log. SDK v0.41 stops at 13.40; the case for 13.60 came with v0.42,
 14.00 and 14.10 with v0.45, 14.20 and 14.22 with v0.50 (every firmware from 1.00 to
-14.22), 14.23 and 14.40 with v0.52, which is what this project is built with.
+14.22), 14.23 and 14.40 with v0.52, 14.42 with the start-up code of 23.12.2026
+(ps5-payload-dev/sdk, commit dfcd88c5), which this project is built with.
 
 This script looks for those comparisons in the machine code:
 
@@ -134,7 +135,7 @@ def main(argv):
         what = "This SDK's CRT" if mode == "sdk" else "This ELF"
         print(f"{what} has no case for firmware {', '.join(missing)}: a console on that "
               "firmware would not get past the start-up code, and nothing would be logged.\n"
-              "Build with ps5-payload-sdk v0.52 or newer (docs/ENTWICKLUNG.md names the file and its checksum), "
+              "Build with ps5-payload-sdk v0.52 plus the start-up code of 23.12.2026, or newer (docs/ENTWICKLUNG.md says how to get it), "
               "or name the firmware you need with FW_NEED=... when you build for older ones.",
               file=sys.stderr)
         return 1

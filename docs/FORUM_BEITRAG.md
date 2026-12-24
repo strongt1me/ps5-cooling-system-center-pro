@@ -123,7 +123,7 @@ Seiten der Oberfläche: **Kühlung · Spiele · Dateimanager · Payloads · Syst
 - **kstuff** für die Lüftersteuerung. Ohne kstuff laufen Sensoren und Oberfläche weiter, die Regelung meldet „nicht verfügbar“.
 - Browser im selben Netz, oder der Browser der Konsole
 - optional: **ShadowMountPlus** (Verschieben/Entpacken, Format- und Speicherort-Erkennung, Löschen von Abbildern, Kacheln); ohne es spielt das eingebaute Kraken Mount dessen Ordner
-- Gebaut mit dem PS5-Payload-SDK **v0.52**, dessen Startcode jede Firmware **von 1.00 bis 14.40** kennt.
+- Gebaut mit dem PS5-Payload-SDK **v0.52** und dessen neuestem Startcode, der jede Firmware **von 1.00 bis 14.42** kennt.
 
 **Getestet:** PS5 Pro (CFI-7021) und PS5 Slim (CFI-2116), Firmware **12.00**; laut mehreren Nutzern auch 4.xx bis 10.xx und 13.60. Die Grafiktemperatur gibt es nur auf der Pro.
 

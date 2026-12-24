@@ -7,7 +7,7 @@
 **Fläktstyrning, temperaturövervakning och systemcentral för den jailbreakade PlayStation 5,<br>som används i en webbläsare (konsol, mobil, dator) eller som helskärmsapp på TV:n med handkontrollen, på sju språk.**
 
 ![Version](https://img.shields.io/badge/Version-2.17.1-1f6feb)
-![Firmware](https://img.shields.io/badge/FW-1.00%20till%2014.40%20st%C3%B6d-2ea44f)
+![Firmware](https://img.shields.io/badge/FW-1.00%20till%2014.42%20st%C3%B6d-2ea44f)
 ![Licens](https://img.shields.io/badge/Licens-GPL--3.0--or--later-blue)
 ![Plattform](https://img.shields.io/badge/Plattform-PS5%20Payload-003791)
 ![Språk](https://img.shields.io/badge/Spr%C3%A5k-DE%20%C2%B7%20EN%20%C2%B7%20IT%20%C2%B7%20ES%20%C2%B7%20FR%20%C2%B7%20RU%20%C2%B7%20SV-lightgrey)
@@ -221,7 +221,7 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
 | | |
 | --- | --- |
 | **Konsol** | Jailbreakad PS5 med en ELF-laddare på port 9021 ([elfldr](https://github.com/ps5-payload-dev/elfldr) eller liknande) |
-| **Firmware** | **Stöd för FW 1.00 till 14.40** |
+| **Firmware** | **Stöd för FW 1.00 till 14.42** |
 | **Testad** | PS5 Pro (CFI-7021) och PS5 Slim (CFI-2116), firmware 12.00; flera användare rapporterar att även 4.xx till 10.xx och 13.60 fungerar |
 | **Fläkt** | [kstuff](https://github.com/EchoStretch/kstuff-lite) (utan den fungerar sensorer och gränssnitt, men inte fläktstyrningen) |
 | **Nätverk** | En webbläsare i samma nätverk, eller konsolens egen webbläsare |
@@ -230,7 +230,7 @@ En app, två sätt att använda den. Helskärmsappen kan nästan allt som webbap
 <details>
 <summary>Firmware och SDK i detalj</summary>
 
-ELF-filen är byggd med PS5-payload-SDK **v0.52**, vars startkod känner till alla firmware **från 1.00 upp till 14.40**. En firmware som startkoden inte känner till når aldrig `main()`: programmet startar då inte alls och skriver ingenting i loggen. Grafiktemperaturen finns bara på Pro.
+ELF-filen är byggd med PS5-payload-SDK **v0.52** och dess nyaste startkod (23.12.2026), som känner till alla firmware **från 1.00 upp till 14.42**. En firmware som startkoden inte känner till når aldrig `main()`: programmet startar då inte alls och skriver ingenting i loggen. Grafiktemperaturen finns bara på Pro.
 </details>
 
 ## Användning
@@ -266,7 +266,7 @@ ELF-filen är byggd med PS5-payload-SDK **v0.52**, vars startkod känner till al
 <details>
 <summary><b>Bygga från källkoden</b></summary>
 
-Du behöver [PS5-payload-SDK](https://github.com/EchoStretch/sdk/releases/tag/v0.52) **v0.52**; bygget kontrollerar att det känner varje firmware från 1.00 till 14.40 och avbryts annars. I Windows räcker Git Bash med GNU Make och LLVM 21:
+Du behöver [PS5-payload-SDK](https://github.com/EchoStretch/sdk/releases/tag/v0.52) **v0.52** med startkoden för 14.42 (hur man lägger in den: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md#bauen), på tyska); bygget kontrollerar att det känner varje firmware från 1.00 till 14.42 och avbryts annars. I Windows räcker Git Bash med GNU Make och LLVM 21:
 
 ```bash
 tools/build-windows.sh

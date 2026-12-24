@@ -8,8 +8,8 @@ Bauen, auf die Konsole senden, Fehlersuche, Tests, Aufbau des Quellcodes und Wer
 
 ## Bauen
 
-Voraussetzung: das PS5-Payload-SDK **v0.52** (seit 23.12.2026; es kennt jede
-Firmware von **1.00 bis 14.40**) aus [EchoStretch/sdk](https://github.com/EchoStretch/sdk/releases/tag/v0.52),
+Voraussetzung: das PS5-Payload-SDK **v0.52** mit dem Startcode vom 23.12.2026 (seit 24.12.2026; zusammen kennen sie jede
+Firmware von **1.00 bis 14.42**). Das SDK kommt aus [EchoStretch/sdk](https://github.com/EchoStretch/sdk/releases/tag/v0.52),
 einer Abspaltung von [ps5-payload-dev/sdk](https://github.com/ps5-payload-dev/sdk),
 dort als Vorabversion geführt (`ps5-payload-sdk.zip`, 8 839 116 Bytes, SHA-256
 `a34ae58be4eba89114845d43d833dc03357615b9aeeb7453b9c82d99b77f0873`, so auch
@@ -19,6 +19,19 @@ weil ihm Firmware-Fälle fehlen (siehe unten; `make FW_NEED=…` schaltet das um
 `PS5_PAYLOAD_SDK/` (Git ignoriert diesen Ordner); ein anderer Ort lässt sich mit
 der Umgebungsvariablen `PS5_PAYLOAD_SDK_DIR` nennen. Gebaut wird unter Windows
 mit Git Bash und **LLVM 21** (nächster Abschnitt).
+
+**Den Startcode einsetzen:** Firmware 14.42 und drei Korrekturen stehen bisher nur im Quelltext des Originals, in keiner Veröffentlichung.
+Getauscht wird eine Datei, `target/lib/crt1.o` (unter Linux oder WSL, mit clang und lld):
+
+```bash
+git clone https://github.com/ps5-payload-dev/sdk && cd sdk && git checkout dfcd88c5
+make -C crt crt1.o LLVM_CONFIG=llvm-config-22
+cp crt/crt1.o <Ordner des SDK v0.52>/target/lib/crt1.o
+```
+
+Mit clang 22.1.2 (Ubuntu) entsteht genau die Datei, mit der dieses Projekt baut: 124 640 Bytes, SHA-256
+`02bf9b020926914a4d2d2450aca0dc5c616a577cd38f97efaa30159f1b1232d2`. Eine andere clang-Fassung ergibt andere Bytes; ob alle Firmware-Fälle
+da sind, prüft der Bau in jedem Fall.
 
 ### Warum das SDK die Firmware bestimmt
 
@@ -42,9 +55,13 @@ v0.52 (EchoStretch, 07.12.2026) ist v0.50 mit den Kernel-Offsets für **14.23 un
 Original hat nach v0.50 noch keine Veröffentlichung). Verglichen am 23.12.2026: gleiche Dateiliste mit 2926 Dateien, vier
 Dateien anders. In `target/lib/crt1.o` ist es nur `__kernel_init()`; `libc++abi.a` und `libunwind.a` haben denselben Maschinencode
 (anders ist der Name des Bau-Ordners in Texten), `win/prospero-lld.exe` unterscheidet sich im Zeitstempel. 14.30 und 14.42 fehlen.
-v0.50 liegt als Sicherung neben dem Projekt (`PS5_PAYLOAD_SDK-v0.50-Sicherung`).
+Der **Startcode vom 23.12.2026** (ps5-payload-dev/sdk, Commit `dfcd88c5`, seit 24.12.2026 hier eingesetzt) bringt den Fall für **14.42**
+(gleiche Kernel-Offsets wie 14.00 bis 14.40) und drei Korrekturen: `kernel_proc_copyin()` und `kernel_proc_copyout()` konnten bei Daten über
+mehrere Speicherseiten über das Ende des Puffers hinaus schreiben, und beim Schließen von Bibliotheken blieben Verweise auf freigegebenen
+Speicher stehen. Verglichen am 24.12.2026: Von 2926 Dateien ist nur `target/lib/crt1.o` anders; aus dem Quelltext mit clang 22.1.2
+nachgebaut ist sie bitgleich. 14.30 fehlt weiter. v0.50 und v0.52 liegen als Sicherung neben dem Projekt (`PS5_PAYLOAD_SDK-v0.52-Sicherung`).
 
-Jedes Programm trägt den Startcode **seines** SDK, auch die eingebauten. Dump Forge baut dieses Projekt selbst, ebenfalls mit v0.52
+Jedes Programm trägt den Startcode **seines** SDK, auch die eingebauten. Dump Forge baut dieses Projekt selbst, ebenfalls mit v0.52 und diesem Startcode
 (`tools/build-dumpforge-own.sh`; bis 23.12.2026 mit v0.43, dessen Startcode bei 13.60 endet). Kraken Mount ist die Veröffentlichung
 von quer3q: v0.6.2 kennt 1.00 bis 14.42 (v0.6.1 endete bei 14.22). Der Bau prüft beide gegen `FW_NEED`.
 
@@ -52,7 +69,7 @@ Darum prüft der Bau selbst (`tools/check_sdk_firmware.py`, in `Makefile`):
 
 - **vor dem Bauen** das `crt1.o` des SDK: Hat es keinen Fall für 1.00, 2.70, 3.21, 4.03,
   4.51, 5.50, 6.50, 7.61, 8.60, 9.60, 10.60, 11.60, 12.00, 12.70, 13.00, 13.20, 13.40,
-  13.60, 14.00, 14.10, 14.20, 14.22, 14.23 und 14.40, bricht `make` ab;
+  13.60, 14.00, 14.10, 14.20, 14.22, 14.23, 14.40 und 14.42, bricht `make` ab;
 - **nach dem Binden** die fertige ELF, in die der Startcode eingelinkt ist:
   Fehlt dort ein Fall, wird sie gelöscht. Gesucht wird nur in ihrem eigenen
   Programmcode und nur nach einem echten Vergleichsbefehl (bis 23.12.2026 galt
