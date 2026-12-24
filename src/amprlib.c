@@ -1665,8 +1665,8 @@ ps5tm_amprlib_ng_warning(const char *store_name, char *out, size_t n) {
 
 /* For the check of LZ4 packs (imgjob_lz4.inc, after LZ4 Compression 1.4.3, read on 15.10.2026): does the APR-EMU that
    ShadowMountPlus gives the game read packs? Counted is the folder that wins: the backport folder before the game, fakelib2
-   before fakelib, the first that exists (since 1.7beta14 a file that the backport's fakelib lacks comes from the game's). 0 it does; 1 it was missing or reads no packs, and with repair the built-in
-   0.4.2.1 test-pack is now in fakelib (the game's own file kept as .orig); 2 a fakelib2 without the reader wins, which this
+   before fakelib, the first that exists (since 1.7beta14 a file that the backport's fakelib lacks comes from the game's). 0 it does; 1 it was missing or reads no packs, and with repair the app's
+   AMPR EMU NG (until 24.12.2026 0.4.2.1 test-pack for LZ4) is now in fakelib (the game's own file kept as .orig); 2 a fakelib2 without the reader wins, which this
    app leaves alone (why says so); -1 with why. warn: ShadowMountPlus would replace the file at the start of the game from
    its emulator folder by one that reads no packs. root: the game folder. */
 int
@@ -1698,7 +1698,7 @@ ps5tm_amprlib_pack_check(const char *id, const char *root, int repair, int zstd,
     rc = 1;
     if(repair) {
       char note[300] = "";
-      const char *want = zstd ? ps5tm_amprng_name() : "libSceAmpr.sprx-0.4.2.1-test-pack";
+      const char *want = ps5tm_amprng_name();                   /* reads both kinds of packs */
       int r = ps5tm_amprlib_run("ampr", "apply", id, bp ? NULL : root, want, note, sizeof(note), why, why_len);
       if(r) rc = -1;
       else {                                                    /* a file of the person under that name is used instead of the app's */

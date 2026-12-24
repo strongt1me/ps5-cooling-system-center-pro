@@ -967,8 +967,9 @@ struct cJSON *ps5tm_hist_json(void);
 int           ps5tm_hist_clear(void);
 
 /* The AMPR index of a game, ampr_emu.index (amprindex.c, a port of drakmor's build_ampr_index.py). */
-int           ps5tm_ampr_build_dir(const char *root, unsigned *files, unsigned *collisions, const int *cancel,
-                                   char *why, size_t why_len);
+int           ps5tm_ampr_build_game(const char *root, const char *place, const char *id, unsigned *files, unsigned *collisions, const int *cancel,
+                                    char *why, size_t why_len);              /* with the files of its backport folder */
+int           ps5tm_ampr_upper(const char *path, const char *id, char *out, size_t n);   /* that folder: 1, or 0 when there is none */
 struct cJSON *ps5tm_ampr_info(const char *title_id, int *http);
 int           ps5tm_ampr_start(const char *title_id, char *err, size_t err_len);
 struct cJSON *ps5tm_ampr_status(void);
@@ -1057,13 +1058,13 @@ void          ps5tm_image_undo_follow(const char *from, const char *to);
 int           ps5tm_image_rest(const char *path);
 void          ps5tm_image_write_begin(void);
 void          ps5tm_image_write_end(void);
-/* For the check of LZ4 packs: does the APR-EMU the game gets read packs? 0 yes; 1 no (with repair the built-in test-pack is
+/* For the check of LZ4 packs: does the APR-EMU the game gets read packs? 0 yes; 1 no (with repair the app's AMPR EMU NG is
    in now); 2 a fakelib2 without the reader wins (left alone, why says so); -1 with why. warn: ShadowMountPlus would replace
    it at the start from its emulator folder by one that reads no packs. root: the game folder. */
 int           ps5tm_amprlib_pack_check(const char *title_id, const char *root, int repair, int zstd, char *warn, size_t warn_len,
                                        char *why, size_t why_len);
-/* zstd = 1: the check is for zstd packs (06.11.2026), which only ampr-emu-ng reads: the file must be an NG build, and repair puts the
-   embedded NG release in (ps5tm_amprng_name()). */
+/* zstd = 1: the check is for zstd packs (06.11.2026), which only ampr-emu-ng reads: the file must be an NG build. Repair puts the
+   same file in for both kinds (ps5tm_amprng_name()). */
 /* The name of the NG release the app carries, as it stands in the folder AMPR_EMU: "libSceAmpr.sprx-0.5.4-ng" (the newest of the two the app carries). */
 const char   *ps5tm_amprng_name(void);
 /* ampr-emu-ng builds in the folder AMPR_EMU (amprlib.c): only the two newest versions are offered; the newest plain build (name, version; 1, or 0 when there is none),

@@ -20,7 +20,7 @@
  * Where: a dump folder is written in place. An image is mounted read-write through ShadowMountPlus for the job
  * (the user allowed that use of its interface on 11.10.2026) and released again, unless it was mounted before.
  * A compressed .ffpfsc cannot be written; its index is made when the folder is converted (gameconvert.c asks
- * ps5tm_ampr_build_dir before packing). The old index stays as ampr_emu.index.bak. */
+ * ps5tm_ampr_build_game before packing). The old index stays as ampr_emu.index.bak. */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -375,9 +375,9 @@ write_index_file(const char *out_dir, const uint8_t *img, uint64_t total, char *
 }
 
 /* Builds the index of what the game sees as /app0 into out/ampr_emu.index. The game is the tree at root; upper (may be NULL) is
-   its backport folder, which ShadowMountPlus lays over the mounted image as a unionfs layer (sm_filesystem.c mount_backport_overlay,
-   1.7beta12): a file there hides the image's file of the same name, so the upper tree is walked first and wins. 0, the number of files
-   in *files; else an errno and the reason in why. The old index is kept as ampr_emu.index.bak. */
+   its backport folder, which ShadowMountPlus lays over the game (a mounted image or a folder) as a unionfs layer (sm_filesystem.c
+   mount_backport_overlay, 1.7beta12): a file there hides the game's file of the same name, so the upper tree is walked first and wins.
+   0, the number of files in *files; else an errno and the reason in why. The old index is kept as ampr_emu.index.bak. */
 static int
 build_index(const char *root, const char *upper, const char *out_dir, unsigned *files, unsigned *collisions, const int *cancel, char *why, size_t why_len) {
   if(why && why_len) why[0] = 0;
@@ -406,17 +406,11 @@ build_index(const char *root, const char *upper, const char *out_dir, unsigned *
   return rc;
 }
 
-/* Builds the index of the tree at root into root/ampr_emu.index (a dump folder, or an image mounted for writing). */
-int
-ps5tm_ampr_build_dir(const char *root, unsigned *files, unsigned *collisions, const int *cancel, char *why, size_t why_len) {
-  return build_index(root, NULL, root, files, collisions, cancel, why, why_len);
-}
+/* ------------------------------------------------------------------ the backport folder of a game */
 
-/* ------------------------------------------------------------------ the backport folder of an image */
-
-/* The backport folder ShadowMountPlus lays over an image (amprlib.c probe_backport picks it the same way): the one beside the image
-   (<folder of the image>/backports/<TITLE_ID>[ suffix]), else the fallback /data/homebrew/backports/... 1 when one is there; else 0 and
-   the folder a new one gets: beside the image, where the APR-EMU file goes too. */
+/* The backport folder ShadowMountPlus lays over a game, an image or a folder (amprlib.c probe_backport picks it the same way): the one
+   beside it (<folder it lies in>/backports/<TITLE_ID>[ suffix]), else the fallback /data/homebrew/backports/... 1 when one is there;
+   else 0 and the folder a new one gets: beside the game, where the APR-EMU file goes too. */
 #ifndef AI_BP_FALLBACK                                /* the host test points it at a folder of its own */
 #define AI_BP_FALLBACK "/data/homebrew"
 #endif
@@ -467,6 +461,41 @@ bp_has_index(const char *bp, uint64_t *count, long *mtime) {
   if(ok && mtime) *mtime = (long)st.st_mtime;
   close(fd);
   return ok;
+}
+
+/* The backport folder that lies over the game at path (a game folder, or an image that is there or about to be): 1 and the folder in
+   out, or 0. */
+int
+ps5tm_ampr_upper(const char *path, const char *id, char *out, size_t n) {
+  if(path && path[0] == '/' && id && id[0] && bp_dir_of(path, id, out, n)) return 1;
+  if(n) out[0] = 0;
+  return 0;
+}
+
+/* The index of a game folder with the files of its backport folder in it. ShadowMountPlus lays that folder over a game folder just as
+   over an image, and AMPR EMU NG takes the overlay for read-only (measured at the Slim, FW 12.00, 23.12.2026: access("/app0", W_OK)
+   gives EPERM), so a file the index does not name is not there for the game: with a data file only in the backport folder the game
+   ended right after its start. The index stays in the game folder, where the packers look for it and the packs belong to it. One in
+   the backport folder would hide it: it is set aside as ampr_emu.index.bak there. place: where the game will lie for ShadowMountPlus
+   (the image a folder is converted to; nothing in that backport folder is touched), NULL when that is root. */
+int
+ps5tm_ampr_build_game(const char *root, const char *place, const char *id, unsigned *files, unsigned *collisions, const int *cancel, char *why, size_t why_len) {
+  char upper[AI_PATH], old[AI_PATH + 32], bak[AI_PATH + 32];
+  const int there = ps5tm_ampr_upper(place ? place : root, id, upper, sizeof(upper));
+  int rc = build_index(root, there ? upper : NULL, root, files, collisions, cancel, why, why_len);
+  if(rc || !there || place) return rc;
+  snprintf(old, sizeof(old), "%s/%s", upper, AI_NAME);
+  snprintf(bak, sizeof(bak), "%s/%s.bak", upper, AI_NAME);
+  struct stat st;
+  if(lstat(old, &st) != 0) return 0;
+  (void)unlink(bak);
+  if(rename(old, bak) != 0) {
+    rc = errno ? errno : EIO;
+    if(why && why_len) snprintf(why, why_len, "Im Backport-Ordner liegt ein alter Index, der den neuen verdeckt und sich nicht beiseitelegen ließ: %s", strerror(rc));
+    return rc;
+  }
+  PS5TM_INFO("ampr_index_uncovered", "Der alte AMPR-Index im Backport-Ordner %s ist jetzt %s.bak: Er hätte den neuen im Spielordner verdeckt.", upper, AI_NAME);
+  return 0;
 }
 
 /* ------------------------------------------------------------------ reading what is there */
@@ -596,6 +625,7 @@ typedef struct {
   char             note[800];
   char             bp[AI_PATH];        /* index: the backport folder it goes to ("" = into the game itself) */
   char             upper[AI_PATH];     /* index into an image: its backport folder, whose files the game sees over the image too ("" = none) */
+  int              folder;             /* index: root is a game folder, whose backport folder is looked for (an image's is in upper) */
   int              idx_after;          /* emu apply: the index built after it (1), not built (2), not tried (0) */
   char             idx_why[400];       /* ... and why not (2) */
 } ai_ctx_t;
@@ -613,7 +643,7 @@ root_job(const char *root, void *vctx) {
   if(c->bp[0]) return build_index(root, c->bp, c->bp, &c->files, &c->coll, &g_cancel, c->why, sizeof(c->why));
   /* an APR-EMU file in the backport folder (and the image itself written): the index names it as the game sees it */
   if(c->upper[0]) return build_index(root, c->upper, root, &c->files, &c->coll, &g_cancel, c->why, sizeof(c->why));
-  return ps5tm_ampr_build_dir(root, &c->files, &c->coll, &g_cancel, c->why, sizeof(c->why));
+  return ps5tm_ampr_build_game(root, NULL, c->folder ? c->a->id : NULL, &c->files, &c->coll, &g_cancel, c->why, sizeof(c->why));
 }
 
 /* The index of an image in its backport folder (05.12.2026, wish of the user: at the Slim the index of a full .exfat failed with "No space left
@@ -895,6 +925,7 @@ ai_run(const ai_args_t *a, ai_ctx_t *c, char *fail, size_t fail_len) {
     if(ps5tm_image_settle(li.path, fail, fail_len) != 0) return -1;
     rc = root_job(NULL, &ctx);
   } else if(!strcmp(li.format, "folder")) {
+    ctx.folder = 1;
     rc = root_job(li.path, &ctx);
   } else {
     ps5tm_smp_game_t s;
@@ -1262,6 +1293,12 @@ ps5tm_ampr_info(const char *id, int *http) {
       if(fstat(fd, &st) == 0) { mtime = (long)st.st_mtime; ampr_bytes = (long long)st.st_size; }
       if(pread(fd, h, sizeof(h), 0) == (ssize_t)sizeof(h) && header_count(h, sizeof(h), &count) == 0) have = 1;
       close(fd);
+    }
+    /* the one the game sees: an index in the backport folder hides it until the next build */
+    char bp[AI_PATH];
+    if(ps5tm_ampr_upper(li.path, id, bp, sizeof(bp))) {
+      cJSON_AddStringToObject(o, "backport_dir", bp);
+      if(bp_has_index(bp, &count, &mtime)) have = 1;
     }
     pack_check(li.path, have ? count : 0, ampr_bytes, o);
     can = 1;

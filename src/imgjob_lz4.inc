@@ -188,22 +188,31 @@ lz4_job_stats(const lzp_stats_t *s, uint64_t loose) {
   pthread_mutex_unlock(&g_lock);
 }
 
-/* the APR-EMU that reads LZ4 packs in the game: kept when there is one (any build with the reader), else test-pack goes in (amprlib.c) */
+/* the APR-EMU that reads LZ4 packs in the game: kept when there is one (any build with the reader), else the AMPR EMU NG of the app goes in
+   (amprlib.c), as for zstd packs. Until 24.12.2026 it was drakmor's 0.4.2.1 test-pack: at the Slim a packed game ended right at its start with
+   it, with and without a backport folder (the runtime answers no stat for a packed file); with NG the same packs ran.
+   With a backport folder the file that counts is the one ShadowMountPlus gives the game (ps5tm_amprlib_pack_check: the backport folder
+   before the game); until 24.12.2026 such a game always got the file anew, also over an AMPR EMU NG lying there. */
 static int
 lz4_install_apr(const char *id, const char *root, int backport, char *why, size_t wn) {
-  int http = 0;
-  cJSON *st = ps5tm_amprlib_state("ampr", id, "", &http);
   int have = 0;
-  if(st) {
-    const cJSON *ins = cJSON_GetObjectItem(st, "installed");
-    const cJSON *pk = ins ? cJSON_GetObjectItem(ins, "reads_packs") : NULL;
-    const cJSON *pr = ins ? cJSON_GetObjectItem(ins, "present") : NULL;
-    have = cJSON_IsTrue(pk) && cJSON_IsTrue(pr) && !backport;
-    cJSON_Delete(st);
+  if(backport) {
+    char warn[640], cwhy[300];
+    have = ps5tm_amprlib_pack_check(id, root, 0, 0, warn, sizeof(warn), cwhy, sizeof(cwhy)) == 0;
+  } else {
+    int http = 0;
+    cJSON *st = ps5tm_amprlib_state("ampr", id, "", &http);
+    if(st) {
+      const cJSON *ins = cJSON_GetObjectItem(st, "installed");
+      const cJSON *pk = ins ? cJSON_GetObjectItem(ins, "reads_packs") : NULL;
+      const cJSON *pr = ins ? cJSON_GetObjectItem(ins, "present") : NULL;
+      have = cJSON_IsTrue(pk) && cJSON_IsTrue(pr);
+      cJSON_Delete(st);
+    }
   }
   if(have) return 0;
   char note[300] = "";
-  int rc = ps5tm_amprlib_run("ampr", "apply", id, backport ? NULL : root, "libSceAmpr.sprx-0.4.2.1-test-pack", note, sizeof(note), why, wn);
+  int rc = ps5tm_amprlib_run("ampr", "apply", id, backport ? NULL : root, ps5tm_amprng_name(), note, sizeof(note), why, wn);
   return rc;
 }
 
@@ -321,7 +330,7 @@ cp_walk(cp_t *c, char *src, size_t sl, char *dst, size_t dl, int depth) {
       break;
     }
     if(!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-    /* the original's own backups of its AMPR index (ps5tm_ampr_build_dir, orig_index_keep below): not part of the game, not for the copy */
+    /* the original's own backups of its AMPR index (ps5tm_ampr_build_game, orig_index_keep below): not part of the game, not for the copy */
     if(depth == 0 && (!strcmp(e->d_name, "ampr_emu.index.bak") || !strcmp(e->d_name, "ampr_emu.index.bak" IJ_PART_SUFFIX))) continue;
     size_t n = strlen(e->d_name);
     if(sl + 1 + n >= PATH_MAX - 8 || dl + 1 + n >= PATH_MAX - 8) { snprintf(c->why, sizeof(c->why), "Ein Pfad ist zu lang: %s", e->d_name); c->rc = -1; rc = -1; break; }
@@ -749,14 +758,22 @@ lz4_run_pack(const char *id, const char *root, const lz4arg_t *a, int copy) {
   if(lz4_tree_check(root, err, sizeof(err)) != 0) { lz4_fail(err, cancelled() ? ECANCELED : -1); return; }
   set_phase("Der AMPR-Index wird gebaut");
   unsigned nf = 0, coll = 0;
-  if(ps5tm_ampr_build_dir(root, &nf, &coll, &g_cancel, err, sizeof(err)) != 0) { lz4_fail(err, cancelled() ? ECANCELED : -1); return; }
+  char upper[PATH_MAX];                                        /* the backport folder over the game: its files stay loose */
+  const char *up = ps5tm_ampr_upper(root, id, upper, sizeof(upper)) ? upper : NULL;
+  /* the build sets an index in the backport folder aside, and the original would lose the one it runs with (it stays as it was, see orig_index_keep) */
+  if(copy && lzc_in_upper(up, "ampr_emu.index")) {
+    lz4_fail("Im Backport-Ordner dieses Spiels liegt ein AMPR-Index, der auch für die Kopie gelten würde. Bitte im Spielordner packen.", -1);
+    return;
+  }
+  if(ps5tm_ampr_build_game(root, NULL, id, &nf, &coll, &g_cancel, err, sizeof(err)) != 0) { lz4_fail(err, cancelled() ? ECANCELED : -1); return; }
   lzp_plan_t pl;
   if(zs) {
-    if(zsp_plan(root, &pl, &ui, err, sizeof(err)) != 0) { lz4_fail(err, cancelled() ? ECANCELED : -1); return; }
+    if(zsp_plan(root, up, &pl, &ui, err, sizeof(err)) != 0) { lz4_fail(err, cancelled() ? ECANCELED : -1); return; }
     if(pl.pack_files == 0) { lz4_fail("Es gäbe nichts zu packen.", -1); return; }
   } else {
     if(lz4_make_cfg(a, &cfg, err, sizeof(err)) != 0) { lz4_fail(err, -1); return; }
     have_cfg = 1;
+    cfg.upper = up;
     if(lzp_plan(root, &cfg, &pl, &ui, err, sizeof(err)) != 0) { lz4_fail(err, cancelled() ? ECANCELED : -1); goto out; }
     if(pl.pack_files == 0) { lz4_fail("Nach diesem Profil gäbe es nichts zu packen.", -1); goto out; }
     if(cfg.automatic) {
@@ -821,7 +838,7 @@ lz4_run_pack(const char *id, const char *root, const lz4arg_t *a, int copy) {
   }
 
   uint64_t t_pack = ps5tm_mono_ms();
-  if((zs ? zsp_pack(root, outdir, a->level, 3, &st, &ui, err, sizeof(err)) : lzp_pack(root, outdir, &cfg, &st, &ui, err, sizeof(err))) != 0) {
+  if((zs ? zsp_pack(root, up, outdir, a->level, 3, &st, &ui, err, sizeof(err)) : lzp_pack(root, outdir, &cfg, &st, &ui, err, sizeof(err))) != 0) {
     int c = cancelled();
     if(copy) rm_tree(tmp, 0);
     lz4_fail(err, c ? ECANCELED : -1);
@@ -1245,7 +1262,7 @@ lz4_run_unpack(const char *id, const char *root, const lz4arg_t *a) {
 }
 
 /* "Als neuer Ordner daneben" promises the original untouched, but the packer reads the AMPR index from the game folder (plan_build) and
-   ps5tm_ampr_build_dir writes it there: the old index becomes ampr_emu.index.bak, an older .bak is deleted. So the original's state is
+   ps5tm_ampr_build_game writes it there: the old index becomes ampr_emu.index.bak, an older .bak is deleted. So the original's state is
    kept before the job and put back after it, whatever its end: the old index from its .bak, the older .bak from aside, and the index made
    for the copy taken away where there was none (audit 24.11.2026). By then the copy carries that index itself (cp_walk). */
 typedef struct {
@@ -1313,7 +1330,7 @@ lz4_run(void *arg) {
 /* ---------------------------------------------------------------- the window: state and estimate, start */
 
 typedef struct {
-  char         root[256];
+  char         root[256], id[16];
   lzc_cfg_t    cfg;
   lzp_plan_t   plan;
   int          rc;
@@ -1327,10 +1344,12 @@ typedef struct {
 static void *
 lz4_plan_thread(void *arg) {
   lz4planarg_t *p = arg;
+  char upper[PATH_MAX];
+  const char *up = ps5tm_ampr_upper(p->root, p->id, upper, sizeof(upper)) ? upper : NULL;
   if(p->zstd) {
     lzp_ui_t zu;
     memset(&zu, 0, sizeof(zu));
-    p->rc = zsp_plan(p->root, &p->plan, &zu, p->err, sizeof(p->err));
+    p->rc = zsp_plan(p->root, up, &p->plan, &zu, p->err, sizeof(p->err));
     p->eff_level = p->level;
     return NULL;
   }
@@ -1339,6 +1358,7 @@ lz4_plan_thread(void *arg) {
   snprintf(a.profile, sizeof(a.profile), "%s", p->profile);
   a.level = p->level;
   if(lz4_make_cfg(&a, &p->cfg, p->err, sizeof(p->err)) != 0) { p->rc = -1; return NULL; }
+  p->cfg.upper = up;
   lzp_ui_t ui;
   memset(&ui, 0, sizeof(ui));
   p->rc = lzp_plan(p->root, &p->cfg, &p->plan, &ui, p->err, sizeof(p->err));
@@ -1636,6 +1656,7 @@ ps5tm_lz4_plan(const char *id, int level, const char *profile, const char *forma
   lz4planarg_t *p = calloc(1, sizeof(*p));
   if(!p) { *http = 500; return NULL; }
   snprintf(p->root, sizeof(p->root), "%s", li.path);
+  snprintf(p->id, sizeof(p->id), "%s", id);
   p->zstd = format && !strcmp(format, "zstd");
   if(p->zstd) p->level = level < 1 || level > 22 ? ZSP_LEVEL_DEFAULT : level;
   else p->level = level < 1 ? 9 : level > 12 ? 12 : level;

@@ -574,6 +574,15 @@ zeigt, ob es einen gibt und wie viele Dateien er kennt.
 - **Nach dem Einbauen** einer APR-EMU-Fassung (AMPR EMU oder AMPR EMU NG) baut die App den Index im selben Vorgang neu: Die
   neue Datei hat eine andere Größe, als ein alter Index nennt. Ein Spiel in LZ4- oder zstd-Paketen behält seinen Index. Lässt
   sich der Index nicht bauen, bleibt die eingebaute Datei, und die Meldung nennt den Grund.
+- **Backport-Ordner eines Spielordners:** Hat ein Spielordner einen Backport-Ordner (`<Suchpfad>/backports/<Titel-ID>/`, sonst
+  `/data/homebrew/backports/<Titel-ID>/`), nimmt die App dessen Dateien mit in den Index des Spielordners auf. ShadowMountPlus
+  legt sie beim Spielstart über das Spiel, und AMPR EMU NG behandelt den Spielordner dann als nur lesbar: Was der Index nicht
+  nennt, findet das Spiel nicht. Eine Datei, die es in beiden Ordnern gibt, steht mit der Größe aus dem Backport-Ordner im
+  Index. Nach einer Änderung im Backport-Ordner den Index deshalb neu bauen. Der Index bleibt im Spielordner; läge einer im
+  Backport-Ordner, würde er den neuen verdecken, die App legt ihn dort als `ampr_emu.index.bak` beiseite. Beim Packen in LZ4-
+  oder zstd-Pakete bleiben Dateien, die auch im Backport-Ordner liegen, lose; als Kopie daneben packt die App ein solches Spiel
+  nicht, wenn im Backport-Ordner ein Index liegt. Beim Konvertieren zählt der Backport-Ordner, der am Ziel über dem Abbild
+  liegen wird.
 - Beim Konvertieren eines Dump-Ordners kommt der Index mit **AMPR-Index vorher bauen** ins Abbild (bei Spielen mit APR-EMU
   angehakt); bei `.ffpfsc` ist das der einzige Weg in das Abbild selbst, nachträglich kommt er in den Backport-Ordner.
 - Aufbau nach `build_ampr_index.py` aus [ampr_emu](https://github.com/drakmor/ampr_emu) (drakmor, GPL-3.0-or-later), Byte für Byte
@@ -681,7 +690,9 @@ schneller, aber **nicht jedes Spiel verträgt das**. Ein Spiel liegt in LZ4- ode
 
 ### Schritt für Schritt (LZ4)
 
-1. **APR-EMU einbauen:** bei „APR-EMU im Spiel“ `0.4.2.1 test-pack` (nur Versionen mit „pack“ lesen Pakete) oder NG.
+1. **APR-EMU einbauen:** bei „APR-EMU im Spiel“ AMPR EMU NG. Liegt beim Packen keine Version im Spiel, die Pakete liest, legt
+   die App NG selbst ein (bis v2.17.0 `0.4.2.1 test-pack`). Auch Versionen mit „pack“ im Namen lesen LZ4-Pakete, damit starten
+   aber nicht alle gepackten Spiele.
 2. **Ungepackt testen:** Menü, ein Level, einen Spielstand laden. Läuft es so nicht, läuft es gepackt nie.
 3. **Mit LZ4 packen …:** Stufe 9 (3 = LZ4 Fast, 12 = am kleinsten) und **Automatisch** oder ein Profil. **Im Spielordner
    packen** spart am meisten: Index neu bauen, packen, jede Datei Byte für Byte mit dem Original vergleichen, erst dann die
@@ -693,7 +704,8 @@ schneller, aber **nicht jedes Spiel verträgt das**. Ein Spiel liegt in LZ4- ode
    Pack-APR-EMU, Dateien, die die PS5 auf der Platte sucht, aber nur im Paket liegen, und die Rechte im Spielordner (0777);
    alles unter **Repariert**.
 5. **Starten und länger spielen**, auch Laden und Speichern.
-6. **Läuft es nicht:** **LZ4 entpacken …** schreibt alle Dateien zurück, vergleicht und entfernt die Pakete.
+6. **Läuft es nicht:** Ist eine Version mit „pack“ im Namen eingebaut, zuerst AMPR EMU NG einbauen; die Pakete können bleiben.
+   Sonst **LZ4 entpacken …**: schreibt alle Dateien zurück, vergleicht und entfernt die Pakete.
 
 ### zstd
 

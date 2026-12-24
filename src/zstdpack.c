@@ -263,6 +263,7 @@ typedef struct {
   char          *err;
   size_t         en;
   const char    *root;                                   /* the game folder: lzc_root_launcher reads the head of a .bin there */
+  const char    *upper;                                  /* its backport folder, or NULL: what lies there goes over the game's file and stays loose */
 } walk_t;
 
 static int
@@ -294,7 +295,7 @@ walk_dir(walk_t *w, char *path, size_t len, int depth) {
       uint64_t size = (uint64_t)st.st_size;
       w->plan->files_total++;
       /* a launcher .bin at the root (tllr-boot.bin) stays loose too: the console starts it from disk (Dump Forge 0.6.4) */
-      if(zsp_stays_loose(rel, size) || !path_ok(rel, strlen(rel)) || (depth == 0 && lzc_root_launcher(w->root, rel))) {
+      if(zsp_stays_loose(rel, size) || !path_ok(rel, strlen(rel)) || (depth == 0 && lzc_root_launcher(w->root, rel)) || lzc_in_upper(w->upper, rel)) {
         w->plan->loose_files++;
         w->plan->loose_bytes += size;
       } else {
@@ -316,7 +317,7 @@ walk_dir(walk_t *w, char *path, size_t len, int depth) {
 }
 
 static int
-scan_game(const char *root, zlist_t *pack, lzp_plan_t *plan, const lzp_ui_t *ui, char *err, size_t en) {
+scan_game(const char *root, const char *upper, zlist_t *pack, lzp_plan_t *plan, const lzp_ui_t *ui, char *err, size_t en) {
   memset(plan, 0, sizeof(*plan));
   plan->block_shift = CHUNK_SHIFT;
   char *path = malloc(PATH_MAX);
@@ -324,15 +325,15 @@ scan_game(const char *root, zlist_t *pack, lzp_plan_t *plan, const lzp_ui_t *ui,
   snprintf(path, PATH_MAX, "%s", root);
   size_t rl = strlen(path);
   while(rl > 1 && path[rl - 1] == '/') path[--rl] = 0;
-  walk_t w = { pack, plan, ui, rl, err, en, root };
+  walk_t w = { pack, plan, ui, rl, err, en, root, upper };
   int rc = walk_dir(&w, path, rl, 0);
   free(path);
   return rc;
 }
 
 int
-zsp_plan(const char *root, lzp_plan_t *plan, const lzp_ui_t *ui, char *err, size_t n) {
-  return scan_game(root, NULL, plan, ui, err, n);
+zsp_plan(const char *root, const char *upper, lzp_plan_t *plan, const lzp_ui_t *ui, char *err, size_t n) {
+  return scan_game(root, upper, NULL, plan, ui, err, n);
 }
 
 /* ---------------------------------------------------------------- the compression pool */
@@ -517,7 +518,7 @@ remove_stale_parts(const char *dir) {
 }
 
 int
-zsp_pack(const char *root, const char *outdir, int level, unsigned workers, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
+zsp_pack(const char *root, const char *upper, const char *outdir, int level, unsigned workers, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
   lzp_stats_t zero_stats;
   if(!st) st = &zero_stats;
   memset(st, 0, sizeof(*st));
@@ -544,7 +545,7 @@ zsp_pack(const char *root, const char *outdir, int level, unsigned workers, lzp_
   remove_stale_parts(outdir);
   if(strcmp(root, outdir)) remove_stale_parts(root);
   ui_phase(ui, "Die Dateien werden ausgewählt");
-  rc = scan_game(root, &list, &plan, ui, err, en);
+  rc = scan_game(root, upper, &list, &plan, ui, err, en);
   if(rc != 0) goto out;
   rc = -1;
   if(list.n == 0) { say(err, en, "Es gäbe nichts zu packen."); goto out; }

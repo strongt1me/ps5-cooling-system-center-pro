@@ -128,7 +128,7 @@ main(int argc, char **argv) {
 
   lzp_plan_t pl;
   char err[400] = "";
-  CHECK(zsp_plan(root, &pl, NULL, err, sizeof(err)) == 0);
+  CHECK(zsp_plan(root, NULL, &pl, NULL, err, sizeof(err)) == 0);
   CHECK(pl.files_total == 12);
   CHECK(pl.pack_files == 6);                                    /* text, big, rand, exact, sub, movie */
   CHECK(pl.loose_files == 6);
@@ -139,7 +139,7 @@ main(int argc, char **argv) {
   /* pack in place at level 5, and at 19 into another folder */
   lzp_stats_t st;
   CHECK(!zsp_packed_dir(root));
-  CHECK(zsp_pack(root, root, 5, 3, &st, NULL, err, sizeof(err)) == 0);
+  CHECK(zsp_pack(root, NULL, root, 5, 3, &st, NULL, err, sizeof(err)) == 0);
   if(g_fail) printf("pack error: %s\n", err);
   CHECK(zsp_packed_dir(root));
   CHECK(st.files_packed == 6);
@@ -150,10 +150,10 @@ main(int argc, char **argv) {
   printf("pack: %llu chunks (%llu zstd, %llu raw), %llu -> %llu bytes, %u volume(s)\n", (unsigned long long)st.chunks,
          (unsigned long long)st.chunks_lz4, (unsigned long long)st.chunks_raw, (unsigned long long)st.logical_bytes,
          (unsigned long long)st.stored_bytes, st.packs);
-  CHECK(zsp_pack(root, root, 5, 3, &st, NULL, err, sizeof(err)) != 0);       /* again: refused */
+  CHECK(zsp_pack(root, NULL, root, 5, 3, &st, NULL, err, sizeof(err)) != 0);       /* again: refused */
   snprintf(out, sizeof(out), "%s/copy", argv[1]);
   mkdirs(out);
-  CHECK(zsp_pack(root, out, 19, 2, &st, NULL, err, sizeof(err)) == 0);
+  CHECK(zsp_pack(root, NULL, out, 19, 2, &st, NULL, err, sizeof(err)) == 0);
   CHECK(zsp_packed_dir(out));
 
   lzp_info_t inf;
@@ -262,7 +262,7 @@ main(int argc, char **argv) {
   ui.cancel = &stop;
   snprintf(out, sizeof(out), "%s/cancelled", argv[1]);
   mkdirs(out);
-  CHECK(zsp_pack(root, out, 3, 2, &st, &ui, err, sizeof(err)) == ECANCELED);
+  CHECK(zsp_pack(root, NULL, out, 3, 2, &st, &ui, err, sizeof(err)) == ECANCELED);
   CHECK(!zsp_packed_dir(out));
   {
     char t[PATH_MAX];
@@ -359,10 +359,22 @@ main(int argc, char **argv) {
     CHECK(!lzc_root_launcher(ld, "data/prog.bin"));               /* a program in a folder: data, packable */
     CHECK(!lzc_root_launcher(ld, "missing.bin"));
     lzp_plan_t lp;
-    CHECK(zsp_plan(ld, &lp, NULL, err, sizeof(err)) == 0);
+    CHECK(zsp_plan(ld, NULL, &lp, NULL, err, sizeof(err)) == 0);
     CHECK(lp.files_total == 5 && lp.pack_files == 2 && lp.loose_files == 3);   /* packed: root.bin, data/prog.bin */
     lzp_stats_t ls;
-    CHECK(zsp_pack(ld, ld, 5, 2, &ls, NULL, err, sizeof(err)) == 0 && ls.files_packed == 2);
+    /* a file that also lies in the game's backport folder stays loose: from a pack the game's own would win over it (23.12.2026) */
+    char up[PATH_MAX], upc[PATH_MAX];
+    snprintf(up, sizeof(up), "%s/backport", argv[1]);
+    snprintf(upc, sizeof(upc), "%s/uppercopy", argv[1]);
+    make_file(up, "data/prog.bin", 10, 0);
+    make_file(up, "data/new.bin", 10, 0);
+    mkdirs(upc);
+    CHECK(zsp_plan(ld, up, &lp, NULL, err, sizeof(err)) == 0 && lp.files_total == 5 && lp.pack_files == 1);
+    CHECK(zsp_pack(ld, up, upc, 5, 2, &ls, NULL, err, sizeof(err)) == 0 && ls.files_packed == 1);
+    lzp_list_t lu;
+    CHECK(zsp_list(upc, &lu, err, sizeof(err)) == 0 && lu.n == 1 && lzp_list_has(&lu, "root.bin"));
+    lzp_list_free(&lu);
+    CHECK(zsp_pack(ld, NULL, ld, 5, 2, &ls, NULL, err, sizeof(err)) == 0 && ls.files_packed == 2);
     lzp_list_t ll;
     CHECK(zsp_list(ld, &ll, err, sizeof(err)) == 0 && ll.n == 2);
     CHECK(lzp_list_has(&ll, "root.bin") && lzp_list_has(&ll, "data/prog.bin") && !lzp_list_has(&ll, "tllr-boot.bin"));

@@ -1736,7 +1736,8 @@ cv_run(void *arg) {
      looks for it (/app0/ampr_emu.index). */
   if(a.folder && a.ampr) {
     unsigned ai_files = 0, ai_coll = 0;
-    int arc = ps5tm_ampr_build_dir(a.source, &ai_files, &ai_coll, &g_cancel, err, sizeof(err));
+    /* a.target: the backport folder that will lie over the image, not the one of the dump */
+    int arc = ps5tm_ampr_build_game(a.source, a.target, a.title_id, &ai_files, &ai_coll, &g_cancel, err, sizeof(err));
     if(arc == ECANCELED) { cv_state(CV_CANCELLED); return NULL; }
     if(arc) { cv_fail("Der AMPR-Index ließ sich nicht bauen: %s", err[0] ? err : strerror(arc)); return NULL; }
     PS5TM_INFO("ampr_index_built", "AMPR-Index für %s vor dem Konvertieren gebaut: %u Dateien.", a.title_id, ai_files);

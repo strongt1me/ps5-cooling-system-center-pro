@@ -233,6 +233,14 @@ lzc_root_launcher(const char *root, const char *rel) {
   return 0;
 }
 
+int
+lzc_in_upper(const char *upper, const char *rel) {
+  if(!upper || !upper[0] || !rel) return 0;
+  char p[PATH_MAX];
+  struct stat st;
+  return snprintf(p, sizeof(p), "%s/%s", upper, rel) < (int)sizeof(p) && stat(p, &st) == 0 && S_ISREG(st.st_mode);
+}
+
 /* Media that is already compressed: the automatic profile leaves it loose (packing it would only cost decoding). */
 static int
 media_ext(const char *rel) {

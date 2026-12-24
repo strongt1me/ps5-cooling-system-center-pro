@@ -72,7 +72,7 @@ static void put64(FILE *f, uint64_t v) { for(int i = 0; i < 8; i++) fputc((int)(
 
 /* ampr_emu.index as amprindex.c lays it out, without the hash table (the packer reads the records and the paths) */
 static void
-make_index(const char *root) {
+make_index(const char *root, const char *upper) {      /* upper: the backport folder; a file there is named with its size */
   char p[PATH_MAX];
   snprintf(p, sizeof(p), "%s/" LZP_AMPR_INDEX, root);
   FILE *f = fopen(p, "wb");
@@ -84,10 +84,15 @@ make_index(const char *root) {
   for(size_t i = 0; i < NF; i++) {
     char fp[PATH_MAX];
     struct stat st;
-    path_of(fp, sizeof(fp), root, i);
-    if(stat(fp, &st) != 0) { perror(fp); exit(2); }
+    uint64_t size = k_file[i].size;
+    if(upper) path_of(fp, sizeof(fp), upper, i);
+    if(upper && stat(fp, &st) == 0) size = (uint64_t)st.st_size;
+    else {
+      path_of(fp, sizeof(fp), root, i);
+      if(stat(fp, &st) != 0) { perror(fp); exit(2); }
+    }
     const uint32_t l = (uint32_t)strlen(k_file[i].rel) + 6;
-    put32(f, at); put32(f, l); put64(f, k_file[i].size); put64(f, (uint64_t)st.st_mtime);
+    put32(f, at); put32(f, l); put64(f, size); put64(f, (uint64_t)st.st_mtime);
     at += l + 1;
   }
   for(size_t i = 0; i < NF; i++) { fputs("/app0/", f); fputs(k_file[i].rel, f); fputc(0, f); }
@@ -142,7 +147,7 @@ main(int argc, char **argv) {
   mkdir(argv[1], 0777);
   mkdir(root, 0777);
   for(size_t i = 0; i < NF; i++) make_file(root, i);
-  make_index(root);
+  make_index(root, NULL);
 
   lzc_cfg_t cfg;
   memset(&cfg, 0, sizeof(cfg));
@@ -205,6 +210,36 @@ main(int argc, char **argv) {
   for(size_t i = 0; i < NF; i++) CHECK(is_whole(root, i));
   CHECK(lzp_remove_set(root, err, sizeof(err)) == 0);
   CHECK(lzp_sources_left(root, root) == 0);                     /* no set, no leftovers */
+
+  /* a backport folder (23.12.2026): one packed file is replaced there with another size, another is only there. Both are in the index and stay
+     loose: from a pack the game's own would win over the replaced one, and the other cannot be packed */
+  char up[PATH_MAX];
+  snprintf(up, sizeof(up), "%s/backport", argv[1]);
+  const uint64_t before = pl.pack_files;
+  path_of(p, sizeof(p), up, first);
+  for(char *s = p + 1; *s; s++) if(*s == '/') { *s = 0; mkdir(p, 0777); *s = '/'; }
+  FILE *uf = fopen(p, "wb");
+  CHECK(uf && fwrite("new", 1, 3, uf) == 3);
+  if(uf) fclose(uf);
+  make_file(up, last);
+  path_of(p, sizeof(p), root, last);
+  CHECK(unlink(p) == 0);
+  make_index(root, up);
+  err[0] = 0;
+  CHECK(lzp_plan(root, &cfg, &pl, NULL, err, sizeof(err)) != 0 && strstr(err, "Index"));      /* not told of the folder: refused */
+  cfg.upper = up;
+  err[0] = 0;
+  CHECK(lzp_plan(root, &cfg, &pl, NULL, err, sizeof(err)) == 0 && pl.pack_files == before - 2);
+  CHECK(lzp_pack(root, root, &cfg, &st, NULL, err, sizeof(err)) == 0);
+  CHECK(lzp_verify(root, root, &vs, NULL, err, sizeof(err)) == 0);
+  CHECK(lzp_list(root, &pk, err, sizeof(err)) == 0);
+  CHECK(!lzp_list_has(&pk, k_file[first].rel) && !lzp_list_has(&pk, k_file[last].rel) && pk.n == before - 2);
+  lzp_list_free(&pk);
+  CHECK(lzp_remove_sources(root, root, 1, &vs, NULL, err, sizeof(err)) == 0);
+  CHECK(is_there(root, first));                                 /* the game's own stays too: the backport folder may be taken away */
+  CHECK(lzp_unpack(root, root, &vs, NULL, err, sizeof(err)) == 0);
+  for(size_t i = 0; i < NF; i++) CHECK(i == last || is_whole(root, i));
+  cfg.upper = NULL;
 
   lzc_free(&cfg);
   printf("lz4pack: %d checks, %d failed\n", g_checks, g_fail);

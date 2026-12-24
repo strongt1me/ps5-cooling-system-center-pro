@@ -406,6 +406,10 @@ void GameExtras::build_main()
                   : "Der Index sagt APR-EMU, wo jede Datei des Spiels im Abbild liegt; ohne "
                     "ihn lädt ein gepacktes "
                     "oder per APR-EMU gestartetes Spiel langsam.";
+        // a game folder with a backport folder: what lies there is in the index too (23.12.2026)
+        if (!in_bp && str(j.root, "format") == "folder" && !str(j.root, "backport_dir").empty())
+            r.description = "Der Index nennt auch die Dateien des Backport-Ordners. "
+                            "ShadowMountPlus legt sie über das Spiel.";
         if (!yes(j.root, "can_build"))
         {
             r.disabled = true;
@@ -824,7 +828,7 @@ void GameExtras::build_lz4()
         return;
     }
     form_.add_header("VORAUSSETZUNG");
-    form_.add_toggle(kTested, "Ungepackt mit APR-EMU (test-pack) getestet", false).description =
+    form_.add_toggle(kTested, "Ungepackt mit AMPR EMU NG getestet", false).description =
         "Das Spiel muss so schon gelaufen sein; erst dann lohnt das Packen.";
     form_.add_header("EINSTELLUNGEN");
     form_.add_choice(kLevel, "Stufe", {"9 (empfohlen)", "3 (schneller)", "12 (kleiner)"}, 0);
@@ -1374,7 +1378,8 @@ std::string GameExtras::side_text() const
                      "lädt. Eine andere gewählt, "
                      "wird sie sofort eingebaut; das Original bleibt gesichert."
                    : "APR-EMU im Spiel: die Fassung von libSceAmpr, die das Spiel lädt. Ein "
-                     "LZ4-gepacktes Spiel braucht eine LZ4-Fassung (test-pack), ein zstd-gepacktes "
+                     "LZ4-gepacktes Spiel braucht eine Fassung, die Pakete liest, ein "
+                     "zstd-gepacktes "
                      "AMPR EMU NG. Nach dem Einbau baut die App den AMPR-Index gleich neu. Neue "
                      "NG-Fassungen holt die App mit dem Knopf unten; andere "
                      "Dateien kommen über die Browser-App.";
@@ -1384,8 +1389,8 @@ std::string GameExtras::side_text() const
                    "Platz; gelesen wird sie nur von AMPR EMU NG, das die App dafür einbaut. Die "
                    "Originale werden entfernt, sobald jede Datei Byte für Byte geprüft ist.";
         return "Packt die großen Dateien des Spiels in LZ4-Asset-Packs. Das spart Platz; gelesen "
-               "wird über APR-EMU "
-               "(test-pack). Eigene Profile (TOML) lädt man über die Browser-App hoch.";
+               "wird über AMPR EMU NG, das die App dafür einbaut. "
+               "Eigene Profile (TOML) lädt man über die Browser-App hoch.";
     case kLibrary:
         return "Doppelte Abbilder: Liegt ein Spiel mehrmals auf den Laufwerken, nimmt "
                "ShadowMountPlus eins davon. "

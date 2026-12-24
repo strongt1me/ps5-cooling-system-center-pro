@@ -10067,7 +10067,7 @@
      Satz, damit jeder übersetzt wird. */
   const aprLz4Repairs = (j) => {
     const out = [];
-    if (j.lz4_apr_fixed) out.push(`<small>Die APR-EMU-Datei, die Pakete liest (0.4.2.1 test-pack), ist wieder eingebaut.</small>`);
+    if (j.lz4_apr_fixed) out.push(`<small>Eine APR-EMU-Datei, die Pakete liest (AMPR EMU NG), ist jetzt eingebaut.</small>`);
     if (j.lz4_restored) out.push(`<small>${num(j.lz4_restored)} Datei(en), die die PS5 auf der Platte sucht, aus den Paketen zurückgeholt.</small>`);
     if (j.lz4_modes) out.push(`<small>Rechte von ${num(j.lz4_modes)} Dateien und Ordnern auf 0777 gesetzt.</small>`);
     return (out.length ? `<small><b>Repariert:</b></small>${out.join("")}` : "") + (j.note ? `<p class="cp-warn">${esc(j.note)}</p>` : "");
@@ -10123,7 +10123,7 @@
       + (z.suggest ? ` <span class="apr-state ok">${esc(`✓ getestetes Profil: ${z.suggest.label}`)}</span>` : "");
     const guide = `<details class="apr-guide"><summary>So geht es Schritt für Schritt</summary>
         <ol>
-          <li><b>APR-EMU einbauen:</b> <span>Unten bei „APR-EMU im Spiel“ die Version 0.4.2.1 test-pack wählen.</span></li>
+          <li><b>APR-EMU einbauen:</b> <span>Unten bei „APR-EMU im Spiel“ AMPR EMU NG wählen.</span></li>
           <li><b>Ungepackt testen:</b> <span>Das Spiel einmal starten und ein Stück spielen. Läuft es so nicht, läuft es auch gepackt nie.</span></li>
           <li><b>Packen:</b> <span>„Mit LZ4 packen …“, Stufe 9 und „Automatisch“ sind ein guter Anfang. Gibt es für das Spiel ein getestetes Profil, ist es schon gewählt.</span></li>
           <li><b>Wieder starten:</b> <span>Erst wenn das gepackte Spiel läuft, ist das Original entbehrlich. Läuft es nicht, bringt „LZ4 entpacken“ alles zurück.</span></li>
@@ -10320,9 +10320,9 @@
       ${zs ? `<div class="cp-warn"><b>Vorher erledigen:</b> <span>Baue unter „APR-EMU im Spiel“ AMPR EMU NG ein und starte das Spiel ungepackt. Läuft es so nicht, läuft es gepackt nie.</span>
         <label class="cp-check"><input type="checkbox" id="lz4-tested" ${s.tested ? "checked" : ""}>
           <span>Ich habe das Spiel mit AMPR EMU NG ungepackt gestartet, und es lief.</span></label></div>`
-      : `<div class="cp-warn"><b>Vorher erledigen:</b> <span>Baue unter „APR-EMU im Spiel“ die Version 0.4.2.1 test-pack ein und starte das Spiel ungepackt. Läuft es so nicht, läuft es gepackt nie. Behalte das Original, bis du das gepackte Spiel gestartet hast.</span>
+      : `<div class="cp-warn"><b>Vorher erledigen:</b> <span>Baue unter „APR-EMU im Spiel“ AMPR EMU NG ein und starte das Spiel ungepackt. Läuft es so nicht, läuft es gepackt nie. Behalte das Original, bis du das gepackte Spiel gestartet hast.</span>
         <label class="cp-check"><input type="checkbox" id="lz4-tested" ${s.tested ? "checked" : ""}>
-          <span>Ich habe das Spiel mit APR-EMU (test-pack) ungepackt gestartet, und es lief.</span></label></div>`}
+          <span>Ich habe das Spiel mit AMPR EMU NG ungepackt gestartet, und es lief.</span></label></div>`}
       <h4 class="cp-step">1. Wie stark packen?</h4>
       <div class="cp-list">${levels}</div>
       <h4 class="cp-step">2. Was kommt hinein?</h4>
@@ -10345,7 +10345,7 @@
       ${s.copy && !zs ? `<p class="cp-why">Achtung: Dann liegen zwei Ordner mit derselben Titel-ID nebeneinander. ShadowMountPlus kann sich daran verschlucken und das Spiel im Sekundentakt umhängen. Verschiebe das Original vorher aus dem Suchpfad (zum Beispiel auf einen USB-Stick).</p>` : ""}
       ${zs ? `<div class="cp-warn"><b>⚠ Nur für Spiele, die APR-EMU nutzen.</b> Dazu legt die App <code>fakelib/libSceAmpr.sprx</code> (AMPR EMU NG) in den Spielordner; ein in zstd gepacktes Spiel läuft nur damit. Der AMPR-Index und die APR-EMU-Version lassen sich danach nicht mehr ändern, bis du es wieder entpackst.</div>
         <p class="muted">Die Originale werden entfernt, sobald jede gepackte Datei Byte für Byte mit ihrem Original verglichen ist; bei einem Fehler bleibt alles wie vorher. „zstd entpacken“ bringt alle Dateien zurück.</p>`
-      : `<div class="cp-warn"><b>⚠ Nur für Spiele, die APR-EMU nutzen.</b> Dazu legt die App <code>fakelib/libSceAmpr.sprx</code> (die Version „0.4.2.1 test-pack“) in den Spielordner; ein gepacktes Spiel läuft nur damit. Der AMPR-Index und die APR-EMU-Version lassen sich danach nicht mehr ändern, bis du es wieder entpackst.</div>`}
+      : `<div class="cp-warn"><b>⚠ Nur für Spiele, die APR-EMU nutzen.</b> Dazu legt die App <code>fakelib/libSceAmpr.sprx</code> (AMPR EMU NG, falls dort noch keine Version liegt, die Pakete liest) in den Spielordner; ein gepacktes Spiel läuft nur damit. Den AMPR-Index kannst du danach erst wieder ändern, wenn das Spiel entpackt ist; bei der APR-EMU gehen nur Versionen, die Pakete lesen.</div>`}
       ${s.err ? `<p class="cp-err">${esc(s.err)}</p>` : ""}
       <p class="muted">Läuft auf der PS5 mit niedriger Priorität weiter, auch wenn du dieses Fenster schließt. Ein laufendes Spiel muss vorher beendet sein.</p>
       <div class="cp-actions">
@@ -10506,7 +10506,8 @@
         <button type="button" class="btn${i.can_build ? " primary" : ""}" data-apr-build ${i.can_build && !anyRunning ? "" : "disabled"}
           ${i.why ? `title="${esc(i.why)}"` : ""}>${idxRunning ? "Wird gebaut …" : i.has_index ? "Neu bauen" : "Bauen"}</button></div>
       ${i.why ? `<p class="muted apr-note">${esc(i.why)}</p>` : `<p class="muted apr-note">Ein alter Index bleibt als
-        <code>ampr_emu.index.bak</code> <span>liegen.</span> ${i.format === "folder" ? ""
+        <code>ampr_emu.index.bak</code> <span>liegen.</span> ${i.format === "folder"
+          ? (i.backport_dir ? `<span>Die Dateien des Backport-Ordners</span> <code>${esc(i.backport_dir)}</code> <span>stehen mit im Index: ShadowMountPlus legt sie über das Spiel.</span>` : "")
           : i.index_place === "backport"
             ? `<span>Der Index kommt in den Backport-Ordner</span> <code>${esc(i.backport_dir || "")}</code>; <span>ShadowMountPlus legt ihn beim Spielstart über das Abbild. Das Abbild wird dafür nur zum Lesen eingehängt.</span>`
             : "<span>Der Index wird direkt in die Abbilddatei geschrieben; ein eingehängtes Abbild gibt ShadowMountPlus dafür kurz frei. Ist es voll oder nur lesbar, kommt der Index in den Backport-Ordner daneben.</span>"}</p>`}`;

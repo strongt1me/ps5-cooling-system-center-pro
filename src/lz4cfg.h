@@ -68,6 +68,7 @@ typedef struct {
   double    al_min_ratio, al_max_raw;
   lzc_group_t *groups;  unsigned ngroups;
   lzc_rule_t  *rules;   unsigned nrules;
+  const char  *upper;               /* the game's backport folder, or NULL (not of the profile: set by the caller, never freed): what lies there stays loose */
 } lzc_cfg_t;
 
 /* Loads a TOML profile. include_from / exclude_from lists are read from beside the file (never outside its folder).
@@ -93,6 +94,9 @@ int  lzc_keep_on_disk(const char *rel, uint64_t size);
 /* Is this a program at the root of the game the console starts from disk (a .bin there that begins like an ELF or SELF, as Uncharted's
    tllr-boot.bin)? It stays loose in every new pack, LZ4 and zstd alike (Dump Forge 0.6.4). Reads the first four bytes of root/rel. */
 int  lzc_root_launcher(const char *root, const char *rel);
+
+/* Does this file lie in the game's backport folder too (upper, may be NULL)? ShadowMountPlus lays that folder over the game: the packers leave it loose. */
+int  lzc_in_upper(const char *upper, const char *rel);
 /* The rule of a path: the last matching rule wins; the default rule when none does. *def is filled for that case.
    The automatic profile judges by code. */
 const lzc_rule_t *lzc_select(const lzc_cfg_t *c, const char *rel, lzc_rule_t *def);

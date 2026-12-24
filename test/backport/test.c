@@ -26,6 +26,7 @@ int ps5tm_usbeject_settling(const char *p) { (void)p; return 0; }
 void ps5tm_config_smp_version(char *out, size_t n) { snprintf(out, n, "auto"); }
 void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (void)level; (void)code; (void)fmt; }
 void ps5tm_amprng_json(struct cJSON *o) { (void)o; }
+const char *ps5tm_amprng_name(void) { return "libSceAmpr.sprx-0.5.4-ng"; }
 int
 ps5tm_thread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
   return (pthread_create)(t, a, fn, arg);              /* in brackets: the C library's, not the macro of ps5tm.h */
@@ -263,6 +264,7 @@ test_window(void) {
 /* ---------------------------------------------------------------- packs: which file must read them */
 
 #define PACKS "AMPRPAK4"                               /* the mark of a build that reads LZ4 packs */
+#define NG    "\x4f\x15\x3d\x1d" P64 P64 P64 P64 "ampr-emu-ng 0.5.4 " PACKS " AMPRZPK1"      /* AMPR EMU NG: both kinds of packs */
 
 static void
 test_packs(void) {
@@ -283,6 +285,31 @@ test_packs(void) {
   put(BP "/fakelib/libSceAmpr.sprx", OWN);
   rc = ps5tm_amprlib_pack_check("PPSA99998", GAME, 0, 0, warn, sizeof(warn), why, sizeof(why));
   CHECK(rc == 1, "a file of the backport folder without the reader wins: %d", rc);
+  /* ... and one with the reader stays: packing with LZ4 asks exactly this before it would put another file over it (imgjob_lz4.inc
+     lz4_install_apr; at the Slim an AMPR EMU NG in the backport folder was replaced and the game ended at its start, 24.12.2026) */
+  for(g_merges = 0; g_merges < 2; g_merges++) {
+    put(BP "/fakelib/libSceAmpr.sprx", EMU PACKS);
+    rc = ps5tm_amprlib_pack_check("PPSA99998", GAME, 0, 0, warn, sizeof(warn), why, sizeof(why));
+    CHECK(rc == 0, "the backport folder's own reader counts (%d): %d %s", g_merges, rc, why);
+    put(GAME "/fakelib/libSceAmpr.sprx", OWN);                    /* whatever the game itself holds */
+    rc = ps5tm_amprlib_pack_check("PPSA99998", GAME, 0, 0, warn, sizeof(warn), why, sizeof(why));
+    CHECK(rc == 0, "... also over a file of the game without it (%d): %d %s", g_merges, rc, why);
+    put(GAME "/fakelib/libSceAmpr.sprx", EMU PACKS);
+  }
+  g_merges = 1;
+  /* no reader: with repair the app's AMPR EMU NG goes in, for LZ4 packs as for zstd packs (test-pack for LZ4 until 24.12.2026) */
+  put(ROOT "/data/AMPR_EMU/libSceAmpr.sprx-0.5.4-ng", NG);
+  for(int zstd = 0; zstd < 2; zstd++) {
+    put(BP "/fakelib/libSceAmpr.sprx", OWN);
+    rc = ps5tm_amprlib_pack_check("PPSA99998", GAME, 1, zstd, warn, sizeof(warn), why, sizeof(why));
+    CHECK(rc == 1 && holds(BP "/fakelib/libSceAmpr.sprx", NG), "NG into the backport folder (zstd %d): %d %s", zstd, rc, why);
+    rc = ps5tm_amprlib_pack_check("PPSA99998", GAME, 1, zstd, warn, sizeof(warn), why, sizeof(why));
+    CHECK(rc == 0, "... and then there is nothing left to do (zstd %d): %d %s", zstd, rc, why);
+  }
+  clean();
+  put(GAME "/ampr_assets.index", "x");
+  rc = ps5tm_amprlib_pack_check("PPSA99998", GAME, 1, 0, warn, sizeof(warn), why, sizeof(why));
+  CHECK(rc == 1 && holds(GAME "/fakelib/libSceAmpr.sprx", NG), "NG into a game folder without a backport folder: %d %s", rc, why);
 }
 
 int

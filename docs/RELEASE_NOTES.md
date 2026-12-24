@@ -1,51 +1,37 @@
-# PS5 Cooling & System Center – Pro v2.17.0
+# PS5 Cooling & System Center – Pro v2.17.1
 
 ## Highlights
-- **Prepared for newer firmware:** the app, its tiles and its Dump Forge now know every firmware from 1.00 to 14.40. Only 12.00 has been tried so far.
-- **New versions of Kraken Mount (0.6.2) and Dump Forge (0.7.2).**
-- **Stopping payloads also works for programs that rename themselves**, and the app says so honestly when one hangs.
-
-## New
-### Firmware
-- **Firmware 14.23 and 14.40:** the app and the tiles are built with the PS5 payload SDK v0.52. A program only starts on a firmware that the start code of its SDK knows.
-- **Dump Forge from firmware 14.00 on:** the built-in Dump Forge was still built with an older SDK whose start code ends at 13.60. It could therefore not start on newer firmware, and neither could any job that needs it. It is now built with v0.52 as well.
-
-### Payloads
-- **Payloads that rename themselves are in the list** and can be stopped. Until now the page only showed programs whose name ends in `.elf`. System programs and games stay out.
-
-### Third-party components
-- **Kraken Mount 0.6.2** starts on every firmware up to 14.42. Its own page names the running game when starting is blocked and has a "Rescan" button in the empty library; "Stop" is now under "Settings" → "Maintenance".
-- **Dump Forge 0.7.2** (the app's own build with the trophy entries in the PS4 package). Its own page now has "Edit and retry" in the queue, and it works in a PS4 update that is there as a folder.
-- **ShadowMountPlus 1.7beta13b** was read through: it now sets missing execute permissions in game folders on the internal SSD and the M.2 SSD by itself. The manual says so too.
+- **APR-EMU and PlayGo files work again for game folders that have a backport folder.** The app refused to change them until now.
+- **Works with ShadowMountPlus 1.7beta14a**, which has a new rule for backport folders.
 
 ## Improvements
-- **Saves in the browser:** "Refresh" and, to its left, "Back to overview" are now in the row of the tabs instead of a row of their own below it.
+- **ShadowMountPlus 1.7beta14a:** from 1.7beta14 on, the `fakelib` in the backport folder and the `fakelib` of the game count together; if both hold a file of the same name, the one in the backport folder wins. Before, only the backport folder counted. The marks and details in the game list, the window "AMPR & APR-EMU" (browser and fullscreen app) and the check of packed games follow the version that is running.
+- **Update search when GitHub slows down:** GitHub accepts at most 60 requests per hour from one internet connection, all devices together. The app then only showed "http_status 403". It now says that GitHub is limiting the requests and that you should try again later. The same goes for loading new versions of Kraken Mount and Dump Forge.
 
 ## Fixes
-- **Hanging payload:** when the console holds on to a crashed program, the app still reported it as stopped. It now says that only a restart of the console ends it.
-- **Payload list, version numbers:** a letter behind a pre-release now counts as newer (1.7beta13b after 1.7beta13); until now this update would not have been offered. ShadowMountPlus 1.7beta13b carries the tag "1.17beta13b" on GitHub by mistake; the app reads it correctly.
+- **Game folder with a backport folder:** when a backport folder with a `fakelib` lay beside a game folder, the APR-EMU or PlayGo file could not be changed. It now goes into the backport folder, as the manual says.
+- **AMPR index for game folders with a backport folder:** the index did not list the files of the backport folder. If a game file lay only there, the game quit right after its start. These files are now in the index, and they stay unpacked when packing into LZ4 or zstd packs. If you have such a game folder: rebuild the AMPR index once.
+- **Games packed with LZ4 that quit right at their start:** when packing with LZ4, the app now installs AMPR EMU NG instead of `0.4.2.1 test-pack`. With the older file a test game did not start once packed, with AMPR EMU NG it ran from the same packs. If the game already holds a file that reads packs, it stays; in a backport folder it was always replaced until now.
+- **Mark "Backport" in the game list:** its hint stayed German in the other languages when the files came from a backport folder.
 
 ## Notes
 - **Updating:** "Update now" in the app is enough (from v2.8.0 on). Otherwise send the new ELF to port 9021 and copy the tiles FAKE86921 and FAKE86922 from this release again (the fullscreen app must be closed for that), then reload an open web page once.
-- **Tried on a PS5 Slim (firmware 12.00):** both tiles, the new button row of the saves page, stopping a payload that renamed itself, Kraken Mount 0.6.2 with started games, and packages built with Dump Forge 0.7.2: a PS5 package and PS4 packages at the levels "Balanced" and "Smallest" (5.0 GB became about 1.63 GB each; both started through Kraken Mount without a trophy error).
-- **Not tried:** any firmware from 14.00 on – if you have such a console, a short report helps a lot. The message for a hanging payload and the version numbers of the payload list were only checked on the PC, ShadowMountPlus 1.7beta13b was only read.
+- **Tried on a PS5 Slim (firmware 12.00, ShadowMountPlus 1.7beta12):** installing and removing an APR-EMU file for a PS5 game folder with a backport folder, and starting that game. The AMPR index: with a game file that lies only in the backport folder, the game quit right after its start with the old index and ran again with the new one. Packing with LZ4 (with and without a backport folder) and with zstd, then starting from the packs with AMPR EMU NG. Several saves in one job: two games backed up, restored and exported together. The file manager with a real FTP server (the console's own): reading folders and files, copying to the console, writing is refused.
+- **A game you already packed with LZ4 quits right at its start?** Install AMPR EMU NG under "APR-EMU in the game"; the packs can stay.
+- **Not tried on a console:** the new rule of ShadowMountPlus from 1.7beta14 on and the message about GitHub's limit (both only checked on the PC), and any firmware from 14.00 on – if you have such a console, a short report helps a lot.
 
 ## Downloads
 | File | What it is for |
 |---|---|
-| `PS5_Cooling_System_Center_v2.17.0.elf` | The main program (send it to port 9021) |
+| `PS5_Cooling_System_Center_v2.17.1.elf` | The main program (send it to port 9021) |
 | `FAKE86921.zip` | Fullscreen tile: copy the folder to `/data/homebrew/` |
 | `FAKE86922.zip` | Browser tile: copy the folder to `/data/homebrew/` |
 | `LIESMICH.txt` | Instructions (German) |
 | `payload-manager.json` | List for itsPLK's Payload Manager: enter `https://github.com/strongt1me/ps5-cooling-system-center-pro/releases/latest/download/payload-manager.json` as the source, and it downloads the app from GitHub (with a SHA-256 check) |
 
 ## Thanks
-To everyone whose work is in the app or makes it possible – the full list is in the app under "Credits" or Profile → Thanks. For this version especially:
-- **EchoStretch** for the PS5 payload SDK v0.52, and **John Törnblom** and the contributors of the PS5 payload SDK it is based on,
-- **quer3q** for Kraken Mount, Dump Forge and AMPR EMU NG,
-- **drakmor** for ShadowMountPlus,
-- **itsPLK** for the Payload Manager.
+To everyone whose work is in the app or makes it possible – the full list is in the app under "Credits" or Profile → Thanks. For this version especially **drakmor** for ShadowMountPlus.
 
 And to the testers who report bugs, send their logs and try test builds.
 
-**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.16.0...v2.17.0
+**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.17.0...v2.17.1

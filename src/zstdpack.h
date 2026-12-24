@@ -36,12 +36,12 @@ int zsp_packed_dir(const char *dir);
 int zsp_stays_loose(const char *rel, uint64_t size);
 
 /* What packing would do with the game in root, without packing anything. */
-int zsp_plan(const char *root, lzp_plan_t *plan, const lzp_ui_t *ui, char *err, size_t n);
+int zsp_plan(const char *root, const char *upper, lzp_plan_t *plan, const lzp_ui_t *ui, char *err, size_t n);
 
 /* Packs the files of root into outdir (root itself for packing in place; outdir may be another folder): the volumes and the
    index, everything under temporary names (.ps5cc-teil) and published at the end, the index last. The sources stay. level is
    1..22; workers is the number of compression threads (0: 3). */
-int zsp_pack(const char *root, const char *outdir, int level, unsigned workers, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t n);
+int zsp_pack(const char *root, const char *upper, const char *outdir, int level, unsigned workers, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t n);
 
 /* The pack set in dir: 1 and filled (files_packed, chunks, logical_bytes, stored_bytes, volumes, build_id = the archive id; level
    in *level when not NULL), or 0 with info->why when something is there that does not read. */

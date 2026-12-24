@@ -234,6 +234,12 @@ plan_build(plan_t *p, const char *root, lzc_cfg_t *cfg, const lzp_ui_t *ui, char
     if(!safe_rel(rel)) { say(err, en, "Der AMPR-Index enthält einen unsicheren Pfad."); goto out; }
     lzc_rule_t tmp;
     const lzc_rule_t *rule = lzc_select(cfg, rel, &tmp);
+    /* a file of the backport folder goes over the game's (or is only there): in a pack the game's own would win over it, and the index names the other size */
+    if(lzc_in_upper(cfg->upper, rel)) {
+      p->loose_files++;
+      p->loose_bytes += e->size;
+      continue;
+    }
     /* programs (also a launcher .bin at the root, Dump Forge 0.6.4), system folders, the packs, settings files (.ini) and the files the PS5
        looks for on disk stay loose whatever a profile says */
     if(lzc_protected(rel) || lzc_is_ini(rel) || lzc_keep_on_disk(rel, e->size) || rule->action == LZC_LOOSE || lzc_root_launcher(root, rel)) {
