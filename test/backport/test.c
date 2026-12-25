@@ -15,12 +15,13 @@
 #include "third_party/cJSON.h"
 #include "vercmp.h"
 
-static int g_merges, g_checks, g_fails;
+static int g_merges, g_kraken_merges, g_checks, g_fails;
 #define CHECK(c, ...) do { g_checks++; if(!(c)) { g_fails++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while(0)
 
 /* ---------------------------------------------------------------- stand-ins for the rest of the app */
 
 int ps5tm_smp_merges_fakelib(void) { return g_merges; }
+int ps5tm_kraken_merges_fakelib(void) { return g_kraken_merges; }
 int ps5tm_smp_available(char *v, size_t n) { if(v && n) v[0] = 0; return 1; }
 int ps5tm_usbeject_settling(const char *p) { (void)p; return 0; }
 void ps5tm_config_smp_version(char *out, size_t n) { snprintf(out, n, "auto"); }
@@ -158,6 +159,23 @@ test_marks(void) {
   m = marks();
   CHECK(m.bp_from == 3 && m.nlibs == 3 && m.ampr && m.playgo && m.extra_libs == 1, "since: both together: %d %d %d", m.bp_from, m.nlibs, m.extra_libs);
   CHECK(has(&m, "libSceNpFoo.sprx") == 1, "the same name counts once");
+  /* a game Kraken Mount plays itself: its version decides (0.6.3 on both), not ShadowMountPlus's */
+  for(int s = 0; s < 2; s++)
+    for(g_kraken_merges = 0; g_kraken_merges < 2; g_kraken_merges++) {
+      lib_game_t g;
+      memset(&g, 0, sizeof(g));
+      snprintf(g.title_id, sizeof(g.title_id), "PPSA99998");
+      snprintf(g.source, sizeof(g.source), "%s", GAME);
+      snprintf(g.real_path, sizeof(g.real_path), "%s", GAME);
+      g.kraken_held = 1;
+      g_merges = s;
+      scan_libdir(GAME "/fakelib", &g.mods);
+      overlay_backports(&g, &g.mods);
+      CHECK(g.mods.bp_from == (g_kraken_merges ? 3 : 2) && g.mods.nlibs == (g_kraken_merges ? 3 : 2), "Kraken Mount %d, ShadowMountPlus %d: %d %d",
+            g_kraken_merges, s, g.mods.bp_from, g.mods.nlibs);
+    }
+  g_kraken_merges = 0;
+  g_merges = 1;
   /* the backport brings everything the game has: nothing comes from the game */
   put(BP "/fakelib/libSceAmpr.sprx", OWN);
   m = marks();
@@ -220,6 +238,12 @@ test_window(void) {
     CHECK(!yes(in, "present") && yes(in, "game_lib_emu"), "not in the backport folder, but in the game");
     CHECK(yes(in, "game_lib_used") == g_merges, "the game's own counts only since 1.7beta14 (%d)", g_merges);
     cJSON_Delete(o);
+    g_game.kraken_held = 1;                              /* Kraken Mount plays it: its version decides (0.6.3 on) */
+    g_kraken_merges = !g_merges;
+    o = ps5tm_amprlib_state("ampr", "PPSA99998", "", &http);
+    CHECK(yes(cJSON_GetObjectItem(o, "installed"), "game_lib_used") == g_kraken_merges, "... or since Kraken Mount 0.6.3 (%d)", g_kraken_merges);
+    cJSON_Delete(o);
+    g_game.kraken_held = g_kraken_merges = 0;
   }
   g_merges = 1;
   int rc = ps5tm_amprlib_run("ampr", "apply", "PPSA99998", NULL, STORE, note, sizeof(note), why, sizeof(why));

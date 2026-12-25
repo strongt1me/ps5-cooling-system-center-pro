@@ -97,7 +97,7 @@ typedef struct {
   int      zstd;                 /* ampr_zstd.index: the game lies in zstd packs (06.11.2026) */
   int      extra_libs;           /* other libraries in fakelib              */
   int      fakelib2;             /* the libraries come from fakelib2 (it replaces fakelib, as ShadowMountPlus uses it) */
-  int      bp_from;              /* 0 none, 1 in the game, 2 from <scanpath>/backports/<TITLE_ID>, 3 from both together (ShadowMountPlus 1.7beta14 on) */
+  int      bp_from;              /* 0 none, 1 in the game, 2 from <scanpath>/backports/<TITLE_ID>, 3 from both together (ShadowMountPlus 1.7beta14 on, Kraken Mount 0.6.3 on) */
   uint32_t eboot_sdk;            /* from eboot.bin, 0 = not readable        */
   int      nlibs;
   int      more_libs;
@@ -476,7 +476,8 @@ add_game_libs(lib_mods_t *bp, const char *bp_dir, const char *source, const lib_
 /* The external backport folder ShadowMountPlus prefers over the game's own libraries:
    <scanpath>/backports/<TITLE_ID>[ suffix]/fakelib2, else .../fakelib. Looked for beside the game (or its image) and in the
    places ShadowMountPlus scans by default. Not cached: a few stat calls. Before 1.7beta14 this folder alone counts; since then its
-   fakelib and the game's fakelib count together (a fakelib2, on either side, never does). */
+   fakelib and the game's fakelib count together (a fakelib2, on either side, never does). Kraken Mount does the same from 0.6.3 on for a
+   game it plays itself (kraken_held). */
 static void
 overlay_backports(const lib_game_t *g, lib_mods_t *m) {
   char roots[16][160];
@@ -508,7 +509,8 @@ overlay_backports(const lib_game_t *g, lib_mods_t *m) {
       if(!scan_libdir(p2, &t)) continue;
     }
     if(t.nlibs + t.more_libs == 0) continue;               /* an empty folder is not an overlay */
-    const int both = !is2 && !m->fakelib2 && ps5tm_smp_merges_fakelib() && add_game_libs(&t, p2, g->source, m);
+    const int both = !is2 && !m->fakelib2 && (g->kraken_held ? ps5tm_kraken_merges_fakelib() : ps5tm_smp_merges_fakelib())
+                     && add_game_libs(&t, p2, g->source, m);
     m->ampr = t.ampr;
     m->playgo = t.playgo;
     m->extra_libs = t.extra_libs;
@@ -2058,7 +2060,7 @@ ps5tm_library_json(void) {
       if(kg && kg->backport[0]) {                   /* Kraken Mount names the backport folder it applies (23.11.2026) */
         kmd = g->mods;
         kmd.backport = 1;
-        kmd.bp_from = 2;
+        if(kmd.bp_from != 3) kmd.bp_from = 2;     /* both together stays (0.6.3 on) */
         md = &kmd;
       }
       cJSON *m = cJSON_AddObjectToObject(e, "mods");
@@ -2531,6 +2533,7 @@ ps5tm_library_delete_info(const char *title_id, ps5tm_libdel_t *out) {
     out->smp = g->smp;
     out->size = g->size;
     out->kraken_pkg = g->kraken_pkg;
+    out->kraken_held = g->kraken_held;
     const long long at = iso_utc_seconds(g->installed), now = (long long)time(NULL);
     out->new_title = at > 0 && now >= at - 60 && now - at < 300;
     rc = 0;

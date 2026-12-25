@@ -1,14 +1,14 @@
 # Kraken Mount
 
-**Version:** v0.6.2 (23.12.2026; davor v0.6.1 vom 22.12.2026)
+**Version:** v0.6.3 (25.12.2026; davor v0.6.2 vom 23.12.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.6.2`)
+**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.6.3`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext und Hinweise zu Fremdbausteinen im Quellprojekt: `LICENSE`, `THIRD_PARTY_NOTICES`)
-**Datei der Veröffentlichung:** `kraken-mount_v0.6.2.elf` (PS5-ELF, 7 947 888 Bytes), unverändert
-**SHA-256:** `ddad543c9ca071ec084b12cb677dc0f10804bccf965c09330f6bc3b9a203df84` (gleich `SHA256SUMS` der Veröffentlichung; am 23.12.2026 von der Veröffentlichung v0.6.2 geladen)
+**Datei der Veröffentlichung:** `kraken-mount_v0.6.3.elf` (PS5-ELF, 7 947 888 Bytes), unverändert
+**SHA-256:** `8c2eb7eeb850a2893e7966996d696d2f6ed1e931a59f4bcee4d769a1efba6778` (gleich `SHA256SUMS` der Veröffentlichung; am 25.12.2026 von der Veröffentlichung v0.6.3 geladen)
 
 `tools/patch_kraken.py` greift an allen sechs Stellen (2/2/2/4/2/6), und `src/kraken.c` (`patch_*`, für eine von GitHub geladene Fassung) ändert an
-dieser ELF genau dieselben 28 Bytes (am 23.12.2026 verglichen).
+dieser ELF genau dieselben 28 Bytes (am 25.12.2026 verglichen).
 
 ## Eigener Bau vom 13. bis 14.12.2026 (beendet)
 
@@ -39,7 +39,19 @@ Datei, und es entsteht keine Kachel (nur eine Zeile „not registered“ im Prot
 löscht die Markierung (`keep_tile_away` in `src/kraken.c`, `src/tilekeep.c`).
 
 Aus dem Quellcode von Kraken Mount ist nichts in diese App übernommen; die ELF wird nur weitergegeben. Den Quellcode zu dieser Fassung
-gibt es unter der oben genannten Adresse (Tag `v0.6.2`).
+gibt es unter der oben genannten Adresse (Tag `v0.6.3`).
+
+## Neu in v0.6.3 (25.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.6.2…v0.6.3, 2 Commits)
+
+- **`fakelib` im Backport-Ordner und im Spiel gelten zusammen** (`merges_game_lib`, `compose_fakelib` in `src/cache.rs`): Bei gleichem Namen (Groß- und
+  Kleinschreibung egal) gewinnt die Datei im Backport-Ordner. Vorher zählte nur der Backport-Ordner. `fakelib2` gilt weiter allein; bei installierten Spielen zählt
+  nur der Backport-Ordner. Betroffene Spiele stellen ihre `fakelib` im Cache einmal neu zusammen. **Für diese App:** Marken und Details in der Spieleliste und das
+  Fenster „AMPR & APR-EMU“ richten sich bei Spielen, die Kraken Mount selbst spielt, nach dessen Fassung (`ps5tm_kraken_merges_fakelib`).
+- **Ausführungsrechte** (`fix_access`): `eboot.bin`, `.prx` und `.sprx` in Spielordnern und in Backport-Ordnern von Ordner- und installierten Spielen bekommen sie,
+  wenn sie fehlen; ohne lehnt der Lader der Konsole ein Modul ab.
+- Fehler `0x80B21121` im Klartext: Die Konsole braucht zum Installieren eine Netzwerkverbindung. Die App nennt es schon (`src/pkginstall.c`).
+- Unverändert: Schnittstelle auf Port 8097, Zustandsfelder, `install_bundled_ampr` und ampr-emu-ng 0.5.4, der Startcode (Firmware bis 14.42) und die sechs Stellen
+  der App-Änderungen (2/2/2/4/2/6).
 
 ## Neu in v0.6.2 (23.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.6.1…v0.6.2, 53 Dateien)
 
@@ -375,9 +387,9 @@ eine Portnummer, ab v0.4.3 den Namen eines Geräts (ein Byte), seit 12.12.2026 d
    bleiben beim Dateimanager der App. Mount-Pfade `ntfs://` und der Rest seines Speicher-Reiters bleiben. Hat eine Fassung NTFS (`ntfs://`), aber diese
    Kennung nicht, bricht der Bau ab; eine so von GitHub geladene verwirft die App, und ein so gestartetes Programm ersetzt sie durch die eingebaute.
 
-Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.6.2.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
+Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.6.3.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
 oben, wird eingebettet); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
-`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.6.2`,
+`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.6.3`,
 dazu der Pfad der Einstellungsdatei (`config.toml`, siehe DESIGN.md des Quellprojekts) und die NTFS-Kennung in `vendor/ntfs-browser/part.c` und in
 NTFS-3G (`bootsect.c`, siehe `THIRD_PARTY_NOTICES` des Quellprojekts).
 

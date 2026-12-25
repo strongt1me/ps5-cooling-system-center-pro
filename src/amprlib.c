@@ -718,10 +718,12 @@ typedef struct {
   char     why_game[200], why_backport[200];   /* why one is not (empty when it is) */
 } al_probe_t;
 
-/* The backport folder has a fakelib without this library, and ShadowMountPlus (1.7beta14 on) takes the one from the game's own fakelib then. */
+/* The backport folder has a fakelib without this library, and ShadowMountPlus (1.7beta14 on) takes the one from the game's own fakelib then;
+   so does Kraken Mount (0.6.3 on) for a game it plays itself. */
 static int
 game_lib_counts(const al_probe_t *p) {
-  return p->bp_exists && p->bp_fakelib && !p->bp_fakelib2 && !p->bp_lib_present && p->lib_present && ps5tm_smp_merges_fakelib();
+  return p->bp_exists && p->bp_fakelib && !p->bp_fakelib2 && !p->bp_lib_present && p->lib_present &&
+         (p->li.kraken_held ? ps5tm_kraken_merges_fakelib() : ps5tm_smp_merges_fakelib());
 }
 
 static void
@@ -1002,7 +1004,7 @@ ps5tm_amprlib_state(const char *lib, const char *id, const char *prefer, int *ht
   if(use_bp) {
     cJSON_AddBoolToObject(inst, "game_lib", p->lib_present);
     cJSON_AddBoolToObject(inst, "game_lib_emu", p->lib_emu);
-    cJSON_AddBoolToObject(inst, "game_lib_used", game_lib_counts(p));   /* nothing hides it: ShadowMountPlus takes it from the game */
+    cJSON_AddBoolToObject(inst, "game_lib_used", game_lib_counts(p));   /* nothing hides it: it is taken from the game */
   }
   cJSON *bp = cJSON_AddObjectToObject(o, "backport");
   cJSON_AddStringToObject(bp, "dir", p->bp_dir);

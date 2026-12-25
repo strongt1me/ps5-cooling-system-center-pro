@@ -853,6 +853,7 @@ typedef struct {
   int     smp;             /* ShadowMountPlus manages it */
   int64_t size;            /* bytes, -1 when not known */
   int     kraken_pkg;      /* Kraken Mount plays it (format and path then empty): 1 from a .pkg file, 2 from its folder Kraken-Games */
+  int     kraken_held;     /* Kraken Mount plays it from a folder or an image that ShadowMountPlus does not list */
   int     new_title;       /* registered in the last 5 minutes (installTime of the console): ShadowMountPlus may not list it yet */
 } ps5tm_libdel_t;
 /* What the pages say for a game Kraken Mount plays from a .pkg file, where a folder or an image would be needed (audit 30.11.2026, L7). */
@@ -1132,6 +1133,7 @@ typedef struct {
   int  duplicate;               /* its list marks it "duplicate": the copy it does not play (28.11.2026) */
 } ps5tm_kraken_game_t;
 int ps5tm_kraken_games(ps5tm_kraken_game_t *out, int max);
+int ps5tm_kraken_merges_fakelib(void);   /* the running one puts the fakelib of a game and of its backport folder together (0.6.3 on); never asks */
 int ps5tm_drive_label(const char *mount, char *out, size_t n);   /* "Interne SSD", "usb0", "M.2-Erweiterung" (kraken.c); 0: none */
 /* The folder Kraken Mount keeps its game caches in (its /api/state names it; /data/krakenmount/caches until it has): <dir>/<TITLE_ID> holds
    what a .pkg game runs with - eboot.bin, sce_sys, the fakelib it put together. No question to Kraken Mount, never blocks. */

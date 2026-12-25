@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Unsigned PS5 executables written as fake-signed SELFs, for converting a game and for packing it into a new folder (07.11.2026).
+ * Unsigned PS5 and PS4 executables written as fake-signed SELFs, for converting a game and for packing it into a new folder (07.11.2026; PS4 25.12.2026).
  *
- * Why: the console's loader refuses a plain ELF (e_type 0xFE10 / 0xFE18), so a game whose executables are such files never
- * starts. ps5-dump-forge 0.5.4 (quer3q, GPL-3.0-or-later, crates/ps5-dump-forge-core/src/fself.rs, read on 07.11.2026) writes them as
+ * Why: the console's loader refuses a plain ELF (e_type 0xFE00 / 0xFE10 / 0xFE18), so a game whose executables are such files never
+ * starts (a PS4 game: CE-100008-9, quer3q/ps5-dump-forge issue #131; 0xFE00 is the eboot.bin of older PS4 games). ps5-dump-forge 0.5.4 (quer3q, GPL-3.0-or-later, crates/ps5-dump-forge-core/src/fself.rs, read on 07.11.2026) writes them as
  * fake-signed SELFs in every conversion and pack job; this is the same, built afresh in C, and the original folder is only read.
  *
  * The file is byte for byte what `make_fself.py --ptype fake` of ampr-emu-ng writes (its defaults: program authority id
@@ -18,8 +18,9 @@
  *
  * Which files: the extensions .bin (only a name that starts with "eboot", or any .bin at the game root: Dump Forge 0.6.3, issue #103,
  * Uncharted's tllr-boot.bin), .elf, .self, .prx and .sprx, of at least 0x40 bytes,
- * whose first bytes are an ELF with e_type 0xFE10 or 0xFE18 (fakelib/ too: the loader loads those as well). An executable with
- * headers that do not fit the script's rules is left as it is and counted (refused). */
+ * whose first bytes are an ELF with e_type 0xFE00, 0xFE10 or 0xFE18 (fakelib/ too: the loader loads those as well). An executable with
+ * headers that do not fit the script's rules is left as it is and counted (refused). Not the plain copies a dumper keeps below decrypted/
+ * (this app's own dump and ps5-app-dumper): nothing loads them, and they are kept because they are plain. */
 
 #include "fsign.h"
 
@@ -42,6 +43,7 @@
 #define PATH_MAX 1024
 #endif
 
+#define FS_ET_EXEC       0xFE00u                   /* the eboot.bin of older PS4 games */
 #define FS_ET_EXEC_ASLR  0xFE10u
 #define FS_ET_DYNAMIC    0xFE18u
 #define FS_PT_LOAD       1u
@@ -136,7 +138,7 @@ int
 ps5tm_fsign_head_unsigned(const uint8_t *h, size_t n) {
   if(n < 0x12 || h[0] != 0x7F || h[1] != 'E' || h[2] != 'L' || h[3] != 'F') return 0;
   uint16_t t = rd16(h + 0x10);
-  return t == FS_ET_EXEC_ASLR || t == FS_ET_DYNAMIC;
+  return t == FS_ET_EXEC || t == FS_ET_EXEC_ASLR || t == FS_ET_DYNAMIC;
 }
 
 /* ------------------------------------------------------------------ the plan of one SELF, from the headers only */
@@ -308,6 +310,22 @@ item_cmp(const void *a, const void *b) {
   return strcmp(((const fsign_item_t *)a)->rel, ((const fsign_item_t *)b)->rel);
 }
 
+/* decrypted/<path> beside the game's own <path>: the plain copy a dumper keeps of a file it signed in place (dump_self.c, ps5-app-dumper;
+   quer3q/ps5-dump-forge f75106c). A file there with no counterpart is the game's own. */
+static int
+dumper_copy(const fs_scan_t *s) {
+  static const char dir[] = "decrypted/";
+  const char *rel = s->path + s->rootlen + 1;
+  if(strncasecmp(rel, dir, sizeof(dir) - 1) != 0) return 0;
+  char *own = malloc(PATH_MAX);                    /* not on the stack: scan_dir goes deep */
+  if(!own) return 0;
+  struct stat st;
+  snprintf(own, PATH_MAX, "%.*s/%s", (int)s->rootlen, s->path, rel + sizeof(dir) - 1);
+  const int yes = lstat(own, &st) == 0 && S_ISREG(st.st_mode);
+  free(own);
+  return yes;
+}
+
 static void
 scan_file(fs_scan_t *s, uint64_t size) {
   fsign_list_t *l = s->l;
@@ -316,7 +334,7 @@ scan_file(fs_scan_t *s, uint64_t size) {
   int fd = open(s->path, O_RDONLY);
   if(fd < 0) return;
   uint8_t h[0x12];
-  if(pread_all(fd, h, sizeof(h), 0) == 0 && ps5tm_fsign_head_unsigned(h, sizeof(h))) {
+  if(pread_all(fd, h, sizeof(h), 0) == 0 && ps5tm_fsign_head_unsigned(h, sizeof(h)) && !dumper_copy(s)) {
     fs_plan_t p;
     char why[120] = "";
     if(fs_plan(fd, size, &p, why, sizeof(why)) == 0) {

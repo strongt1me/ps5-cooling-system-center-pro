@@ -63,7 +63,7 @@ nachgebaut ist sie bitgleich. 14.30 fehlt weiter. v0.50 und v0.52 liegen als Sic
 
 Jedes Programm trägt den Startcode **seines** SDK, auch die eingebauten. Dump Forge baut dieses Projekt selbst, ebenfalls mit v0.52 und diesem Startcode
 (`tools/build-dumpforge-own.sh`; bis 23.12.2026 mit v0.43, dessen Startcode bei 13.60 endet). Kraken Mount ist die Veröffentlichung
-von quer3q: v0.6.2 kennt 1.00 bis 14.42 (v0.6.1 endete bei 14.22). Der Bau prüft beide gegen `FW_NEED`.
+von quer3q: v0.6.2 und v0.6.3 kennen 1.00 bis 14.42 (v0.6.1 endete bei 14.22). Der Bau prüft beide gegen `FW_NEED`.
 
 Darum prüft der Bau selbst (`tools/check_sdk_firmware.py`, in `Makefile`):
 
@@ -401,11 +401,11 @@ Versionen:
   (`USE_CCACHE=0 make test-unit` im WSL-Baum `~/ps5cc-tvapp`).
 - Neue Auftragsarten, die eine Ersetzung abbrechen würde, gehören in die Liste der Auftrags-Routen beider Kacheln.
 
-## Unsignierte Programmdateien: fsign (seit 07.11.2026)
+## Unsignierte Programmdateien: fsign (seit 07.11.2026, PS4 seit 25.12.2026)
 
-`src/fsign.c` schreibt einfache ELF-Programmdateien (`e_type` `0xFE10` / `0xFE18`; Namen `eboot*.bin`, `.elf`, `.self`, `.prx`, `.sprx`) als fake-signierte SELF-Dateien, weil die Konsole einfache ELF-Dateien nicht startet. Der Aufbau ist byteweise der von `make_fself.py --ptype fake` (ampr-emu-ng) und `fself.rs` von ps5-dump-forge 0.5.4 (Kopf `4F 15 3D 1D`, je kopiertem Abschnitt ein Paar Einträge, Kopf mit SHA-256 der ELF, Nullblöcke, dann die Abschnitte, dann `PT_SCE_VERSION`); **nicht** der von `src/dump_fself.c` (anderer Magic, längerer Metabereich, an der Konsole ebenfalls nicht erprobt).
+`src/fsign.c` schreibt einfache ELF-Programmdateien (`e_type` `0xFE00` bei älteren PS4-Spielen, `0xFE10` / `0xFE18`; Namen `eboot*.bin`, `.elf`, `.self`, `.prx`, `.sprx`) als fake-signierte SELF-Dateien, weil die Konsole einfache ELF-Dateien nicht startet. Der Aufbau ist byteweise der von `make_fself.py --ptype fake` (ampr-emu-ng) und `fself.rs` von ps5-dump-forge 0.5.4 (Kopf `4F 15 3D 1D`, je kopiertem Abschnitt ein Paar Einträge, Kopf mit SHA-256 der ELF, Nullblöcke, dann die Abschnitte, dann `PT_SCE_VERSION`); **nicht** der von `src/dump_fself.c` (anderer Magic, längerer Metabereich, an der Konsole ebenfalls nicht erprobt).
 
-- **Konvertieren** (`gameconvert.c`, `cv_run`): `ps5tm_fsign_scan` listet die Programmdateien, `ps5tm_fsign_stage` schreibt sie (und einen angepassten `ampr_emu.index`) nach `<Ziel>.ps5cc-sign-teil`, die zweite Quelle der Abbild-Schreiber (`exfat_image_plan_roots`, `ufs2_write_tree_roots`: eine Datei in mehreren Quellen wird aus der letzten gelesen); `ps5tm_fsign_rmtree` räumt am Ende und bei jedem Abbruch auf. Nur PS5-Ordner (`nroots == 0`).
+- **Konvertieren** (`gameconvert.c`, `cv_run`): `ps5tm_fsign_scan` listet die Programmdateien, `ps5tm_fsign_stage` schreibt sie (und einen angepassten `ampr_emu.index`) nach `<Ziel>.ps5cc-sign-teil`, die zweite Quelle der Abbild-Schreiber (`exfat_image_plan_roots`, `ufs2_write_tree_roots`: eine Datei in mehreren Quellen wird aus der letzten gelesen); `ps5tm_fsign_rmtree` räumt am Ende und bei jedem Abbruch auf. Seit 25.12.2026 auch PS4-Ordner: Die signierten Dateien sind dann die dritte Quelle über Spielordner und eigener `param.json`/`param.sfo` (vorher blieben sie einfache ELF-Dateien, das Spiel endet mit CE-100008-9, quer3q/ps5-dump-forge #131). Die unsignierten Kopien eines Dumps (`decrypted/<Pfad>` neben `<Pfad>`) lässt der Scan aus.
 - **Packen in einen neuen Ordner** (`imgjob_lz4.inc`, `cp_sign` in `cp_walk`): die losen Programmdateien werden beim Kopieren als FSELF geschrieben und zurückgelesen, danach wird der kopierte `ampr_emu.index` angepasst. Die losen Einträge in `ampr_assets.index` behalten die ELF-Größen (ps5-dump-forge tut es ebenso; der Leser vergleicht lose Dateien nicht).
 - **zstd im Spielordner** (`imgjob_lz4.inc`, nach dem Entfernen der Originale; `sign` im Start): `ps5tm_fsign_replace` schreibt jede Programmdatei als `<Name>.ps5cc-sign-tmp`, liest sie gegen das Original zurück und benennt sie darüber um (Rechte und Zeiten bleiben), dann wird der `ampr_emu.index` für die fertigen Dateien angepasst; scheitert eine, bleiben die fertigen signiert und die übrigen, wie sie waren.
 - **Pläne:** `ps5tm_fsign_info` (in `gameconvert.c`) liefert `unsigned_exec` für den Konvertierungsplan und den Packplan; Browser (`cvUnsigned`, `aprUnsigned` in `web/app.js`) und Vollbild-App (`Plan::unsigned_exec`, `GameExtras::sign_text`) zeigen es.
@@ -537,7 +537,7 @@ src/convqueue.c     Warteschlange der Konvertierungen (eigener Thread, höchsten
 src/cvname.c        Name des Ergebnisses aus einer Vorlage ({titel}, {id}, {version}, {quelle}; englisch {title}, {source}); reine Funktionen, Host-Test test/cvname
 src/cvpack.c        prüft die Wahl, ein Spiel beim Schreiben des Abbilds zu packen (pack, pack_level, pack_runtime)
 src/origafter.c     „Original danach“: das Original nach Konvertieren, Kopieren oder Entpacken behalten, löschen oder verschieben
-src/fsign.c         Unsignierte PS5-Programmdateien als fake-signierte SELF-Dateien (FSELF) schreiben: beim Konvertieren und beim Packen in einen neuen Ordner
+src/fsign.c         Unsignierte PS5- und PS4-Programmdateien als fake-signierte SELF-Dateien (FSELF) schreiben: beim Konvertieren und beim Packen in einen neuen Ordner
 src/gamemove.c      Verschieben und Entpacken über ShadowMountPlus; scheitert dessen Entpacken an EACCES, entpackt die App selbst
 src/gamedelete.c    Spiele und Sicherungen löschen: Plan mit Einmal-Kennwort, Deinstallation über die Konsole (Helfer), ShadowMountPlus abmelden + Abbild löschen, Spiele von Kraken Mount über Kraken Mount, alte PS4Mount-Anmeldungen entfernen (die Pakete bleiben), Sicherungen; löscht nie über Verknüpfungen, Laufwerksgrenzen oder außerhalb von /mnt/usb*, /mnt/ext*, /data
 src/filemgr.c       Dateimanager: ansehen, laden, hochladen, kopieren, verschieben, umbenennen, löschen; ändern nur unter den Laufwerken und /data, nie über Verknüpfungen

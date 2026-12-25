@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host test of src/fsign.c (unsigned PS5 executables written as fake-signed SELFs) – Linux/WSL, gcc, python3:
+# Host test of src/fsign.c (unsigned PS5 and PS4 executables written as fake-signed SELFs) – Linux/WSL, gcc, python3:
 #   sh test/fsign/run.sh
 # MAKE_FSELF=/path/to/make_fself.py (tools/make_fself.py of ampr-emu-ng, GPL-3.0; not part of this project) makes the test compare
 # the files with the script's, byte for byte. Without it that part is skipped and said so.
@@ -32,7 +32,7 @@ gcc -std=gnu11 -D_DEFAULT_SOURCE -DPS5TM_HOST_TEST -O1 -g -fsanitize=address,und
 "$OUT/test" "$OUT/work"
 "$OUT/e2e" "$OUT/work-e2e"
 if [ -n "$MAKE_FSELF" ] && [ -f "$MAKE_FSELF" ]; then
-  for k in exec dyn; do
+  for k in exec dyn ps4; do
     python3 "$MAKE_FSELF" "$OUT/work/elf_$k.bin" "$OUT/work/ref_$k.self" --ptype fake >/dev/null
     if cmp "$OUT/work/ref_$k.self" "$OUT/work/self_$k.bin"; then
       echo "identical to make_fself.py --ptype fake: $k ($(wc -c < "$OUT/work/self_$k.bin") bytes)"

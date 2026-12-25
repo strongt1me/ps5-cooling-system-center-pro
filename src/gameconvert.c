@@ -165,8 +165,7 @@ typedef struct {
   ps5tm_cvpack_t pack;        /* exfat / ffpkg with the game packed into LZ4 or zstd packs on the way (Dump Forge writes the image), kind 0 = not */
   uint64_t pack_raw;          /* ... the game's own size by the plan (0 = not known): what the result is compared with at the end */
   uint64_t pack_src;          /* ... and the bytes of its files (0 = not known): the length of the measure pass is worked out from them (fpkgprogress.h) */
-  int  nroots;                /* the folders laid over each other, else 0: a PS4 dump (base, overlay), a folder with only its param.sfo laid over (sfo_only), and the folder of signed files as one more */
-  int  sfo_only;              /* ... of them only a blanked param.sfo over a folder that is otherwise taken as it is (cvops.h) */
+  int  nroots;                /* the folders laid over each other, else 0: a PS4 dump (base, overlay), a folder with only its param.sfo laid over, and the folder of signed files as one more */
   char roots[3][336];                 /* a target path (320) and the ending of the folder of signed files */
   char overlay[256];          /* the folder of our own files among them, removed when the job is over */
   int  ndlc;                  /* format FPKG: the DLC that get a package of their own after the game's (Dump Forge 0.6.1), 0 = none */
@@ -1745,10 +1744,11 @@ cv_run(void *arg) {
   }
   /* The source as it is now (after the AMPR index, which is part of it): compared once more before the result is put in place. */
   stamp_take(&stamp, NULL, a.source, a.folder);
-  /* Unsigned PS5 executables (fsign.c): the console's loader refuses a plain ELF, so the image would not start the game. They are
-     written as fake-signed SELFs into a small folder next to the result, which goes over the game as a second source (the way a
-     PS4 dump gets its param.json); the game folder itself is only read. A PS4 folder (one that got a param.json built) has none of these. */
-  if(a.folder && (a.nroots == 0 || a.sfo_only)) {      /* ... and a folder that only got its param.sfo laid over is treated as without it (review 22.12.2026) */
+  /* Unsigned executables (fsign.c): the console's loader refuses a plain ELF, so the image would not start the game. They are
+     written as fake-signed SELFs into a small folder next to the result, which goes over the game as one more source (the way a
+     PS4 dump gets its param.json); the game folder itself is only read. PS4 folders too since 25.12.2026: a dump made without fake-signing
+     has plain ELF files and stops with CE-100008-9 (quer3q/ps5-dump-forge issue #131). */
+  if(a.folder && a.nroots < (int)(sizeof(a.roots) / sizeof(a.roots[0]))) {      /* at most two so far: the folder and our own files over it */
     fsign_list_t sl;
     if(ps5tm_fsign_scan(a.source, &g_cancel, &sl) == 1) {
       cv_state(CV_CANCELLED);
@@ -1797,7 +1797,7 @@ cv_run(void *arg) {
         snprintf(a.roots[0], sizeof(a.roots[0]), "%s", a.source);
         a.nroots = 1;
       }
-      snprintf(a.roots[a.nroots], sizeof(a.roots[0]), "%s", sign_dir);          /* source, (the param.sfo laid over it,) the signed files */
+      snprintf(a.roots[a.nroots], sizeof(a.roots[0]), "%s", sign_dir);          /* source, (our param.json or param.sfo laid over it,) the signed files */
       a.nroots++;
     }
   }
@@ -2973,8 +2973,8 @@ plan_body(const char *title_id, char *err, size_t err_len) {
     pcs->at_ms = ps5tm_mono_ms();
     pthread_mutex_unlock(&g_pc_lock);
   }
-  /* A PS5 folder with plain ELF executables: the image gets them as FSELF (fsign.c), the page says so before the start. */
-  cJSON_AddItemToObject  (root, "unsigned_exec", ps5tm_fsign_info(folder && !ps4 ? source : NULL));
+  /* A folder with plain ELF executables: the image or package gets them as FSELF (fsign.c, Dump Forge), the page says so before the start. */
+  cJSON_AddItemToObject  (root, "unsigned_exec", ps5tm_fsign_info(folder ? source : NULL));
   cJSON_AddNumberToObject(root, "ffpkg_bytes", (double)ffpkg_bytes);
   if(ffpkg_why[0]) cJSON_AddStringToObject(root, "ffpkg_error", ffpkg_why);
   if(fpkg_why[0]) cJSON_AddStringToObject(root, "fpkg_error", fpkg_why);        /* "fpkg" stays in "ops"; the page shows it greyed out with this reason */
@@ -3471,7 +3471,7 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
   return root;
 }
 
-/* The unsigned PS5 executables of a game folder, for the windows of converting and of packing into a new folder. */
+/* The unsigned executables of a game folder, for the windows of converting and of packing into a new folder. */
 cJSON *
 ps5tm_fsign_info(const char *folder) {
   fsign_list_t l;
@@ -3883,7 +3883,6 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     snprintf(a->roots[0], sizeof(a->roots[0]), "%s", source);
     snprintf(a->roots[1], sizeof(a->roots[1]), "%s", a->overlay);
     a->nroots = 2;
-    a->sfo_only = sfo_only;
   }
   {
     /* an id or version field that is not as the tools write it: the installer refuses a package with such a file. The image keeps the dump's file, said here. */

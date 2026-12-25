@@ -10417,7 +10417,7 @@
     else chip = pg ? `<span class="apr-state no">Datei des Spiels, kein PlayGo-Stub</span>` : `<span class="apr-state no">Datei des Spiels, kein APR-EMU</span>`;
     const notes = [];
     if (em.place === "backport") notes.push(`Ablage: Backport-Ordner <code>${esc(em.backport.dir)}/fakelib</code> – das Spiel bleibt unberührt.`);
-    if (ins.game_lib_used) notes.push("Im Backport-Ordner fehlt diese Datei: ShadowMountPlus ab 1.7beta14 nimmt dann die aus der fakelib des Spiels.");
+    if (ins.game_lib_used) notes.push("Im Backport-Ordner fehlt diese Datei: ShadowMountPlus ab 1.7beta14 und Kraken Mount ab 0.6.3 nehmen dann die aus der fakelib des Spiels.");
     if (ins.has_orig) notes.push(`Die Datei, die das Spiel selbst mitbrachte, ist gesichert als <code>${APR_LIBS[lib].file}.orig</code>.`);
     if (em.fakelib2 && em.place === "game") notes.push("Im Spielordner liegt auch ein <code>fakelib2</code>: ShadowMountPlus ab 1.7beta1 liest dann nur dieses, die Datei in <code>fakelib</code> bliebe ungenutzt.");
     if (em.emus && em.emus.overrides) notes.push(`ShadowMountPlus ersetzt <code>${APR_LIBS[lib].file}</code> beim Spielstart aus <code>` + esc(em.emus.path) + "</code> (" + esc(em.emus.key || "update_emulators") + "=1): diese Datei gewinnt dann.");

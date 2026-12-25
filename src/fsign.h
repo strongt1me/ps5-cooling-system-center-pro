@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Unsigned PS5 executables of a game, written as fake-signed SELFs (07.11.2026). See fsign.c.
+ * Unsigned PS5 and PS4 executables of a game, written as fake-signed SELFs (07.11.2026; PS4 25.12.2026). See fsign.c.
  *
  * The console's loader refuses a plain ELF, so a game whose executables are plain ELF files never starts. Converting a game
  * into an image and packing it into a new folder write such files as fake-signed SELFs (what ps5-dump-forge 0.5.4 does);
@@ -36,11 +36,11 @@ typedef void (*fsign_prog_fn)(void *ctx, uint64_t bytes);
 /* An executable by its name (the extensions .bin (only eboot*), .elf, .self, .prx, .sprx), 1 or 0. */
 int ps5tm_fsign_name_ok(const char *rel);
 
-/* 1 when the first bytes (at least 0x12) are a PS5 ELF that is not signed (ELF magic, e_type 0xFE10 or 0xFE18). */
+/* 1 when the first bytes (at least 0x12) are a PS5 or PS4 ELF that is not signed (ELF magic, e_type 0xFE00, 0xFE10 or 0xFE18). */
 int ps5tm_fsign_head_unsigned(const uint8_t *head, size_t n);
 
-/* Walks root (links are not followed) and lists the unsigned PS5 executables that can be signed, sorted. Unreadable folders and
-   files are passed over. 0, or 1 when cancelled. */
+/* Walks root (links are not followed) and lists the unsigned executables that can be signed, sorted. Unreadable folders and
+   files are passed over, and so are a dumper's plain copies (decrypted/<path> beside the game's own <path>). 0, or 1 when cancelled. */
 int ps5tm_fsign_scan(const char *root, const int *cancel, fsign_list_t *out);
 void ps5tm_fsign_free(fsign_list_t *l);
 

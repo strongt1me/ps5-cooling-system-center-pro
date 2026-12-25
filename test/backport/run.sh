@@ -13,7 +13,7 @@ mkdir -p "$ROOT/data" "$ROOT/shadowmount" "$ROOT/homebrew"
 {
   sed -n '/^#define MOD_LIB_NAMES/p' src/library.c
   awk '/^typedef struct \{/ { b = "" } { b = b $0 "\n" } /^} lib_mods_t;/ { printf "%s", b; exit }' src/library.c
-  echo 'typedef struct { char title_id[12], source[256], real_path[256]; lib_mods_t mods; } lib_game_t;'
+  echo 'typedef struct { char title_id[12], source[256], real_path[256]; int kraken_held; lib_mods_t mods; } lib_game_t;'
   sed -n '/^\/\* A library name found in fakelib: what it is counted as/,/^stat_mtime(/p' src/library.c | sed '$d' | sed '$d'
 } > "$OUT/library.inc"
 grep -q "^overlay_backports" "$OUT/library.inc"

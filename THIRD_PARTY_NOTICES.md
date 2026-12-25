@@ -82,9 +82,9 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
 - **Transmission für die PS5** (GPL-3.0-or-later): Vorbild für zwei Sicherungen beim Auswerfen: die Frage über die Prozesstabelle
   (`sysctl kern.proc.filedesc`), wer Dateien auf einem Laufwerk offen hat (`src/driveholders.c`, eine eigene Fassung), und die Marke eines
   Auswerfens, das nicht zurückkam (`src/ejectmark.c`).
-- **Kraken Mount** (quer3q, GPL-3.0-or-later, Version 0.6.2 vom 23.12.2026, <https://github.com/quer3q/kraken-mount>, Tag `v0.6.2`):
-  die veröffentlichte `kraken-mount.elf` (7 947 888 Bytes, SHA-256 `ddad543c9ca071ec084b12cb677dc0f10804bccf965c09330f6bc3b9a203df84`, gleich der
-  `SHA256SUMS` der Veröffentlichung), unverändert abgelegt als `third_party/kraken_mount/kraken-mount_v0.6.2.elf`. Vom 13. bis 14.12.2026 war ein eigener
+- **Kraken Mount** (quer3q, GPL-3.0-or-later, Version 0.6.3 vom 25.12.2026, <https://github.com/quer3q/kraken-mount>, Tag `v0.6.3`):
+  die veröffentlichte `kraken-mount.elf` (7 947 888 Bytes, SHA-256 `8c2eb7eeb850a2893e7966996d696d2f6ed1e931a59f4bcee4d769a1efba6778`, gleich der
+  `SHA256SUMS` der Veröffentlichung), unverändert abgelegt als `third_party/kraken_mount/kraken-mount_v0.6.3.elf`. Vom 13. bis 14.12.2026 war ein eigener
   Bau von v0.5.0 mit vier Korrekturen eingebettet (<https://github.com/quer3q/kraken-mount/pull/163>, <https://github.com/quer3q/kraken-mount/pull/165>,
   <https://github.com/quer3q/kraken-mount/pull/166>, <https://github.com/quer3q/kraken-mount/pull/168>); v0.5.1 enthält sie alle.
   Eingebettet wird die Veröffentlichung mit den unten genannten Änderungen als zlib-Blob (`tools/patch_kraken.py`,
@@ -105,9 +105,9 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
   Aufträge über seine Schnittstelle (Port 8095; `src/dumpforge.c`, `src/gameconvert.c`); eine neuere Datei im Ordner `/data/PS5-Cooling-Center/dumpforge/` (auf
   Knopfdruck von der Veröffentlichung auf GitHub geladen, HTTPS, Prüfsumme aus `SHA256SUMS`) hat Vorrang. Aus seinem Quelltext (Rust) ist nichts übernommen:
   Es bleibt ein eigenes Programm (die geänderte Kopie ist ein Werk unter derselben Lizenz, GPL-3.0-or-later), das mit der App nur zusammen ausgeliefert wird; der Quelltext der Fassung steht unter der genannten Adresse (GPL-3.0-or-later).
-  **Seit dem 14.12.2026 ist eingebettet ein eigener Bau**, seit dem 23.12.2026 von v0.7.2 mit den Trophäen-Einträgen für PS4-Pakete (Zweig `ps4-pkg-trophies-072` von
-  <https://github.com/strongt1me/ps5-dump-forge>, ab Tag `v0.7.2`, Commit `511b849`; AMPR EMU NG 0.5.4 wie in der Veröffentlichung, GPL-3.0-or-later, Quellarchiv im Zweig unter `vendor/ampr-emu-ng/`; 21 679 984 Bytes, nach `tools/patch_dumpforge.py` SHA-256
-  `0fb425434c75d7ea5b35462eb1da11da0e68b16f7da7955caec308c11a296361`, zstd-Rahmen 9 330 667 Bytes); sein Quelltext steht in diesem Zweig (GPL-3.0-or-later).
+  **Seit dem 14.12.2026 ist eingebettet ein eigener Bau**, seit dem 23.12.2026 von v0.7.2 mit den Trophäen-Einträgen für PS4-Pakete und (seit 25.12.2026) zwei Korrekturen des Hauptzweigs zu unsignierten PS4-Programmdateien (Zweig `ps4-pkg-trophies-072` von
+  <https://github.com/strongt1me/ps5-dump-forge>, ab Tag `v0.7.2`, Commit `8d0a37e`; AMPR EMU NG 0.5.4 wie in der Veröffentlichung, GPL-3.0-or-later, Quellarchiv im Zweig unter `vendor/ampr-emu-ng/`; 21 679 984 Bytes, nach `tools/patch_dumpforge.py` SHA-256
+  `2600ed71acf617a0f0eeef50962c44f766197766bab29923788ee472d211cdca`, zstd-Rahmen 9 334 444 Bytes); sein Quelltext steht in diesem Zweig (GPL-3.0-or-later).
   Vorher v0.7.1 (Zweig `ps4-pkg-trophies-071`), v0.7.0 (Zweig `ps4-pkg-trophies-070`) und v0.6.4 mit der Weiche für PS4-Pakete (Zweig `ps4-pkg-trophies`).
   Herkunft: `third_party/dump_forge/ORIGIN.md`.
 - **PatchDL** (Knutwurst, GPL-3.0) – <https://github.com/knutwurst/ps5-patchdl>. Aus 0.3.0 stammen die eigene Namensauflösung

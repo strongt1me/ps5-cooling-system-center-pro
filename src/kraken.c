@@ -49,10 +49,10 @@ static void own_tile_left(const char *tile, int eno);
 #include "upd_http.h"
 
 #define KR_PORT              8097
-/* The release v0.6.2 (23.12.2026), unchanged apart from tools/patch_kraken.py (since 0.6.0 also: its NTFS detection off, patch_ntfs). From 13. to
+/* The release v0.6.3 (25.12.2026), unchanged apart from tools/patch_kraken.py (since 0.6.0 also: its NTFS detection off, patch_ntfs). From 13. to
    14.12.2026 the app embedded its own build of v0.5.0 with the M.2 fix and three more (PRs quer3q/kraken-mount#163, #165, #166, #168); v0.5.1 and
    later contain all of them (third_party/kraken_mount/ORIGIN.md). */
-#define KR_EMBEDDED_VERSION  "0.6.2"
+#define KR_EMBEDDED_VERSION  "0.6.3"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"
@@ -527,6 +527,7 @@ static ps5tm_kraken_game_t g_games[PS5TM_KRAKEN_MAX];
 static char                g_cache_dir[160] = "/data/krakenmount/caches";   /* cache.path of the last state that named one */
 static int                 g_games_n;
 static uint64_t            g_games_ms;
+static int                 g_merges;                   /* the running one is 0.6.3 or later (ps5tm_kraken_merges_fakelib) */
 static int                 g_games_flying;             /* one ask at a time: the others wait for its answer (audit 17.11.2026) */
 static pthread_cond_t      g_games_cv = PTHREAD_COND_INITIALIZER;
 
@@ -551,6 +552,8 @@ kr_drop_installed(cJSON *k) {
   }
   return dropped;
 }
+
+static int kr_version_at_least(const char *v, int a, int b, int c);
 
 /* The games out of a parsed /api/state into the small copy (the page's own ask hands it over, so the library does not ask Kraken Mount again
    a moment later). 1 when stored. */
@@ -583,6 +586,8 @@ store_games(const cJSON *k, uint64_t now) {
     snprintf(e->image, sizeof(e->image), "%s", cJSON_IsString(im) ? im->valuestring : "");          /* null or absent (before 0.4.2): no image game */
     e->duplicate = cJSON_IsString(stt) && !strcmp(stt->valuestring, "duplicate");
   }
+  const cJSON *kv = k ? cJSON_GetObjectItem(k, "version") : NULL;
+  const int merges = cJSON_IsString(kv) && kr_version_at_least(kv->valuestring, 0, 6, 3);
   /* where the caches lie: an absolute path without "..", else the last one stays */
   const cJSON *cache = k ? cJSON_GetObjectItem(k, "cache") : NULL, *cp = cache ? cJSON_GetObjectItem(cache, "path") : NULL;
   char cdir[sizeof(g_cache_dir)] = "";
@@ -601,6 +606,7 @@ store_games(const cJSON *k, uint64_t now) {
   memcpy(g_games, tmp, sizeof(g_games[0]) * (size_t)n);
   g_games_n = n;
   g_games_ms = now;
+  g_merges = merges;
   pthread_mutex_unlock(&g_lock);
   free(tmp);
   return 1;
@@ -642,6 +648,16 @@ ps5tm_kraken_games(ps5tm_kraken_game_t *out, int max) {
   memcpy(out, g_games, sizeof(out[0]) * (size_t)n);
   pthread_mutex_unlock(&g_lock);
   return n;
+}
+
+/* Does the running Kraken Mount put the fakelib of a game and that of its backport folder together (0.6.3 on, as ShadowMountPlus 1.7beta14
+   does: the backport's file wins)? From the last list, never asking. 0 while it does not run. */
+int
+ps5tm_kraken_merges_fakelib(void) {
+  pthread_mutex_lock(&g_lock);
+  const int yes = g_merges;
+  pthread_mutex_unlock(&g_lock);
+  return yes;
 }
 
 void

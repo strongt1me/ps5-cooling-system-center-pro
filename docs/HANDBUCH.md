@@ -274,8 +274,8 @@ unter `/mnt/shadowmnt`), und „Gepackt“. **Pfad öffnen** (Vollbild-App: Quad
 `<Suchpfad>/backports/<TITEL-ID>/` (auch `<TITEL-ID> Spielname`; der genau so benannte gewinnt, sonst der erste in
 Byte-Reihenfolge) geht vor dem Spiel, und in beiden geht `fakelib2` vor `fakelib`; der erste vorhandene Ordner gilt allein,
 auch ein leerer (`fakelib2` ersetzt, ergänzt nicht). Ab ShadowMountPlus 1.7beta14 gelten `fakelib` im Backport-Ordner und
-`fakelib` im Spiel zusammen; bei gleichem Namen gewinnt die Datei im Backport-Ordner. Die Spieleliste richtet sich nach der
-laufenden Fassung. Gesucht wird neben dem Spiel bzw. Abbild, in `/data/homebrew`,
+`fakelib` im Spiel zusammen; bei gleichem Namen gewinnt die Datei im Backport-Ordner. Kraken Mount macht es ab 0.6.3 bei
+den Spielen, die es selbst spielt, ebenso. Die Spieleliste richtet sich nach der laufenden Fassung. Gesucht wird neben dem Spiel bzw. Abbild, in `/data/homebrew`,
 `/data/etaHEN/games`, auf `ext0`/`ext1` und auf USB unter `etaHEN/games`; die Details nennen den Ordner. Die globale
 Bibliothek `/data/shadowmount/fakelib` gilt für alle und wird nicht je Spiel angezeigt.
 
@@ -418,11 +418,12 @@ dem Start. Kein DLC, kein Packen; die Prüfung danach liest immer jede Datei zur
 der Engine.
 
 **Unsignierte Programmdateien.** Sind `eboot.bin`, `.prx`, `.sprx`, `.elf` oder `.self` einfache ELF-Dateien (`e_type`
-`0xFE10`/`0xFE18`), startet die Konsole das Spiel nicht (`0x80020008`). Der Plan meldet sie (`unsigned_exec`). Das gilt auch für eine andere `.bin` direkt im Spielordner (etwa `tllr-boot.bin`); `.bin`-Datendateien in Unterordnern bleiben unberührt. Beim
-Konvertieren eines **PS5-Dump-Ordners** schreibt die App sie als **fake-signierte SELF** (FSELF, Aufbau wie `make_fself.py
+`0xFE00`/`0xFE10`/`0xFE18`), startet die Konsole das Spiel nicht (PS5: `0x80020008`, PS4: CE-100008-9). Der Plan meldet sie (`unsigned_exec`). Das gilt auch für eine andere `.bin` direkt im Spielordner (etwa `tllr-boot.bin`); `.bin`-Datendateien in Unterordnern bleiben unberührt. Beim
+Konvertieren eines **Spielordners** (PS5, seit 25.12.2026 auch PS4) schreibt die App sie als **fake-signierte SELF** (FSELF, Aufbau wie `make_fself.py
 --ptype fake`) in einen Hilfsordner `<Ziel>.ps5cc-sign-teil`, der über den Spielordner gelegt wird; jede Datei wird
-zurückgelesen, ein `ampr_emu.index` an die neuen Größen angepasst, der Spielordner nur gelesen. Ausgenommen: PS4-Ordner,
-Abbilder als Quelle (Byte für Byte übernommen), schon signierte Dateien. Beim Packen gilt dasselbe für „Als neuen Ordner …
+zurückgelesen, ein `ampr_emu.index` an die neuen Größen angepasst, der Spielordner nur gelesen. Beim PS4-PKG signiert das eingebaute
+Dump Forge. Ausgenommen: Abbilder als Quelle (Byte für Byte übernommen), schon signierte Dateien und die unsignierten Kopien eines Dumps in
+`decrypted/` (`decrypted/<Pfad>` neben `<Pfad>`; das Spiel lädt sie nicht, ins PS4-PKG kommen sie nicht). Beim Packen gilt dasselbe für „Als neuen Ordner …
 daneben“ (LZ4); bei zstd ersetzt der Schalter **Programmdateien als FSELF signieren** (voreingestellt an) sie im Spielordner.
 
 ### Prüfung, Prüfsummen, Warteschlange
@@ -773,10 +774,10 @@ die Liste der losen Dateien, die Rechte 0777, die Reparatur beim Prüfen und die
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren, ab 0.5.0 auch PS4-Spiele (siehe
 [PS4-Spiele mit Kraken Mount](#ps4-spiele-mit-kraken-mount)). Dafür bringt die App **Kraken Mount** von quer3q mit
-(GPL-3.0-or-later, Version 0.6.2; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+(GPL-3.0-or-later, Version 0.6.3; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
-Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.6.2: AMPR EMU NG 0.5.4). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
+Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.6.3: AMPR EMU NG 0.5.4). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
 nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte `libSceAmpr.sprx` bleibt.
 
 **Neben ShadowMountPlus:** Drei Fälle.
@@ -910,6 +911,9 @@ Spiel die Art `ps4pkg`; der Reiter KrakenMount zeigt „PS4-PKG“.
   mit fehlerhafter `param.sfo` ab und erklärt den Fehler `0x80B21104`; Abbilder aus Werkzeugen auf Basis von MkPFS werden gelesen; mitgebracht wird ampr-emu-ng 0.5.4.
 - **Neu in 0.6.2:** Kraken Mount startet auf jeder Firmware bis 14.42 (0.6.1: bis 14.22). Seine Seite sagt bei gesperrtem Start, welches Spiel gerade läuft, zeigt in
   der leeren Bibliothek den Knopf „Rescan“ und hat „Stop“ jetzt unter „Settings“ → „Maintenance“.
+- **Neu in 0.6.3:** Hat ein Spiel einen Backport-Ordner mit `fakelib`, gelten dessen Dateien jetzt zusammen mit denen in der `fakelib` des Spiels; bei gleichem
+  Namen gewinnt die Datei im Backport-Ordner (vorher zählte nur der Backport-Ordner; `fakelib2` gilt weiter allein). Beim Suchlauf macht Kraken Mount `eboot.bin`,
+  `.prx` und `.sprx` in Spielordnern und Backport-Ordnern ausführbar, wenn das Recht fehlt.
 - **NTFS (ab 0.6.0):** Kraken Mount liest und beschreibt NTFS-USB-Laufwerke auch selbst. In der Fassung der App ist das ausgeschaltet (wie der
   Reiter „Fan“), weil zwei Treiber auf einem Stick sein Dateisystem beschädigen können; NTFS-Sticks öffnet nur der Dateimanager der App
   ([NTFS-Laufwerke](#ntfs-laufwerke)). Eine von GitHub geladene Fassung bekommt dieselbe Änderung, sonst verwirft die App sie.

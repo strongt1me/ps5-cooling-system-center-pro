@@ -26,8 +26,9 @@ main(int argc, char **argv) {
   CHECK(!ps5tm_fsign_name_ok("data/blob.bin") && !ps5tm_fsign_name_ok("data/level.bin") && !ps5tm_fsign_name_ok("noext") && !ps5tm_fsign_name_ok("a.dat"));
   CHECK(ps5tm_fsign_name_ok("tllr-boot.bin") && ps5tm_fsign_name_ok("Level.BIN") && !ps5tm_fsign_name_ok("x/tllr-boot.bin"));   /* a .bin at the game root (0.6.3) */
   CHECK(ps5tm_fsign_name_ok("x.elf") && ps5tm_fsign_name_ok("x.SELF") && ps5tm_fsign_name_ok("sce_module/libc.prx") && ps5tm_fsign_name_ok("fakelib/a.SPRX"));
-  uint8_t *exec = make_elf(0xFE10), *dyn = make_elf(0xFE18), *oth = make_elf(0xFE00);
+  uint8_t *exec = make_elf(0xFE10), *dyn = make_elf(0xFE18), *oth = make_elf(0xFE04), *ps4 = make_elf(0xFE00);   /* 0xFE00: the eboot.bin of older PS4 games (25.12.2026) */
   CHECK(ps5tm_fsign_head_unsigned(exec, 0x40) && ps5tm_fsign_head_unsigned(dyn, 0x12));
+  CHECK(ps5tm_fsign_head_unsigned(ps4, 0x40));
   CHECK(!ps5tm_fsign_head_unsigned(oth, 0x40) && !ps5tm_fsign_head_unsigned(exec, 0x11));
 
   /* --- one file, for the comparison with make_fself.py (run.sh) */
@@ -51,6 +52,33 @@ main(int argc, char **argv) {
     CHECK(!ps5tm_fsign_head_unsigned(s, n));                  /* a signed file is no candidate any more */
     free(s);
   }
+  snprintf(p, sizeof(p), "%s/elf_ps4.bin", W); put_file(p, ps4, ELF_LEN);
+  snprintf(q, sizeof(q), "%s/self_ps4.bin", W);
+  CHECK(ps5tm_fsign_write(p, q, NULL, NULL, NULL, &sz, err, sizeof(err)) == 0 && sz == 18917);
+
+  /* --- a PS4 game folder as a dumper leaves it: files signed in place keep a plain copy below decrypted/ (25.12.2026) */
+  {
+    char D[1024];
+    fsign_list_t d;
+    snprintf(D, sizeof(D), "%s/ps4", W);
+    snprintf(p, sizeof(p), "%s/sce_module", D); mk(p);
+    snprintf(p, sizeof(p), "%s/decrypted/sce_module", D); mk(p);
+    snprintf(p, sizeof(p), "%s/eboot.bin", D); put_file(p, ps4, ELF_LEN);
+    snprintf(p, sizeof(p), "%s/sce_module/libc.prx", D); { size_t n; uint8_t *s = get_file(q, &n); put_file(p, s, n); free(s); }     /* signed in place */
+    snprintf(p, sizeof(p), "%s/decrypted/eboot.bin", D); put_file(p, ps4, ELF_LEN);
+    snprintf(p, sizeof(p), "%s/decrypted/sce_module/libc.prx", D); put_file(p, dyn, ELF_LEN);      /* the plain copies: nothing loads them */
+    snprintf(p, sizeof(p), "%s/decrypted/own.prx", D); put_file(p, dyn, ELF_LEN);                  /* no counterpart: the game's own file */
+    CHECK(ps5tm_fsign_scan(D, NULL, &d) == 0 && d.n == 2 && d.refused == 0);
+    if(d.n == 2) CHECK(!strcmp(d.it[0].rel, "decrypted/own.prx") && !strcmp(d.it[1].rel, "eboot.bin"));
+    ps5tm_fsign_free(&d);
+    /* a counterpart that is a folder is none; the root with a slash at its end */
+    snprintf(p, sizeof(p), "%s/own.prx", D); mk(p);
+    snprintf(p, sizeof(p), "%s/", D);
+    CHECK(ps5tm_fsign_scan(p, NULL, &d) == 0 && d.n == 2);
+    ps5tm_fsign_free(&d);
+  }
+  snprintf(p, sizeof(p), "%s/elf_dyn.bin", W);
+  snprintf(q, sizeof(q), "%s/self_dyn.bin", W);
   /* an existing target is never overwritten */
   CHECK(ps5tm_fsign_write(p, q, NULL, NULL, NULL, NULL, err, sizeof(err)) == -1);
   CHECK(fsize(q) == 18917);
@@ -280,7 +308,7 @@ main(int argc, char **argv) {
     CHECK(ps5tm_fsign_write(p, q, NULL, NULL, NULL, NULL, err, sizeof(err)) == -1 && !exists(q));
   }
 
-  free(exec); free(dyn); free(oth);
+  free(exec); free(dyn); free(oth); free(ps4);
   fprintf(stderr, "%d checks, %d failed\n", g_checks, g_fail);
   return g_fail ? 1 : 0;
 }

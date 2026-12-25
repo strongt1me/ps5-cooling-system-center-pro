@@ -1733,7 +1733,7 @@ class MockSource final : public Source
             k.starting = false;
             k.version = "0.5.1";
             data_.ps4handover.kraken_running = true;
-            msg = "Kraken Mount 0.6.2 wird gestartet. Das dauert einige Sekunden.";
+            msg = "Kraken Mount 0.6.3 wird gestartet. Das dauert einige Sekunden.";
         }
         else if (has("\"stop\""))
         {
