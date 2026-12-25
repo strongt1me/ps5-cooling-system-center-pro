@@ -2,6 +2,13 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+- **Protokolldatei durchgehend in Ortszeit:** Die ersten Zeilen jedes Starts standen in `app.log` in UTC (mit einem Z), der Rest in Ortszeit; dazwischen schien eine Stunde zu fehlen. Die App liest die Zeitzone der Konsole jetzt, bevor sie die erste Zeile schreibt. Gemeldet von [xXBneutzerNameXx](https://github.com/xXBneutzerNameXx) (im Forum da_Chris86) nach einem Test der App auf Firmware 14.23 und 14.42. Vielen Dank!
+- **Verständliche Meldung nach dem Start:** Schließt der Absender nach dem Start die Verbindung, was der Normalfall ist, stand im Protokoll „Fehler 32: Broken pipe“. Jetzt steht dort, dass die Verbindung geschlossen und das normal ist. Nimmt eine offene Verbindung nichts mehr an, bleibt es bei der Warnung.
+- **Firmware 14.23 und 14.42:** Handbuch und FAQ nennen beide jetzt als von Nutzern gemeldet: App, Vollbild-Kachel, Lüftersteuerung und Sensoren starten dort.
+- **Test `test/applog`:** prüft beide Punkte an der echten Protokolldatei.
+
 ## v2.17.3 – 24.12.2026
 
 - **PS4-Spiele mit mehreren Trophäen-Listen dumpen:** Der Dump legte bei jedem PS4-Spiel die Trophäen-Datei der Konsole als `sce_sys/trophy/trophy00.trp` dazu, auch wenn das Spiel eigene Trophäen-Dateien ab `trophy01.trp` mitbringt. Die eine Datei zu viel gehört nicht zum Spiel: Nimmt ein anderes Programm sie in ein PS4-Paket auf, startet das Spiel nicht („Die Daten sind beschädigt“). Jetzt kommt sie nur noch dazu, wenn das Spiel selbst keine Trophäen-Datei hat, auch bei einem Update in einem eigenen Ordner. Das eingebaute Dump Forge lässt sie beim Paketbau schon länger weg. Hinweis von ps5upload v13.1.33. Mit `test/dumpdest` geprüft; an der Konsole nur mit einem Spiel mit einer einzigen Trophäen-Liste, dessen Datei gleich geblieben ist.
