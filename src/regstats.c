@@ -135,25 +135,24 @@ ps5tm_regstats_refresh(void) {
       s.local_offset_valid = 1;
     }
   }
-  {
-    static int tz_logged = 0;
-    if(!tz_logged && (s.timezone_offset_valid || s.utc_offset_valid)) {
-      tz_logged = 1;
-      PS5TM_INFO("regstats_time_zone",
-                 "Zeitzone der Konsole: Code %d, Versatz roh %d, UTC-Versatz roh %d, Sommerzeit %d -> Ortszeit "
-                 "UTC%+d min.", s.time_zone_valid ? s.time_zone_code : -1,
-                 s.timezone_offset_valid ? s.timezone_offset_min : 0, s.utc_offset_valid ? s.utc_offset_sec : 0,
-                 s.summer_time_valid ? s.summer_time_now : -1, s.local_offset_valid ? s.local_offset_min : 0);
-    }
-  }
-
+  /* Two threads may come by at the start (the writer of app.log and the background thread): each line is still logged once. */
+  static int tz_logged = 0, logged = 0;
   pthread_mutex_lock(&g_lock);
   g_stats = s;
+  const int log_tz   = !tz_logged && (s.timezone_offset_valid || s.utc_offset_valid);
+  const int log_name = !logged;
+  if(log_tz) tz_logged = 1;
+  logged = 1;
   pthread_mutex_unlock(&g_lock);
 
-  static int logged = 0;
-  if(!logged) {
-    logged = 1;
+  if(log_tz)
+    PS5TM_INFO("regstats_time_zone",
+               "Zeitzone der Konsole: Code %d, Versatz roh %d, UTC-Versatz roh %d, Sommerzeit %d -> Ortszeit "
+               "UTC%+d min.", s.time_zone_valid ? s.time_zone_code : -1,
+               s.timezone_offset_valid ? s.timezone_offset_min : 0, s.utc_offset_valid ? s.utc_offset_sec : 0,
+               s.summer_time_valid ? s.summer_time_now : -1, s.local_offset_valid ? s.local_offset_min : 0);
+
+  if(log_name) {
     if(!sceRegMgrGetStr && !sceRegMgrGetInt)
       PS5TM_INFO("regstats_unavailable",
                  "Registry-Zugriff nicht verfügbar — der Konsolenname bleibt "

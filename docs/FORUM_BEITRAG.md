@@ -125,7 +125,7 @@ Seiten der Oberfläche: **Kühlung · Spiele · Dateimanager · Payloads · Syst
 - optional: **ShadowMountPlus** (Verschieben/Entpacken, Format- und Speicherort-Erkennung, Löschen von Abbildern, Kacheln); ohne es spielt das eingebaute Kraken Mount dessen Ordner
 - Gebaut mit dem PS5-Payload-SDK **v0.52** und dessen neuestem Startcode, der jede Firmware **von 1.00 bis 14.42** kennt.
 
-**Getestet:** PS5 Pro (CFI-7021) und PS5 Slim (CFI-2116), Firmware **12.00**; laut mehreren Nutzern auch 4.xx bis 10.xx und 13.60. Die Grafiktemperatur gibt es nur auf der Pro.
+**Getestet:** PS5 Pro (CFI-7021) und PS5 Slim (CFI-2116), Firmware **12.00**; laut mehreren Nutzern auch 4.xx bis 10.xx, 13.60, 14.23 und 14.42. Die Grafiktemperatur gibt es nur auf der Pro.
 
 ---
 
@@ -147,7 +147,7 @@ Seiten der Oberfläche: **Kühlung · Spiele · Dateimanager · Payloads · Syst
 
 **GPL-3.0-or-later** (ab 1.46.0; der MkPFS-Port und das SDK verlangen es). Eigener HTTP-Server ohne Fremdbibliothek, dokumentierte JSON-Schnittstelle.
 
-Ein riesiges Dankeschön an die PS5-Homebrew-Community, besonders an **Gezine** (ohne dessen Arbeit liefe auf vielen Konsolen kein Homebrew), **John Törnblom und ps5-payload-dev** (SDK, elfldr, klogsrv, ftpsrv, websrv, OffAct), die **kstuff**-Entwickler (sleirsgoevy, EchoStretch, drakmor), **quer3q** (Kraken Mount, Dump Forge, AMPR EMU NG), **gasb07** (ps4mount, Vorlage des PS4-Teils von Kraken Mount), **abcde6543** (PS5-NTFS-BROWSER), **EchoStretch und slopmaster33** (ps5-app-dumper), **RenanGBarreto, rdmrocha und PSBrew** (MkPFS), **SvenGDK** (UFS2Tool), **itsPLK** (PS5 PKG Manager, Autoloader, Payload Manager), **phantomptr** (ps5upload), **drakmor** (ShadowMountPlus, ps5-hwinfo, ampr_emu), **earthonion** (Garlic SaveMgr, np-fake-signin), **Soniciso** (Elf Arsenal), **kerrdec97** (exFAT Image Builder), **StonedModder**, **BestPig**, Eric Biggers (libdeflate), Dave Gamble (cJSON) und viele mehr. Mehr dazu auf der Seite „Credits“ in der App und in `THIRD_PARTY_NOTICES.md`.
+Ein riesiges Dankeschön an die PS5-Homebrew-Community, besonders an **Gezine** (ohne dessen Arbeit liefe auf vielen Konsolen kein Homebrew), **John Törnblom und ps5-payload-dev** (SDK, elfldr, klogsrv, ftpsrv, websrv, OffAct), die **kstuff**-Entwickler (sleirsgoevy, EchoStretch, drakmor), **quer3q** (Kraken Mount, Dump Forge, AMPR EMU NG), **gasb07** (ps4mount, Vorlage des PS4-Teils von Kraken Mount), **abcde6543** (PS5-NTFS-BROWSER), **EchoStretch und slopmaster33** (ps5-app-dumper), **RenanGBarreto, rdmrocha und PSBrew** (MkPFS), **SvenGDK** (UFS2Tool), **itsPLK** (PS5 PKG Manager, Autoloader, Payload Manager), **phantomptr** (ps5upload), **drakmor** (ShadowMountPlus, ps5-hwinfo, ampr_emu), **earthonion** (Garlic SaveMgr, np-fake-signin), **Soniciso** (Elf Arsenal), **kerrdec97** (exFAT Image Builder), **StonedModder**, **BestPig**, **xXBneutzerNameXx** (PS5-Cleanup; Test der App auf Firmware 14.23 und 14.42), Eric Biggers (libdeflate), Dave Gamble (cJSON) und viele mehr. Mehr dazu auf der Seite „Credits“ in der App und in `THIRD_PARTY_NOTICES.md`.
 
 ---
 

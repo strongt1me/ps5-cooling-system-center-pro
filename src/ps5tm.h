@@ -1946,7 +1946,7 @@ typedef struct {
    char region_code[8];
 } ps5tm_regstats_t;
 
-/* Background thread only: this goes through sceRegMgr. */
+/* Background threads only (probe.c, the writer of app.log): this goes through sceRegMgr. */
 void ps5tm_regstats_refresh(void);
 void ps5tm_regstats_get(ps5tm_regstats_t *out);
 

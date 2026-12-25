@@ -247,14 +247,19 @@ ps5tm_log(const char *level, const char *code, const char *fmt, ...) {
   /* g_lock is taken for the ring alone, never across a write to stdout. */
   ring_add(&e);
 
-  if(out == OUT_FAILED) {
+  if(out == OUT_FAILED && (err == EPIPE || err == ECONNRESET)) {
+    /* What every start leads to once the loader has handed over and hung up: no warning, no error number (live check 30.11.2026;
+       a tester on 14.23 and 14.42 took the old "Fehler 32: Broken pipe" for a finding, 25.12.2026). */
+    log_note("INFO", "stdout_closed",
+             "Die Verbindung, über die die App geschickt wurde, ist geschlossen. Das ist nach dem Start normal. "
+             "Protokoll und Kernel-Log laufen weiter.");
+  } else if(out == OUT_FAILED) {
     char msg[192];
     snprintf(msg, sizeof(msg),
              "Die Sendeverbindung nimmt keine Ausgabe mehr an (Fehler %d: %s) "
              "– die Spiegelung dorthin ruht %d s. Protokoll und Kernel-Log "
              "laufen weiter.", err, strerror(err), (int)(OUT_MUTE_MS / 1000));
-    /* a closed pipe is what every start leads to once the loader has handed over and hung up: no warning for that (live check 30.11.2026) */
-    log_note(err == EPIPE || err == ECONNRESET ? "INFO" : "WARN", "stdout_stalled", msg);
+    log_note("WARN", "stdout_stalled", msg);
   } else if(out == OUT_RECOVERED) {
     log_note("INFO", "stdout_resumed",
              "Die Sendeverbindung nimmt wieder Ausgabe an – die Spiegelung "
@@ -416,6 +421,11 @@ applog_worker(void *arg) {
   ps5tm_log_entry_t *batch = malloc(sizeof(*batch) * PS5TM_LOG_CAPACITY);   /* ~115 KB: never on the thread stack */
   char              *buf   = malloc(PS5TM_LOG_CAPACITY * 512 + 256);
   if(!batch || !buf) { free(batch); free(buf); return NULL; }
+
+  /* The console's time zone before the first line: the background thread reads it only once the app is up, so the first lines of
+     every run stood in UTC and the rest in local time (25.12.2026). Read here and not in main(): should the registry ever hang,
+     the fan and the pages still start. */
+  ps5tm_regstats_refresh();
 
   pthread_mutex_lock(&g_file_lock);
   g_file_batch = batch;
