@@ -469,12 +469,15 @@ void GameExtras::build_main()
         const cJSON *inst = get(j.root, "installed");
         // not in the backport folder: ShadowMountPlus takes the game's own from 1.7beta14 on
         const bool from_game = !yes(inst, "present") && yes(inst, "game_lib_used");
-        std::string state = from_game               ? "aus dem Spiel selbst"
+        // Kraken Mount plays it: its own AMPR EMU NG goes over the game's file
+        const bool from_kraken = !yes(inst, "present") && yes(j.root, "kraken_ng");
+        std::string state = from_kraken             ? "AMPR EMU NG von Kraken Mount"
+                            : from_game             ? "aus dem Spiel selbst"
                             : !yes(inst, "present") ? "nicht eingebaut"
                             : yes(inst, "known")    ? "eingebaut: " + str(inst, "label")
                             : yes(inst, "ng") ? "AMPR EMU NG eingebaut · " + str(inst, "ng_version")
                                               : "eine unbekannte Fassung ist eingebaut";
-        if (str(j.root, "place") == "backport" && !from_game)
+        if (str(j.root, "place") == "backport" && !from_game && !from_kraken)
             state += " · im Backport-Ordner";
         if (yes(inst, "has_orig"))
             state += " · Original gesichert";

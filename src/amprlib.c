@@ -981,6 +981,9 @@ ps5tm_amprlib_state(const char *lib, const char *id, const char *prefer, int *ht
   cJSON_AddBoolToObject(o, "packed", p->packed);
   cJSON_AddBoolToObject(o, "packed_zstd", p->packed_zstd);
   cJSON_AddBoolToObject(o, "fakelib2", p->fakelib2);
+  /* Kraken Mount plays it itself: it puts its own AMPR EMU NG over the game's and the backport's libSceAmpr.sprx, unless that is switched off in
+     its settings or theirs is a newer NG (its cache.rs, injects_ampr and keep_game_ng; seen on a console, 25.12.2026) */
+  cJSON_AddBoolToObject(o, "kraken_ng", p->li.kraken_held && k == &K_AMPR);
   /* the file that counts: the backport one when ShadowMountPlus reads that folder, else the game's own */
   int use_bp = !strcmp(p->place, "backport");
   int present = use_bp ? p->bp_lib_present : p->lib_present;

@@ -10410,14 +10410,16 @@
     const ins = em.installed || {};
     const emuJob = j && j.id === apr.id && j.kind === "emu" && (j.lib || "ampr") === lib;
     let chip;
-    if (!ins.present) chip = ins.game_lib_used ? `<span class="apr-state ${ins.game_lib_emu ? "ok" : "no"}">aus dem Spiel selbst</span>` : `<span class="apr-state no">nicht eingebaut</span>`;
+    if (!ins.present && em.kraken_ng) chip = `<span class="apr-state ok">AMPR EMU NG von Kraken Mount</span>`;
+    else if (!ins.present) chip = ins.game_lib_used ? `<span class="apr-state ${ins.game_lib_emu ? "ok" : "no"}">aus dem Spiel selbst</span>` : `<span class="apr-state no">nicht eingebaut</span>`;
     else if (ins.known) chip = `<span class="apr-state ok">eingebaut: ${esc(ins.label)}</span>${ins.ng ? ` <span class="gm-tag ng">NG</span>` : ""}`;
     else if (ins.ng) chip = `<span class="apr-state ok"><span>eingebaut: AMPR EMU NG</span> ${esc(ins.ng_version || "")} <span>(nicht im Ordner AMPR_EMU)</span></span> <span class="gm-tag ng">NG</span>`;
     else if (ins.emu) chip = pg ? `<span class="apr-state ok">PlayGo-Stub, unbekannte Fassung (${bytes(ins.size)})</span>` : `<span class="apr-state ok">APR-EMU, unbekannte Fassung (${bytes(ins.size)})</span>`;
     else chip = pg ? `<span class="apr-state no">Datei des Spiels, kein PlayGo-Stub</span>` : `<span class="apr-state no">Datei des Spiels, kein APR-EMU</span>`;
     const notes = [];
     if (em.place === "backport") notes.push(`Ablage: Backport-Ordner <code>${esc(em.backport.dir)}/fakelib</code> – das Spiel bleibt unberührt.`);
-    if (ins.game_lib_used) notes.push("Im Backport-Ordner fehlt diese Datei: ShadowMountPlus ab 1.7beta14 und Kraken Mount ab 0.6.3 nehmen dann die aus der fakelib des Spiels.");
+    if (em.kraken_ng) notes.push("Dieses Spiel spielt Kraken Mount: Es legt beim Start seine eigene AMPR EMU NG darüber, solange das in seinen Einstellungen an ist und hier keine neuere liegt.");
+    else if (ins.game_lib_used) notes.push("Im Backport-Ordner fehlt diese Datei: ShadowMountPlus ab 1.7beta14 und Kraken Mount ab 0.6.3 nehmen dann die aus der fakelib des Spiels.");
     if (ins.has_orig) notes.push(`Die Datei, die das Spiel selbst mitbrachte, ist gesichert als <code>${APR_LIBS[lib].file}.orig</code>.`);
     if (em.fakelib2 && em.place === "game") notes.push("Im Spielordner liegt auch ein <code>fakelib2</code>: ShadowMountPlus ab 1.7beta1 liest dann nur dieses, die Datei in <code>fakelib</code> bliebe ungenutzt.");
     if (em.emus && em.emus.overrides) notes.push(`ShadowMountPlus ersetzt <code>${APR_LIBS[lib].file}</code> beim Spielstart aus <code>` + esc(em.emus.path) + "</code> (" + esc(em.emus.key || "update_emulators") + "=1): diese Datei gewinnt dann.");
@@ -10621,7 +10623,7 @@
     const list = v.versions.filter((x) => !lz4Only(x) && !ngOnly(x)).map(row).join("");
     const lz4List = v.versions.filter(lz4Only).sort((a, b) => (a.debug ? 1 : 0) - (b.debug ? 1 : 0)).map(row).join("");   /* ohne Protokoll zuerst */
     const cur = ins.present ? (ins.known ? esc(ins.label) : ins.ng ? `<span>AMPR EMU NG</span> ${esc(ins.ng_version || "")}` : ins.emu ? (pg ? `<span>PlayGo-Stub, unbekannte Fassung (${bytes(ins.size)})</span>` : `<span>APR-EMU, unbekannte Fassung (${bytes(ins.size)})</span>`)
-      : (pg ? `<span>die Datei des Spiels (kein PlayGo-Stub)</span>` : `<span>die Datei des Spiels (kein APR-EMU)</span>`)) : ins.game_lib_used ? `<span>aus dem Spiel selbst</span>` : `<span>nichts</span>`;
+      : (pg ? `<span>die Datei des Spiels (kein PlayGo-Stub)</span>` : `<span>die Datei des Spiels (kein APR-EMU)</span>`)) : em.kraken_ng ? `<span>AMPR EMU NG von Kraken Mount</span>` : ins.game_lib_used ? `<span>aus dem Spiel selbst</span>` : `<span>nichts</span>`;
     const warn = [];
     if (em.fakelib2 && em.place === "game") warn.push(pg
       ? `<b>⚠ Im Spielordner liegt auch ein <code>fakelib2</code>.</b> ShadowMountPlus ab 1.7beta1 liest dann nur dieses; der PlayGo-Stub in <code>fakelib</code> bliebe ungenutzt.`

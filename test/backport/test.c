@@ -237,11 +237,16 @@ test_window(void) {
     CHECK(http == 200 && !strcmp(str(o, "place"), "backport") && yes(o, "can_change"), "a folder with a backport fakelib can be changed: %s / %s", str(o, "place"), str(o, "why"));
     CHECK(!yes(in, "present") && yes(in, "game_lib_emu"), "not in the backport folder, but in the game");
     CHECK(yes(in, "game_lib_used") == g_merges, "the game's own counts only since 1.7beta14 (%d)", g_merges);
+    CHECK(!yes(o, "kraken_ng"), "ShadowMountPlus plays it: no word of Kraken Mount's NG");
     cJSON_Delete(o);
     g_game.kraken_held = 1;                              /* Kraken Mount plays it: its version decides (0.6.3 on) */
     g_kraken_merges = !g_merges;
     o = ps5tm_amprlib_state("ampr", "PPSA99998", "", &http);
     CHECK(yes(cJSON_GetObjectItem(o, "installed"), "game_lib_used") == g_kraken_merges, "... or since Kraken Mount 0.6.3 (%d)", g_kraken_merges);
+    CHECK(yes(o, "kraken_ng"), "Kraken Mount plays it: its own NG goes over libSceAmpr.sprx");
+    cJSON_Delete(o);
+    o = ps5tm_amprlib_state("playgo", "PPSA99998", "", &http);
+    CHECK(http == 200 && !yes(o, "kraken_ng"), "... and over no other library");
     cJSON_Delete(o);
     g_game.kraken_held = g_kraken_merges = 0;
   }
