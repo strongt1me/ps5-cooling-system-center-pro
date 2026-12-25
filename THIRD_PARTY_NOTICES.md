@@ -140,7 +140,7 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
   angelegt wird (`sceFsUfsAllocateSaveData`, `sceFsCreatePprPfsSaveDataImage`), welche Felder im `param.sfo` den Besitzer tragen, der Aufbau der Zeile in `savedata.db` und
   das Format der Beschreibung `chives.json` (so dass ZIP-Dateien beider Werkzeuge in beide Richtungen taugen). Die ZIP-Dateien, der Leser und Schreiber, die Prüfung,
   der Ablauf und die Sicherungen davor sind eigener Code (`savezip.c`, `savesfo.c`, `chives.c`, `savemnt.c`, `savexport.c`, `saveimport.c`, `savedb.c`).
-- **LZ4** 1.11.1 (Yann Collet, BSD-2-Clause): `src/third_party/lz4/` (`lz4.c`, `lz4hc.c`), unverändert (seit 10.11.2026; vorher 1.11.0, davor 1.10.0). Die
+- **LZ4** 1.12.0 (Yann Collet, BSD-2-Clause): `src/third_party/lz4/` (`lz4.c`, `lz4hc.c`), unverändert (seit 25.12.2026; vorher 1.11.1, 1.11.0 und 1.10.0). Die
   APR-EMU entpackt mit ihrer eigenen Fassung (1.10.0); das Blockformat ist gleich, `test/lz4cross` prüft beide Richtungen. Lizenztext:
   `src/third_party/lz4/LICENSE`.
 - **zstd** 1.6.0 (Meta Platforms / Yann Collet, BSD-3-Clause, auch GPLv2 möglich; hier unter der BSD-Lizenz): `src/third_party/zstd/`
