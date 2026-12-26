@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.17.5 – 26.12.2026
 
 - **PS4-Spiele mit unsignierten Programmdateien starten nach dem Konvertieren:** Enthält ein PS4-Dump einfache ELF-Dateien (Dump ohne „Als FSELF signieren“), kamen sie unverändert ins PS4-PKG und in die Abbilder, und das Spiel endete beim Start mit CE-100008-9. Bei PS5-Spielen wurden sie schon immer fake-signiert, jetzt auch bei PS4-Spielen, samt dem älteren Dateityp `0xFE00`: im PS4-PKG durch das eingebaute Dump Forge, in exFAT, ffpkg und ffpfsc durch die App selbst. Das Fenster nennt die Dateien vor dem Start, im Browser und in der Vollbild-App; der Spielordner bleibt, wie er ist.
 - **Kopien eines Dumps bleiben außen vor:** Ein Dump mit Signieren hebt die unsignierten Fassungen im Ordner `decrypted` auf. Konvertieren und Packen melden und signieren diese Kopien nicht mehr (das Packen mit zstd im Spielordner hätte sie ersetzt), und ins PS4-PKG kommen sie nicht.
