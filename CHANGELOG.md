@@ -2,6 +2,10 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+- **Vollbild-App, LZ4-/zstd-Packen:** Fehlt einem Spiel der AMPR-Index, stand in der Zeile „Plan“ die Aufforderung, ihn zuerst zu bauen. Das Packen baut ihn aber selbst. Die Zeile sagt das jetzt wie im Browser: „Der AMPR-Index des Spiels wird zuerst gebaut.“
+
 ## v2.17.5 – 26.12.2026
 
 - **PS4-Spiele mit unsignierten Programmdateien starten nach dem Konvertieren:** Enthält ein PS4-Dump einfache ELF-Dateien (Dump ohne „Als FSELF signieren“), kamen sie unverändert ins PS4-PKG und in die Abbilder, und das Spiel endete beim Start mit CE-100008-9. Bei PS5-Spielen wurden sie schon immer fake-signiert, jetzt auch bei PS4-Spielen, samt dem älteren Dateityp `0xFE00`: im PS4-PKG durch das eingebaute Dump Forge, in exFAT, ffpkg und ffpfsc durch die App selbst. Das Fenster nennt die Dateien vor dem Start, im Browser und in der Vollbild-App; der Spielordner bleibt, wie er ist.

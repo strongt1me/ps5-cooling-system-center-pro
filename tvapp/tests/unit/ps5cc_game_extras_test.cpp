@@ -113,3 +113,23 @@ TEST(GameExtras, TheOriginalsGoOnlyAfterTheQuestion)
                 << row;
     }
 }
+
+// A game without an index: the packing builds it by itself, so the row must not ask for it (seen at
+// a console, 26.12.2026). Every other reason stays the console's own sentence.
+TEST(GameExtras, AMissingIndexIsBuiltByThePackingAndNotAskedFor)
+{
+    const std::string missing =
+        R"({"ok":true,"valid":false,"error":"Der AMPR-Index (ampr_emu.index) fehlt: Bitte zuerst bauen."})";
+    const std::string other = R"({"ok":true,"valid":false,"error":"Anderer Grund."})";
+    const std::string without = R"({"ok":true,"can":true,"has_index":false,"packed":false})";
+    const std::string with = R"({"ok":true,"can":true,"has_index":true,"packed":false})";
+    const std::string builds = "Der AMPR-Index des Spiels wird zuerst gebaut.";
+    EXPECT_EQ(lz4_plan_text(missing, without), builds);
+    EXPECT_EQ(lz4_plan_text(other, with), "Anderer Grund.");
+    EXPECT_EQ(lz4_plan_text(other, ""), "Anderer Grund.");
+    EXPECT_EQ(lz4_plan_text(other, R"({"ok":true,"can":false,"why":"x"})"), "Anderer Grund.");
+    EXPECT_EQ(lz4_plan_text("", without), "Wird berechnet …");
+    const std::string ready = lz4_plan_text(
+        R"({"ok":true,"valid":true,"pack_files":79,"pack_bytes":883712416,"est_s":15})", with);
+    EXPECT_EQ(ready.rfind("79 Dateien (", 0), 0u) << ready;
+}

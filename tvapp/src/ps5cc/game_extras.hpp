@@ -22,6 +22,9 @@
 namespace hui::ps5cc
 {
 
+// The "Plan" row of the packing view, from the console's plan and its LZ4 answer for the game.
+std::string lz4_plan_text(const std::string &plan_json, const std::string &lz4_json);
+
 class GameExtras
 {
   public:

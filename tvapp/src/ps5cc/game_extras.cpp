@@ -917,11 +917,24 @@ void GameExtras::build_library()
 
 std::string GameExtras::plan_text() const
 {
-    Json plan(plan_.json);
+    return lz4_plan_text(plan_.json, extras_.lz4);
+}
+
+std::string lz4_plan_text(const std::string &plan_json, const std::string &lz4_json)
+{
+    Json plan(plan_json);
     if (plan.root == nullptr)
         return "Wird berechnet …";
     if (!yes(plan.root, "valid"))
+    {
+        // Without an index there is nothing to reckon with, but the packing builds it by itself:
+        // said as the browser says it, not as "Bitte zuerst bauen" (26.12.2026).
+        Json lz4(lz4_json);
+        if (yes(lz4.root, "ok") && get(lz4.root, "has_index") != nullptr &&
+            !yes(lz4.root, "has_index"))
+            return "Der AMPR-Index des Spiels wird zuerst gebaut.";
         return str(plan.root, "error");
+    }
     return std::to_string(static_cast<int>(num(plan.root, "pack_files"))) + " Dateien (" +
            format_bytes(static_cast<std::uint64_t>(num(plan.root, "pack_bytes"))) + ") · etwa " +
            duration(num(plan.root, "est_s"));
