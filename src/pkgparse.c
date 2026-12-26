@@ -603,6 +603,14 @@ parse_container(const pkg_src_t *src, const uint8_t *hdr, size_t hr, ps5tm_pkg_t
   } else if(!sfo_seen) {
     out->sfo_bad = has_json ? SFOSAFE_OK : SFOSAFE_DAMAGED;
   }
+  /* The container of a PS4 package lies at its start, so a file that is still being copied or was cut short reads like a whole one. Its head says where the
+     game image lies (0x410) and how long it is (0x418), big endian: in 20 of 20 packages looked at (games, updates; 26.12.2026) it ends with the file. A PS5
+     package has its container at the end and is not taken for a package at all while that is missing. */
+  uint8_t img[16];
+  if(!memcmp(hdr, "\x7f" "CNT", 4) && !has_json && src_read(src, img, sizeof(img), 0x410) == 0) {
+    const uint64_t at = (uint64_t)be32(img) << 32 | be32(img + 4), len = (uint64_t)be32(img + 8) << 32 | be32(img + 12);
+    if(at >= 0x1000 && len && at < (1ull << 48) && len < (1ull << 48)) out->image_end = at + len;
+  }
   if(!strncmp(out->title_id, "PPSA", 4)) {
     uint64_t start = image_start_of(src, hdr, cnt);
     if(start) out->sdk = read_sdk(src, start, cnt);

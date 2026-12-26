@@ -12,6 +12,8 @@ User "spieler" with the password "geheim 42ü"; "zu" is a locked account. Prints
         null.bin      MLST says 0 bytes, 1 MiB comes    mehr.bin  MLST says 10 bytes, 1 MiB comes    genau.bin  MLST says 0, SIZE says the 1 MiB that comes
   SIZE is known to the styles new and dos; of the files above only genau.bin has one.   wort.bin  MLST and SIZE answer 501 for this name
   dir   verboten      550 denied   riesig      more entries than the client takes (100,002)       boese  names with slashes, "..", an empty one
+        entering these works, listing them does not (26.12.2026): zu550  "550 Failed to open directory."   zu226  nothing comes, and "226 Transfer done (but
+        failed to open directory)." as vsftpd says it   stumm550  550 without a reason      leer450  "450 No files found": empty    tuecke  notiz.txt and zu226
 """
 import argparse
 import os
@@ -33,6 +35,7 @@ MIB = 1 << 20
 PARAM = "wort.bin"                      # a real file, but MLST and SIZE of its name are a "501 syntax error in parameters"
 ODD = ("gesperrt.bin", "kaputt.bin", "abbruch.bin", "stumm.bin", "kurz.bin", "null.bin", "mehr.bin", "genau.bin")
 LISTED = {"null.bin": 0, "mehr.bin": 10, "genau.bin": 0}         # what MLST says of them; the others: 3 MiB
+ENTER = ("zu550", "zu226", "stumm550", "leer450", "tuecke")       # folders that can be entered
 MONTH = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
@@ -55,7 +58,7 @@ class Client:
         return "/" + "/".join(parts)
 
     def real(self, p):
-        return os.path.join(A.root, p.lstrip("/"))
+        return os.path.join(A.root, p.lstrip("/").replace("tuecke/notiz.txt", "notiz.txt"))
 
     def data(self):
         if not self.pasv:
@@ -107,6 +110,8 @@ class Client:
         if base == "boese":
             f = os.stat(A.root + "/Spiele/notiz.txt")
             return [self.line(n, f) for n in ("..", "a/b", "../../etc/passwd", "", ".", "gut.txt")] + ["", "Unsinn", "type=file", "\t"]
+        if base == "tuecke":
+            return [self.line("notiz.txt", os.stat(A.root + "/Spiele/notiz.txt")), self.line("zu226", st)]
         out = [] if A.style == "dos" else [self.line(".", st), self.line("..", st)] if A.style == "unix" else \
               ["Type=cdir;Modify=20260101000000; /", "Type=pdir;Modify=20260101000000; .."]
         if A.style == "unix":
@@ -189,7 +194,7 @@ class Client:
             p = self.path(arg)
             if os.path.basename(p) == "verboten":
                 self.say("550 Permission denied")
-            elif os.path.basename(p) in ("riesig", "boese") or os.path.isdir(self.real(p)):
+            elif os.path.basename(p) in ("riesig", "boese") + ENTER or os.path.isdir(self.real(p)):
                 self.cwd = p
                 self.say("250 OK")
             else:
@@ -201,12 +206,18 @@ class Client:
             n = os.path.basename(p)
             if n in ODD:
                 self.say("250-Listing\r\n %s %s\r\n250 End" % (self.fact(os.stat(A.root + "/Spiele/notiz.txt"), LISTED.get(n, 3 * MIB)), p))
-            elif n in ("riesig", "boese", "verboten"):
+            elif n in ("riesig", "boese", "verboten") + ENTER:
                 self.say("250-Listing\r\n %s %s\r\n250 End" % (self.fact(os.stat(A.root)), p))
             elif os.path.lexists(self.real(p)):
                 self.say("250-Listing\r\n %s %s\r\n250 End" % (self.fact(os.lstat(self.real(p))), p))
             else:
                 self.say("550 No such file or directory")
+        elif cmd in ("MLSD", "LIST") and os.path.basename(self.cwd) in ENTER[:4] and (cmd == "LIST" or A.style in ("new", "console")):
+            what = os.path.basename(self.cwd)
+            if what == "zu226":
+                self.send([], "226 Transfer done (but failed to open directory).")
+            else:
+                self.say({"zu550": "550 Failed to open directory.", "stumm550": "550 Error", "leer450": "450 No files found"}[what])
         elif cmd == "MLSD" and A.style in ("new", "console"):
             self.send([("\r\n".join(self.listing(self.cwd)) + "\r\n").encode("utf-8")])
         elif cmd == "LIST" and A.style != "console":

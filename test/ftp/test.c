@@ -27,6 +27,28 @@ static const char g_fs[] = "ftp", *g_time = "\"mtime\":1700000000";
 #define SAVE "{\"action\":\"save\",\"kind\":\"ftp\",\"server\":\"%s\""
 #define LOGIN ",\"user\":\"spieler\",\"password\":\"" PW "\""
 
+/* Folders that can be entered but not listed (26.12.2026): never an empty one. */
+static void
+unlisted(const char *at) {
+  char q[200];
+  snprintf(q, sizeof(q), "path=%s/zu550", at);
+  CHECK(list(q) == 502 && has("erlaubt diesem Benutzer"), "550 on the listing is no empty folder (%d): %.200s", g_status, g_body);
+  snprintf(q, sizeof(q), "path=%s/zu226", at);
+  CHECK(list(q) == 502 && has("erlaubt diesem Benutzer"), "nor is \"226 (but failed to open directory)\" (%d): %.200s", g_status, g_body);
+  snprintf(q, sizeof(q), "path=%s/stumm550", at);
+  CHECK(list(q) == 502, "nor a 550 that gives no reason (%d): %.200s", g_status, g_body);
+  snprintf(q, sizeof(q), "path=%s/leer450", at);
+  CHECK(list(q) == 200 && has("\"total\":0,"), "\"450 No files found\" is an empty one (%d): %.200s", g_status, g_body);
+  snprintf(q, sizeof(q), "path=%s", at);
+  CHECK(list(q) == 200, "and the connection goes on");
+  snprintf(q, sizeof(q), "%s/tuecke", at);
+  CHECK(transfer("/api/v1/files/copy", q, "/data", NULL) == 200 && has("\"state\":\"failed\"") && has("tuecke") && has("erlaubt diesem Benutzer") && !exists("/data/tuecke"),
+        "a copy with such a folder in it is not done, and says why: %.400s", g_body);
+  snprintf(q, sizeof(q), "path=%s/tuecke", at);
+  callq("/api/v1/files/size", q);
+  CHECK(g_status != 200 && has("erlaubt diesem Benutzer"), "nor is its size told without that folder (%d): %.200s", g_status, g_body);
+}
+
 static void
 full(void) {
   char q[400];
@@ -115,6 +137,7 @@ full(void) {
   /* a server in trouble */
   CHECK(list("path=/ftp/NAS/verboten") == 502 && has("erlaubt diesem Benutzer"), "access denied");
   CHECK(list("path=/ftp/NAS") == 200, "and the connection goes on");
+  unlisted("/ftp/NAS");
   CHECK(list("path=/ftp/NAS/riesig") == 502 && has("zu viele Eintr"), "a folder with too many entries");
   CHECK(list("path=/ftp/NAS/boese") == 200 && has("gut.txt") && !has("passwd") && !has("a/b") && has("\"total\":1,"), "names that are none are left out");
   CHECK(transfer("/api/v1/files/copy", "/ftp/NAS/gesperrt.bin", "/data", NULL) == 200 && has("\"state\":\"failed\"") && has("gesperrt") && !exists("/data/gesperrt.bin"), "a locked file");
@@ -179,6 +202,7 @@ main(int argc, char **argv) {
     CHECK(net(SAVE ",\"share\":\"Spiele\",\"name\":\"S\"}", g_srv) == 200, "saving, anonymous");
     reading("/ftp/S");
     CHECK(list("path=/ftp/S/boese") == 200 && has("gut.txt") && !has("passwd") && !has("a/b"), "names that are none");
+    unlisted("/ftp/S");
     CHECK(list("path=/ftp/S/fehlt/tiefer") == 404, "a folder in one that is not there");
     ps5tm_smbses_t *s = NULL;
     ps5tm_smbfile_t *f = NULL;

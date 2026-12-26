@@ -5,7 +5,7 @@
 int  ps5tm_drive_enter(const char *path) { (void)path; return 1; }
 void ps5tm_drive_leave(int gate) { (void)gate; }
 
-static uint64_t g_cnt, g_end;
+static uint64_t g_cnt, g_end, g_img_at, g_img_len;
 static const char *g_magic;
 
 static void
@@ -25,6 +25,8 @@ rd(void *ctx, void *buf, size_t n, uint64_t off) {
   put_be(cnt + 0x10, 1, 4);
   put_be(cnt + 0x18, 0x800, 4);
   put_be(cnt + 0x428, g_end, 8);
+  put_be(cnt + 0x410, g_img_at, 8);
+  put_be(cnt + 0x418, g_img_len, 8);
   if(!strcmp(g_magic, "\x7f" "CNT")) memcpy(head, cnt, sizeof(head));
   for(size_t i = 0; i < n; i++) {
     const uint64_t at = off + i;
@@ -46,6 +48,21 @@ is(const char *what, const char *magic, uint64_t total, uint64_t cnt, uint64_t e
   else { g_fail++; printf("FAIL %s: %llu, not %llu\n", what, (unsigned long long)p.index_size, (unsigned long long)want); }
 }
 
+/* Where the game image of a package ends as its head states it (26.12.2026): a PS4 package that ends before that is not complete. */
+static void
+image(const char *what, const char *magic, uint64_t total, uint64_t cnt, uint64_t at, uint64_t len, uint64_t want) {
+  static ps5tm_pkg_t p;
+  g_magic = magic;
+  g_cnt = cnt;
+  g_end = 0;
+  g_img_at = at;
+  g_img_len = len;
+  (void)ps5tm_pkg_parse_reader(rd, &total, total, "a.pkg", &p);
+  g_img_at = g_img_len = 0;
+  if(p.image_end == want) g_ok++;
+  else { g_fail++; printf("FAIL %s: %llu, not %llu\n", what, (unsigned long long)p.image_end, (unsigned long long)want); }
+}
+
 int
 main(void) {
   const char *fih = "\x7f" "FIH";
@@ -56,6 +73,14 @@ main(void) {
   is("it points behind the package", fih, 107544576u, 81854464u, 107544577u, 0);
   is("the package ends inside the container's head", fih, 81854464u + 0x100, 81854464u, 81854464u + 0x80, 0);
   is("a PS4 package has none", "\x7f" "CNT", 107544576u, 0, 90000000u, 0);
+  const char *ps4 = "\x7f" "CNT";
+  image("a whole PS4 package", ps4, 0x80000u + 0x50000000u, 0, 0x80000u, 0x50000000u, 0x50080000u);
+  image("the same, half copied: the head says the same", ps4, 0x20000000u, 0, 0x80000u, 0x50000000u, 0x50080000u);
+  image("no image (an add-on that is only a licence)", ps4, 0x20000u, 0, 0, 0, 0);
+  image("an image without a length", ps4, 0x20000u, 0, 0x80000u, 0, 0);
+  image("an image inside the head is nonsense", ps4, 0x20000u, 0, 0x80u, 0x50000000u, 0);
+  image("a length no file has is nonsense", ps4, 0x20000u, 0, 0x80000u, UINT64_MAX - 0x1000, 0);
+  image("a PS5 package: its container's field is not looked at", fih, 107544576u, 81854464u, 0x80000u, 0x50000000u, 0);
   printf("pkgindex: %d ok, %d failed\n", g_ok, g_fail);
   return g_fail != 0;
 }

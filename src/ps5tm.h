@@ -2235,6 +2235,7 @@ typedef struct {
   uint32_t sdk;                  /* PS5 packages: the SDK version the executable was built with (0x05000033 = 5.xx), else 0 */
   int      sfo_bad;              /* PS4 game or update: what is wrong with its param.sfo (sfosafe.h SFOSAFE_*), 0 nothing; installing one can power the console off */
   char     sfo_field[40];        /* the field it is about, "" when the file as a whole is damaged or missing */
+  uint64_t image_end;            /* PS4 package: where its game image ends as its head states it; a file that ends before that is not complete. 0: not known */
 } ps5tm_pkg_t;
 
 int  ps5tm_pkg_parse(const char *path, ps5tm_pkg_t *out);

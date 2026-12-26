@@ -160,6 +160,35 @@ main(void) {
   run();
   CHECK(g_e.http == 200 && !g_e.block[0], "an add-on without a mark is not refused");
 
+  /* a PS4 package whose file ends before its game image does (26.12.2026) */
+  game(&g_found, "base");
+  g_found.image_end = g_total;
+  run();
+  CHECK(g_e.http == 200 && !g_e.block[0], "a package that ends with its image is complete");
+  g_found.image_end = g_total + 1;
+  run();
+  CHECK(g_e.http == 409 && strstr(g_e.block, "unvollständig") && strstr(g_e.block, "fehlen 1 MB von 10241 MB"), "one byte is missing: refused, with how much");
+  CHECK(!g_e.transient && g_asked_console == 0, "... not as \"not now\", and before the console is asked anything");
+  g_found.image_end = 2 * g_total;
+  g_found.sfo_bad = SFOSAFE_DAMAGED;
+  run();
+  CHECK(strstr(g_e.block, "fehlen 10240 MB von 20480 MB") && !strstr(g_e.block, "param.sfo"), "half of it is missing: that is said, not that its param.sfo is damaged");
+  game(&g_found, "base");
+  g_found.parts = 2;
+  game(&g_real, "base");
+  g_real.image_end = g_total + 5 * GiB;
+  run();
+  CHECK(g_e.http == 409 && strstr(g_e.block, "fehlen 5120 MB"), "parts: the package in them is judged");
+  game(&g_found, "base");
+  g_found.plat = 5;
+  g_found.image_end = 2 * g_total;
+  run();
+  CHECK(g_e.http == 200 && !g_e.block[0], "a PS5 package is not judged by it");
+  game(&g_found, "dlc");
+  g_found.image_end = 2 * g_total;
+  run();
+  CHECK(g_e.http == 200 && !g_e.block[0], "nor is an add-on");
+
   /* the room the console wants: the package, a fifth of it and 2 GiB (0x80B21104 below that) */
   game(&g_found, "base");
   g_free = 14 * GiB;

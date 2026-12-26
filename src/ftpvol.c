@@ -492,6 +492,21 @@ fc_list_line(char *l, ps5tm_smbstat_t *st) {
   return name;
 }
 
+/* The server let the app into the folder but refuses its listing with "not there": some say so of an empty folder ("450 No files found"), others of one
+   they cannot open ("550 Failed to open directory."). The second was an empty folder here, and a copy left it out without a word (26.12.2026). */
+static int
+fc_empty(const ps5tm_ftp_t *c, int r) {
+  static const char *const says[] = { "no files", "no such file", "no members", "no match", "cannot find", "is empty", "empty dir" };
+  for(size_t i = 0; i < sizeof(says) / sizeof(says[0]); i++) if(fc_says(c, says[i])) return 1;
+  return r == 450 && !fc_says(c, "open") && !fc_says(c, "fail") && !fc_says(c, "error");
+}
+
+/* A listing that ended well but without a line: vsftpd says "226 Transfer done (but failed to open directory)." of a folder it cannot open. */
+static int
+fc_unopened(const ps5tm_ftp_t *c) {
+  return fc_says(c, "failed to open") || fc_says(c, "not open") || fc_says(c, "n't open") || fc_says(c, "permission") || fc_says(c, "denied");
+}
+
 /* Lists the folder into c->ent. */
 static int
 fc_list(ps5tm_ftp_t *c, const char *path) {
@@ -509,7 +524,7 @@ fc_list(ps5tm_ftp_t *c, const char *path) {
     mlsd = 0;
     err = fc_start(c, "LIST", NULL, 0, &r);
   }
-  if(err == ENOENT) err = 0;                      /* the folder is there: some servers say so of an empty one */
+  if(err == ENOENT) err = fc_empty(c, r) ? 0 : PS5TM_SMB_E_DENIED;
   if(err) return err;
   char *b = NULL;
   size_t n = 0, cap = 0;
@@ -531,6 +546,7 @@ fc_list(ps5tm_ftp_t *c, const char *path) {
   }
   const int e = fc_end(c, whole);
   if(!err) err = e;
+  if(!err && !n && fc_unopened(c)) err = PS5TM_SMB_E_DENIED;
   if(b) b[n] = 0;
   for(char *l = b; !err && l && l < b + n;) {
     char *end = memchr(l, '\n', (size_t)(b + n - l));

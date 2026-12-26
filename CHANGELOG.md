@@ -5,6 +5,8 @@
 ## Unveröffentlicht
 
 - **Vollbild-App, LZ4-/zstd-Packen:** Fehlt einem Spiel der AMPR-Index, stand in der Zeile „Plan“ die Aufforderung, ihn zuerst zu bauen. Das Packen baut ihn aber selbst. Die Zeile sagt das jetzt wie im Browser: „Der AMPR-Index des Spiels wird zuerst gebaut.“
+- **Unvollständige PS4-Pakete:** Wird eine PS4-Paketdatei (Spiel oder Update) noch kopiert oder geladen, oder brach das Kopieren ab, sah sie für die App wie ein ganzes Paket aus, und die Installation scheiterte erst an der Konsole. Die App vergleicht jetzt vorher die Dateigröße mit der Angabe im Paketkopf, installiert ein unvollständiges Paket nicht und nennt, wie viel fehlt. Das gilt auch für geteilte Pakete und für das Hochladen aus dem Browser. An 20 echten PS4-Paketen nachgemessen, an der Slim mit einem gekürzten Paket geprüft. Anstoß: PS5Upload 14.0.7 (phantomptr).
+- **Ordner von einem FTP-Server kopieren:** Konnte der Server einen Unterordner nicht öffnen, hielt ihn der Dateimanager für leer und meldete die Kopie als fertig, obwohl der Inhalt fehlte. Jetzt bricht der Auftrag vor dem Kopieren ab und nennt den Grund; auch beim Öffnen des Ordners und beim Ermitteln der Größe steht dort die Meldung statt „leer“. Wirklich leere Ordner gehen weiter wie bisher. Der Fehlerfall ist am PC mit einem Testserver geprüft, normale und leere Ordner auch an der Slim.
 
 ## v2.17.5 – 26.12.2026
 

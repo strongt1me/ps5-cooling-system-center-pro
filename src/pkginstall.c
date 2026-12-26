@@ -633,6 +633,7 @@ evaluate(const char *id, eval_t *e) {
     e->pkg.index_size = real.index_size;
     e->pkg.sfo_bad = real.sfo_bad;
     snprintf(e->pkg.sfo_field, sizeof(e->pkg.sfo_field), "%s", real.sfo_field);
+    e->pkg.image_end = real.image_end;
     if(real.version[0]) snprintf(e->pkg.version, sizeof(e->pkg.version), "%s", real.version);
     if(real.plat) e->pkg.plat = real.plat;
   }
@@ -648,6 +649,15 @@ evaluate(const char *id, eval_t *e) {
   }
   if(strcmp(p->kind, "base") && strcmp(p->kind, "update") && strcmp(p->kind, "dlc")) {
     snprintf(e->block, sizeof(e->block), "Die Art des Pakets ist unbekannt.");
+    e->http = 409;
+    return;
+  }
+  /* A PS4 package that is still being copied or loaded, or was cut short: the console would notice only when it reaches the end of the file, perhaps after
+     an hour, and an update or a new installation of the game may have begun by then (26.12.2026). Add-ons are left alone: none was there to look at. */
+  if(p->plat == 4 && strcmp(p->kind, "dlc") && p->image_end > e->total) {
+    const uint64_t mb = 1ull << 20;
+    snprintf(e->block, sizeof(e->block), "Das Paket ist unvollständig: Es fehlen %llu MB von %llu MB. Vielleicht wird die Datei noch kopiert oder geladen, oder das Kopieren wurde abgebrochen. "
+             "Bitte erst installieren, wenn sie vollständig ist.", (unsigned long long)((p->image_end - e->total + mb - 1) / mb), (unsigned long long)((p->image_end + mb - 1) / mb));
     e->http = 409;
     return;
   }
