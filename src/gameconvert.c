@@ -162,6 +162,7 @@ typedef struct {
   int  ampr;                  /* build ampr_emu.index in the folder first (amprindex.c) */
   int  quick;                 /* check the result the quick way (structure and a sample), no checksum file */
   int  unpack;                /* a debug FPKG of a game with AMPR packs: 1 = Dump Forge decodes its LZ4 packs first, 2 = its zstd packs, else 0 */
+  int  whole;                 /* a PS4 package of a source marked as an update: the person says it is the whole game (Dump Forge's whole_game) */
   ps5tm_cvpack_t pack;        /* exfat / ffpkg with the game packed into LZ4 or zstd packs on the way (Dump Forge writes the image), kind 0 = not */
   uint64_t pack_raw;          /* ... the game's own size by the plan (0 = not known): what the result is compared with at the end */
   uint64_t pack_src;          /* ... and the bytes of its files (0 = not known): the length of the measure pass is worked out from them (fpkgprogress.h) */
@@ -241,6 +242,16 @@ ps5tm_gameconvert_queue_result(int qid, char *state, size_t state_len, char *err
   }
   pthread_mutex_unlock(&g_lock);
   return have;
+}
+
+/* 1 while the job that ran for queue entry qid has not given up its place. Its result may be there already (above), but its end is still being settled: a
+   Dump Forge it started is being ended (that can take half a minute), then come the question whether the queue repeats it, the history and "Original danach". */
+int
+ps5tm_gameconvert_queue_ending(int qid) {
+  pthread_mutex_lock(&g_lock);
+  const int ending = qid && g_thread_live && g_job.qid == qid;
+  pthread_mutex_unlock(&g_lock);
+  return ending;
 }
 
 static void
@@ -367,11 +378,13 @@ ps4_sfo(const char *source) {
 /* Whether a PS4 source is no game and so never becomes a PS4 package (15.12.2026: the plan says so before the start, instead of Dump Forge after it;
    19.12.2026 every category but "gd", a PS2 classic's "gdo" too). Reads the CATEGORY of its param.sfo, out of the folder or the image, the reason and
    its words in fpkgprogress.h. out gets "" for a game and when the param.sfo cannot be read (Dump Forge then decides, and its refusal still gets these
-   words). */
+   words). *update (may be NULL): 1 when it says "gp", an update - or a game that was dumped with its update installed, which says the same; the person's
+   switch "Das ist das ganze Spiel" tells the two apart (Dump Forge 0.7.3, 28.12.2026). */
 static void
-ps4pkg_category_why(const char *source, int folder, char *out, size_t n) {
+ps4pkg_category_why(const char *source, int folder, char *out, size_t n, int *update) {
   enum { SFO_MAX = 64 * 1024 };
   out[0] = 0;
+  if(update) *update = 0;
   uint8_t *b = malloc(SFO_MAX);
   if(!b) return;
   long got = -1;
@@ -396,6 +409,7 @@ ps4pkg_category_why(const char *source, int folder, char *out, size_t n) {
   if(got > 0 && dimg_sfo_text(b, (size_t)got, "CATEGORY", cat, sizeof(cat)) == 0) {
     const char *why = ps5tm_ps4pkg_category_why(cat);
     if(why) snprintf(out, n, "%s", why);
+    if(update) *update = !strcmp(cat, "gp");
   }
   free(b);
 }
@@ -1201,7 +1215,7 @@ cv_thread(void *arg) {
   pthread_mutex_lock(&g_lock);
   int st = g_job.state;
   char name[128], detail[96], error[640], title[12], target[320];
-  const int quick = g_job.quick;
+  const int quick = g_job.quick, qid = g_job.qid;
   /* A cancel that was taken but came when the result was already complete (Dump Forge had finished, its last answer was "done"; the own writer honours a
      late cancel itself, before the result gets its name): the result is whole and stays, the job counts as done, but "Original danach" does not run. The
      person asked to stop, and deleting or moving the original after that would be the opposite (audit 26.11.2026). */
@@ -1233,13 +1247,18 @@ cv_thread(void *arg) {
   uint64_t bytes = g_job.output_bytes ? g_job.output_bytes : g_job.done_bytes;
   uint64_t dur = g_job.finished_ms > g_job.started_ms ? g_job.finished_ms - g_job.started_ms : 0;
   pthread_mutex_unlock(&g_lock);
-  if(st == CV_DONE || st == CV_FAILED || st == CV_CANCELLED)
+  /* The queue starts this entry again by itself: Dump Forge did not answer before anything was sent to it (convqueue.c, up to ten tries). Such a try is no
+     result. It gets no line in the history, and "Original danach" forgets the choice without a word instead of noting "blieb liegen": the next start of the
+     entry notes it afresh. Only the last try, or one the queue does not repeat, is the entry's end (28.12.2026). */
+  const int again = st == CV_FAILED && qid && ps5tm_convqueue_again(qid, error);
+  if(!again && (st == CV_DONE || st == CV_FAILED || st == CV_CANCELLED))
     ps5tm_hist_add("convert", name, detail, st == CV_DONE ? "done" : st == CV_FAILED ? "failed" : "cancelled", error, bytes, dur);
   /* "Original danach" (origafter.c): still before the place is given up below, so that the next entry of the queue cannot start in between */
   if(late_cancel) PS5TM_INFO("game_convert_late_cancel", "Konvertieren von %s: Abbrechen kam, als das Ergebnis schon fertig war; „Original danach“ läuft nicht.", title);
   else if(dlc_short) PS5TM_INFO("game_convert_dlc_keep_orig", "Konvertieren von %s: Nicht alle DLC-Pakete wurden gebaut; „Original danach“ läuft nicht.", title);
   else if(skip_keep) PS5TM_INFO("game_convert_skip_keep_orig", "Konvertieren von %s: Verknüpfungen fehlen im Abbild; „Original danach“ läuft nicht.", title);
-  if(st == CV_DONE || st == CV_FAILED || st == CV_CANCELLED)
+  if(again) ps5tm_orig_job_again("convert", title, began);
+  else if(st == CV_DONE || st == CV_FAILED || st == CV_CANCELLED)
     ps5tm_orig_job_done("convert", title, st != CV_DONE ? 0 : late_cancel || dlc_short || skip_keep || ng_keep ? 3 : quick ? 2 : 1, target, began);   /* 2: ended well, but the result was only spot-checked ("Schnell"); 3: ended well, the original stays (the note says why) */
   pthread_mutex_lock(&g_lock);
   g_thread_live = 0;                                 /* only now may the next job (the queue's, a page's) take the place */
@@ -1453,8 +1472,8 @@ cv_run_dumpforge(const cv_args_t *a) {
     cv_state(CV_CANCELLED);
     return NULL;
   }
-  /* A Dump Forge newer than the built-in one (fetched, from the folder) says only when it runs whether it writes the trophies: without them the game stops at
-     start with NP-103284-8, so no package is made of it (22.12.2026; the check before the start sees only its version) */
+  /* A Dump Forge of the person's own that runs already (the official 0.7.3 has the same version as the built-in one) says only itself whether it writes the
+     trophies: without them the game stops at start with NP-103284-8, so no package is made of it (22.12.2026; the check before the start asks it too) */
   char p4v[40] = "";
   int p4ok = ps4pkg ? ps5tm_dumpforge_builds_ps4pkg(1, p4v, sizeof(p4v)) : 1;
   for(int i = 0; p4ok < 0 && i < 10 && !__atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE); i++) {      /* it has just started: a moment more before it is called silent */
@@ -1464,23 +1483,26 @@ cv_run_dumpforge(const cv_args_t *a) {
   if(p4ok < 0) {
     if(__atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE)) cv_state(CV_CANCELLED);
     else cv_fail("Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen.");
-    /* forced: the plain stop gives up at once on one that does not answer, and that is the case here. It was started for this job and has no job of ours;
+    /* forced: the plain stop leaves one that says it has work, and this one says nothing. It was started for this job and has no job of ours;
        left running, no later job would call it its own and end it (review 22.12.2026). */
     if(started_here) ps5tm_dumpforge_stop(1);
     return NULL;
   }
   if(!p4ok) {
-    cv_fail("Dump Forge %s baut keine PS4-Pakete mit Trophäen. Die in der App eingebaute Fassung kann es: Dump Forge beenden und eine eigene Datei aus dem Ordner %s entfernen.", p4v, PS5TM_DATA_DIR "/dumpforge");
+    cv_fail("Dump Forge %s baut keine PS4-Pakete mit Trophäen. Dump Forge beenden: Dann startet die App die eingebaute Fassung, und die kann es.", p4v);
     if(started_here) ps5tm_dumpforge_stop(0);
     return NULL;
   }
   int job = 0;
   /* a compressed PS4 package is written in two passes on one bar (fpkgprogress.h); a Dump Forge of the person's own from before 0.7.1 that runs already does
      not know the level and stores it */
-  const int p4_squeezed = ps4pkg && !fpkg_stored(a->op) && !ps5tm_dumpforge_older_than("0.7.1", 1, NULL, 0);
-  const int started = ps5tm_dumpforge_job_start(a->source, a->target, df_format(a), fpkg_level(a->op), !a->quick, a->unpack, packing ? &a->pack : NULL, &job, err, sizeof(err));
+  const int p4_squeezed = ps4pkg && !fpkg_stored(a->op) && ps5tm_dumpforge_older_than("0.7.1", 1, NULL, 0) != 1;   /* no answer this once: nearly always the built-in one */
+  const int started = ps5tm_dumpforge_job_start(a->source, a->target, df_format(a), fpkg_level(a->op), !a->quick, a->unpack, ps4pkg && a->whole,
+                                                packing ? &a->pack : NULL, &job, err, sizeof(err));
   if(started != 0) {
-    cv_fail("%s", err);
+    /* a refusal Dump Forge gives at once is said in the same words as one it gives while it works (fpkgprogress.h) */
+    const char *p4why = ps4pkg ? ps5tm_ps4pkg_refusal_why(err) : NULL;
+    cv_fail("%s", p4why ? p4why : err);
     /* No answer (it is waited for 30 s) does not mean the job was not taken: a Dump Forge that this job started has nothing else to do, so it is ended for
        good, with whatever job it holds (stop with 1 cancels first); after a refusal, or when the person's own Dump Forge was there, it is left alone. */
     if(started_here) ps5tm_dumpforge_stop(started == -2);       /* forced only when no answer came: a refusal left no job of ours behind */
@@ -1489,8 +1511,11 @@ cv_run_dumpforge(const cv_args_t *a) {
   if(packing)
     PS5TM_INFO("game_convert_fpkg", "%s von %s (%s): Dump Forge, Auftrag %d, %s-Packs, Stufe %d%s.", what, a->title_id, a->op, job, pack_name(a->pack.kind), a->pack.level,
                a->pack.kind == 1 && a->pack.runtime == 1 ? ", Laufzeit ampr_emu" : "");
-  else if(ps4pkg)
+  else if(ps4pkg) {
     PS5TM_INFO("game_convert_fpkg", "PS4-Paket von %s: Dump Forge, Auftrag %d, Stufe %s (mit den Trophäen des Spiels).", a->title_id, job, p4_squeezed ? fpkg_level(a->op) : "stored");
+    if(a->whole)
+      PS5TM_INFO("game_convert_whole", "PS4-Paket von %s: als ganzes Spiel mit installiertem Update gepackt („Das ist das ganze Spiel“ ist eingeschaltet).", a->title_id);
+  }
   else
     PS5TM_INFO("game_convert_fpkg", "Debug-FPKG von %s: Dump Forge, Auftrag %d, Stufe %s%s.", a->title_id, job, fpkg_level(a->op),
                a->unpack == 2 ? ", zstd-Packs werden ausgepackt" : a->unpack == 1 ? ", LZ4-Packs werden ausgepackt" : "");
@@ -1648,8 +1673,7 @@ cv_run_dumpforge(const cv_args_t *a) {
     else if(list_big) cv_fail("Die Auftragsliste von Dump Forge ist zu groß zum Lesen; der Auftrag wurde abgebrochen.");
     else if(lost_out) cv_fail("Dump Forge antwortet nicht mehr.");
     else if(ps4pkg && strstr(jb.error, "param.json is missing"))      /* a Dump Forge without the PS4 writer took the job for a PS5 one */
-      cv_fail("Dump Forge baut noch keine PS4-Pakete (es suchte eine param.json). Die in der App eingebaute Fassung kann es: die Datei aus dem Ordner %s entfernen.",
-              PS5TM_DATA_DIR "/dumpforge");
+      cv_fail("Dump Forge baut noch keine PS4-Pakete (es suchte eine param.json). Dump Forge beenden: Dann startet die App die eingebaute Fassung, und die kann es.");
     else if(ps4pkg && ps5tm_ps4pkg_refusal_why(jb.error))            /* an update, an add-on or another non-game (a PS2 classic): only a game becomes a PS4 package */
       cv_fail("%s", ps5tm_ps4pkg_refusal_why(jb.error));
     else if(jb.error[0]) cv_fail("Dump Forge: %s", jb.error);
@@ -2704,7 +2728,7 @@ dlc_list_run(const char *source, int folder, cv_dlc_t *out, int max, int look) {
    that version cannot build it (see dlc_list_run). Needs look. df_old: dlc_df_old(), asked once per list. */
 static int
 dlc_df_old(void) {
-  return ps5tm_dumpforge_older_than("0.6.2", 1, NULL, 0);
+  return ps5tm_dumpforge_older_than("0.6.2", 1, NULL, 0) != 0;      /* one that does not answer now counts as old: the way for old ones works with both */
 }
 
 static int
@@ -2748,6 +2772,7 @@ typedef struct {
   uint64_t payload;                             /* the bytes of the game's files (0 = not known): what Dump Forge counts of a game it packs */
   char     ffpkg_why[700];
   char     fpkg_why[400];                       /* why no debug FPKG (packs that cannot be looked at, both kinds), "" when there can be one */
+  int      ps4_update;                          /* fpkg_why is the one of a PS4 source marked as an update: the person's word "whole game" lifts it */
   char     pack_why[400];                       /* why the game cannot be packed while it is written into an image (a PS4 game, packs already, unreadable), "" when it can */
   int      unpack;                              /* a debug FPKG of this game decodes its packs first: 1 LZ4, 2 zstd, else 0 */
   uint64_t unpack_bytes;                        /* ... and then takes this much (0 = not known) */
@@ -2876,7 +2901,8 @@ plan_body(const char *title_id, char *err, size_t err_len) {
   char fpkg_why[400] = "";                             /* packs that could not be looked at, or both kinds (source_packs above) */
   int fpkg_unpack = 0;                                 /* a game with packs: Dump Forge decodes them first, Kraken Mount refuses a package with packs */
   uint64_t fpkg_unpack_bytes = 0;
-  if(can_ps4pkg) ps4pkg_category_why(source, folder, fpkg_why, sizeof(fpkg_why));   /* a PS4 update, add-on or PS2 classic: "ps4pkg" greyed out with the reason */
+  int ps4_update = 0;                                  /* ... and whether that reason is "an update" (the page then shows the switch "Das ist das ganze Spiel") */
+  if(can_ps4pkg) ps4pkg_category_why(source, folder, fpkg_why, sizeof(fpkg_why), &ps4_update);   /* a PS4 update, add-on or PS2 classic: "ps4pkg" greyed out with the reason */
   char pack_why[400] = "";                             /* why this game cannot be packed while it is converted into an image (Dump Forge packs it, 19.11.2026) */
   if(folder && ps4) snprintf(pack_why, sizeof(pack_why), "PS4-Spiele haben keine AMPR-Packs: Packen geht nur bei PS5-Spielen.");
   if(can_fpkg) {
@@ -2954,6 +2980,7 @@ plan_body(const char *title_id, char *err, size_t err_len) {
     pcs->files = files;
     snprintf(pcs->ffpkg_why, sizeof(pcs->ffpkg_why), "%s", ffpkg_why);
     snprintf(pcs->fpkg_why, sizeof(pcs->fpkg_why), "%s", fpkg_why);
+    pcs->ps4_update = ps4_update;
     snprintf(pcs->pack_why, sizeof(pcs->pack_why), "%s", pack_why);
     pcs->unpack = fpkg_unpack;
     pcs->unpack_bytes = fpkg_unpack_bytes;
@@ -2978,6 +3005,9 @@ plan_body(const char *title_id, char *err, size_t err_len) {
   cJSON_AddNumberToObject(root, "ffpkg_bytes", (double)ffpkg_bytes);
   if(ffpkg_why[0]) cJSON_AddStringToObject(root, "ffpkg_error", ffpkg_why);
   if(fpkg_why[0]) cJSON_AddStringToObject(root, "fpkg_error", fpkg_why);        /* "fpkg" stays in "ops"; the page shows it greyed out with this reason */
+  /* ... of a PS4 source marked as an update. A game dumped with its update installed is marked the same, so the page shows the switch "Das ist das ganze
+     Spiel": with it ("whole_game" of the check and the start) the package can be chosen (Dump Forge 0.7.3, 28.12.2026). */
+  if(ps4_update) cJSON_AddBoolToObject(root, "ps4_update", 1);
   /* exfat and ffpkg of a PS5 game folder can pack the game into LZ4 / zstd packs on the way (Dump Forge writes the image): "pack_ok", else the reason
      (the page greys the choice out and says it); an image or a PS4 folder offers no packing. Whether Dump Forge is there is in "dumpforge" below. */
   cJSON_AddBoolToObject  (root, "pack_ok", folder && (can_exfat || can_ffpkg) && !pack_why[0]);
@@ -3136,8 +3166,8 @@ result_stem(const char *tpl, const char *op, const char *title_id, const char *n
 }
 
 cJSON *
-ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount, const char *mode, const char *name_tpl, const ps5tm_cvpack_t *pack,
-                        const ps5tm_cvdlc_t *dlc, char *err, size_t err_len) {
+ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount, const char *mode, const char *name_tpl, int whole,
+                        const ps5tm_cvpack_t *pack, const ps5tm_cvdlc_t *dlc, char *err, size_t err_len) {
   if(!title_id || !op || !mount || !mode) { snprintf(err, err_len, "Angaben fehlen."); return NULL; }
   const int packing = pack && pack->kind != 0;
   if(packing && strcmp(op, "exfat") && strcmp(op, "ffpkg")) { snprintf(err, err_len, "Packen geht nur bei exFAT und ffpkg."); return NULL; }
@@ -3197,10 +3227,14 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
     chk_add(arr, "ffpkg", "error", pc.ffpkg_why, "Ein ffpkg-Abbild ist bei diesem Spiel nicht möglich.");
     errors++;
   }
-  if(is_fpkg_op(op) && pc.fpkg_why[0]) {
+  /* the person's word that a PS4 source marked as an update is the whole game: only for the package, and only where the plan found that mark */
+  const int whole_game = whole && is_ps4pkg_op(op) && pc.ps4_update;
+  if(is_fpkg_op(op) && pc.fpkg_why[0] && !whole_game) {
     chk_add(arr, "fpkg", "error", pc.fpkg_why, is_ps4pkg_op(op) ? "Ein PS4-Paket ist bei diesem Spiel nicht möglich." : "Ein FPKG ist bei diesem Spiel nicht möglich.");
     errors++;
   }
+  if(whole_game)
+    chk_add(arr, "whole_game", "ok", NULL, "%s", "Das ganze Spiel mit installiertem Update: Im Paket steht es als Spiel, nicht als Update.");
   if(is_ps4pkg_op(op)) {                               /* what the PS4 package is for, and what it needs to be for it */
     chk_add(arr, "ps4pkg", "ok", "Aus einem Ordner oder Abbild meldet die Konsole bei jedem Start „Trophy registration failed“.",
             "Ein PS4-Paket mit den Trophäen des Spiels: Kraken Mount richtet es ein, die Trophäen werden angemeldet.");
@@ -3261,8 +3295,8 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
     } else if(unknown >= 0) {
       chk_add(arr, "dlc", "error", "Öffne das Fenster neu: Die Liste der DLC hat sich geändert.", "Das DLC %s steht nicht in der dlc_emu.ini des Spiels.", dlc->id[unknown]);
       errors++;
-    } else if(ps5tm_dumpforge_older_than("0.6.1", 1, dfv, sizeof(dfv))) {   /* as the start refuses it (review 30.11.2026: the queue took it, then it failed) */
-      chk_add(arr, "dlc", "error", "Dump Forge 0.6.1 oder neuer laden, oder die Haken bei den DLC herausnehmen.", "Dump Forge %s baut noch keine eigenen DLC-Pakete.", dfv);
+    } else if(ps5tm_dumpforge_older_than("0.6.1", 1, dfv, sizeof(dfv)) == 1) {   /* as the start refuses it (review 30.11.2026: the queue took it, then it failed) */
+      chk_add(arr, "dlc", "error", "Dump Forge beenden (dann startet die App die eingebaute Fassung) oder die Haken bei den DLC herausnehmen.", "Dump Forge %s baut noch keine eigenen DLC-Pakete.", dfv);
       errors++;
     } else {
       chk_add(arr, "dlc", "ok", "Ein Paket, das es dort schon gibt, bleibt und wird nicht neu gebaut.",
@@ -3283,36 +3317,37 @@ ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount,
     chk_add(arr, "names", "warn", "exFAT erlaubt 255 Zeichen je Name und diese App 1024 Bytes je Pfad.",
             "Ein Dateiname (%u Bytes) oder ein Pfad (%u Bytes) im Spiel kommt nah an die Grenze.", pc.max_name, pc.max_path);
 
-  /* the engine of a debug FPKG, and of an image that packs the game on the way: Dump Forge's program must be in its folder */
+  /* the engine of a debug FPKG, and of an image that packs the game on the way: Dump Forge. It is built into the app and only that one is started (27.12.2026),
+     so it is always there and new enough; what can still be older is one a person started by hand and that runs (asked with probe_running). */
   if(is_fpkg_op(op) || packing) {
     char dv[40] = "";
-    if(!ps5tm_dumpforge_installed(dv, sizeof(dv))) {
-      char hint[260];
-      snprintf(hint, sizeof(hint), "Dump Forge laden (Knopf im Fenster) oder die Datei ps5-dump-forge-VERSION-ps5.elf in den Ordner %s legen.", PS5TM_DATA_DIR "/dumpforge");
-      chk_add(arr, "engine", "error", hint, packing ? "Dump Forge, das die Abbilder packt, ist noch nicht da." : "Dump Forge, das die Pakete schreibt, ist noch nicht da.");
+    /* the version of the one the job goes to: one that runs already is used as it is, and a person's own may be another version than the built-in one */
+    if(ps5tm_dumpforge_job_version(dv, sizeof(dv)) < 0)      /* it runs and is busy: which version it is cannot be said now; the start asks again */
+      chk_add(arr, "engine", "warn", NULL, "%s", "Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen.");
+    else chk_add(arr, "engine", "ok", NULL, packing ? "Dump Forge %s schreibt das Abbild" : "Dump Forge %s schreibt das Paket", dv[0] ? dv : "?");
+    if(is_ps4pkg_op(op) && ps5tm_dumpforge_builds_ps4pkg(1, dv, sizeof(dv)) == 0) {   /* the one that runs says it, as the start asks it (review 22.12.2026); one that does not answer now is asked again at the start */
+      chk_add(arr, "ps4pkg_engine", "error", "Dump Forge beenden: Dann startet die App die eingebaute Fassung, und die kann es.",
+              "Dump Forge %s baut keine PS4-Pakete mit Trophäen.", dv);   /* the official ones since 0.7.0: without them; older: none */
       errors++;
-    } else {
-      chk_add(arr, "engine", "ok", NULL, packing ? "Dump Forge %s schreibt das Abbild" : "Dump Forge %s schreibt das Paket", dv[0] ? dv : "?");
-      if(is_ps4pkg_op(op) && ps5tm_dumpforge_builds_ps4pkg(1, dv, sizeof(dv)) == 0) {   /* the one that runs says it, as the start asks it (review 22.12.2026); one that does not answer now is asked again at the start */
-        chk_add(arr, "ps4pkg_engine", "error", "Die in der App eingebaute Fassung kann es: Dump Forge beenden und eine eigene Datei von Dump Forge aus dem Ordner dumpforge der App entfernen.",
-                "Dump Forge %s baut keine PS4-Pakete mit Trophäen.", dv);   /* the official ones since 0.7.0: without them; older: none */
-        errors++;
-      } else if(is_ps4pkg_op(op) && !fpkg_stored(op) && ps5tm_dumpforge_older_than("0.7.1", 1, dv, sizeof(dv))) {
-        chk_add(arr, "ps4pkg_level", "warn", "Das Paket wird so groß wie das Spiel. Dump Forge beenden: Dann startet die App die eingebaute Fassung.",
-                "Dump Forge %s komprimiert PS4-Pakete noch nicht.", dv);
-      }
-      if(packing && ps5tm_dumpforge_lacks_image_pack(0, dv, sizeof(dv))) {
-        char hint2[260];
-        snprintf(hint2, sizeof(hint2), "Dump Forge laden (Knopf im Fenster) oder die Datei ps5-dump-forge-VERSION-ps5.elf in den Ordner %s legen.", PS5TM_DATA_DIR "/dumpforge");
-        chk_add(arr, "pack_engine", "error", hint2, "Dump Forge %s kann beim Konvertieren noch nicht packen, es braucht Version 0.5.6 oder neuer.", dv);
-        errors++;
-      }
-      if(pc.unpack == 2 && ps5tm_dumpforge_lacks_zstd_unpack(0, dv, sizeof(dv))) {
-        char hint[260];
-        snprintf(hint, sizeof(hint), "Dump Forge laden (Knopf im Fenster) oder die Datei ps5-dump-forge-VERSION-ps5.elf in den Ordner %s legen.", PS5TM_DATA_DIR "/dumpforge");
-        chk_add(arr, "unpack_engine", "error", hint, "Dump Forge %s kennt das Auspacken von zstd-Packs noch nicht, es braucht Version 0.5.0 oder neuer.", dv);
-        errors++;
-      }
+    } else if(is_ps4pkg_op(op) && !fpkg_stored(op) && ps5tm_dumpforge_older_than("0.7.1", 1, dv, sizeof(dv)) == 1) {
+      chk_add(arr, "ps4pkg_level", "warn", "Das Paket wird so groß wie das Spiel. Dump Forge beenden: Dann startet die App die eingebaute Fassung.",
+              "Dump Forge %s komprimiert PS4-Pakete noch nicht.", dv);
+    }
+    /* as the start refuses it: one of the person's own from before 0.7.3 does not know "whole_game" and would refuse the source as an update */
+    if(whole_game && ps5tm_dumpforge_older_than("0.7.3", 1, dv, sizeof(dv)) == 1) {
+      chk_add(arr, "whole_engine", "error", "Dump Forge beenden: Dann startet die App die eingebaute Fassung, und die kann es.",
+              "Dump Forge %s kennt „Das ist das ganze Spiel“ noch nicht, es braucht Version 0.7.3 oder neuer.", dv);
+      errors++;
+    }
+    /* as the start refuses it: one that runs and is too old for the packing or for zstd packs (till 27.12.2026 the file in the folder was asked here). One
+       that does not answer now is asked again at the start, which refuses it then. */
+    if(packing && ps5tm_dumpforge_lacks_image_pack(1, dv, sizeof(dv)) == 1) {
+      chk_add(arr, "pack_engine", "error", "Dump Forge beenden: Dann startet die App die eingebaute Fassung, und die kann es.", "Dump Forge %s kann beim Konvertieren noch nicht packen, es braucht Version 0.5.6 oder neuer.", dv);
+      errors++;
+    }
+    if(pc.unpack == 2 && ps5tm_dumpforge_lacks_zstd_unpack(1, dv, sizeof(dv)) == 1) {
+      chk_add(arr, "unpack_engine", "error", "Dump Forge beenden: Dann startet die App die eingebaute Fassung, und die kann es.", "Dump Forge %s kennt das Auspacken von zstd-Packs noch nicht, es braucht Version 0.5.0 oder neuer.", dv);
+      errors++;
     }
   }
 
@@ -3618,7 +3653,7 @@ plan_skip_for(const char *title_id) {
 
 int
 ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, const char *mount,
-                        const char *mode, int quick, const char *name_tpl, const ps5tm_cvpack_t *pack, const ps5tm_cvdlc_t *dlc, int qid,
+                        const char *mode, int quick, int whole, const char *name_tpl, const ps5tm_cvpack_t *pack, const ps5tm_cvdlc_t *dlc, int qid,
                         char *err, size_t err_len) {
   char name[128], source[256];
   if(!title_id || !op || !mount || !mode ||
@@ -3634,10 +3669,7 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     snprintf(err, err_len, "Diese Umwandlung gibt es für dieses Spiel nicht.");
     return 400;
   }
-  if(want_fpkg && !ps5tm_dumpforge_installed(NULL, 0)) {
-    snprintf(err, err_len, "Dump Forge, das die Pakete schreibt, ist noch nicht da. Bitte laden oder die Datei in den Ordner %s legen.", PS5TM_DATA_DIR "/dumpforge");
-    return 409;
-  }
+  int whole_game = 0;                                        /* the PS4 package of a source marked as an update, by the person's word */
   if(want_ps4pkg) {
     char dv[40] = "";
     const int p4ok = ps5tm_dumpforge_builds_ps4pkg(1, dv, sizeof(dv));
@@ -3646,9 +3678,30 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
       return 409;
     }
     if(!p4ok) {      /* the one that runs too: a Dump Forge of the person's own may lack it */
-      snprintf(err, err_len, "Dump Forge %s baut keine PS4-Pakete mit Trophäen. Die in der App eingebaute Fassung kann es: Dump Forge beenden und eine eigene Datei aus dem Ordner %s entfernen.",
-               dv, PS5TM_DATA_DIR "/dumpforge");
+      snprintf(err, err_len, "Dump Forge %s baut keine PS4-Pakete mit Trophäen. Dump Forge beenden: Dann startet die App die eingebaute Fassung, und die kann es.", dv);
       return 409;
+    }
+    /* What the plan greys out, the start refuses too, before Dump Forge is loaded only to say the same: a PS4 update, an add-on, a PS2 classic (read
+       afresh: a queue entry may be hours old). "Das ist das ganze Spiel" lifts the one of an update, and the word goes to Dump Forge only for a source
+       that says "update" now: a game needs no such word, and Dump Forge refuses it for anything else (28.12.2026). */
+    char cw[400];
+    int upd = 0;
+    ps4pkg_category_why(source, is_dir(source), cw, sizeof(cw), &upd);
+    if(cvops_ps4pkg_refused(cw, upd, whole)) {
+      snprintf(err, err_len, "%s", cw);
+      return 409;
+    }
+    whole_game = whole && upd;
+    if(whole_game) {
+      const int old = ps5tm_dumpforge_older_than("0.7.3", 1, dv, sizeof(dv));   /* the one that runs too, as above */
+      if(old < 0) {
+        snprintf(err, err_len, "Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen.");
+        return 409;
+      }
+      if(old) {
+        snprintf(err, err_len, "Dump Forge %s kennt „Das ist das ganze Spiel“ noch nicht, es braucht Version 0.7.3 oder neuer. Dump Forge beenden: Dann startet die App die eingebaute Fassung, und die kann es.", dv);
+        return 409;
+      }
     }
     if(dlc && dlc->n) {
       snprintf(err, err_len, "Eigene DLC-Pakete gibt es nur beim Format FPKG eines PS5-Spiels.");
@@ -3672,13 +3725,14 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
       snprintf(err, err_len, "%s", why);
       return 409;
     }
-    if(!ps5tm_dumpforge_installed(NULL, 0)) {
-      snprintf(err, err_len, "Dump Forge, das die Abbilder packt, ist noch nicht da. Bitte laden oder die Datei in den Ordner %s legen.", PS5TM_DATA_DIR "/dumpforge");
+    char dv[40] = "";
+    const int too_old = ps5tm_dumpforge_lacks_image_pack(1, dv, sizeof(dv));      /* the one that runs too: a Dump Forge of the person's own may be an old one */
+    if(too_old < 0) {                                        /* it runs and is busy: not known, so not begun (28.12.2026) */
+      snprintf(err, err_len, "Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen.");
       return 409;
     }
-    char dv[40] = "";
-    if(ps5tm_dumpforge_lacks_image_pack(1, dv, sizeof(dv))) {      /* the one that runs too: a Dump Forge of the person's own may be an old one */
-      snprintf(err, err_len, "Dump Forge %s kann beim Konvertieren noch nicht packen, es braucht Version 0.5.6 oder neuer.", dv);
+    if(too_old) {
+      snprintf(err, err_len, "Dump Forge %s kann beim Konvertieren noch nicht packen, es braucht Version 0.5.6 oder neuer. Dump Forge beenden: Dann startet die App die eingebaute Fassung, und die kann es.", dv);
       return 409;
     }
     pk = *pack;
@@ -3694,8 +3748,13 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     }
     if(packs == 1 || packs == 2) unpack = packs;
     char dv[40] = "";
-    if(unpack == 2 && ps5tm_dumpforge_lacks_zstd_unpack(1, dv, sizeof(dv))) {   /* the one that runs too: a Dump Forge of the person's own may be an old one */
-      snprintf(err, err_len, "Dump Forge %s kennt das Auspacken von zstd-Packs noch nicht, es braucht Version 0.5.0 oder neuer.", dv);
+    const int too_old = unpack == 2 ? ps5tm_dumpforge_lacks_zstd_unpack(1, dv, sizeof(dv)) : 0;   /* the one that runs too: a Dump Forge of the person's own may be an old one */
+    if(too_old < 0) {                                        /* it runs and is busy: not known, so not begun (28.12.2026) */
+      snprintf(err, err_len, "Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen.");
+      return 409;
+    }
+    if(too_old) {
+      snprintf(err, err_len, "Dump Forge %s kennt das Auspacken von zstd-Packs noch nicht, es braucht Version 0.5.0 oder neuer. Dump Forge beenden: Dann startet die App die eingebaute Fassung, und die kann es.", dv);
       return 409;
     }
   }
@@ -3713,8 +3772,13 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
       return 409;
     }
     char dv[40] = "";
-    if(ps5tm_dumpforge_older_than("0.6.1", 1, dv, sizeof(dv))) {   /* an older one ignores "dlc" and would scan the whole game again (audit 30.11.2026) */
-      snprintf(err, err_len, "Dump Forge %s baut noch keine eigenen DLC-Pakete, es braucht Version 0.6.1 oder neuer.", dv);
+    const int too_old = ps5tm_dumpforge_older_than("0.6.1", 1, dv, sizeof(dv));   /* an older one ignores "dlc" and would scan the whole game again (audit 30.11.2026) */
+    if(too_old < 0) {                                        /* it runs and is busy: not known, so not begun (28.12.2026) */
+      snprintf(err, err_len, "Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen.");
+      return 409;
+    }
+    if(too_old) {
+      snprintf(err, err_len, "Dump Forge %s baut noch keine eigenen DLC-Pakete, es braucht Version 0.6.1 oder neuer. Dump Forge beenden: Dann startet die App die eingebaute Fassung, und die kann es.", dv);
       return 409;
     }
     cv_dlc_t *have = calloc(PS5TM_DLC_MAX, sizeof(*have));
@@ -3767,6 +3831,13 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
       return 409;
     }
   }
+  /* Every job of Dump Forge, also the plain package that asks for no version above: one that runs and is silent takes no job, and the thread would find that
+     out only after the start was answered with "started" (the queue then gave the entry up at once instead of trying again, 28.12.2026). Not while a
+     conversion of the app runs: that is said first, in cv_launch. */
+  if((want_fpkg || pk.kind) && !ps5tm_gameconvert_busy() && ps5tm_dumpforge_probe() < 0) {
+    snprintf(err, err_len, "Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen.");
+    return 409;
+  }
   cv_args_t *a = calloc(1, sizeof(*a));
   if(!a) { snprintf(err, err_len, "Kein Speicher."); return 500; }
   char label[40], dir[128], stem[PS5TM_CVNAME_MAX + 1];
@@ -3774,6 +3845,7 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
   a->ampr = a->folder && ampr_index && !ps4 && !want_fpkg && !pk.kind;   /* Dump Forge writes the AMPR index into its package and into packs itself */
   a->quick = quick ? 1 : 0;
   a->unpack = unpack;
+  a->whole = whole_game;
   a->pack = pk;
   a->pack_raw = pk.kind ? plan_raw_for(title_id, op, &a->pack_src) : 0;
   a->plan_skip_special = a->folder ? plan_skip_for(title_id) : 0;

@@ -186,9 +186,13 @@ ps5tm_fpkgprog_check(ps5tm_fpkgprog_t *p, uint64_t jdone, uint64_t jtotal, uint6
  * CATEGORY "gd". The same words before the start (the plan greys "ps4pkg" out, gameconvert.c) and after it (Dump Forge's own refusal, when the plan could not
  * read the param.sfo). Since 19.12.2026 also every other category: a PS2 classic says "gdo" (seen on the Slim, 18.12.2026), and the plan offered the package,
  * which Dump Forge then refused two seconds after the start. */
-#define PS5TM_PS4PKG_UPDATE_WHY  "Das ist ein PS4-Update. Ein PS4-Paket entsteht nur aus dem Spiel selbst: wähle den Ordner oder das Abbild des Spiels."
+/* An update: a game dumped with its update installed says "gp" too, so the reason names the switch for that (Dump Forge 0.7.3 whole_game, 28.12.2026). */
+#define PS5TM_PS4PKG_UPDATE_WHY  "Das ist ein PS4-Update. Ein PS4-Paket entsteht nur aus dem Spiel selbst. Liegt hier das ganze Spiel mit installiertem Update, schalte „Das ist das ganze Spiel“ ein."
 #define PS5TM_PS4PKG_ADDON_WHY   "Das ist ein PS4-Zusatzinhalt. Ein PS4-Paket entsteht nur aus dem Spiel selbst: wähle den Ordner oder das Abbild des Spiels."
 #define PS5TM_PS4PKG_NOTGAME_WHY "Das ist kein gewöhnliches PS4-Spiel (zum Beispiel ein PS2-Klassiker). Ein PS4-Paket entsteht nur aus einem gewöhnlichen PS4-Spiel."
+/* Dump Forge refused the word "this is the whole game" (WHOLE_GAME_NOT_UPDATE, WHOLE_GAME_ONLY of its ps4.rs): the source says no update, or it is no
+ * folder or image. The app sends the word only for a source that says "gp", so this is seen only when the source changed after the check. */
+#define PS5TM_PS4PKG_WHOLE_WHY   "„Das ist das ganze Spiel“ passt hier nicht: Es gilt nur für den Ordner oder das Abbild eines PS4-Spiels, das mit installiertem Update gedumpt wurde."
 
 /* The reason for the CATEGORY of a PS4 source's param.sfo: NULL for a game ("gd") and for none (Dump Forge then decides). */
 static inline const char *
@@ -205,6 +209,7 @@ ps5tm_ps4pkg_category_why(const char *cat) {
 static inline const char *
 ps5tm_ps4pkg_refusal_why(const char *err) {
   if(!err) return NULL;
+  if(strstr(err, "the whole game with its update installed is")) return PS5TM_PS4PKG_WHOLE_WHY;   /* first: one of the two names "(CATEGORY gp)" as well */
   if(strstr(err, "CATEGORY gp") || strstr(err, "a PS4 update holds only")) return PS5TM_PS4PKG_UPDATE_WHY;
   if(strstr(err, "CATEGORY ac") || strstr(err, "only a PS4 game becomes") || strstr(err, "PS4 add-on")) return PS5TM_PS4PKG_ADDON_WHY;
   if(strstr(err, "its param.sfo says CATEGORY")) return PS5TM_PS4PKG_NOTGAME_WHY;

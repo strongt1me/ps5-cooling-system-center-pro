@@ -3,6 +3,7 @@
 // Copyright (C) 2026 strongt1me
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "ps5cc/kraken_texts.hpp"
 #include "ps5cc/pages.hpp"
 #include "ps5cc_spy_source.hpp"
 #include "ui/glyphs.hpp"
@@ -792,6 +793,75 @@ TEST(KrakenPage, FocusStaysOnTheCopyNotOnItsTitleId)
     EXPECT_EQ(rig.spy.last("kraken_post"),
               "kraken_post|{\"action\":\"delete\",\"id\":\"PPSA00051\","
               "\"path\":\"/mnt/krakenmount/Twin\"}");
+}
+
+// Kraken Mount rests (0.6.4 and later closes its ports for rest mode and opens them again after
+// the console woke): it runs, so the page's menu must not start it - a second copy would be sent
+// beside it. Switched off, the same entry starts it (28.12.2026).
+TEST(KrakenPage, ARestingKrakenMountIsNotStartedAgain)
+{
+    const auto post_of_first_entry = [](bool starting, bool resting)
+    {
+        Rig rig(make_kraken_page());
+        rig.spy.hold = {"kraken_post"};
+        KrakenState k;
+        k.loaded = true;
+        k.embedded_version = "0.6.4";
+        k.starting = starting;
+        k.resting = resting;
+        rig.data.kraken = k;
+        rig.data.ps4handover = Ps4Handover();
+        rig.open();
+        rig.press(Action::north); // the page's menu; its first entry starts or ends Kraken Mount
+        EXPECT_TRUE(rig.page->modal());
+        rig.press(Action::confirm);
+        EXPECT_EQ(rig.spy.count("kraken_post"), 1);
+        return rig.spy.last("kraken_post");
+    };
+    const std::string start = "kraken_post|{\"action\":\"start\"}";
+    const std::string stop = "kraken_post|{\"action\":\"stop\"}";
+    // as the web page's switch, which is on for the first three: the app answers what can be done
+    EXPECT_EQ(post_of_first_entry(true, true), stop); // it rests (the app sets "starting" too)
+    EXPECT_EQ(post_of_first_entry(false, true), stop);
+    EXPECT_EQ(post_of_first_entry(true, false), stop); // it starts
+    EXPECT_EQ(post_of_first_entry(false, false), start);
+}
+
+// The words for each state, the web page's own. "Resting" comes with "starting" set (the app does
+// that for a page that does not know the field), so it has to win.
+TEST(KrakenPage, SaysWhatKrakenMountDoesWhileItDoesNotAnswer)
+{
+    const auto has = [](const std::string &text, const char *part)
+    { return text.find(part) != std::string::npos; };
+    KrakenState k;
+    k.loaded = true;
+    k.embedded_version = "0.6.4";
+
+    EXPECT_EQ(kraken_status_line(k), "Kraken Mount · ausgeschaltet · eingebaut: 0.6.4");
+    EXPECT_EQ(kraken_pause_note(k), "");
+    EXPECT_EQ(kraken_empty_list(k), "Kraken Mount ist ausgeschaltet");
+    EXPECT_EQ(kraken_empty_log(k), "Kraken Mount läuft nicht: kein Protokoll.");
+
+    k.starting = true;
+    EXPECT_EQ(kraken_status_line(k), "Kraken Mount · startet gleich … · eingebaut: 0.6.4");
+    EXPECT_EQ(kraken_pause_note(k), "Kraken Mount startet. Das dauert einige Sekunden.");
+    EXPECT_EQ(kraken_empty_list(k), "Kraken Mount startet …");
+    EXPECT_EQ(kraken_empty_log(k), "Das Protokoll ist leer.");
+
+    k.resting = true;
+    EXPECT_EQ(kraken_status_line(k), "Kraken Mount · ruht (Ruhemodus) · eingebaut: 0.6.4");
+    EXPECT_TRUE(has(kraken_pause_note(k), "Kraken Mount ruht: "));
+    EXPECT_TRUE(has(kraken_pause_note(k), "Seite „Payloads“ beenden"));
+    EXPECT_FALSE(has(kraken_pause_note(k), "startet"));
+    EXPECT_EQ(kraken_empty_list(k), "Kraken Mount ruht");
+    EXPECT_EQ(kraken_empty_log(k), "Das Protokoll ist leer.");
+
+    k.resting = k.starting = false;
+    k.running = true;
+    k.version = "0.6.4";
+    EXPECT_EQ(kraken_pause_note(k), "");
+    EXPECT_EQ(kraken_empty_list(k), "Keine Spiele gefunden");
+    EXPECT_FALSE(has(kraken_status_line(k), "ausgeschaltet"));
 }
 
 // Two games an old PS4Mount registered, both ready to go; Kraken Mount runs. Set by hand: the

@@ -11,6 +11,10 @@
  * The same names and meaning as the tool the community already uses for this (so a ZIP made by either can be read by the other); read and written here
  * without any of its code. Everything read from a ZIP is taken as hostile: sizes, counts, names and numbers are checked, nothing is ever trusted into a buffer.
  *
+ * The list of owners is this app's own addition, and it is left out when it does not fit: the other tool wrote one for a while, writes none since its 2.0.5,
+ * skips one it meets and takes no sidecar of more than 8 KiB (compared up to its 2.0.12, 28.12.2026). What no list names gets the rights that tool gives
+ * everything (chives_default_uid, CHIVES_DEFAULT_MODE).
+ *
  * Pure functions, so a host test can try them (test/chives). */
 #ifndef PS5TM_CHIVES_H
 #define PS5TM_CHIVES_H
@@ -19,6 +23,8 @@
 #include <stdint.h>
 
 #define CHIVES_MAX_JSON       262144u                    /* a larger sidecar is refused */
+#define CHIVES_PEER_JSON      8192u                      /* a sidecar is written no longer than this: the other tool takes none above it (then without the owners) */
+#define CHIVES_DEFAULT_MODE   0777u                      /* a file no list names: open to all, which a game checks when it loads a save */
 #define CHIVES_MAX_OWN_READ   2048u                      /* ownership entries accepted when reading */
 #define CHIVES_MAX_OWN_WRITE  256u                       /* ... and written (the other tool refuses more: then none are written) */
 #define CHIVES_MAX_IMAGE      (UINT64_C(64) << 30)
@@ -62,8 +68,18 @@ int chives_path_safe(const char *name);
 /* 1 when a ZIP entry name is the sidecar itself ("chives.json", any case, an optional "./" in front). */
 int chives_is_sidecar(const char *name);
 
+/* 1 when a ZIP entry name (inside the save's folder) is one the other tool writes beside the files of a save: the raw image, its key, the blob of its
+   header and that blob's size. None of them is a file of the save, and the key of an image has no business in a ZIP at all. */
+int chives_is_peer_file(const char *name);
+/* 1 when it is "chives.dat": the other tool (from its 2.0.10) puts it beside the files of a save it has read out in a form that can be edited. Those files
+   must be put back into the game's own form before they go into an image, which only that tool can do. */
+int chives_is_layer_file(const char *name);
+
+/* The owner of a file or folder of a save that no list names: 0 (the console's own) for sce_sys with all in it and for memory.dat, 1 (the game's) for the rest. */
+uint32_t chives_default_uid(const char *rel);
+
 /* The JSON text: its length (without a terminator beyond len), or -1 when it does not fit cap. Ownership is left out when there are more than
-   CHIVES_MAX_OWN_WRITE entries. */
+   CHIVES_MAX_OWN_WRITE entries or when the text would be longer than CHIVES_PEER_JSON with it. */
 int chives_write(const chives_t *g, char *out, size_t cap);
 
 /* Reads a sidecar. 0 on success (g is then filled and must be freed with chives_free), -1 when it is not a sound sidecar of a PS5 save. */

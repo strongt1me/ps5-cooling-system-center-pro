@@ -402,6 +402,10 @@ bleibt das Paket liegen, bis du das Original in der Spieleliste löschst und im 
 Ein Dump-Ordner oder ein Abbild selbst bekommt die Trophäen nie, auch nicht aus einem PKG gebaut. Der Ordner bleibt unverändert; hat seine `npbind.dat` eine falsche Prüfsumme, sagt es die Prüfung vor
 dem Start. Kein DLC, kein Packen; die Prüfung danach liest immer jede Datei zurück.
 
+- **Das ist das ganze Spiel** (seit Dump Forge 0.7.3, 28.12.2026): Ein PS4-Spiel, das mit installiertem Update gedumpt wurde, kennzeichnet sich in seiner
+  `param.sfo` wie ein Update allein (`CATEGORY` `gp`). Das Fenster graut das Paket dann aus und zeigt unter dem Format den Schalter „Das ist das ganze
+  Spiel“, im Browser und in der Vollbild-App. Eingeschaltet lässt sich das Paket wählen: Die App gibt Dump Forge `whole_game` mit, und im Paket steht es als
+  Spiel. Nur einschalten, wenn es stimmt: Aus einem Update allein entsteht kein spielbares Paket. Ohne diese Kennzeichnung gibt es den Schalter nicht.
 - **Stufen** (seit Dump Forge 0.7.1, 22.12.2026): **Schnell** (zlib 1, empfohlen), **Ausgewogen** (zlib 6), **Kleinste** (zlib 9) und **Unkomprimiert** (wie
   bisher; falls die Konsole ein komprimiertes nicht startet). Wie viel kleiner das Paket wird, hängt vom Spiel ab.
 - **Platz:** Dump Forge legt die Datei erst in voller Größe an und verkleinert sie dann. Auf dem Ziel muss deshalb Platz für das ganze Spiel sein, und auf FAT32 geht
@@ -502,20 +506,24 @@ nennt es im Hinweis. Eine `.pkg` hat keine Laufzeit (die gibt Kraken Mount, auch
 ### Debug-FPKG mit Dump Forge
 
 Das Format **FPKG (Debug-.pkg)** schreibt **Dump Forge** (quer3q, GPL-3.0-or-later), ein eigenes PS5-Programm, das in der App steckt
-(Fassung 0.7.2, eigener Bau mit den Trophäen-Einträgen für PS4-Pakete, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
+(Fassung 0.7.3, eigener Bau mit den Trophäen-Einträgen für PS4-Pakete, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
 prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schritte und beendet es danach.
 
 - **Stufen:** **Schnell** (Kraken, empfohlen), **Ausgewogen** und **Kleinste** (rund 2,6 % kleiner, aber etwa 6- bzw.
   9-mal so lange) und **Unkomprimiert** (falls die Konsole ein komprimiertes nicht startet).
 - **Ziel:** B (`Kraken-Games`, vorgewählt) oder C. Name höchstens 63 Bytes (ohne „.pkg“). **Gründlich** liest jedes Byte des
   Pakets noch einmal, **Schnell** prüft Aufbau, kleine Dateien und eine Stichprobe.
+- **PlayGo (ab 0.7.3):** Hat das Spiel noch seine PlayGo-Dateien (`sce_sys/playgo-chunk.dat`, `playgo-hash-table.dat`, `playgo-ficm.dat`), behält das
+  Paket die eigene Aufteilung des Spiels (Abschnitte, Szenarien, Sprachen); im Protokoll steht dann „PlayGo: keeping the game's own layout“. Das behebt bei
+  einzelnen Spielen einen schwarzen Bildschirm oder gesperrte Menüpunkte: das Paket dafür neu bauen.
 - **Spiele mit AMPR-Packs** packt Dump Forge beim Umwandeln selbst aus (Kraken Mount nimmt kein Paket mit Packs an); das
   Paket enthält dann das ungepackte Spiel und wird entsprechend größer. Gesperrt nur, wenn sich das nicht prüfen lässt oder
   das Spiel zstd- und LZ4-Packs zugleich hat.
 - Hängt das Original mit derselben Titel-ID bei ShadowMountPlus, vorher aushängen.
-- **Neuere Fassung:** „Neue Fassung von GitHub laden“ (nur auf Knopfdruck, HTTPS, Prüfsumme aus `SHA256SUMS`) oder
-  `ps5-dump-forge-<Version>-ps5.elf` von Hand nach `/data/PS5-Cooling-Center/dumpforge/` legen (1–40 MiB, vollständige ELF).
-  Die höchste Version gewinnt; eine Datei ohne Version im Namen gilt als älter als die eingebaute.
+- **Fassung:** Die App nutzt immer ihre eingebaute Fassung; eine neuere kommt mit einem Update der App. Seit 27.12.2026 lädt
+  sie keine mehr von GitHub und liest keine Datei mehr aus `/data/PS5-Cooling-Center/dumpforge/` oder dem Ordner `dumpforge`
+  einer Kachel; was dort liegt, bleibt liegen und wird nicht benutzt. Läuft schon ein von Hand gestartetes Dump Forge,
+  beauftragt die App dieses und prüft vorher, ob es den Auftrag kann.
 - Startet die App Dump Forge, legt es keine eigene Kachel an (die App hält `/user/app/PDFG00001` kurz mit einer leeren Datei besetzt und nimmt sie nach einer Minute wieder weg). Startet jemand Dump Forge allein, legt es seine Kachel an.
 - **DLC als eigene Pakete** (seit Dump Forge 0.6.1): Nennt die `dlc_emu.ini` des Spiels DLC (`[PSAC]` mit Datenordner,
   `[PSAL]` nur die Lizenz), listet das Fenster sie unter der Stufe, ab Werk ist keins gewählt (Vollbild-App: je DLC ein Schalter).
@@ -524,7 +532,7 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
   gedacht zum Installieren über „Pakete“. Ein gescheitertes DLC-Paket ändert nichts am fertigen Paket des Spiels. Nicht bei
   Spielen mit AMPR-Packs (Dump Forge packt in diesem Auftrag nicht aus). Ein DLC nur mit Lizenz eines Spiels mit Symbolbild
   (`sce_sys/icon0.png` oder `.dds`) baut Dump Forge 0.6.1 aus dem Spielordner nicht: Es packt das Symbolbild mit ein und verwirft das
-  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 23.12.2026 die Fassung 0.7.2 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
+  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 28.12.2026 die Fassung 0.7.3 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
   oder älter läuft, baut die App ein solches DLC in einem zweiten Auftrag aus einem Hilfsordner
   `/data/PS5-Cooling-Center/dlc-licence/<Titel-ID>/`, der nur die `dlc_emu.ini` und `sce_sys/param.json` des Spiels enthält (aus dem
   Ordner oder dem Abbild kopiert), und entfernt ihn danach; am PC mit der CLI von 0.6.1 geprüft: aus dem Spielordner „unexpected:
@@ -774,10 +782,10 @@ die Liste der losen Dateien, die Rechte 0777, die Reparatur beim Prüfen und die
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren, ab 0.5.0 auch PS4-Spiele (siehe
 [PS4-Spiele mit Kraken Mount](#ps4-spiele-mit-kraken-mount)). Dafür bringt die App **Kraken Mount** von quer3q mit
-(GPL-3.0-or-later, Version 0.6.3; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+(GPL-3.0-or-later, Version 0.6.4; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
-Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.6.3: AMPR EMU NG 0.5.4). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
+Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.6.4: AMPR EMU NG 0.5.4). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
 nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte `libSceAmpr.sprx` bleibt.
 
 **Neben ShadowMountPlus:** Drei Fälle.
@@ -789,9 +797,9 @@ nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte
 | Kraken Mount wird separat als Payload gesendet (in der App nicht eingeschaltet) | Es darf nicht neben ShadowMountPlus laufen, sonst funktioniert Kraken Mount nicht und startet keine Spiele. Erst ShadowMountPlus beenden oder Kraken Mount stattdessen in der App einschalten. Ohne ShadowMountPlus spielt es `homebrew`, `etaHEN/games` und `Kraken-Games` und startet auch die Kacheln der App: Es liest `/data/krakenmount/config.toml`, das Kraken Mount der App seit 12.12.2026 `appcfg.toml` (`tools/patch_kraken.py` Punkt 5, `src/kraken.c` `split_config`). |
 
 **Was die App an Kraken Mount ändert.** Im Original wartet Kraken Mount, bis ShadowMountPlus beendet ist. Damit beide
-nebeneinander laufen, ändert die App in ihrer Fassung (eingebaut oder von GitHub geladen) den Namen des Prozesses, auf den es
-wartet; auf kstuff wartet Kraken Mount seit 0.4.4 selbst nicht mehr. Außerdem schaltet sie die Selbst-Aktualisierung ab (neue Fassungen kommen über „Neue
-Fassung von GitHub laden“) und verlegt seine Ersatz-Schnittstelle für ShadowMountPlus von Port 10101 auf 18097, weil die App
+nebeneinander laufen, ändert die App in ihrer eingebauten Fassung den Namen des Prozesses, auf den es
+wartet; auf kstuff wartet Kraken Mount seit 0.4.4 selbst nicht mehr. Außerdem schaltet sie die Selbst-Aktualisierung ab (neue Fassungen kommen
+mit einem Update der App; seit 27.12.2026 lädt auch die App keine mehr von GitHub, und Aus- und Wiedereinschalten startet immer die eingebaute) und verlegt seine Ersatz-Schnittstelle für ShadowMountPlus von Port 10101 auf 18097, weil die App
 selbst über 10101 mit ShadowMountPlus spricht. Antwortet trotzdem Kraken Mount auf 10101 (eine selbst gestartete Fassung),
 schickt die App ihm keine Aufträge für ShadowMountPlus (`smp_port_kraken`); eine selbst gesendete ELF darf nicht neben
 ShadowMountPlus laufen: Sie wartet, bis ShadowMountPlus beendet ist, und startet bis dahin keine Spiele. Ab 0.4.3 hat Kraken Mount einen Reiter „Fan“, der die Lüfterschwelle von `/dev/icc_fan` setzt; die App
@@ -914,9 +922,14 @@ Spiel die Art `ps4pkg`; der Reiter KrakenMount zeigt „PS4-PKG“.
 - **Neu in 0.6.3:** Hat ein Spiel einen Backport-Ordner mit `fakelib`, gelten dessen Dateien jetzt zusammen mit denen in der `fakelib` des Spiels; bei gleichem
   Namen gewinnt die Datei im Backport-Ordner (vorher zählte nur der Backport-Ordner; `fakelib2` gilt weiter allein). Beim Suchlauf macht Kraken Mount `eboot.bin`,
   `.prx` und `.sprx` in Spielordnern und Backport-Ordnern ausführbar, wenn das Recht fehlt.
+- **Neu in 0.6.4:** PS4-Spiele, deren Titel-ID nicht mit `CUSA` beginnt, erkennt Kraken Mount jetzt an ihren Dateien; hielt es eines davon bisher für ein
+  PS5-Spiel, baut es dessen Cache einmal neu. Geht die Konsole in den Ruhemodus, schließt Kraken Mount seine Seite und öffnet sie rund 10 Sekunden nach dem
+  Aufwachen wieder: In dieser Zeit zeigt die App „ruht (Ruhemodus)“ und startet es nicht ein zweites Mal; „Einschalten“ und „Ausschalten“ bitten um einige
+  Sekunden Geduld. Bleibt es dabei, beende Kraken Mount auf der Seite „Payloads“ und schalte es danach wieder ein. Ein Aufruf des Installers der Konsole, der nie zurückkommt, blockiert Kraken Mount nicht mehr bis zum Neustart. Seine Seite gibt es auch auf
+  Polnisch.
 - **NTFS (ab 0.6.0):** Kraken Mount liest und beschreibt NTFS-USB-Laufwerke auch selbst. In der Fassung der App ist das ausgeschaltet (wie der
   Reiter „Fan“), weil zwei Treiber auf einem Stick sein Dateisystem beschädigen können; NTFS-Sticks öffnet nur der Dateimanager der App
-  ([NTFS-Laufwerke](#ntfs-laufwerke)). Eine von GitHub geladene Fassung bekommt dieselbe Änderung, sonst verwirft die App sie.
+  ([NTFS-Laufwerke](#ntfs-laufwerke)).
 
 ### Alte PS4Mount-Spiele übergeben
 
@@ -1182,8 +1195,9 @@ sichern“.
   Ordner, keine Datei ab 4 GiB, höchstens 16 Spielstände je Titel.
 
 **Spielstand einspielen** (auf der anderen Konsole): ZIP-Datei(en) wählen (von dieser App oder von Garlic SaveMgr, bei PS5 mit
-`chives.json`). Sie gehen nach `/data/PS5-Cooling-Center/savexport/import`; die App zeigt Titel, Dateien und Größe, **ohne
-etwas zu ändern**. Dann den Benutzer wählen:
+`chives.json`). Jede enthält genau einen Spielstand: Eine ZIP-Datei von Garlic SaveMgr mit mehreren Spielständen oder mit der
+Datei `chives.dat` nimmt die App nicht und nennt den Grund. Sie gehen nach `/data/PS5-Cooling-Center/savexport/import`; die App
+zeigt Titel, Dateien und Größe, **ohne etwas zu ändern**. Dann den Benutzer wählen:
 
 1. Vorhandene Spielstände dieses Titels werden als „Stand vor dem Einspielen“ auf ein Laufwerk gesichert (ohne Laufwerk kein
    Einspielen).
@@ -1677,7 +1691,7 @@ die Konsole selbst (siehe unten). In beiden Fällen nur, wenn
 **Warum so vorsichtig:** Die Konsole trennt das Laufwerk mit einem erzwungenen Unmount und fragt niemanden; was dann noch darauf
 liest, wird mitgerissen. Darum beansprucht die App das Laufwerk zuerst (nichts Neues liest mehr davon, laufende Leser haben bis
 zu 4 s), hält die Suche von Kraken Mount an (ab 0.4.4 über dessen Schalter „Suche aus“, wie ShadowMountPlus seine eigene Suche
-anhält; ein laufender Durchgang hat bis zu 8 s, die Suche läuft eine Minute nach dem Auswerfen wieder),
+anhält; ein laufender Durchgang hat bis zu 8 s, ebenso ein Kraken Mount, das nach dem Ruhemodus noch nicht wieder antwortet; die Suche läuft eine Minute nach dem Auswerfen wieder, bei einem ruhenden Kraken Mount, sobald es antwortet),
 lässt einer eben gesendeten Abfrage der Laufwerkstemperatur 5 s Ruhe (10 s, wenn ein Befehl in seine Frist lief;
 Protokoll `usb_eject_wait_temp`), prüft offene Dateien (`src/driveholders.c`; abfragbar mit
 `GET /api/v1/storage/holders?mount=/mnt/usb0`), ruft `sync()` auf und schreibt einen Zustandsbericht (`usb_eject_state`) sofort

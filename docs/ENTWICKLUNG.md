@@ -63,7 +63,7 @@ nachgebaut ist sie bitgleich. 14.30 fehlt weiter. v0.50 und v0.52 liegen als Sic
 
 Jedes Programm trägt den Startcode **seines** SDK, auch die eingebauten. Dump Forge baut dieses Projekt selbst, ebenfalls mit v0.52 und diesem Startcode
 (`tools/build-dumpforge-own.sh`; bis 23.12.2026 mit v0.43, dessen Startcode bei 13.60 endet). Kraken Mount ist die Veröffentlichung
-von quer3q: v0.6.2 und v0.6.3 kennen 1.00 bis 14.42 (v0.6.1 endete bei 14.22). Der Bau prüft beide gegen `FW_NEED`.
+von quer3q: v0.6.2 bis v0.6.4 kennen 1.00 bis 14.42 (v0.6.1 endete bei 14.22). Der Bau prüft beide gegen `FW_NEED`.
 
 Darum prüft der Bau selbst (`tools/check_sdk_firmware.py`, in `Makefile`):
 
@@ -640,8 +640,9 @@ tools/gen_blob.py              macht aus einer ELF ein C-Feld (zlib-Strom): beid
 tools/gen_zstd_blob.py         bettet einen schon gepackten zstd-Rahmen ein (Dump Forge)
 tools/gen_emu_blob.py          bettet die APR-EMU-Fassungen, die PlayGo-Stubs und die DLC-Module aus third_party/ ein
 tools/gen_lz4_profiles.py      bettet die erprobten LZ4-Profile aus third_party/lz4_profiles ein
-tools/patch_kraken.py          die fünf Änderungen an Kraken Mount: kein Warten auf ShadowMountPlus, keine eigene Update-Abfrage, Port 18097 statt 10101,
-                               kein Zugriff auf den Lüfter (/dev/icc_faX), eigene Einstellungsdatei appcfg.toml statt config.toml
+tools/patch_kraken.py          die sechs Änderungen an Kraken Mount: kein Warten auf ShadowMountPlus, keine eigene Update-Abfrage, Port 18097 statt 10101,
+                               kein Zugriff auf den Lüfter (/dev/icc_faX), eigene Einstellungsdatei appcfg.toml statt config.toml,
+                               keine NTFS-Laufwerke (die bleiben beim Dateimanager der App)
 tools/fetch-dumpforge.sh       lädt die festgelegte Fassung von Dump Forge und prüft die SHA-256; tools/patch_dumpforge.py nimmt den Namen des Konsolenherstellers aus ihren Texten (gleiche Länge, auch in der gepackten Selbstkopie des Programms; braucht zopfli und zstandard); tools/pack-dumpforge.sh legt sie so geändert als zstd-Rahmen nach third_party/dump_forge
 tools/build-dumpforge-own.sh   seit 15.12.2026 der Weg für den eigenen Bau (Fork strongt1me/ps5-dump-forge, Zweig ps4-pkg-trophies): baut in WSL (tools/lib/dumpforge-own-wsl.sh), ändert die Texte, packt nach third_party/dump_forge und nennt, was in Makefile, ORIGIN.md und THIRD_PARTY_NOTICES.md noch nicht passt; --no-pack baut nur zum Vergleich. pack-dumpforge.sh würde den eigenen Bau durch die Veröffentlichung ersetzen
 tools/mk_upd_ta.py             schreibt src/upd_ca.h (BearSSL-Vertrauensanker)

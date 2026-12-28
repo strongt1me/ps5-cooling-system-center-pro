@@ -105,6 +105,37 @@ main(void) {
   free(big);
   chives_free(&w);
 
+  /* what the other tool takes: never a sidecar of more than 8 KiB - the owners come with it as long as they fit, and go for good when they would make it longer */
+  {
+    chives_t q;
+    CHECK(chives_from_header(h, sizeof(h), 65536ull * 800 + 4096, &q) == 0);
+    snprintf(q.title_id, sizeof(q.title_id), "PPSA01234");
+    char *t = malloc(262144);
+    int with = 0, without = 0, back = 0;
+    for(unsigned i = 0; i < 256; i++) {
+      char p[64];
+      snprintf(p, sizeof(p), "folder/with a name/%u.sav", i);
+      CHECK(chives_own_add(&q, p, 1, 0, 0777) == 0);
+      const int len = chives_write(&q, t, 262144);
+      CHECK(len > 0 && (size_t)len <= CHIVES_PEER_JSON && (size_t)len == strlen(t));
+      const int has = strstr(t, "ownership") != NULL;
+      if(has) { with++; if(without) back++; } else without++;
+      chives_t rr;
+      CHECK(chives_parse(t, (size_t)len, &rr) == 0 && rr.nown == (has ? i + 1 : 0) && rr.block_count == 800);
+      chives_free(&rr);
+    }
+    CHECK(with > 50 && without > 50 && back == 0);
+    free(t);
+    chives_free(&q);
+  }
+  /* the entries the other tool puts beside the files of a save, and the owner of what no list names */
+  CHECK(chives_is_peer_file("PS5IMAGE") && chives_is_peer_file("PS5KEY") && chives_is_peer_file("PS5PARAM") && chives_is_peer_file("PS5PARAM_SIZE"));
+  CHECK(!chives_is_peer_file("PS5PARAMS") && !chives_is_peer_file("sub/PS5KEY") && !chives_is_peer_file("ps5key") && !chives_is_peer_file("chives.dat"));
+  CHECK(chives_is_layer_file("chives.dat") && !chives_is_layer_file("chives.json") && !chives_is_layer_file("sub/chives.dat") && !chives_is_layer_file("chives.data"));
+  CHECK(chives_default_uid("sce_sys") == 0 && chives_default_uid("sce_sys/param.sfo") == 0 && chives_default_uid("sce_sys/a/b") == 0);
+  CHECK(chives_default_uid("memory.dat") == 0 && chives_default_uid("slot/memory.dat") == 0);
+  CHECK(chives_default_uid("data.bin") == 1 && chives_default_uid("sce_system") == 1 && chives_default_uid("x/sce_sys/y") == 1 && chives_default_uid("memory.data") == 1);
+
   /* a sidecar written by the other tool: more keys, no fs_ext, no ownership */
   const char *other =
     "{\"schema_version\":1,\"platform\":\"PS5\",\"title_id\":\"PPSA00001\",\"save_directory\":\"SAVEDATA\",\"save_format\":\"x\","

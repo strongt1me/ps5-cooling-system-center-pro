@@ -311,6 +311,7 @@ Plan parse_plan(Tool tool, const PlanReply &reply)
             p.ops.emplace_back("fpkg");
             p.ps4pkg = true;
             p.ps4pkg_levels = flag(root, "ps4pkg_levels");
+            p.ps4_update = flag(root, "ps4_update");
         }
     }
     const cJSON *engine = cJSON_GetObjectItemCaseSensitive(root, "dumpforge");
@@ -320,7 +321,6 @@ Plan parse_plan(Tool tool, const PlanReply &reply)
         p.dumpforge.installed = flag(engine, "installed");
         p.dumpforge.running = flag(engine, "running");
         p.dumpforge.version = str(engine, "version");
-        p.dumpforge.folder = str(engine, "folder");
     }
     const cJSON *risk = cJSON_GetObjectItemCaseSensitive(root, "stream_risk");
     p.stream.risky = flag(risk, "risky");
@@ -682,8 +682,9 @@ bool ready(const Plan &p, const PlanChoice &c)
         if (!chosen(p, c) ||
             !drive_blocked(p, c, p.drives[static_cast<std::size_t>(c.drive)]).empty())
             return false;
-        if (p.tool == Tool::convert && (c.op < 0 || (c.op == 1 && !p.ffpkg_error.empty()) ||
-                                        (c.op == kOpFpkg && !p.fpkg_error.empty())))
+        if (p.tool == Tool::convert &&
+            (c.op < 0 || (c.op == 1 && !p.ffpkg_error.empty()) ||
+             (c.op == kOpFpkg && !p.fpkg_error.empty() && !whole_game(p, c))))
             return false;
         // a packing way chosen for a game that cannot be packed: nothing starts (the row is shown
         // greyed out, so this only holds against a choice made before the plan changed)
@@ -738,6 +739,26 @@ PlanChoice first_choice(const Plan &p, const Game *game)
     return c;
 }
 
+bool whole_game(const Plan &p, const PlanChoice &c)
+{
+    return p.tool == Tool::convert && p.ps4pkg && p.ps4_update && c.whole && c.op == kOpFpkg;
+}
+
+bool choose_whole_game(const Plan &p, PlanChoice &c)
+{
+    if (p.tool != Tool::convert || !p.ps4pkg || !p.ps4_update || !c.whole || c.op >= 0)
+        return false;
+    for (const std::string &op : p.ops)
+    {
+        if (op != kOpKeys[kOpFpkg])
+            continue;
+        c.op = kOpFpkg;
+        c.level = 0;
+        return true;
+    }
+    return false;
+}
+
 std::string start_body(const Plan &p, const PlanChoice &c)
 {
     cJSON *root = cJSON_CreateObject();
@@ -766,6 +787,8 @@ std::string start_body(const Plan &p, const PlanChoice &c)
         add_pack(root, p, c);
         if (!p.ps4pkg)
             add_dlc(root, c);
+        if (whole_game(p, c)) // only then: every other body stays as it was
+            cJSON_AddBoolToObject(root, "whole_game", 1);
         add_orig(root, c);
         break;
     case Tool::move:
@@ -964,6 +987,8 @@ std::string check_body(const Plan &p, const PlanChoice &c)
     add_pack(root, p, c);
     if (!p.ps4pkg)
         add_dlc(root, c);
+    if (whole_game(p, c))
+        cJSON_AddBoolToObject(root, "whole_game", 1);
     return json_text(root);
 }
 

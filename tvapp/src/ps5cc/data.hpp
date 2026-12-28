@@ -1237,17 +1237,6 @@ struct KrakenGame
     bool playgo_known = false;
 };
 
-// Dump Forge (quer3q), the engine of the debug FPKG format, as the console app reported it last
-// (GET /api/v1/dumpforge). epoch counts the answers: a dialog that waits for the download sees a
-// new one.
-struct DumpForgeState
-{
-    std::uint64_t epoch = 0;
-    bool installed = false;
-    bool fetching = false;
-    std::string version;
-};
-
 // The texture key of a Kraken Mount game's picture in covers().
 inline std::string kraken_key(const std::string &title_id)
 {
@@ -1259,9 +1248,11 @@ struct KrakenState
 {
     bool loaded = false;
     bool running = false;  // it answers on its port
-    bool starting = false; // sent to the loader a moment ago
+    bool starting = false; // sent to the loader a moment ago (also set while it rests)
+    // its ports are closed for rest mode (Kraken Mount 0.6.4 and later): it runs and answers again
+    // about ten seconds after the console woke
+    bool resting = false;
     bool stopping = false; // told to quit and still answering for a few seconds
-    bool fetching = false; // a newer release is being downloaded
     bool busy = false;     // it scans or builds
     bool paused = false;   // a game runs: it waits
     std::string waiting; // "kstuff" or "shadowmount": since v0.2.0 it mounts nothing before kstuff
@@ -1273,9 +1264,6 @@ struct KrakenState
     bool smp_port_taken = false;
     std::string version; // the running one
     std::string embedded_version;
-    std::string fetched_version;
-    std::string fetch_result; // what the last "neue Fassung laden" said (stays on the page, as in
-                              // the browser)
     std::vector<KrakenGame> games;
     std::vector<std::string> log;       // the last lines of its log
     std::vector<std::string> scanpaths; // the folders it searches (empty: its own defaults)
@@ -1768,7 +1756,6 @@ struct Snapshot
     KrakenState kraken;
     Ps4Handover ps4handover; // the games an old PS4Mount registered (KrakenMount, 13.12.2026)
     EmuState emu;
-    DumpForgeState dumpforge;
     DiscState disc;
     DumpState dump;
     DumpList dumps;
@@ -1922,10 +1909,6 @@ class Source
     {
         (void)json;
     }
-    // Dump Forge fetched from GitHub for the format "FPKG" (POST /api/v1/dumpforge
-    // {"action":"fetch"}); it takes a while. The answer arrives as a notice and as
-    // Snapshot::dumpforge.
-    virtual void dumpforge_fetch() = 0;
     // The Disc page: a JSON body for POST /api/v1/<route>, route "disc", "dump", "dumps/scan" or
     // "dumps/delete"; the answer's message comes back as a notice.
     virtual void disc_post(const std::string &route, const std::string &json) = 0;

@@ -42,8 +42,8 @@ for t in FAKE86921 FAKE86922; do
 done
 rm -f "$DDS"
 
-# Dump Forge (the engine of the format "FPKG (Debug-.pkg)") is in the app ELF itself since 21.11.2026 (src/dumpforge.c, tools/gen_zstd_blob.py, 8.0 MiB as
-# a zstd frame), and so in the ELF of each tile: the tiles no longer bring a copy in their own folder dumpforge/ (it was 17.7 MiB in each). The app still
-# looks in that folder, so a tile that an older build filled stays valid; a newer file there wins over the built-in program.
+# Dump Forge (the engine of the format "FPKG (Debug-.pkg)") is in the app ELF itself since 21.11.2026 (src/dumpforge.c, tools/gen_zstd_blob.py, 9.0 MiB as
+# a zstd frame), and so in the ELF of each tile: the tiles no longer bring a copy in their own folder dumpforge/ (it was 17.7 MiB in each). Since
+# 27.12.2026 the app no longer looks in that folder: only the built-in program is started, a file an older build left there is not read.
 
 for t in FAKE86921 FAKE86922; do echo "ok: starter/out/$t"; ls -l "$ROOT/starter/out/$t/eboot.bin"; done

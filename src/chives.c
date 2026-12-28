@@ -53,6 +53,25 @@ chives_is_sidecar(const char *name) {
 }
 
 int
+chives_is_peer_file(const char *name) {
+  return !strcmp(name, "PS5IMAGE") || !strcmp(name, "PS5KEY") || !strcmp(name, "PS5PARAM") || !strcmp(name, "PS5PARAM_SIZE");
+}
+
+int
+chives_is_layer_file(const char *name) {
+  return !strcmp(name, "chives.dat");
+}
+
+uint32_t
+chives_default_uid(const char *rel) {
+  static const char sys[] = "sce_sys";                   /* the console's own: this folder with all in it ... */
+  const size_t n = sizeof(sys) - 1;
+  if(!strncmp(rel, sys, n) && (rel[n] == 0 || rel[n] == '/')) return 0;
+  const char *name = strrchr(rel, '/');                  /* ... and a memory.dat, wherever it lies */
+  return strcmp(name ? name + 1 : rel, "memory.dat") ? 1 : 0;
+}
+
+int
 chives_own_add(chives_t *g, const char *path, uint32_t uid, uint32_t gid, unsigned mode) {
   if(!chives_path_safe(path) || strlen(path) >= CHIVES_PATH_MAX - 1 || mode > 07777) return -1;
   if(g->nown >= CHIVES_MAX_OWN_READ) return -1;
@@ -130,6 +149,7 @@ chives_write(const chives_t *g, char *out, size_t cap) {
                    t, d, f, (unsigned long long)g->image_size, (unsigned long long)g->version, g->block_size,
                    (unsigned long long)g->block_count, (unsigned)g->mode_raw, g->backup_header_count, g->fs_ext);
   if(n < 0 || (size_t)n >= cap) return -1;
+  const int base = n;                                    /* up to here without the owners */
   if(g->nown && g->nown <= CHIVES_MAX_OWN_WRITE) {
     int w = snprintf(out + n, cap - (size_t)n, ",\n  \"ownership\": [\n");
     if(w < 0 || (size_t)w >= cap - (size_t)n) return -1;
@@ -145,6 +165,7 @@ chives_write(const chives_t *g, char *out, size_t cap) {
     w = snprintf(out + n, cap - (size_t)n, "  ]");
     if(w < 0 || (size_t)w >= cap - (size_t)n) return -1;
     n += w;
+    if((size_t)n + 3 > CHIVES_PEER_JSON) n = base;       /* longer than the other tool takes: without the owners (they then get the rights it gives itself) */
   }
   int w = snprintf(out + n, cap - (size_t)n, "\n}\n");
   if(w < 0 || (size_t)w >= cap - (size_t)n) return -1;

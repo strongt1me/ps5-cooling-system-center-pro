@@ -55,4 +55,24 @@ cvops_fat32(const char *op, int packing) {
   return packing ? CVOPS_FAT_WARN : CVOPS_FAT_ERROR;
 }
 
+/* The sentence of a Dump Forge that runs and does not answer (its beginning). The start of a conversion refuses with it, and a job ends with it only where
+   nothing has been sent to Dump Forge yet (gameconvert.c, dumpforge.c) - so both can be tried again without a second job on the same target. */
+#define CVOPS_DF_SILENT "Dump Forge antwortet gerade nicht"
+
+/* The queue's rule for it (convqueue.c): nobody sits there to try again, so the entry is tried again every 30 s, ten times at most - why: the refusal of
+   the start or the error of the job, tries: how often this entry was tried again already. 1: once more. */
+static inline int
+cvops_df_silent_again(const char *why, int tries) {
+  return why && strstr(why, CVOPS_DF_SILENT) != NULL && tries >= 0 && tries < 10;
+}
+
+/* A PS4 package from a source that is no game (gameconvert.c reads the reason out of its param.sfo): the start refuses it with that reason, as the check
+   before it does, instead of loading Dump Forge only to hear the same (28.12.2026). One reason can be lifted, "an update", by the person's word that this
+   is the whole game with its update installed (Dump Forge 0.7.3). why: the reason ("" or NULL for a game, and when nothing could be read: Dump Forge then
+   decides), update: it is the one of an update, whole: the word was given. 1: refuse. */
+static inline int
+cvops_ps4pkg_refused(const char *why, int update, int whole) {
+  return why && why[0] && !(update && whole);
+}
+
 #endif

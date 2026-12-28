@@ -10,10 +10,10 @@
  * not run: smp_watch_thread), the rest stays in its own page on port 8097. The tile of its own that the program makes at
  * every start is kept away (keep_tile_away): there is only the page in the app, as with PS4Mount.
  *
- * A newer release comes only when the person presses the button: the release list of the project (api.github.com), the ELF and
- * SHA256SUMS of the release over HTTPS (the app's own client, GitHub's roots only); the file is kept only when its SHA-256
- * matches SHA256SUMS of the same release and it is an ELF that carries the name "krakenmount". The next start then uses it
- * instead of the embedded one. */
+ * Only the embedded copy is started (27.12.2026, wish of the user: a new release is worked into the app by us, with the changes of
+ * tools/patch_kraken.py and our own tests). Until then a button loaded the newest release from GitHub into the app's folder and the
+ * next start took it; that download is gone, and a copy an earlier version of the app left there (kraken/kraken-mount.elf) is no
+ * longer read. */
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -43,40 +43,38 @@ static void own_tile_left(const char *tile, int eno);
 #include "ntfsvol.h"
 #include "titleid.h"
 #include "ps5tm.h"
-#include "sha256.h"
 #include "third_party/cJSON.h"
 #include "third_party/libdeflate/libdeflate.h"
-#include "upd_http.h"
 
 #define KR_PORT              8097
-/* The release v0.6.3 (25.12.2026), unchanged apart from tools/patch_kraken.py (since 0.6.0 also: its NTFS detection off, patch_ntfs). From 13. to
+/* The release v0.6.4 (27.12.2026), unchanged apart from tools/patch_kraken.py (since 0.6.0 also: its NTFS detection off). From 13. to
    14.12.2026 the app embedded its own build of v0.5.0 with the M.2 fix and three more (PRs quer3q/kraken-mount#163, #165, #166, #168); v0.5.1 and
    later contain all of them (third_party/kraken_mount/ORIGIN.md). */
-#define KR_EMBEDDED_VERSION  "0.6.3"
+#define KR_EMBEDDED_VERSION  "0.6.4"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"
-#define KR_CONFIG_TEXT       PS5TM_KRAKEN_DATA "/appcfg.toml"   /* the name of its settings file in the app's copy (patch_config) */
+#define KR_CONFIG_TEXT       PS5TM_KRAKEN_DATA "/appcfg.toml"   /* the name of its settings file in the app's copy (tools/patch_kraken.py) */
 #define KR_AMPR_DIR          PS5TM_KRAKEN_DATA "/ampr"          /* Kraken Mount copies what is here into every game's fakelib */
 #define KR_AMPR              KR_AMPR_DIR "/libSceAmpr.sprx"
 #define KR_AMPR_MARK         PS5TM_KRAKEN_DATA "/ampr.bundled"  /* its record of the copy that was written there (krakenampr.h) */
 #define KR_AMPR_MAX          (16u * 1024 * 1024)
-#define KR_ELF               KR_DIR "/kraken-mount.elf"
-#define KR_VER               KR_DIR "/version.txt"
-#define KR_BAD               KR_DIR "/bad.txt"        /* a downloaded version that did not answer after its start: not used again */
 #define KR_STATE             KR_DIR "/zustand.txt"    /* "an" or "aus": what the person chose in the page; without the file Kraken Mount is off (since 21.11.2026) */
 #define KR_OFF               KR_DIR "/aus.txt"        /* the marker of the rule until 21.11.2026 ("switched off"): no longer read, removed when the state is written */
-#define KR_PENDING           KR_DIR "/start-pending.txt"  /* written right before the app sends Kraken Mount with itself ("<version> <uptime of the console in seconds>"), gone when it has answered or the app has lived on for a minute */
+#define KR_PENDING           KR_DIR "/start-pending.txt"  /* written right before the app sends Kraken Mount with itself ("<version> <uptime of the console in seconds> <boot time, seconds since 1970>"), gone when it has answered or the app has lived on for a minute */
 #define KR_BOOT_DELAY_SEC    5                        /* the app starts Kraken Mount this long after its own start (krakenboot.h) */
-#define KR_ELF_MAX           (16u * 1024 * 1024)
+#define KR_REST_PID          PS5TM_KRAKEN_DATA "/rest.pid"   /* 0.6.4 and later: the process number of the copy whose ports are closed for rest mode */
+/* said by every action that finds its ports closed for rest mode: it runs and cannot be asked yet */
+#define KR_MSG_RESTS         "Kraken Mount hat seine Seite für den Ruhemodus geschlossen und öffnet sie gleich wieder. Bitte in einigen Sekunden noch einmal versuchen."
+#define KR_PROCESS           "kraken-mount.elf"       /* the name it gives its process (0.4.5 and later, its ps5/entry.c) */
 
 extern const unsigned char ps5tm_kraken[];
 extern const unsigned long ps5tm_kraken_len;          /* the zlib stream of the ELF (tools/gen_blob.py) */
 extern const unsigned long ps5tm_kraken_raw_len;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static int             g_busy;                        /* a download runs */
-static uint64_t        g_started_ms;                  /* the last start: a second one within 15 s is not sent */
+static uint64_t        g_started_ms;                  /* the last start handed to the loader (or one in preparation): a second one within 15 s is not sent; 0 after a quit or a start that failed */
+static int             g_start_flying;                /* a start prepares or is at the loader just now (1 the one with the app, 2 one by "Einschalten"): no second one beside it, however long that takes (28.12.2026) */
 static int             g_boot_pending;                /* the app has not yet had its first look at Kraken Mount (the start with the app): the page says "starts" */
 static uint64_t        g_quit_ms;                     /* the last "quit" it accepted: it answers for a few more seconds, the page says "stopping" (17.11.2026) */
 static int             g_boot_sending;                /* the start with the app is at the loader just now: a "stop" in these seconds cannot take it back (audit 17.11.2026) */
@@ -143,8 +141,9 @@ kr_boot_time_s(void) {
    after it. Right before the app sends it with itself, the version and the uptime of the console go into KR_PENDING; it is removed when Kraken Mount has
    answered, or when the app has lived on for a minute (a console that went down does not do that). Found at the next start of the app with a SMALLER uptime
    than the one written, the console went down in between (the app starts at about the same time after every boot, a minute or so, and the marker is written
-   five seconds after that): a downloaded version then goes to bad.txt (the embedded one takes its place), the embedded one switches the start with the app off -
-   the person can switch it on again in the page. */
+   five seconds after that): the start with the app is switched off then - the person can switch it on again in the page. A marker that names another version
+   than the embedded one was written by an earlier app (it started a downloaded copy, or embedded an older one): that version is never started again, so
+   nothing is switched off for it. */
 static void
 pending_write(const char *version) {
   make_dir(KR_DIR);
@@ -178,20 +177,12 @@ pending_check(void) {
   unlink(KR_PENDING);
   if(!ps5tm_krakenboot_went_down(got >= 2, bid, kr_uptime_s(), got >= 3 ? btime : 0, kr_boot_time_s())) return;   /* the same boot: the app was only replaced, nothing happened to the console */
   if(strcmp(ver, KR_EMBEDDED_VERSION) != 0) {
-    FILE *bf = fopen(KR_BAD ".tmp", "w");
-    int wrote = bf && fprintf(bf, "%s\n", ver) >= 0;
-    if(bf && fclose(bf) != 0) wrote = 0;
-    if(wrote && rename(KR_BAD ".tmp", KR_BAD) == 0) {
-      PS5TM_WARN("kraken_start_lost", "Die Konsole ging aus, kurz nachdem die App Kraken Mount %s mit sich gestartet hatte: Diese Fassung wird nicht mehr genommen, die eingebettete startet statt ihrer.", ver);
-    } else {
-      PS5TM_WARN("kraken_start_lost", "Die Konsole ging aus, kurz nachdem die App Kraken Mount %s mit sich gestartet hatte, und die Fassung ließ sich nicht als unbrauchbar merken (%s).", ver, strerror(errno));
-      unlink(KR_BAD ".tmp");
-    }
-  } else {
-    kr_set_on(0);
-    if(!kr_is_on())
-      PS5TM_WARN("kraken_start_lost", "Die Konsole ging aus, kurz nachdem die App Kraken Mount %s mit sich gestartet hatte: Die App startet es nicht mehr von selbst (Seite KrakenMount, „Einschalten“ schaltet es wieder ein).", ver);
+    PS5TM_WARN("kraken_start_lost", "Die Konsole ging aus, kurz nachdem die App Kraken Mount %s mit sich gestartet hatte: Diese Fassung wird nicht mehr genommen, die eingebettete startet statt ihrer.", ver);
+    return;
   }
+  kr_set_on(0);
+  if(!kr_is_on())
+    PS5TM_WARN("kraken_start_lost", "Die Konsole ging aus, kurz nachdem die App Kraken Mount %s mit sich gestartet hatte: Die App startet es nicht mehr von selbst (Seite KrakenMount, „Einschalten“ schaltet es wieder ein).", ver);
 }
 
 static int
@@ -214,175 +205,53 @@ read_file(const char *path, unsigned char **out, size_t *len, size_t max) {
   return 0;
 }
 
+/* 1 while a Kraken Mount rests (0.6.4 and later, 28.12.2026): it closes its ports - 8097 and the one for ShadowMountPlus's API - when the console goes to
+   rest mode and binds them again about ten seconds after it woke; meanwhile rest.pid holds its process number. "Connection refused" was the app's sign for
+   "switched off" until then. The process must be there and carry its name: a file left by a console that lost power in rest mode names nobody, or
+   somebody else. Asked on both sides of the port wherever both are looked at (kr_ask): before, as it removes the file a moment after 8097 is bound
+   again; after, as it writes the file a moment before it closes the ports. */
+static int
+kr_resting(void) {
+  unsigned char *raw = NULL;
+  size_t len = 0;
+  if(read_file(KR_REST_PID, &raw, &len, 32) != 0) return 0;
+  raw[len] = 0;
+  const int pid = ps5tm_krakenboot_rest_pid((const char *)raw);
+  free(raw);
+  char name[64];
+  return pid > 0 && ps5tm_procmgr_name_of(pid, name, sizeof name) == 0 && !strcmp(name, KR_PROCESS);
+}
+
+/* When a copy was last found resting - no connection, and rest.pid names it (0: never). One word, read and written without the lock. */
+static uint64_t g_rest_seen_ms;
+
 static void
-sha_hex(const unsigned char *d, size_t n, char out[65]) {
-  ps5tm_sha256_t s;
-  uint8_t dg[32];
-  ps5tm_sha256_init(&s);
-  ps5tm_sha256_update(&s, d, n);
-  ps5tm_sha256_final(&s, dg);
-  ps5tm_sha256_hex(dg, out);
+kr_rest_seen(void) {
+  const uint64_t now = ps5tm_mono_ms();
+  __atomic_store_n(&g_rest_seen_ms, now ? now : 1, __ATOMIC_RELEASE);
 }
 
+/* 1 for 20 s after a copy was found resting: it binds the port for ShadowMountPlus's API a moment after 8097 (kr_app_copy, ntfs_foreign_look). */
 static int
-has_text(const unsigned char *d, size_t n, const char *t) {
-  size_t m = strlen(t);
-  for(size_t i = 0; i + m <= n; i++)
-    if(d[i] == (unsigned char)t[0] && !memcmp(d + i, t, m)) return 1;
-  return 0;
+kr_rested_lately(void) {
+  const uint64_t seen = __atomic_load_n(&g_rest_seen_ms, __ATOMIC_ACQUIRE);
+  return ps5tm_krakenboot_lately(seen, ps5tm_mono_ms(), 20000);
 }
 
-/* Kraken Mount v0.2.0 and later wait at start until no process named "shadowmountplus.elf" runs (and mount nothing before). The app runs it next to
-   ShadowMountPlus on purpose, so the last byte of that 19-byte name constant is changed in a downloaded copy, as tools/patch_kraken.py does for the
-   embedded one ("shadowmountplus.elf" -> "shadowmountplus.elX": no process has that name). Same length, nothing else changes. Number of places changed. */
+/* An ask of Kraken Mount with the look at rest.pid on both sides (28.12.2026). Before the ask: it removes the file a moment after 8097 is bound again, so a
+   look only after a refused answer would take a copy that has just woken for gone. After a refused answer: it writes the file before it closes its ports,
+   so a look only before would take a copy that has just gone to rest for gone. *resting is 1 only when no connection came about and a copy rests: one that
+   answers does not rest, whatever a file left by a console that lost power in rest mode says (it can name the very copy that runs now - the same process
+   number after the next boot - and a copy does not remove a file that names itself). An answer too big to read stands for "it is there", as one that is
+   busy: every caller takes it so. */
 static int
-patch_smp_wait(unsigned char *d, size_t n) {
-  static const char name[] = "shadowmountplus.elf";
-  const size_t l = sizeof name - 1;
-  int changed = 0;
-  for(size_t i = 0; i + l <= n; i++)
-    if(d[i] == 's' && !memcmp(d + i, name, l)) { d[i + l - 1] = 'X'; changed++; i += l - 1; }
-  return changed;
-}
-
-/* Kraken Mount v0.3.2 and later ask GitHub at every start for a newer release of themselves, and their page then offers "Update": it sends the
-   release ELF, unchanged, to the loader. That copy takes the port over and waits for ShadowMountPlus (no patch_smp_wait), so nothing mounts while
-   ShadowMountPlus runs. The first byte of that one URL is changed ("https" -> "xttps"), as tools/patch_kraken.py does: the console's HTTP library
-   refuses the scheme at once, no request leaves the console, no update is offered; a newer version comes through the app's button (fetch), which
-   makes both changes. The ampr-emu-ng update of Kraken Mount has a URL of its own. Number of places changed. */
-static int
-patch_self_update(unsigned char *d, size_t n) {
-  static const char url[] = "https://api.github.com/repos/quer3q/kraken-mount/releases/latest";
-  const size_t l = sizeof url - 1;
-  int changed = 0;
-  for(size_t i = 0; i + l <= n; i++)
-    if(d[i] == 'h' && !memcmp(d + i, url, l)) { d[i] = 'x'; changed++; i += l - 1; }
-  return changed;
-}
-
-/* Kraken Mount v0.4.1 and later also answer ShadowMountPlus's API on 127.0.0.1:10101. ShadowMountPlus binds 0.0.0.0:10101, and the more precise
-   binding takes every connection to 127.0.0.1:10101 - the way the app talks to ShadowMountPlus (smp.c). The port of that listener is the immediate
-   of one instruction that stores it into the address on the stack right before the bind ("movw $0x2775, <d>(%rsp)", 66 C7 44 24 <d> 75 27,
-   once per stage; <d> was 0x70 up to v0.4.3 and is 0x60 in v0.4.4, so any 8-bit offset is taken); it becomes 18097, a port nothing asks, as
-   tools/patch_kraken.py does for the embedded copy (26.11.2026, offset free since 03.12.2026). A later version built otherwise is not found here
-   and is not taken (fetch, review 13.12.2026: the app knows its own copy by 18097, kr_app_copy). Number of places changed. */
-static int
-patch_smp_port(unsigned char *d, size_t n) {
-  int changed = 0;
-  for(size_t i = 0; i + 7 <= n; i++)
-    if(d[i] == 0x66 && d[i + 1] == 0xC7 && d[i + 2] == 0x44 && d[i + 3] == 0x24 && d[i + 5] == 0x75 && d[i + 6] == 0x27) {
-      d[i + 5] = 0xB1;
-      d[i + 6] = 0x46;
-      changed++;
-      i += 6;
-    }
-  return changed;
-}
-
-/* Kraken Mount v0.4.3 and later have a Fan tab (src/fan.rs, off by default) that writes the fan target of /dev/icc_fan and, every 15 s, writes it
-   again when the read-back differs. The app regulates that same byte (fan.c reads back every 2 s and takes it back), so with the tab on both would
-   write in turn. The last byte of the 12-byte device name is changed ("/dev/icc_fan" -> "/dev/icc_faX"), as tools/patch_kraken.py does for the
-   embedded copy (29.11.2026): no such device, its open fails, Kraken Mount never touches the fan. Number of places changed. */
-static int
-patch_fan(unsigned char *d, size_t n) {
-  static const char dev[] = "/dev/icc_fan";
-  const size_t l = sizeof dev - 1;
-  int changed = 0;
-  for(size_t i = 0; i + l <= n; i++)
-    if(d[i] == '/' && !memcmp(d + i, dev, l)) { d[i + l - 1] = 'X'; changed++; i += l - 1; }
-  return changed;
-}
-
-/* Kraken Mount reads its settings from /data/krakenmount/config.toml (one text constant, once per stage). The app's copy gets a file of its
-   own ("config.toml" -> "appcfg.toml", same length), as tools/patch_kraken.py does for the embedded one (12.12.2026): a copy sent by hand keeps
-   config.toml with all of the game folders, and so mounts the app's tiles in /data/homebrew. Number of places changed. */
-static int
-patch_config(unsigned char *d, size_t n) {
-  static const char from[] = "/data/krakenmount/config.toml", to[] = KR_CONFIG_TEXT;
-  _Static_assert(sizeof from == sizeof to, "same length");
-  const size_t l = sizeof from - 1;
-  int changed = 0;
-  for(size_t i = 0; i + l <= n; i++)
-    if(d[i] == '/' && !memcmp(d + i, from, l)) { memcpy(d + i, to, l); changed++; i += l - 1; }
-  return changed;
-}
-
-/* Kraken Mount 0.6.0 and later look every 5 s for NTFS drives on /dev/da* that back no mounted file system and mount them writable with their
-   own driver (NTFS-3G). The app's file manager does the same with its own (ntfsvol.c): two drivers writing one volume, each with its own picture
-   of it in memory, can break the file system on the stick (user, 19.12.2026: Kraken Mount's NTFS off, the app's stays). Kraken Mount knows an
-   NTFS boot sector by the 8 bytes "NTFS    " at offset 3; the compiler puts them into the program as the immediate of a movabs, three times per
-   stage. The last byte is changed ("NTFS    " -> "NTFS   X"), as tools/patch_kraken.py does for the embedded copy: Kraken Mount finds no NTFS
-   volume and never opens one for writing. Number of places changed. */
-static int
-patch_ntfs(unsigned char *d, size_t n) {
-  static const char sig[] = "NTFS    ";
-  const size_t l = sizeof sig - 1;
-  int changed = 0;
-  for(size_t i = 0; i + l <= n; i++)
-    if(d[i] == 'N' && !memcmp(d + i, sig, l)) { d[i + l - 1] = 'X'; changed++; i += l - 1; }
-  return changed;
-}
-
-/* a version that mounts NTFS drives (its paths ntfs://) and still knows an NTFS boot sector: not taken (patch_ntfs found nothing to change) */
-static int
-ntfs_unpatched(const unsigned char *d, size_t n) {
-  return has_text(d, n, "ntfs://") && !has_text(d, n, "NTFS   X");
-}
-
-static int
-elf_ok(const unsigned char *d, size_t n) {
-  return n > 0x1000 && !memcmp(d, "\x7f" "ELF", 4) && has_text(d, n, "krakenmount");
-}
-
-/* The version of the downloaded copy ("" when there is none, or it is damaged). */
-static void
-fetched_version(char *v, size_t n) {
-  v[0] = 0;
-  struct stat st;
-  if(stat(KR_ELF, &st) != 0 || st.st_size < 0x1000) return;
-  FILE *f = fopen(KR_VER, "r");
-  if(!f) return;
-  if(fgets(v, (int)n, f)) {
-    size_t l = strlen(v);
-    while(l && (v[l - 1] == '\n' || v[l - 1] == '\r' || v[l - 1] == ' ')) v[--l] = 0;
-  }
-  fclose(f);
-  for(const char *c = v; *c; c++)
-    if(!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || *c == '.' || *c == '-' || *c == '_')) { v[0] = 0; return; }
-  /* A version that was marked as not working is as good as not there: the embedded copy starts instead (audit F-68: no way back before). */
-  char bad[48] = "";
-  FILE *bf = fopen(KR_BAD, "r");
-  if(bf) {
-    if(fgets(bad, sizeof bad, bf)) {
-      size_t l = strlen(bad);
-      while(l && (bad[l - 1] == '\n' || bad[l - 1] == '\r' || bad[l - 1] == ' ')) bad[--l] = 0;
-    }
-    fclose(bf);
-    if(bad[0] && !strcmp(bad, v)) v[0] = 0;
-  }
-  /* Not newer than the embedded copy (a version loaded before an app update): the embedded one starts (audit F-251). */
-  if(v[0] && !ps5tm_krakenboot_take_fetched(v, KR_EMBEDDED_VERSION)) v[0] = 0;
-}
-
-/* After the start of a downloaded version: it has a minute to answer. If it does not, the version is written to KR_BAD and the next start
-   takes the embedded copy (a release that does not run must not leave the page without a working Kraken Mount for good). */
-static void *
-watch_fetched_start(void *arg) {
-  char *ver = arg;
-  for(int i = 0; i < 60; i++) {
-    sleep(1);
-    int st = kr_http("GET", "/api/state", NULL, 0, 1500, NULL, NULL);
-    /* "listens but answers late" (a scan, a drive that hangs) is alive: only a program that never listens is bad */
-    if(st == 200 || st == LHTTP_NO_ANSWER || st == LHTTP_TOO_BIG) { free(ver); return NULL; }
-  }
-  FILE *bf = fopen(KR_BAD ".tmp", "w");
-  int ok = bf && fprintf(bf, "%s\n", ver) >= 0;
-  if(bf && fclose(bf) != 0) ok = 0;
-  if(ok && rename(KR_BAD ".tmp", KR_BAD) == 0)
-    PS5TM_WARN("kraken_bad_version", "Kraken Mount %s hat nach dem Start nicht geantwortet: die nächsten Starts nehmen die eingebettete Fassung.", ver);
-  else unlink(KR_BAD ".tmp");
-  free(ver);
-  return NULL;
+kr_ask(const char *method, const char *path, const char *body, size_t body_len, int timeout_ms, unsigned char **out, size_t *out_len, int *resting) {
+  const int before = kr_resting();
+  int st = kr_http(method, path, body, body_len, timeout_ms, out, out_len);
+  if(st == LHTTP_TOO_BIG) st = LHTTP_NO_ANSWER;
+  *resting = st < 0 && st != LHTTP_NO_ANSWER && (before || kr_resting());
+  if(*resting) kr_rest_seen();
+  return st;
 }
 
 /* ------------------------------------------------------------------ state */
@@ -423,40 +292,37 @@ ps5tm_kraken_state(void) {
   cJSON_AddBoolToObject(o, "ok", 1);
   cJSON_AddStringToObject(o, "embedded_version", KR_EMBEDDED_VERSION);
   cJSON_AddStringToObject(o, "project", KR_PROJECT);
-  char fv[48];
-  fetched_version(fv, sizeof fv);
-  if(fv[0]) cJSON_AddStringToObject(o, "fetched_version", fv);
-  cJSON_AddStringToObject(o, "start_version", fv[0] ? fv : KR_EMBEDDED_VERSION);
+  cJSON_AddStringToObject(o, "start_version", KR_EMBEDDED_VERSION);    /* always the embedded one since 27.12.2026 */
   cJSON_AddBoolToObject(o, "autostart", kr_is_on());                   /* the app starts Kraken Mount with itself only when it was switched on in the page (off from the start since 21.11.2026) */
-  pthread_mutex_lock(&g_lock);
-  cJSON_AddBoolToObject(o, "fetching", g_busy);
-  pthread_mutex_unlock(&g_lock);
   unsigned char *body = NULL;
   size_t n = 0;
-  int st = kr_http("GET", "/api/state", NULL, 0, 2000, &body, &n);
+  int resting = 0;
+  int st = kr_ask("GET", "/api/state", NULL, 0, 2000, &body, &n, &resting);
   cJSON *k = (st == 200 && body) ? cJSON_Parse((char *)body) : NULL;
   free(body);
   if(cJSON_IsObject(k)) {
+    cJSON_AddBoolToObject(o, "resting", 0);
     cJSON_AddNumberToObject(o, "installed_games", kr_drop_installed(k));   /* Kraken Mount 0.4.0: the console's installed games are not its own */
     store_games(k, ps5tm_mono_ms());                     /* the games of this very answer: the conflict list below and the library need no second ask */
     pending_clear();                                     /* it answers: the start with the app went through */
     cJSON_AddBoolToObject(o, "running", 1);
-    /* a Kraken Mount that runs on from before an update is the old version until it is switched off and on again (the app never stops it by itself: a game may
-       run from it): the page says so */
     /* It was told to quit and still answers: it is on its way out (the page used to show the switch "on" again for those seconds, 17.11.2026) */
     pthread_mutex_lock(&g_lock);
     const int stopping = g_quit_ms && ps5tm_mono_ms() - g_quit_ms < KR_QUIT_WINDOW_MS;
     pthread_mutex_unlock(&g_lock);
     cJSON_AddBoolToObject(o, "stopping", stopping);
+    /* a Kraken Mount that runs on from before an update of the app (the embedded one of that app, or a copy an earlier version had downloaded) stays until
+       it is switched off and on again (the app never stops it by itself: a game may run from it): the page says so, but not while it is just ending */
     const cJSON *kv = cJSON_GetObjectItem(k, "version");
-    cJSON_AddBoolToObject(o, "restart_needed", cJSON_IsString(kv) && ps5tm_krakenboot_restart_needed(kv->valuestring, fv[0] ? fv : KR_EMBEDDED_VERSION));
+    cJSON_AddBoolToObject(o, "restart_needed", !stopping && cJSON_IsString(kv) && ps5tm_krakenboot_restart_needed(kv->valuestring, KR_EMBEDDED_VERSION));
     /* It answers on ShadowMountPlus's port: a copy without the app's port change runs (loaded with an older app - 0.4.4 with v2.3.2, whose change
        missed it - or sent by hand). The same version number, so restart_needed says nothing; the app's own start moves the port. Only what smp.c
        saw after the app's last start of Kraken Mount counts (it asks only when a page or a job needs ShadowMountPlus; 03.12.2026). */
     pthread_mutex_lock(&g_lock);
     const uint64_t started_ms = g_started_ms;
     pthread_mutex_unlock(&g_lock);
-    cJSON_AddBoolToObject(o, "smp_port_taken", ps5tm_smp_port_kraken_after(started_ms));
+    /* not while it is on its way out: started_ms is 0 then, which asks for "ever", and the advice to switch it off and on is of no use (28.12.2026) */
+    cJSON_AddBoolToObject(o, "smp_port_taken", !stopping && ps5tm_smp_port_kraken_after(started_ms));
     /* Its drive names are its own ("Internal", "USB 1" for usb0, "Extended 2"): the app names them as everywhere else - usb0 as the console does
        (31.10.2026), the internal SSD and the expansions as on the system page (Slim, 14.12.2026: the hand-over card said "USB 1" for /mnt/usb0) */
     cJSON *dl = NULL;
@@ -486,9 +352,12 @@ ps5tm_kraken_state(void) {
     if(st == -1) g_quit_ms = 0;                            /* gone (nothing listens): nothing to wait for any more. A late answer is no reason: it is busy on its way out (audit 17.11.2026) */
     /* "starting" also while the app waits to start it itself (the first seconds after the app's start): the page used to say "off" with a button to start it
        until Kraken Mount was sent, which looked as if it were not on by default (17.11.2026) */
-    int starting = (g_started_ms && ps5tm_mono_ms() - g_started_ms < 20000) || g_boot_pending;
+    int starting = g_start_flying || ps5tm_krakenboot_lately(g_started_ms, ps5tm_mono_ms(), 20000) || g_boot_pending;
     pthread_mutex_unlock(&g_lock);
-    cJSON_AddBoolToObject(o, "starting", starting);
+    /* its ports are closed for rest mode (0.6.4 and later, kr_resting): it runs and answers again in a moment. "starting" is set too, so that the switch
+       stays on (it would send a second copy) also in a page that does not know "resting"; the pages of this version say "ruht (Ruhemodus)". */
+    cJSON_AddBoolToObject(o, "starting", starting || resting);
+    cJSON_AddBoolToObject(o, "resting", resting);
     add_smp_folders(o, NULL);                            /* whether ShadowMountPlus runs; its list is not known while it is off */
   }
   return o;
@@ -624,14 +493,16 @@ ps5tm_kraken_games(ps5tm_kraken_game_t *out, int max) {
     pthread_mutex_unlock(&g_lock);
     unsigned char *body = NULL;
     size_t bn = 0;
-    int st = kr_http("GET", "/api/state", NULL, 0, 1500, &body, &bn);
+    int resting = 0;
+    const int st = kr_ask("GET", "/api/state", NULL, 0, 1500, &body, &bn, &resting);
     cJSON *k = (st == 200 && body) ? cJSON_Parse((char *)body) : NULL;
     free(body);
     kr_drop_installed(k);
-    if(st == 200 || st == LHTTP_NO_ANSWER || st == LHTTP_TOO_BIG) pending_clear();      /* it is there: the start with the app went through */
-    if(st == LHTTP_NO_ANSWER || st == LHTTP_TOO_BIG) {
-      /* It listens and is busy (a scan, a rebuild): what was known stays - the mark "KrakenMount" and the warning for titles two mounters want
-         must not flicker away for seconds (audit 17.11.2026). The next ask waits for the usual time. */
+    if(st == 200 || st == LHTTP_NO_ANSWER) pending_clear();      /* it is there (an answer too big to read counts as busy, kr_ask): the start with the app went through */
+    if(ps5tm_krakenboot_keep_games(st, resting, LHTTP_NO_ANSWER)) {
+      /* It listens and is busy (a scan, a rebuild), or its ports are closed for rest mode (0.6.4 and later): what was known stays - the mark
+         "KrakenMount" and the warning for titles two mounters want must not flicker away for seconds (audit 17.11.2026). The next ask waits for
+         the usual time. */
       pthread_mutex_lock(&g_lock);
       g_games_ms = ps5tm_mono_ms();
       pthread_mutex_unlock(&g_lock);
@@ -817,16 +688,22 @@ port_state(int port) {
 
 static int
 port_refused(void) {
-  return port_state(KR_PORT) == 1;
+  /* its ports are closed for rest mode (0.6.4 and later): it runs. Asked on both sides of the look at the port, as kr_ask does. */
+  const int before = kr_resting();
+  if(port_state(KR_PORT) != 1) return 0;
+  if(before || kr_resting()) { kr_rest_seen(); return 0; }
+  return 1;
 }
 
-/* The Kraken Mount that runs is the app's copy: only that one listens on 18097 (patch_smp_port; a copy sent by hand answers ShadowMountPlus's
+/* The Kraken Mount that runs is the app's copy: only that one listens on 18097 (patch_smp_port of tools/patch_kraken.py; a copy sent by hand answers ShadowMountPlus's
    API on 10101). The app changes the search folders of its own copy only, never those of a copy sent on its own (12.12.2026). 1 the app's
    copy, 0 another one (18097 refused), -1 not known (no answer within 2 s): then nothing is changed and nothing called "solo" until the next
-   look (review 13.12.2026: a slow answer counted as a copy sent on its own). */
+   look (review 13.12.2026: a slow answer counted as a copy sent on its own). Not known either for 20 s after a copy was found resting: 0.6.4 and later
+   bind 18097 a moment after 8097 when the console woke, and the app's own copy is no copy sent by hand in between (28.12.2026). */
 static int
 kr_app_copy(void) {
   const int st = port_state(18097);
+  if(st == 1 && kr_rested_lately()) return -1;
   return st == 2 ? 1 : st == 1 ? 0 : -1;
 }
 
@@ -953,7 +830,7 @@ seed_config(void) {
   free(txt);
 }
 
-/* Once (12.12.2026): the app's copy reads appcfg.toml, a copy sent on its own config.toml (patch_config). Only while nothing listens on Kraken
+/* Once (12.12.2026): the app's copy reads appcfg.toml, a copy sent on its own config.toml (tools/patch_kraken.py). Only while nothing listens on Kraken
    Mount's port: a copy that runs (an older one of the app, from before an update, reads config.toml) keeps its file. config.toml becomes
    appcfg.toml when there is none yet, then the app's list in config.toml (Kraken-Games only, which kept such a copy from homebrew) becomes the
    list with homebrew, etaHEN/games and the drives (krakenmig.h ps5tm_krmig_solo). A list changed by hand stays in both. */
@@ -1196,7 +1073,7 @@ own_tile_left(const char *tile, int eno) {
 /* The app's tiles out of Kraken Mount's list (krakensmp.h ps5tm_krsmp_own_tiles, 19.12.2026): before every start by the app, and while
    ShadowMountPlus runs beside it (a start the app does not make then finds none either). Kraken Mount 0.6.1 no longer takes over a /app0 it did not mount
    itself (quer3q/kraken-mount#182, from this project), which was what powered the console off. This stays for the older ones: one that still runs after an
-   update of the app, and one fetched or sent by hand. */
+   update of the app (also a copy an app before 27.12.2026 had downloaded), and one sent by hand. */
 static void
 own_tiles_keep(void) {
   char dir[sizeof(g_cache_dir)], names[64];
@@ -1232,7 +1109,7 @@ kr_version_at_least(const char *v, int a, int b, int c) {
 }
 
 /* NTFS drives and a Kraken Mount sent by hand (19.12.2026). Kraken Mount 0.6.0 and later mount NTFS sticks with a driver of their own. The
-   app's copy has that switched off (patch_ntfs); one sent by hand (its port 8097 answers, the app's 18097 does not, kr_app_copy) has not, and
+   app's copy has that switched off (tools/patch_kraken.py); one sent by hand (its port 8097 answers, the app's 18097 does not, kr_app_copy) has not, and
    then the file manager leaves its NTFS drives to it (ntfsvol.c ps5tm_ntfs_yield): two drivers writing one stick can break its file system. Its
    version is asked once per run and again every minute; in the first 20 s after the app started its own copy nothing changes (18097 may not
    listen yet). Called by the watcher every few seconds. */
@@ -1243,30 +1120,31 @@ ntfs_foreign_look(void) {
   static uint64_t ver_ms;
   const uint64_t now = ps5tm_mono_ms();
   pthread_mutex_lock(&g_lock);
-  const int own_start = g_started_ms && now - g_started_ms < 20000;
+  const int own_start = g_start_flying || ps5tm_krakenboot_lately(g_started_ms, now, 20000);
   pthread_mutex_unlock(&g_lock);
   if(own_start) return;
+  /* A copy of 0.6.4 or later that rests has both ports closed and binds them again about ten seconds after the console woke, 8097 a moment before the
+     other: closed ports are no sign that a copy sent by hand is gone (the sticks would be taken up beside it), and 8097 alone is no sign that the
+     app's own copy is one sent by hand (its sticks would be dropped). Nothing changes while it rests and for 20 s after (28.12.2026). It rests only
+     while 8097 is not bound: a rest.pid left by a console that lost power in rest mode can name the copy that runs now, and this look must not stand
+     still for it. */
+  const int rest_before = kr_resting();
+  const int taken = port_state(KR_PORT);
+  if(taken != 2 && (rest_before || (taken == 1 && kr_resting()))) { kr_rest_seen(); return; }
+  if(kr_rested_lately()) return;
   /* 1 one sent by hand that mounts NTFS, 0 none such, -1 not known. Only what is known changes anything: "no answer within 2 s" stood for
      "it is gone" before, and a Kraken Mount busy with a scan got the sticks taken up again beside it, writable, until the next look
      (review 22.12.2026; port_state and kr_app_copy say themselves that no answer is not "off"). */
-  int foreign;
-  const int taken = port_state(KR_PORT), app = taken == 2 ? kr_app_copy() : 0;
-  if(taken == 1 || (taken == 2 && app == 1)) {    /* nothing listens there, or it is the app's own copy */
-    foreign = 0;
-    ver[0] = 0;
-  } else if(taken != 2 || app < 0) {
-    foreign = -1;
-  } else {
-    int st = 1;
-    if(!ver[0] || now - ver_ms >= 60000u) {
-      char v[24];
-      st = ps5tm_kraken_running_version(v, sizeof v);
-      if(st == 1) { snprintf(ver, sizeof ver, "%s", v[0] ? v : "?"); ver_ms = now; }   /* no version: older than 0.5.0, no NTFS ("?") */
-    }
-    /* it listens and gave no answer that can be read: with a version known from before, that one still counts (asked again at the next
-       look); busy with its first scan and no version known yet: taken as one with NTFS, the safe side; else not known */
-    foreign = st == 1 || ver[0] ? kr_version_at_least(ver, 0, 6, 0) : st == -2 ? 1 : -1;
+  const int app = taken == 2 ? kr_app_copy() : 0;
+  int st = 1, rests = 0;
+  if(taken == 1 || (taken == 2 && app == 1)) ver[0] = 0;   /* nothing listens there, or it is the app's own copy */
+  else if(taken == 2 && app == 0 && (!ver[0] || now - ver_ms >= 60000u)) {
+    char v[24];
+    st = ps5tm_kraken_running_version(v, sizeof v);
+    if(st == 1) { snprintf(ver, sizeof ver, "%s", v[0] ? v : "?"); ver_ms = now; }   /* no version: older than 0.5.0, no NTFS ("?") */
+    rests = st == -2 && kr_rested_lately();       /* seen just now by that ask: before it nobody had rested lately */
   }
+  const int foreign = ps5tm_krakenboot_foreign_ntfs(taken, app, st, ver[0] != 0, ver[0] && kr_version_at_least(ver, 0, 6, 0), rests);
   if(foreign < 0) return;
   /* The job that writes is stopped after the drives are refused to new steps too: only before it, a job that became
      visible between the two calls kept writing until the next look (review 22.12.2026; start_job asks ps5tm_ntfs_yielding for the
@@ -1377,21 +1255,28 @@ add_smp_folders(cJSON *o, const cJSON *set) {
 static int
 start_kraken(char *msg, size_t n, int by_person) {
   if(by_person) kr_set_on(1);
-  int alive = kr_http("GET", "/api/state", NULL, 0, 1500, NULL, NULL);
-  if(alive == 200) {
-    pthread_mutex_lock(&g_lock);
-    const int stopping = g_quit_ms && ps5tm_mono_ms() - g_quit_ms < KR_QUIT_WINDOW_MS;
-    pthread_mutex_unlock(&g_lock);
-    if(stopping) { snprintf(msg, n, "Kraken Mount wird gerade beendet. Bitte in einigen Sekunden wieder einschalten."); return 409; }
-    snprintf(msg, n, "Kraken Mount läuft schon.");
-    return 409;
-  }
+  int resting = 0;
+  const int alive = kr_ask("GET", "/api/state", NULL, 0, 1500, NULL, NULL, &resting);
+  pthread_mutex_lock(&g_lock);
+  const int stopping = g_quit_ms && ps5tm_mono_ms() - g_quit_ms < KR_QUIT_WINDOW_MS;
+  pthread_mutex_unlock(&g_lock);
+  /* the order of these is in krakenboot.h, where a host test tries it */
+  switch(ps5tm_krakenboot_start_verdict(alive, resting, stopping, LHTTP_NO_ANSWER)) {
+  case PS5TM_KRSTART_STOPPING: snprintf(msg, n, "Kraken Mount wird gerade beendet. Bitte in einigen Sekunden wieder einschalten."); return 409;
+  case PS5TM_KRSTART_RUNS: snprintf(msg, n, "Kraken Mount läuft schon."); return 409;
   /* It listens but does not answer: it is busy (a scan, a drive that hangs), not gone. A second copy would only send the first one away. */
-  if(alive == LHTTP_NO_ANSWER) { snprintf(msg, n, "Kraken Mount antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen."); return 409; }
+  case PS5TM_KRSTART_BUSY: snprintf(msg, n, "Kraken Mount antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen."); return 409;
+  /* Its ports are closed for rest mode (0.6.4 and later; it binds them again about ten seconds after the console woke): it runs. A second copy would
+     wait for it and then send it away, and its folders must not be renamed under it (28.12.2026). */
+  case PS5TM_KRSTART_RESTS: snprintf(msg, n, "%s", KR_MSG_RESTS); return 409;
+  default: break;
+  }
   pthread_mutex_lock(&g_lock);
   uint64_t now = ps5tm_mono_ms();
-  int again = g_started_ms && now - g_started_ms < 15000;
-  if(!again) { g_started_ms = now; g_quit_ms = 0; }
+  /* one start at a time: while one prepares or is at the loader, and for 15 s after it was sent. The time alone was taken before the preparation, and a
+     second "Einschalten" after a slow one sent a second copy (28.12.2026). */
+  int again = g_start_flying || (g_started_ms && now - g_started_ms < 15000);
+  if(!again) { g_start_flying = by_person ? 2 : 1; g_started_ms = now; g_quit_ms = 0; }
   pthread_mutex_unlock(&g_lock);
   if(again) { snprintf(msg, n, "Kraken Mount wird gerade gestartet. Das dauert einige Sekunden."); return 409; }
   keep_tile_away();
@@ -1403,48 +1288,22 @@ start_kraken(char *msg, size_t n, int by_person) {
   pthread_mutex_unlock(&g_cfg_mu);
   seed_ampr();                                           /* its AMPR EMU NG: the app's newest (10.12.2026) */
   own_tiles_keep();                                      /* the app's tiles are never its games: it does not take an open one over (19.12.2026) */
-  unsigned char *elf = NULL;
-  size_t elf_len = 0;
-  char fv[48];
-  fetched_version(fv, sizeof fv);
+  /* the embedded copy, always (27.12.2026): a copy in the app's folder, loaded by an earlier version of the app, is not read any more */
   const char *which = KR_EMBEDDED_VERSION;
-  if(fv[0] && read_file(KR_ELF, &elf, &elf_len, KR_ELF_MAX) == 0 && elf_ok(elf, elf_len)) {
-    which = fv;
-    /* A copy fetched by an older app lacks the changes that came later (the fan device since 0.4.3): all four are made again here, in memory
-       before it is sent. Each finds nothing the second time, so a copy that has them already stays as it is (audit 30.11.2026). */
-    const int p1 = patch_smp_wait(elf, elf_len), p2 = patch_self_update(elf, elf_len), p3 = patch_smp_port(elf, elf_len), p4 = patch_fan(elf, elf_len);
-    const int p5 = patch_config(elf, elf_len), p6 = patch_ntfs(elf, elf_len);
-    if(p1 || p2 || p3 || p4 || p5 || p6)
-      PS5TM_INFO("kraken_patch", "Kraken Mount %s aus dem Ordner der App: beim Start noch %d Änderung(en) nachgeholt (Prozessname %d, Update-Abfrage %d, Port %d, Lüfter %d, Einstellungsdatei %d, NTFS %d).",
-                 fv, p1 + p2 + p3 + p4 + p5 + p6, p1, p2, p3, p4, p5, p6);
-    /* a copy whose settings file the app cannot move would read config.toml again, and a copy sent by hand would lose homebrew (12.12.2026) */
-    if(!has_text(elf, elf_len, KR_CONFIG_TEXT)) {
-      PS5TM_WARN("kraken_config", "Kraken Mount %s legt seine Einstellungen anders ab, als die App es kennt: Sie startet die eingebaute Fassung %s.", fv, KR_EMBEDDED_VERSION);
-      free(elf);
-      elf = NULL;
-      which = KR_EMBEDDED_VERSION;
-    } else if(ntfs_unpatched(elf, elf_len)) {
-      /* it would write to NTFS sticks beside the app's file manager (19.12.2026) */
-      PS5TM_WARN("kraken_ntfs_unpatched", "Kraken Mount %s erkennt NTFS-Laufwerke anders, als die App es kennt: Sie startet die eingebaute Fassung %s.", fv, KR_EMBEDDED_VERSION);
-      free(elf);
-      elf = NULL;
-      which = KR_EMBEDDED_VERSION;
-    }
-  } else { free(elf); elf = NULL; }
+  size_t elf_len = 0;
+  unsigned char *elf = ps5tm_blob_inflate(ps5tm_kraken, ps5tm_kraken_len, ps5tm_kraken_raw_len, &elf_len);
   if(!elf) {
-    elf = ps5tm_blob_inflate(ps5tm_kraken, ps5tm_kraken_len, ps5tm_kraken_raw_len, &elf_len);
-    if(!elf) {
-      pthread_mutex_lock(&g_lock); g_started_ms = 0; pthread_mutex_unlock(&g_lock);
-      ps5tm_tile_release(KR_TILE_ID);                    /* no start, no blocker file */
-      snprintf(msg, n, "Kraken Mount ließ sich nicht entpacken (zu wenig Speicher).");
-      return 500;
-    }
+    pthread_mutex_lock(&g_lock); g_started_ms = 0; g_start_flying = 0; pthread_mutex_unlock(&g_lock);
+    ps5tm_tile_release(KR_TILE_ID);                      /* no start, no blocker file */
+    snprintf(msg, n, "Kraken Mount ließ sich nicht entpacken (zu wenig Speicher).");
+    return 500;
   }
   if(!by_person) {
     /* The last look at the "off" marker, under the lock the "stop" of the page takes it under: from here on a "stop" is told that the start is under way. */
     pthread_mutex_lock(&g_lock);
     if(!kr_is_on()) {
       g_started_ms = 0;
+      g_start_flying = 0;
       pthread_mutex_unlock(&g_lock);
       free(elf);
       ps5tm_tile_release(KR_TILE_ID);                    /* no start, no blocker file */
@@ -1456,13 +1315,16 @@ start_kraken(char *msg, size_t n, int by_person) {
     pending_write(which);
   }
   const char *why = NULL;
-  /* No label for it in the process list: from 0.4.5 on it names its process "kraken-mount.elf" itself, and every copy sent from here is at least
-     the embedded one. A naming job would take the next new "payload.elf" for it instead (Dump Forge, sent a moment later). */
+  /* No label for it in the process list: from 0.4.5 on it names its process "kraken-mount.elf" itself, and the copy sent from here is always the embedded one. */
   int rc = ps5tm_loader_inject_mem(elf, (unsigned long)elf_len, &why);
   free(elf);
-  if(!by_person) { pthread_mutex_lock(&g_lock); g_boot_sending = 0; if(rc == 0) g_boot_sent_ms = ps5tm_mono_ms(); pthread_mutex_unlock(&g_lock); }
+  pthread_mutex_lock(&g_lock);
+  g_start_flying = 0;
+  /* the 15 s without a second start and the 20 s the page says "starts" for count from the send: the preparation before it may have taken a while */
+  g_started_ms = rc == 0 ? ps5tm_mono_ms() : 0;
+  if(!by_person) { g_boot_sending = 0; if(rc == 0) g_boot_sent_ms = g_started_ms; }
+  pthread_mutex_unlock(&g_lock);
   if(rc != 0) {
-    pthread_mutex_lock(&g_lock); g_started_ms = 0; pthread_mutex_unlock(&g_lock);
     if(!by_person) pending_clear();
     ps5tm_tile_release(KR_TILE_ID);                      /* no start, no blocker file */
     snprintf(msg, n, "%s", why ? why : "Kraken Mount ließ sich nicht senden.");
@@ -1470,27 +1332,21 @@ start_kraken(char *msg, size_t n, int by_person) {
   }
   PS5TM_INFO("kraken_start", "Kraken Mount %s an den Payload-Lader gesendet.", which);
   ps5tm_tile_release_later(KR_TILE_ID, KR_TILE_RELEASE_S);   /* it has made (or left) its tile by then; started on its own later it makes the tile (03.12.2026) */
-  if(which == fv) {
-    char *ver = strdup(fv);
-    pthread_t th;
-    pthread_attr_t at;
-    pthread_attr_init(&at);
-    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-    pthread_attr_setstacksize(&at, 128 * 1024);
-    if(!ver || pthread_create(&th, &at, watch_fetched_start, ver) != 0) free(ver);
-    pthread_attr_destroy(&at);
-  }
   snprintf(msg, n, "Kraken Mount %s wird gestartet. Das dauert einige Sekunden.", which);
   return 200;
 }
 
 static int
 stop_kraken(char *msg, size_t n) {
-  int st = kr_http("POST", "/api/quit", "shutdown", 8, 5000, NULL, NULL);
-  if(st == 204 || st == 200) {
+  int resting = 0;
+  const int st = kr_ask("POST", "/api/quit", "shutdown", 8, 5000, NULL, NULL, &resting);
+  const int verdict = ps5tm_krakenboot_stop_verdict(st, resting, LHTTP_NO_ANSWER);   /* the order of these is in krakenboot.h, where a host test tries it */
+  if(verdict == PS5TM_KRSTOP_QUIT) {
     kr_set_on(0);                                          /* switched off in the page: the app does not start it again with itself */
     pthread_mutex_lock(&g_lock);
     g_quit_ms = ps5tm_mono_ms();
+    g_started_ms = 0;                                      /* its start is over: after "on" and "off" within seconds the page said "starts" for the rest of the 20 s */
+    g_boot_sent_ms = 0;
     pthread_mutex_unlock(&g_lock);
     snprintf(msg, n, "Kraken Mount wird beendet.");
     PS5TM_INFO("kraken_stop", "Kraken Mount beendet (Seite KrakenMount).");
@@ -1499,7 +1355,7 @@ stop_kraken(char *msg, size_t n) {
   /* 409: a game runs, or (from 0.4.0) an install of its own runs or waits, or (from 0.4.4) a job of its Files tab runs.
      Kraken Mount counts an open tile of the app as a running game (seen 03.12.2026 with the fullscreen app): "a game runs"
      would send the person looking for a game that is not there. */
-  if(st == 409) {
+  if(verdict == PS5TM_KRSTOP_REFUSED) {
     char tile[16], game[16];
     if(ps5tm_procmgr_own_tile_running(tile, sizeof(tile)) && ps5tm_procmgr_game_title(0, game, sizeof(game)) != 0) {
       if(!strcmp(tile, PS5TM_BROWSER_TITLE_ID) || !strcmp(tile, "PPSA86922"))
@@ -1511,20 +1367,25 @@ stop_kraken(char *msg, size_t n) {
     }
     return 409;
   }
-  if(st == LHTTP_NO_ANSWER) { snprintf(msg, n, "Kraken Mount antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen."); return 409; }
-  if(st < 0) {
+  if(verdict == PS5TM_KRSTOP_BUSY) { snprintf(msg, n, "Kraken Mount antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen."); return 409; }
+  /* its ports are closed for rest mode (0.6.4 and later): it runs and cannot be asked to quit yet - "it does not run" would be wrong (28.12.2026) */
+  if(verdict == PS5TM_KRSTOP_RESTS) { snprintf(msg, n, "%s", KR_MSG_RESTS); return 409; }
+  if(verdict == PS5TM_KRSTOP_OFF) {
     pthread_mutex_lock(&g_lock);
     kr_set_on(0);
-    int pending = g_boot_pending;                          /* switched off while the app was still waiting to start it: that is what the person asked for */
-    /* ... but the start is at the loader right now, or was sent a few seconds ago and Kraken Mount is not listening yet (the same 20 s the page says "starts" for) */
-    int sending = g_boot_sending || (g_boot_sent_ms && ps5tm_mono_ms() - g_boot_sent_ms < 20000);
+    /* not there, but perhaps in a moment: the start with the app, or one by "Einschalten" (krakenboot.h) */
+    const int off = ps5tm_krakenboot_off_verdict(g_boot_sending, g_boot_sent_ms, g_start_flying, g_started_ms, g_boot_pending, ps5tm_mono_ms());
     g_boot_pending = 0;
     pthread_mutex_unlock(&g_lock);
-    if(sending) {
+    if(off == PS5TM_KROFF_SENDING) {
       snprintf(msg, n, "Kraken Mount wird gerade mit der App gesendet und startet noch. Ab dem nächsten Start der App bleibt es aus; zum Beenden den Schalter in einigen Sekunden noch einmal ausschalten.");
       return 409;
     }
-    if(pending) { snprintf(msg, n, "Kraken Mount wird nicht mit der App gestartet."); return 200; }
+    if(off == PS5TM_KROFF_BY_HAND) {
+      snprintf(msg, n, "Kraken Mount startet gerade noch. Ab dem nächsten Start der App bleibt es aus; zum Beenden den Schalter in einigen Sekunden noch einmal ausschalten.");
+      return 409;
+    }
+    if(off == PS5TM_KROFF_PENDING) { snprintf(msg, n, "Kraken Mount wird nicht mit der App gestartet."); return 200; }
     snprintf(msg, n, "Kraken Mount läuft nicht.");
     return 409;
   }
@@ -1532,17 +1393,24 @@ stop_kraken(char *msg, size_t n) {
   return 502;
 }
 
-/* Is there a game with this title id and this path in Kraken Mount's list? Then the delete may go on. */
+/* Is there a game with this title id and this path in Kraken Mount's list? 1: the delete may go on. 0 it answered and has no such game; -1 it listens and
+   gave no answer that can be read (busy); -2 its ports are closed for rest mode; -3 nothing is there. Until 28.12.2026 each of the last three read as
+   "not in the list". */
 static int
 game_known(const char *id, const char *path) {
   unsigned char *body = NULL;
   size_t bn = 0;
-  int st = kr_http("GET", "/api/state", NULL, 0, 3000, &body, &bn);
+  int resting = 0;
+  const int st = kr_ask("GET", "/api/state", NULL, 0, 3000, &body, &bn, &resting);
   cJSON *k = (st == 200 && body) ? cJSON_Parse((char *)body) : NULL;
   free(body);
+  if(!cJSON_IsObject(k)) {
+    cJSON_Delete(k);
+    return st < 0 && st != LHTTP_NO_ANSWER ? (resting ? -2 : -3) : -1;
+  }
   kr_drop_installed(k);                                    /* an installed game is never deleted from here (Kraken Mount refuses it too) */
   int found = 0;
-  const cJSON *games = k ? cJSON_GetObjectItem(k, "games") : NULL, *g;
+  const cJSON *games = cJSON_GetObjectItem(k, "games"), *g;
   cJSON_ArrayForEach(g, games) {
     const cJSON *t = cJSON_GetObjectItem(g, "title_id"), *p = cJSON_GetObjectItem(g, "path");
     if(cJSON_IsString(t) && cJSON_IsString(p) && !strcmp(t->valuestring, id) && !strcmp(p->valuestring, path)) { found = 1; break; }
@@ -1555,11 +1423,14 @@ static int
 simple_post(const char *path, const char *body, const char *ok_msg, char *msg, size_t n) {
   unsigned char *reply = NULL;
   size_t rn = 0;
-  int st = kr_http("POST", path, body, body ? strlen(body) : 0, 20000, &reply, &rn);
+  int resting = 0;
+  const int st = kr_ask("POST", path, body, body ? strlen(body) : 0, 20000, &reply, &rn, &resting);
   int rc;
   if(st == 204 || st == 200) { snprintf(msg, n, "%s", ok_msg); rc = 200; }
   /* A delete of a big game folder takes longer than the time: Kraken Mount is not gone, it is working. */
   else if(st == LHTTP_NO_ANSWER) { snprintf(msg, n, "Keine Antwort in der Frist: Kraken Mount arbeitet vermutlich noch. Bitte später in der Liste nachsehen."); rc = 409; }
+  /* its ports are closed for rest mode (0.6.4 and later): it runs, and the page says "ruht (Ruhemodus)" meanwhile (28.12.2026) */
+  else if(st < 0 && resting) { snprintf(msg, n, "%s", KR_MSG_RESTS); rc = 409; }
   else if(st < 0) { snprintf(msg, n, "Kraken Mount läuft nicht."); rc = 409; }
   else {
     /* Kraken Mount's own reason, when it gave one (a short line of text) */
@@ -1578,16 +1449,19 @@ simple_post(const char *path, const char *body, const char *ok_msg, char *msg, s
 }
 
 /* The hand-over of old PS4Mount games (ps4old.c, 13.12.2026): 1 when Kraken Mount answers, its version in out ("" when it does not say);
-   -2 when it listens and does not answer in time (busy with a scan: running, not off; review 13.12.2026); 0 when nothing answers. */
+   -2 when it is there and cannot be asked now - it listens and does not answer in time (busy with a scan: running, not off; review 13.12.2026), or its
+   ports are closed for rest mode (0.6.4 and later); 0 when nothing is there. */
 int
 ps5tm_kraken_running_version(char *out, size_t n) {
   if(out && n) out[0] = 0;
   unsigned char *body = NULL;
   size_t len = 0;
-  const int st = kr_http("GET", "/api/state", NULL, 0, 2000, &body, &len);
+  int resting = 0;
+  const int st = kr_ask("GET", "/api/state", NULL, 0, 2000, &body, &len, &resting);
   if(st != 200) {
     free(body);
-    return st == LHTTP_NO_ANSWER ? -2 : 0;
+    /* its ports closed for rest mode (0.6.4 and later): running, as one that is busy */
+    return ps5tm_krakenboot_alive(st, resting, LHTTP_NO_ANSWER) == LHTTP_NO_ANSWER ? -2 : 0;
   }
   cJSON *k = body ? cJSON_ParseWithLength((const char *)body, len) : NULL;
   const cJSON *v = cJSON_GetObjectItem(k, "version");
@@ -1875,172 +1749,9 @@ ps5tm_kraken_image_state(const char *path) {
   return held ? 1 : unknown ? -1 : 0;
 }
 
-/* ------------------------------------------------------------------ download of a newer release */
-
-static int
-hop_ok(const char *host, int https, void *ctx) {
-  (void)ctx;
-  if(!https) return 0;
-  if(!strcasecmp(host, "github.com") || !strcasecmp(host, "api.github.com")) return 1;
-  size_t n = strlen(host);
-  static const char tail[] = ".githubusercontent.com";
-  return n > sizeof tail - 1 && !strcasecmp(host + n - (sizeof tail - 1), tail);
-}
-
-static int
-fetch_url(const char *url, size_t max, char **buf, size_t *len, char *why, size_t why_len, const char *what) {
-  upd_req_t r;
-  memset(&r, 0, sizeof r);
-  r.url = url;
-  r.trust = UPD_TRUST_WEB;
-  r.max_redirects = 5;
-  r.hop_ok = hop_ok;
-  r.connect_ms = 15000;
-  r.idle_ms = 30000;
-  r.total_ms = 3 * 60 * 1000;
-  r.range_from = -1;
-  r.range_to = -1;
-  upd_res_t res;
-  if(upd_http_fetch(&r, max, buf, len, &res) != 0) {
-    const char *step = res.step[0] ? res.step : "http";
-    if(res.status == 403 || res.status == 429) snprintf(why, why_len, "%s ließ sich nicht laden: GitHub begrenzt gerade die Anfragen von dieser Adresse (HTTP %d). Bitte später noch einmal.", what, res.status);
-    else if(res.status) snprintf(why, why_len, "%s ließ sich nicht laden (%s %d).", what, step, res.status);
-    else snprintf(why, why_len, "%s ließ sich nicht laden (%s).", what, step);
-    free(*buf);
-    *buf = NULL;
-    return -1;
-  }
-  return 0;
-}
-
 static int
 make_dir(const char *p) {
   return mkdir(p, 0777) == 0 || errno == EEXIST ? 0 : -1;
-}
-
-static int
-fetch_release(char *msg, size_t n) {
-  char why[300] = "";
-  char *rel = NULL, *sums = NULL, *elf = NULL;
-  size_t rel_n = 0, sums_n = 0, elf_n = 0;
-  int rc = 502;
-  cJSON *j = NULL;
-  if(fetch_url("https://api.github.com/repos/quer3q/kraken-mount/releases/latest", 512 * 1024, &rel, &rel_n, why, sizeof why, "Die Release-Liste von Kraken Mount")) goto done;
-  j = cJSON_Parse(rel);
-  const cJSON *tag = j ? cJSON_GetObjectItem(j, "tag_name") : NULL, *assets = j ? cJSON_GetObjectItem(j, "assets") : NULL, *a;
-  if(!cJSON_IsString(tag) || strlen(tag->valuestring) > 40) { snprintf(why, sizeof why, "Die Antwort von GitHub war nicht lesbar."); goto done; }
-  char ver[48];
-  snprintf(ver, sizeof ver, "%s", tag->valuestring[0] == 'v' ? tag->valuestring + 1 : tag->valuestring);
-  for(const char *c = ver; *c; c++)
-    if(!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || *c == '.' || *c == '-' || *c == '_')) { snprintf(why, sizeof why, "Der Versionsname der Veröffentlichung ist ungewöhnlich."); goto done; }
-  char fv[48];
-  fetched_version(fv, sizeof fv);
-  if(!strcmp(ver, fv) || (!fv[0] && !strcmp(ver, KR_EMBEDDED_VERSION))) {
-    snprintf(msg, n, "Die neueste Fassung (%s) ist schon da.", ver);
-    rc = 200;
-    goto done;
-  }
-  if(!ps5tm_krakenboot_take_fetched(ver, KR_EMBEDDED_VERSION)) {            /* not newer than what the app brings: nothing to load (audit F-251) */
-    snprintf(msg, n, "Die neueste Fassung (%s) ist nicht neuer als die eingebettete (%s). Die eingebettete wird genommen.", ver, KR_EMBEDDED_VERSION);
-    rc = 200;
-    goto done;
-  }
-  {
-    /* the version that was marked as not working is not loaded again and again (the marker stays until a different one comes) */
-    char badv[48] = "";
-    FILE *bf = fopen(KR_BAD, "r");
-    if(bf) {
-      if(fgets(badv, sizeof badv, bf)) {
-        size_t l = strlen(badv);
-        while(l && (badv[l - 1] == '\n' || badv[l - 1] == '\r' || badv[l - 1] == ' ')) badv[--l] = 0;
-      }
-      fclose(bf);
-    }
-    if(badv[0] && !strcmp(badv, ver)) {
-      snprintf(msg, n, "Die neueste Fassung (%s) hat nach dem Start nicht geantwortet und wird nicht noch einmal geladen. Die eingebettete Fassung wird genommen.", ver);
-      rc = 200;
-      goto done;
-    }
-  }
-  char elf_url[400] = "", sums_url[400] = "";
-  cJSON_ArrayForEach(a, assets) {
-    const cJSON *nm = cJSON_GetObjectItem(a, "name"), *u = cJSON_GetObjectItem(a, "browser_download_url");
-    if(!cJSON_IsString(nm) || !cJSON_IsString(u) || strlen(u->valuestring) >= 400) continue;
-    if(!strcmp(nm->valuestring, "kraken-mount.elf")) snprintf(elf_url, sizeof elf_url, "%s", u->valuestring);
-    else if(!strcmp(nm->valuestring, "SHA256SUMS")) snprintf(sums_url, sizeof sums_url, "%s", u->valuestring);
-  }
-  if(!elf_url[0] || !sums_url[0]) { snprintf(why, sizeof why, "Die Veröffentlichung %s hat nicht die erwarteten Dateien.", ver); goto done; }
-  if(fetch_url(sums_url, 4096, &sums, &sums_n, why, sizeof why, "SHA256SUMS")) goto done;
-  char want[65] = "";
-  for(const char *p = sums; *p;) {
-    const char *e = strchr(p, '\n');
-    size_t l = e ? (size_t)(e - p) : strlen(p);
-    if(l >= 66 && strstr(p, "kraken-mount.elf") && strstr(p, "kraken-mount.elf") < p + l) {
-      int ok = 1;
-      for(int i = 0; i < 64; i++) if(!((p[i] >= '0' && p[i] <= '9') || (p[i] >= 'a' && p[i] <= 'f'))) ok = 0;
-      if(ok) { memcpy(want, p, 64); want[64] = 0; }
-    }
-    if(!e) break;
-    p = e + 1;
-  }
-  if(!want[0]) { snprintf(why, sizeof why, "In SHA256SUMS steht keine Prüfsumme für kraken-mount.elf."); goto done; }
-  if(fetch_url(elf_url, KR_ELF_MAX, &elf, &elf_n, why, sizeof why, "kraken-mount.elf")) goto done;
-  char got[65];
-  sha_hex((const unsigned char *)elf, elf_n, got);
-  if(strcmp(got, want)) { snprintf(why, sizeof why, "Die Prüfsumme von kraken-mount.elf passt nicht zu SHA256SUMS. Die Datei wurde verworfen."); goto done; }
-  if(!elf_ok((const unsigned char *)elf, elf_n)) { snprintf(why, sizeof why, "kraken-mount.elf ist keine Datei von Kraken Mount."); goto done; }
-  if(make_dir(KR_DIR) != 0) { snprintf(why, sizeof why, "Der Ordner %s ließ sich nicht anlegen: %s", KR_DIR, strerror(errno)); goto done; }
-  int smp_places = patch_smp_wait((unsigned char *)elf, elf_n);
-  if(smp_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: Prozessname von ShadowMountPlus an %d Stelle(n) geändert (kein Warten auf ShadowMountPlus).", ver, smp_places);
-  int upd_places = patch_self_update((unsigned char *)elf, elf_n);
-  if(upd_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene Update-Abfrage an %d Stelle(n) abgeschaltet (neue Fassungen nur über die App).", ver, upd_places);
-  int port_places = patch_smp_port((unsigned char *)elf, elf_n);
-  if(port_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: Schnittstelle auf dem Port von ShadowMountPlus an %d Stelle(n) auf 18097 verlegt.", ver, port_places);
-  /* Without that change the copy would answer on ShadowMountPlus's port, where the app talks to ShadowMountPlus, and the app would no longer
-     know it as its own (kr_app_copy): such a version is not taken, as one whose settings file is not found below (review 13.12.2026; every
-     version since 0.4.1 has that listener, and only the newest release is fetched). */
-  else {
-    snprintf(why, sizeof why, "Kraken Mount %s öffnet seine Schnittstelle anders, als die App es kennt. Die Datei wurde verworfen; die App bleibt bei %s.", ver,
-             KR_EMBEDDED_VERSION);
-    goto done;
-  }
-  int fan_places = patch_fan((unsigned char *)elf, elf_n);
-  if(fan_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene Lüftersteuerung an %d Stelle(n) abgeschaltet (den Lüfter regelt die App).", ver, fan_places);
-  else if(has_text((const unsigned char *)elf, elf_n, "fan_on") && !has_text((const unsigned char *)elf, elf_n, "/dev/icc_faX"))
-    /* a version that opens the fan in another way: said, not hidden (audit 30.11.2026) */
-    PS5TM_WARN("kraken_fan_unpatched", "Kraken Mount %s hat eine eigene Lüftersteuerung, die App fand aber die Stelle zum Abschalten nicht. Den Reiter "
-               "„Fan“ von Kraken Mount bitte ausgeschaltet lassen: Beide würden den Lüfter abwechselnd stellen.", ver);
-  int cfg_places = patch_config((unsigned char *)elf, elf_n);
-  if(cfg_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene Einstellungsdatei appcfg.toml an %d Stelle(n) (config.toml bleibt einem einzeln gesendeten Kraken Mount).", ver, cfg_places);
-  else { snprintf(why, sizeof why, "Kraken Mount %s legt seine Einstellungen anders ab, als die App es kennt. Die Datei wurde verworfen; die App bleibt bei %s.", ver, KR_EMBEDDED_VERSION); goto done; }
-  int ntfs_places = patch_ntfs((unsigned char *)elf, elf_n);
-  if(ntfs_places) PS5TM_INFO("kraken_patch", "Kraken Mount %s: eigene NTFS-Erkennung an %d Stelle(n) abgeschaltet (NTFS-Laufwerke bleiben beim Dateimanager der App).", ver, ntfs_places);
-  /* two NTFS drivers writing one stick can break its file system: a version whose NTFS check is not found is not taken (19.12.2026) */
-  if(ntfs_unpatched((const unsigned char *)elf, elf_n)) {
-    snprintf(why, sizeof why, "Kraken Mount %s erkennt NTFS-Laufwerke anders, als die App es kennt. Die Datei wurde verworfen; die App bleibt bei %s.", ver, KR_EMBEDDED_VERSION);
-    goto done;
-  }
-  int e =ps5tm_put_lib_file(KR_ELF, (const unsigned char *)elf, elf_n);
-  if(e) { snprintf(why, sizeof why, "Die Datei ließ sich nicht ablegen: %s", strerror(e)); goto done; }
-  unlink(KR_BAD);                                  /* a newer release gets its chance */
-  /* the version file is written to a file of its own and renamed (a start at the same moment never reads half of it) */
-  FILE *vf = fopen(KR_VER ".tmp", "w");
-  int vok = vf && fprintf(vf, "%s\n", ver) >= 0;
-  if(vf && fclose(vf) != 0) vok = 0;
-  if(!vok || rename(KR_VER ".tmp", KR_VER) != 0) { unlink(KR_VER ".tmp"); remove(KR_ELF); snprintf(why, sizeof why, "Die Versionsdatei ließ sich nicht schreiben."); goto done; }
-  PS5TM_INFO("kraken_fetched", "Kraken Mount %s geladen (%zu Bytes, SHA-256 geprüft).", ver, elf_n);
-  snprintf(msg, n, "Kraken Mount %s ist geladen. Der nächste Start nimmt diese Fassung.", ver);
-  rc = 200;
-done:
-  if(rc != 200 || why[0]) {
-    if(why[0]) {
-      PS5TM_WARN("kraken_fetch", "%s", why);
-      snprintf(msg, n, "%s", why);
-    }
-  }
-  cJSON_Delete(j);
-  free(rel); free(sums); free(elf);
-  return rc;
 }
 
 /* ------------------------------------------------------------------ entry */
@@ -2074,22 +1785,15 @@ ps5tm_kraken_action(const struct cJSON *b, char *msg, size_t n) {
   }
   if(!strcmp(a, "delete")) {
     if(!valid_tid(id) || !cJSON_IsString(jp) || !jp->valuestring[0] || strlen(jp->valuestring) > 1000) { snprintf(msg, n, "Titel-ID oder Pfad fehlen."); return 400; }
-    if(!game_known(id, jp->valuestring)) { snprintf(msg, n, "Dieses Spiel steht nicht (mehr) in der Liste von Kraken Mount. Bitte „Aktualisieren“ drücken."); return 409; }
+    const int known = game_known(id, jp->valuestring);
+    if(known == -2) { snprintf(msg, n, "%s", KR_MSG_RESTS); return 409; }
+    if(known == -3) { snprintf(msg, n, "Kraken Mount läuft nicht."); return 409; }
+    if(known < 0) { snprintf(msg, n, "Kraken Mount antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen."); return 409; }
+    if(!known) { snprintf(msg, n, "Dieses Spiel steht nicht (mehr) in der Liste von Kraken Mount. Bitte „Aktualisieren“ drücken."); return 409; }
     char path[40];
     snprintf(path, sizeof path, "/api/delete/%s", id);
     int rc = simple_post(path, jp->valuestring, "Das Spiel ist gelöscht.", msg, n);
     if(rc == 200) PS5TM_INFO("kraken_delete", "Spiel %s über Kraken Mount gelöscht: %s", id, jp->valuestring);
-    return rc;
-  }
-  if(!strcmp(a, "fetch")) {
-    pthread_mutex_lock(&g_lock);
-    if(g_busy) { pthread_mutex_unlock(&g_lock); snprintf(msg, n, "Kraken Mount wird gerade schon geladen."); return 409; }
-    g_busy = 1;
-    pthread_mutex_unlock(&g_lock);
-    int rc = fetch_release(msg, n);
-    pthread_mutex_lock(&g_lock);
-    g_busy = 0;
-    pthread_mutex_unlock(&g_lock);
     return rc;
   }
   snprintf(msg, n, "Diese Aktion kennt die App nicht.");
@@ -2142,21 +1846,31 @@ hold_marker(int on) {
 }
 
 /* Switches Kraken Mount's scanning on again, when the app switched it off and no newer hold came (gen 0: whatever the hold). A few tries while it does not
-   answer in time; nothing listening counts as done (a new start of Kraken Mount scans anyway). */
+   answer in time; nothing listening counts as done (a new start of Kraken Mount scans anyway) - unless a copy rests (0.6.4 and later, kr_resting): that
+   one wakes with its scanning still off, so the hold and its marker stay and it is waited for (it binds its port about ten seconds after the console
+   woke, and a thread stands still while the console rests). patient 1, the thread of a release: for as long as it rests, every 2 s for two minutes and
+   every 30 s after that - a copy that comes back late is not left without its scan. patient 0, a caller that waits itself (the hand-over, a release
+   without a thread): two minutes at most; after that the marker still stands, and the next hold or the next start of the app switches the scanning on
+   (28.12.2026, krakenboot.h). */
 static void
-scan_release(unsigned gen) {
-  for(int tries = 0; tries < 5; tries++) {
-    if(tries) sleep(2);
+scan_release(unsigned gen, int patient) {
+  for(int tries = 0, rest_waits = 0; tries < 5 && (patient || rest_waits < 60);) {
+    if(tries || rest_waits) sleep(rest_waits > 60 ? 30 : 2);
     pthread_mutex_lock(&g_hold_mu);
     if(!g_hold_on || (gen && g_hold_gen != gen)) { pthread_mutex_unlock(&g_hold_mu); return; }
+    const int rest_before = kr_resting();                    /* before the try too: it removes the file a moment after 8097 is bound again */
     const int st = kr_http("POST", "/api/scanning", "on", 2, 3000, NULL, NULL);
-    const int done = st >= 0 || (st != LHTTP_NO_ANSWER && st != LHTTP_TOO_BIG);
-    if(done) { g_hold_on = 0; hold_marker(0); }
+    const int no_answer = st == LHTTP_NO_ANSWER || st == LHTTP_TOO_BIG;
+    const int verdict = ps5tm_krakenboot_scan_on(st >= 0, no_answer, st < 0 && !no_answer && (rest_before || kr_resting()));
+    if(verdict == PS5TM_KRSCAN_DONE) { g_hold_on = 0; hold_marker(0); }
     pthread_mutex_unlock(&g_hold_mu);
-    if(done) {
+    if(verdict == PS5TM_KRSCAN_DONE) {
       if(st == 200 || st == 204) PS5TM_INFO("kraken_scan_on", "Kraken Mount sucht wieder nach Spielen.");
       return;
     }
+    if(verdict == PS5TM_KRSCAN_RESTS) {
+      if(!rest_waits++) PS5TM_INFO("kraken_scan_on_rests", "Kraken Mount ruht (Ruhemodus). Die App schaltet seine Suche wieder ein, sobald es antwortet.");
+    } else tries++;
   }
   PS5TM_WARN("kraken_scan_on_failed", "Kraken Mount ließ sich nicht wieder auf Suche schalten; die App versucht es bei ihrem nächsten Start.");
 }
@@ -2174,7 +1888,7 @@ release_thread(void *arg) {
     pthread_mutex_unlock(&g_hold_mu);
     if(stale) return NULL;
   }
-  scan_release(r.gen);
+  scan_release(r.gen, 1);
   return NULL;
 }
 
@@ -2185,7 +1899,7 @@ ps5tm_kraken_scan_release_now(void) {
   const int on = g_hold_on;
   const unsigned gen = g_hold_gen;
   pthread_mutex_unlock(&g_hold_mu);
-  if(on) scan_release(gen);
+  if(on) scan_release(gen, 0);
 }
 
 void
@@ -2204,7 +1918,7 @@ ps5tm_kraken_scan_release_after(unsigned ms) {
   if(r) { r->gen = gen; r->ms = ms; }
   if(!r || pthread_create(&th, &at, release_thread, r) != 0) {
     free(r);
-    scan_release(gen);                                       /* no thread: on again now, rather than never */
+    scan_release(gen, 0);                                    /* no thread: on again now, rather than never */
   }
   pthread_attr_destroy(&at);
 }
@@ -2224,8 +1938,29 @@ ps5tm_kraken_scan_hold_ex(unsigned max_ms, char *msg, size_t n, int *really_off)
   pthread_mutex_unlock(&g_hold_mu);
   const uint64_t start = ps5tm_mono_ms();
   int off = 0;
+  /* A copy that rests (0.6.4 and later) takes no request and makes no pass - until it has bound 8097 again, about ten seconds after the console woke; its
+     first pass comes right after. It is waited for like a pass that runs, so that what follows this hold does not meet that pass: "nothing listens"
+     stands for "it does not run" only when no copy rests (28.12.2026, krakenboot.h). */
+  int rest_before = kr_resting(), woke = rest_before;      /* also when it answers the first look: its port is bound a moment before the file goes */
   int s = kr_scan_state(&off);
-  if(s < 0) {                                                /* nothing listens: Kraken Mount does not run */
+  while(s < 0) {
+    const int rest_after = kr_resting();
+    if(!ps5tm_krakenboot_hold_wait(0, rest_before, rest_after)) break;
+    if(ps5tm_mono_ms() - start >= max_ms) {
+      /* an older hold of the app's own: its waiting release was dropped above. A new one, a minute from now - no shorter than the quiet time of the
+         eject that hold was for (usbeject.c); scan_release waits for the copy */
+      ps5tm_kraken_scan_release_after(60000);
+      /* the way out is named too: a copy can stay at rest (its port taken by somebody else meanwhile), and then no later try gets through */
+      if(msg && n)
+        snprintf(msg, n, "Kraken Mount ruht gerade (Ruhemodus) und antwortet gleich wieder. Gleich noch einmal versuchen. Bleibt es dabei, Kraken Mount auf der Seite „Payloads“ beenden.");
+      return -1;
+    }
+    woke = 1;
+    usleep(400 * 1000);
+    rest_before = rest_after;
+    s = kr_scan_state(&off);
+  }
+  if(s < 0) {                                                /* nothing listens and no copy rests: Kraken Mount does not run */
     if(really_off) *really_off = 1;
     if(ours) {
       pthread_mutex_lock(&g_hold_mu);
@@ -2236,6 +1971,8 @@ ps5tm_kraken_scan_hold_ex(unsigned max_ms, char *msg, size_t n, int *really_off)
     return 0;
   }
   if(really_off) *really_off = off;                        /* switched off already (by the person, or by us before) */
+  const int was_off = off;                                 /* it looked through the drives until now: a pass may begin before the switch below is read */
+  int switched = 0;
   if(!off || ours) {
     /* the marker first: a crash between the two leaves at worst a needless "on" for the next start */
     pthread_mutex_lock(&g_hold_mu);
@@ -2244,13 +1981,23 @@ ps5tm_kraken_scan_hold_ex(unsigned max_ms, char *msg, size_t n, int *really_off)
     int st = kr_http("POST", "/api/scanning", "off", 3, 3000, NULL, NULL);
     if(st == LHTTP_NO_ANSWER) st = kr_http("POST", "/api/scanning", "off", 3, 3000, NULL, NULL);
     pthread_mutex_lock(&g_hold_mu);
-    if(st == 200 || st == 204) g_hold_on = 1;
+    if(st == 200 || st == 204) { g_hold_on = 1; switched = 1; }
     else if(!ours) hold_marker(0);                           /* an older Kraken Mount without the switch (404): its pass is only waited for */
     const int now_on = g_hold_on;
     pthread_mutex_unlock(&g_hold_mu);
     if(really_off) *really_off = st == 200 || st == 204 || off;   /* this call's answer: an older hold's g_hold_on says nothing after a restart of
                                                                      Kraken Mount (review of 6df3ed1d, 14.12.2026) */
     if(now_on && !ours) PS5TM_INFO("kraken_scan_off", "Kraken Mount sucht vorübergehend nicht nach Spielen (ein Laufwerk wird ausgeworfen oder alte PS4Mount-Spiele werden übergeben).");
+  }
+  /* Its loop reads "scanning off" only at its top, and says "busy" a moment later (it loads its settings in between, main.rs): the look above may have
+     fallen just before a pass said "busy" - every ten seconds one begins, and a copy that has just woken makes its first within a second of binding its
+     port. So whenever this call switched the scanning off, or waited for a copy at rest, it is looked at once more, half a second after the switch: a pass
+     that began before the switch says "busy" by then and is waited for below; one that would begin after it reads "off" (review 28.12.2026; until then
+     only after a copy at rest). Scanning that was off before has no pass to begin, and an older copy without the switch is only waited for as before
+     (the rule: krakenboot.h, test/krakenboot). */
+  if(ps5tm_krakenboot_hold_look_again(woke, was_off, switched, s)) {
+    usleep(500 * 1000);
+    s = kr_scan_state(&off);
   }
   /* a pass that has begun runs to its end: waited for, at most max_ms */
   for(;;) {
@@ -2278,9 +2025,9 @@ ps5tm_kraken_scan_release_stale(void) {
 
 /* ------------------------------------------------------------------ start with the app */
 
-/* Kraken Mount runs on when the app is replaced or restarted, and is gone after a restart of the console: the app starts it by itself (17.11.2026, wish of the
-   user: switched on by default) unless the person switched it off in the page. One look after 5 s, then at most three more every 45 s when the loader does not
-   take it (nothing is sent while it is there, busy or not: krakenboot.h). The page's "Einschalten" and "Ausschalten" write and remove the marker. */
+/* Kraken Mount runs on when the app is replaced or restarted, and is gone after a restart of the console: the app starts it by itself (17.11.2026) when the
+   person switched it on in the page (off from the start since 21.11.2026). One look after 5 s, then at most three more every 45 s when the loader does not
+   take it (nothing is sent while it is there, busy or not: krakenboot.h). The page's "Einschalten" and "Ausschalten" write the choice (kr_set_on). */
 static void
 boot_pending_done(void) {
   pthread_mutex_lock(&g_lock);
@@ -2305,7 +2052,10 @@ boot_thread(void *arg) {
   (void)arg;
   for(int tries = 0; tries < 4; tries++) {
     sleep(tries == 0 ? KR_BOOT_DELAY_SEC : 45);
-    int alive = kr_http("GET", "/api/state", NULL, 0, 1500, NULL, NULL);
+    /* a copy whose ports are closed for rest mode (0.6.4 and later) is there: no second one, and its settings file stays as it is */
+    int resting = 0;
+    const int asked = kr_ask("GET", "/api/state", NULL, 0, 1500, NULL, NULL, &resting);
+    const int alive = ps5tm_krakenboot_alive(asked, resting, LHTTP_NO_ANSWER);
     /* also when the app does not start it: a Kraken Mount sent on its own after this finds config.toml with homebrew (12.12.2026) */
     if(tries == 0 && alive == -1) {
       pthread_mutex_lock(&g_cfg_mu);
@@ -2316,12 +2066,15 @@ boot_thread(void *arg) {
       boot_pending_done();
       if(tries == 0 && alive == 200) PS5TM_INFO("kraken_boot", "Kraken Mount läuft schon: die App startet es nicht noch einmal.");
       else if(!kr_is_on()) PS5TM_INFO("kraken_boot", "Kraken Mount ist nicht eingeschaltet (Vorgabe, oder in der Seite ausgeschaltet): die App startet es nicht.");
+      else if(resting) PS5TM_INFO("kraken_boot", "Kraken Mount läuft und hat seine Seite für den Ruhemodus noch geschlossen: die App startet es nicht noch einmal.");
       return NULL;
     }
     char msg[200];
     int rc = start_kraken(msg, sizeof msg, 0);             /* sets the time of the start: the page goes on saying "starts" from there */
     boot_pending_done();
-    PS5TM_INFO("kraken_boot", "Kraken Mount mit der App gestartet (Versuch %d): %d, %s", tries + 1, rc, msg);
+    /* said as it is: the line read "gestartet" for a start that was refused or failed, too */
+    if(rc == 200) PS5TM_INFO("kraken_boot", "Kraken Mount mit der App gestartet (Versuch %d): %d, %s", tries + 1, rc, msg);
+    else PS5TM_WARN("kraken_boot", "Kraken Mount mit der App nicht gestartet (Versuch %d): %d, %s", tries + 1, rc, msg);
     if(rc == 200) { pending_confirm(); return NULL; }
   }
   PS5TM_WARN("kraken_boot_failed", "Kraken Mount ließ sich mit der App nicht starten: auf der Seite KrakenMount „Einschalten“ drücken.");

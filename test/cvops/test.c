@@ -56,6 +56,23 @@ main(void) {
   CHECK(cvops_fat32("exfat", 1) == CVOPS_FAT_WARN && cvops_fat32("ffpkg", 1) == CVOPS_FAT_WARN, "an image with packs gets smaller: a warning");
   CHECK(cvops_fat32("exfat", 0) == CVOPS_FAT_ERROR && cvops_fat32("ffpkg", 0) == CVOPS_FAT_ERROR && cvops_fat32("ffpfsc", 0) == CVOPS_FAT_ERROR, "an image as large as the game: an error");
 
+  /* a Dump Forge that runs and does not answer: the queue tries again, ten times */
+  const char *silent = "Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen.";
+  CHECK(cvops_df_silent_again(silent, 0) && cvops_df_silent_again(silent, 9), "the first and the tenth try again");
+  CHECK(!cvops_df_silent_again(silent, 10), "no eleventh: the entry ends with the sentence");
+  CHECK(!cvops_df_silent_again("Dump Forge antwortet nicht mehr.", 0), "a Dump Forge lost in the middle of a job: the job may have written, no second one");
+  CHECK(!cvops_df_silent_again("Die Konvertierung und ein anderer Auftrag laufen nicht gleichzeitig.", 0) && !cvops_df_silent_again("", 0) &&
+          !cvops_df_silent_again(NULL, 0), "any other refusal, no text");
+  CHECK(!cvops_df_silent_again(silent, -1), "a count that cannot be");
+
+  /* a PS4 package from a source that is no game: the start refuses it itself, and the word "whole game" lifts only the reason "update" */
+  const char *is_update = "Das ist ein PS4-Update.", *is_addon = "Das ist ein PS4-Add-on.";
+  CHECK(!cvops_ps4pkg_refused("", 0, 0) && !cvops_ps4pkg_refused("", 0, 1) && !cvops_ps4pkg_refused(NULL, 0, 0), "a game: nothing to refuse, with the word or without");
+  CHECK(cvops_ps4pkg_refused(is_update, 1, 0), "an update without the word");
+  CHECK(!cvops_ps4pkg_refused(is_update, 1, 1), "an update with the word: the whole game with its update installed");
+  CHECK(cvops_ps4pkg_refused(is_addon, 0, 0) && cvops_ps4pkg_refused(is_addon, 0, 1), "an add-on or a PS2 classic: the word lifts nothing");
+  CHECK(cvops_ps4pkg_refused(is_update, 1, 2) == 0 && cvops_ps4pkg_refused(is_update, 2, 1) == 0, "any value but 0 counts as said");
+
   printf("cvops: %d ok, %d failed\n", g_good, g_bad);
   return g_bad ? 1 : 0;
 }

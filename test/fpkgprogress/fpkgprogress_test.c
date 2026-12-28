@@ -239,6 +239,16 @@ main(void) {
     CHECK(same(ps5tm_ps4pkg_category_why("ac"), ps5tm_ps4pkg_refusal_why("only a PS4 game becomes a package")), "category: 0.7.0's own add-on text");
     CHECK(ps5tm_ps4pkg_refusal_why("this isn't a PS4 game: it has no sce_sys/param.sfo") == NULL, "refusal: no param.sfo keeps Dump Forge's own words");
     CHECK(ps5tm_ps4pkg_refusal_why("disk full") == NULL && ps5tm_ps4pkg_refusal_why(NULL) == NULL, "refusal: another error is not a category");
+    /* Dump Forge 0.7.3: the word "this is the whole game" refused (its two texts, ps4.rs); the first names "(CATEGORY gp)" and is no update's reason */
+    {
+      const char *not_upd = ps5tm_ps4pkg_refusal_why("the whole game with its update installed is for a PS4 source whose param.sfo says it is an update (CATEGORY gp)");
+      const char *only = ps5tm_ps4pkg_refusal_why("the whole game with its update installed is converted from a folder, image or archive: not from a .pkg, with a base game, or by another job");
+      CHECK(not_upd != NULL && same(not_upd, only), "refusal: the whole game, both texts say the same");
+      CHECK(!same(not_upd, ps5tm_ps4pkg_category_why("gp")), "refusal: the whole game refused is not the update's reason");
+      CHECK(strstr(ps5tm_ps4pkg_category_why("gp"), "Das ist das ganze Spiel") != NULL && strstr(not_upd, "Das ist das ganze Spiel") != NULL, "the update's reason and the refusal name the switch");
+      CHECK(same(ps5tm_ps4pkg_category_why("gp"), ps5tm_ps4pkg_refusal_why("a PS4 update holds only the files it changed: merge it into its game; if this folder or image is the whole game with its update installed, say so")),
+            "refusal: 0.7.3's update text, which names the whole game too, is the update's reason");
+    }
   }
 
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);

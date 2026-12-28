@@ -301,15 +301,7 @@ struct EngineJob
     std::string body;
 };
 
-void *engine_main(void *arg)
-{
-    EngineJob *job = static_cast<EngineJob *>(arg);
-    job->self->run_engine_fetch(job->id, job->body);
-    delete job;
-    return nullptr;
-}
-
-// The same job record for a slow POST of the Extras window: id is the route, body the JSON.
+// The job record of a slow POST of the Extras window: id is the route, body the JSON.
 void *extras_main(void *arg)
 {
     EngineJob *job = static_cast<EngineJob *>(arg);
@@ -502,9 +494,9 @@ void HttpSource::split_package(const std::string &id, const std::string &target,
     push({Request::Kind::package, 0, text, "split"});
     cJSON_free(text);
 }
-// KrakenMount and Dump Forge go through the tool thread: loading a newer release takes minutes, and
-// the one thread that asks for the temperatures, the jobs and the cancel of everything else must
-// not wait for it (audit 15.11.2026).
+// KrakenMount, the old PS4Mount games and the emulators go through the tool thread: a start or a
+// deletion can take a while, and the one thread that asks for the temperatures, the jobs and the
+// cancel of everything else must not wait for it (audit 15.11.2026).
 void HttpSource::engine_post(const std::string &which, const std::string &json)
 {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -527,10 +519,6 @@ void HttpSource::ps4handover_post(const std::string &json)
 void HttpSource::emu_post(const std::string &json)
 {
     engine_post("emu", json);
-}
-void HttpSource::dumpforge_fetch()
-{
-    engine_post("dumpforge", "{\"action\":\"fetch\"}");
 }
 void HttpSource::disc_post(const std::string &route, const std::string &json)
 {
@@ -5977,49 +5965,6 @@ void HttpSource::poll_usb_eject()
     ++data_.serial;
 }
 
-// One request of KrakenMount ("kraken") or Dump Forge ("dumpforge"). The downloads take minutes and
-// go to a thread of their own, so that the plans and checks on the tool thread do not wait behind
-// them; everything else answers within seconds and stays on the tool thread.
-void HttpSource::handle_engine(const ToolRequest &request)
-{
-    const bool slow =
-        request.id == "dumpforge" || request.body.find("\"fetch\"") != std::string::npos;
-    if (!slow)
-    {
-        handle_engine_now(request);
-        return;
-    }
-    bool expected = false;
-    if (!engine_fetching_.compare_exchange_strong(expected, true))
-    {
-        notice(Notice::Kind::error, request.id == "kraken" ? "KrakenMount" : "Dump Forge",
-               "Es wird schon etwas geladen.");
-        // a refused Dump Forge download is an answer too: the dialog that waits for it counts the
-        // epoch, and without this it showed "wird geladen …" for good (audit 01.12.2026)
-        if (request.id == "dumpforge")
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            ++data_.dumpforge.epoch;
-            ++data_.serial;
-        }
-        return;
-    }
-    EngineJob *job = new EngineJob{this, request.id, request.body};
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, 1024 * 1024);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    pthread_t thread;
-    const int rc = pthread_create(&thread, &attr, engine_main, job);
-    pthread_attr_destroy(&attr);
-    if (rc != 0)
-    {
-        delete job;
-        handle_engine_now(request); // no thread: on this one, as before
-        engine_fetching_.store(false);
-    }
-}
-
 void HttpSource::run_extras_post(const std::string &id, const std::string &text)
 {
     int status = 0;
@@ -6054,17 +5999,11 @@ void HttpSource::run_extras_post(const std::string &id, const std::string &text)
         extras_versions("ampr");
 }
 
-void HttpSource::run_engine_fetch(const std::string &id, const std::string &body)
-{
-    ToolRequest request;
-    request.kind = 3;
-    request.id = id;
-    request.body = body;
-    handle_engine_now(request);
-    engine_fetching_.store(false);
-}
-
-void HttpSource::handle_engine_now(const ToolRequest &request)
+// One request of KrakenMount ("kraken"), of the old PS4Mount games ("ps4handover") or of the
+// emulators ("emu"), on the tool thread. The downloads of a newer Kraken Mount or Dump Forge, which
+// took minutes and had a thread of their own, are gone: the app starts only the ones it carries
+// (user, 27.12.2026).
+void HttpSource::handle_engine(const ToolRequest &request)
 {
     int status = 0;
     std::string body;
@@ -6110,104 +6049,14 @@ void HttpSource::handle_engine_now(const ToolRequest &request)
     }
     if (request.id == "kraken")
     {
-        // A download of a newer release can take minutes (up to three files of three minutes each
-        // on the app's side); everything else answers within seconds.
-        const bool fetch = request.body.find("\"fetch\"") != std::string::npos;
-        const Net net =
-            exchange("POST", "/api/v1/kraken", request.body, &status, &body, fetch ? 620 : 40);
-        std::string result;
+        const Net net = exchange("POST", "/api/v1/kraken", request.body, &status, &body, 40);
         if (net != Net::ok || status >= 300)
-        {
-            result = message_of(body, "Die App hat nicht geantwortet.");
-            notice(Notice::Kind::error, "KrakenMount", result);
-        }
-        else
-        {
-            result = message_of(body, "");
-            if (!result.empty())
-                notice(Notice::Kind::success, "KrakenMount", result);
-        }
-        if (fetch)
-        {
-            // the result of the download stays on the page, as the browser keeps it on its card
-            std::lock_guard<std::mutex> lock(mutex_);
-            data_.kraken.fetch_result = result;
-            ++data_.serial;
-        }
+            notice(Notice::Kind::error, "KrakenMount",
+                   message_of(body, "Die App hat nicht geantwortet."));
+        else if (!message_of(body, "").empty())
+            notice(Notice::Kind::success, "KrakenMount", message_of(body, ""));
         poll_kraken();
-        return;
     }
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        data_.dumpforge.fetching = true;
-        ++data_.dumpforge.epoch;
-        ++data_.serial;
-    }
-    // The download of the program (18 MB over the console's own connection) takes a while.
-    const Net net = exchange("POST", "/api/v1/dumpforge", request.body, &status, &body, 620);
-    if (net != Net::ok || status >= 300)
-        notice(Notice::Kind::error, "Dump Forge",
-               message_of(body, "Die App hat nicht geantwortet."));
-    else
-    {
-        const std::string msg = message_of(body, "");
-        if (!msg.empty())
-            notice(Notice::Kind::success, "Dump Forge", msg);
-    }
-    poll_dumpforge();
-    // The answer came late or not at all while the app went on loading: ask again until it has
-    // finished (the window shows "wird geladen ..." as long as the app says so), for a few minutes
-    // at most.
-    for (int i = 0; i < 100; ++i)
-    {
-        bool fetching = false;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            fetching = data_.dumpforge.fetching;
-        }
-        if (!fetching)
-            break;
-        sys::sleep_us(3000000);
-        poll_dumpforge();
-    }
-    // Given up waiting: the window must not say "wird geladen ..." for ever (the next question
-    // about the program says what is true).
-    std::lock_guard<std::mutex> lock(mutex_);
-    data_.dumpforge.fetching = false;
-    ++data_.dumpforge.epoch;
-    ++data_.serial;
-}
-
-void HttpSource::poll_dumpforge()
-{
-    int status = 0;
-    std::string body;
-    DumpForgeState d;
-    bool ok = false;
-    if (exchange("GET", "/api/v1/dumpforge", {}, &status, &body, 8) == Net::ok && status == 200)
-    {
-        cJSON *root = cJSON_Parse(body.c_str());
-        if (root != nullptr)
-        {
-            d.installed = flag(root, "installed");
-            d.fetching = flag(root, "fetching");
-            d.version = str(root, "version");
-            cJSON_Delete(root);
-            ok = true;
-        }
-    }
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!ok)
-    {
-        // A question that failed says nothing about the program: what was known stays ("fehlt noch"
-        // right after a load would be wrong).
-        ++data_.dumpforge.epoch; // the dialog still stops waiting for this answer
-        ++data_.serial;
-        return;
-    }
-    d.epoch = data_.dumpforge.epoch + 1;
-    data_.dumpforge = std::move(d);
-    ++data_.serial;
 }
 
 bool HttpSource::poll_emu(int refresh)
@@ -6374,12 +6223,11 @@ void HttpSource::poll_kraken()
     k.loaded = true;
     k.running = flag(root, "running");
     k.starting = flag(root, "starting");
+    k.resting = flag(root, "resting");
     k.stopping = flag(root, "stopping");
-    k.fetching = flag(root, "fetching");
     k.restart_needed = flag(root, "restart_needed");
     k.smp_port_taken = flag(root, "smp_port_taken");
     k.embedded_version = str(root, "embedded_version");
-    k.fetched_version = str(root, "fetched_version");
     const cJSON *kr = cJSON_GetObjectItemCaseSensitive(root, "kraken");
     if (cJSON_IsObject(kr))
     {
@@ -6477,7 +6325,6 @@ void HttpSource::poll_kraken()
     }
     cJSON_Delete(root);
     std::lock_guard<std::mutex> lock(mutex_);
-    k.fetch_result = data_.kraken.fetch_result;
     data_.kraken = std::move(k);
     ++data_.serial;
 }

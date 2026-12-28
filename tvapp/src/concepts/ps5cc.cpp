@@ -1056,26 +1056,10 @@ class Ps5cc final : public app::Concept
             {0.4f, action_bit(Action::west)},
             {0.7f, 0, Direction::none, "aktionen-eingehaengt"},
             {0.3f, action_bit(Action::back)},
-            // Konvertieren of Neon Courier (a PS5 folder): exFAT can pack the game while it is
-            // written; Dump Forge is not there yet (it is fetched further down), and the check
-            // says so
-            {0.4f, action_bit(Action::west)},
-            {0.3f, 0, Direction::down},
-            {0.2f, action_bit(Action::confirm)},
-            {0.9f, 0, Direction::none},
-            {0.2f, 0, Direction::right},
-            {0.2f, 0, Direction::right},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::right},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
-            {0.2f, 0, Direction::right},
-            {0.9f, 0, Direction::none, "plan-packen-engine-fehlt"},
-            {0.3f, action_bit(Action::back)},
+            // (Here the tour opened Konvertieren of Neon Courier for the check without Dump Forge.
+            // Dump Forge is part of the app and always there, so that picture left on 27.12.2026;
+            // the wait keeps the times of the pictures after it.)
+            {4.942f, 0, Direction::none},
             {0.3f, 0, Direction::down},
             // the running game (Crash, first row) has "Spiel beenden" on top of its menu
             {0.2f, 0, Direction::up},
@@ -1088,9 +1072,9 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.3f, action_bit(Action::confirm)},
             {0.9f, 0, Direction::none},
-            // the two rows of Dump Forge ("Neue Fassung laden", "Anleitung"), then "Ziel"
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
+            // "Ziel" is the row below the format (the two rows of Dump Forge that stood between
+            // them left on 27.12.2026; the wait keeps the times of the tour as they were)
+            {0.4f, 0, Direction::none},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::right},
             {0.8f, 0, Direction::none, "plan-konvertieren-laeuft"},
@@ -1207,41 +1191,29 @@ class Ps5cc final : public app::Concept
             {0.4f, action_bit(Action::west)},
             {0.3f, 0, Direction::down},
             {0.2f, action_bit(Action::confirm)},
-            {0.8f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::right},
+            // the focus is on "Format". The rows of Dump Forge below it ("Neue Fassung laden",
+            // which loaded a newer one from GitHub, and "Anleitung") left on 27.12.2026: the app
+            // uses only the Dump Forge it carries. The waits stand for their steps and keep the
+            // times of the tour as they were.
+            {1.2f, 0, Direction::none},
             {0.8f, 0, Direction::none, "plan-konvertieren"},
-            // the debug FPKG: the row of Dump Forge fetches it (the preview at once), then the
-            // format with a level
-            {0.2f, 0, Direction::up},
-            {0.3f, action_bit(Action::confirm)},
-            {0.8f, 0, Direction::none, "plan-konvertieren-engine"},
-            // the guide for Dump Forge with the plain ELF: the row under the Dump Forge row, O
-            // closes it
-            {0.2f, 0, Direction::down},
-            {0.3f, action_bit(Action::confirm)},
-            {0.8f, 0, Direction::none, "plan-konvertieren-anleitung"},
-            {0.2f, action_bit(Action::back)},
-            {0.3f, 0, Direction::up},
-            {0.2f, 0, Direction::up},
+            // the debug FPKG: the format with a level (the wait also holds the two frames the
+            // pictures of the rows that left took)
+            {3.342f, 0, Direction::none},
             {0.2f, 0, Direction::right},
             {0.2f, 0, Direction::right},
             {0.8f, 0, Direction::none, "plan-konvertieren-fpkg"},
-            // DLC as packages of their own: this game lies in AMPR packs, so the row below
-            // "Neue Fassung laden" and "Anleitung" says why there are none (focused: its reason)
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
+            // DLC as packages of their own: this game lies in AMPR packs, so the row below the
+            // format says why there are none (focused: its reason)
+            {0.4f, 0, Direction::none},
             {0.2f, 0, Direction::down},
             {0.8f, 0, Direction::none, "plan-konvertieren-dlc"},
             {0.2f, 0, Direction::up},
-            {0.2f, 0, Direction::up},
-            {0.2f, 0, Direction::up},
             {0.2f, 0, Direction::left},
             {0.2f, 0, Direction::left},
-            {0.2f, 0, Direction::down},
-            {0.2f, 0, Direction::down},
-            // down to "4. Prüfung danach" (the drives in between; six since the row "Anleitung"
-            // joined the format, five stopped on the last drive), then "Schnell"
+            {0.8f, 0, Direction::none},
+            // down to "4. Prüfung danach" (the target and the drives in between: six rows below the
+            // format), then "Schnell"
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::down},
@@ -1384,6 +1356,50 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.6f, 0, Direction::none, "plan-ps4-kraken-m2-frei"},
             {0.2f, action_bit(Action::back)},
+            // Lighthouse Keeper, the last of the list: a PS4 game dumped with its update installed
+            // is marked as an update. The PS4 package is greyed out with the reason; the switch
+            // "Das ist das ganze Spiel" under the format makes it free. Then back to where the
+            // tour stood.
+            {0.3f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::down},
+            {0.4f, action_bit(Action::west)},
+            {0.3f, 0, Direction::down},
+            {0.2f, action_bit(Action::confirm)},
+            {1.0f, 0, Direction::none},
+            {0.2f, 0, Direction::right},
+            {0.2f, 0, Direction::right},
+            {0.2f, 0, Direction::right},
+            {0.8f, 0, Direction::none, "plan-ps4-ganzes-spiel-aus"},
+            {0.2f, 0, Direction::down},
+            {0.2f, action_bit(Action::confirm)},
+            {0.8f, 0, Direction::none, "plan-ps4-ganzes-spiel-an"},
+            {0.2f, action_bit(Action::back)},
+            {0.3f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
+            {0.15f, 0, Direction::up},
             // Arcade Game Zone (a PS5 folder that lies in LZ4 packs already): the row of packing is
             // greyed out with the reason
             {0.3f, 0, Direction::up},
@@ -1413,10 +1429,12 @@ class Ps5cc final : public app::Concept
             {0.8f, 0, Direction::none, "plan-packen-lz4"},
             {0.2f, 0, Direction::right},
             {0.8f, 0, Direction::none, "plan-packen-zstd"},
-            // back to LZ4, the target "A": the check (the packing warns, Dump Forge is there)
+            // back to LZ4, the target "A": the check (the packing warns, Dump Forge is there).
+            // Three rows down (the level, the AMPR index, the target); the two waits stand for the
+            // rows of Dump Forge that left on 27.12.2026
             {0.2f, 0, Direction::left},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::none},
+            {0.15f, 0, Direction::none},
             {0.15f, 0, Direction::down},
             {0.15f, 0, Direction::down},
             {0.15f, 0, Direction::down},
@@ -1446,8 +1464,8 @@ class Ps5cc final : public app::Concept
             {0.2f, 0, Direction::down},
             {0.2f, 0, Direction::right},
             {0.2f, 0, Direction::right},
-            {0.15f, 0, Direction::down},
-            {0.15f, 0, Direction::down},
+            {0.15f, 0, Direction::none},
+            {0.15f, 0, Direction::none},
             {0.15f, 0, Direction::down},
             {0.15f, 0, Direction::down},
             {0.15f, 0, Direction::down},

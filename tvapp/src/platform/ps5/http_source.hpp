@@ -61,7 +61,6 @@ class HttpSource final : public Source
     void kraken_post(const std::string &json) override;
     void ps4handover_post(const std::string &json) override;
     void emu_post(const std::string &json) override;
-    void dumpforge_fetch() override;
     void disc_post(const std::string &route, const std::string &json) override;
     void usb_eject(const std::string &mount) override;
     void usb_eject_rearm() override;
@@ -112,9 +111,6 @@ class HttpSource final : public Source
     // Plans and starts of the game tools: a plan measures a whole game and may take a minute, so it
     // has a thread of its own and the temperatures keep coming meanwhile.
     void run_tools();
-    // The download of KrakenMount / Dump Forge (minutes): a thread of its own, so that plans,
-    // checks and starts of the tool thread do not wait behind it (audit 15.11.2026).
-    void run_engine_fetch(const std::string &id, const std::string &body);
     // One POST of the Extras window (route below /api/v1/). The check for a newer AMPR EMU NG asks
     // GitHub and takes up to three minutes: that one runs on a thread of its own, the status poll
     // (temperatures, target, power) does not wait behind it (audit 01.12.2026).
@@ -198,9 +194,8 @@ class HttpSource final : public Source
 
     void push(Request request);
     void handle_tool(const ToolRequest &request);
-    void handle_engine(
-        const ToolRequest &request); // KrakenMount / Dump Forge (a tool request of kind 3)
-    void handle_engine_now(const ToolRequest &request);
+    void handle_engine(const ToolRequest &request); // KrakenMount, the old PS4Mount games, the
+                                                    // emulators (a tool request of kind 3)
     void engine_post(const std::string &which, const std::string &json);
     void notice(Notice::Kind kind, std::string title, std::string body = {});
     void set_link(Link link, std::string detail);
@@ -251,7 +246,6 @@ class HttpSource final : public Source
     // Emulatoren: GET /api/v1/emu into data_.emu (refresh 1 at the page's opening reads an old
     // catalog again); true while something loads or runs there.
     bool poll_emu(int refresh);
-    void poll_dumpforge();
     void poll_storage();
     bool read_usb_eject(UsbEject &out); // GET /api/v1/storage/eject; false when it did not answer
     void poll_usb_eject();              // ... and into data_ (Dateien shows the end of an eject)
@@ -315,8 +309,6 @@ class HttpSource final : public Source
         0}; // counts actions on the convert queue (twice each): a list fetched across one is older
     std::string store_force_id_; // worker thread only: the store entry whose next "install"
                                  // replaces a foreign file
-    std::atomic<bool> engine_fetching_{
-        false};                            // a download of KrakenMount / Dump Forge is on its way
     std::atomic<bool> ng_fetching_{false}; // the check for a new AMPR EMU NG version is on its way
     std::mutex
         kraken_poll_mutex_; // one question about KrakenMount at a time: the newer answer wins

@@ -92,12 +92,6 @@ class GameTools
     void fit_queue();
     std::string queue_line(const QueueItem &item) const;
     void draw_queue(ui::Canvas &canvas) const;
-    // The guide for Dump Forge with the plain ELF (the row "Anleitung" under the format FPKG): a
-    // scrolling text, O closes it.
-    void open_guide(ui::Feedback &feedback);
-    void close_guide(ui::Feedback &feedback);
-    void handle_guide(const InputFrame &input, ui::Feedback &feedback);
-    void draw_guide(ui::Canvas &canvas) const;
     float draw_checks(ui::Canvas &canvas, float x, float y, float width) const;
     void answer_question();
     std::string title() const;
@@ -151,8 +145,6 @@ class GameTools
     bool queue_open_ = false;
     bool queue_back_ = false; // the queue was opened from the convert window: closing it goes back
                               // there, the choice kept
-    std::uint64_t replan_ =
-        0; // the plan asked again after a new Dump Forge: only its DLC blocks are taken
     float queue_poll_ = 0.0f;
     ui::ListView queue_list_;
     std::string
@@ -160,13 +152,8 @@ class GameTools
     std::string queue_detail_;   // the focused entry's words when the list's one line cuts them
     int queue_detail_lines_ = 0; // the lines kept free for them under the list
     tween::Spring queue_shown_;
-    ui::TextView guide_view_;
-    bool guide_open_ = false;
-    tween::Spring guide_shown_;
     std::vector<std::pair<int, int>>
         op_index_; // the format choice's options: {index into kOpKeys, level of the FPKG}
-    std::uint64_t engine_epoch_ = 0; // the last answer about Dump Forge this dialog has taken in
-    bool engine_fetching_ = false;   // "Dump Forge laden" was pressed and the answer is not in yet
     float clock_ = 0.0f;
     tween::Spring shown_;
 };

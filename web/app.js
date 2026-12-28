@@ -7114,8 +7114,6 @@
         else if (act === "cancel") cancel(b);
         else if (act === "queue") cvQueueAdd(b);
         else if (act === "tpl") cvTemplate();
-        else if (act === "dfetch") cvFetchEngine(b);
-        else if (act === "guide") { cv.guide = !cv.guide; cvRenderPlan(); }
         else if (act === "dlc-all") { cvDlcList(cv.plan).filter((x) => !x.blocked).forEach((x) => cv.dlc.add(x.content_id)); cvRenderPlan(); }
         else if (act === "dlc-none") { cv.dlc.clear(); cvRenderPlan(); }
         else if (act === "queueview") cvOpenQueue();
@@ -7143,6 +7141,21 @@
           if ((cv.mode === "homebrew" && fpkg && (hk || p4)) || (cv.mode === "kraken" && !hk)) cv.mode = "";
         };
         if (n === "cv-ampr") cv.ampr = e.target.checked;
+        if (n === "cv-whole") {
+          cv.whole = e.target.checked;
+          /* switched off with the package chosen: that choice is greyed out again, so it does not stay chosen */
+          if (cv.plan && cvIsPs4Pkg(cv.op) && cvOpWhy(cv.plan, "ps4pkg")) {
+            cv.op = cv.plan.ops.find((op) => CV_OPS[op] && !cvOpWhy(cv.plan, op)) || "";
+            cvDropMode();
+          }
+          /* switched on with nothing chosen (every format was greyed out, and the package may be the only one the source has): the first that is free now is
+             taken, as when the window opens */
+          else if (cv.plan && cv.whole && !cv.op) {
+            cv.op = cv.plan.ops.find((op) => CV_OPS[op] && !cvOpWhy(cv.plan, op)) || "";
+            if (cvIsFpkg(cv.op) && planHasKraken(cv.plan) && (!planIsPs4(cv.plan) || cvIsPs4Pkg(cv.op))) cv.mode = "kraken";
+            cvDropMode();
+          }
+        }
         if (n === "cv-verify") cv.verify = e.target.value;
         if (n === "cv-pk") cv.pack = e.target.value;
         if (n === "cv-pl") cv.pl = Number(e.target.value);
@@ -7750,8 +7763,9 @@
    * ShadowMountPlus (mv…). Die Ziele sind die des Kopierens: der Ordner
    * homebrew eines Laufwerks oder PS5-Sicherung/Spiele. */
   const cv = { id: "", plan: null, op: "", fl: "fpkg", f4: "ps4pkg", drive: "", mode: "", job: null, timer: 0, ampr: false,
-               name: "", check: null, cseq: 0, ctimer: 0, queue: null, qtimer: 0, guide: false, fresh: false,
-               pack: "", pl: 9, pz: 5, dlc: new Set() };   /* dlc: die Content-IDs der DLC, die ein eigenes .pkg bekommen (FPKG, Dump Forge 0.6.1) */                  /* Packen beim Konvertieren: "" | "lz4" | "zstd", Stufe LZ4, Stufe zstd (die Laufzeit ist seit Dump Forge 0.6.0 immer AMPR EMU NG) */
+               name: "", check: null, cseq: 0, ctimer: 0, queue: null, qtimer: 0, fresh: false,
+               pack: "", pl: 9, pz: 5, dlc: new Set(),
+               whole: false };                             /* „Das ist das ganze Spiel“: ein PS4-Spiel, das mit installiertem Update gedumpt wurde (plan.ps4_update) */   /* dlc: die Content-IDs der DLC, die ein eigenes .pkg bekommen (FPKG, Dump Forge 0.6.1) */                  /* Packen beim Konvertieren: "" | "lz4" | "zstd", Stufe LZ4, Stufe zstd (die Laufzeit ist seit Dump Forge 0.6.0 immer AMPR EMU NG) */
 
   const CV_OPS = {
     ffpfsc: {
@@ -7820,6 +7834,8 @@
   const cvPackName = (k) => (k === "zstd" ? "zstd-Packs" : "LZ4-Packs");
   /* die angekreuzten DLC (nur beim Format FPKG) für Prüfung, Start und Warteschlange */
   const cvDlcFields = () => (cvIsFpkg(cv.op) && !cvIsPs4Pkg(cv.op) && cv.dlc.size ? { dlc: [...cv.dlc] } : {});
+  /* "whole_game" for the check, the start and the queue: only with the PS4 package of a source the plan calls an update, and only when the person said so */
+  const cvWholeFields = () => (cv.plan && cv.plan.ps4_update && cv.whole && cvIsPs4Pkg(cv.op) ? { whole_game: true } : {});
   /* Squeezing of a job as the server reports it: also an image written with packs */
   const cvSqueezesJob = (j) => !!j.pack || cvSqueezes(j.op);
   /* What the result is, by its name: the job view and the end of it say it, not only the choice before. */
@@ -7910,7 +7926,7 @@
     cv.cbusy = true;
     try {
       const c = await api("/api/v1/library/convert/check", { method: "POST", timeoutMs: 120000,
-        body: JSON.stringify({ id: cv.id, op: cv.op, target: cv.drive, mode: cv.mode, name: cv.name || "", ...cvPackFields(), ...cvDlcFields() }) });
+        body: JSON.stringify({ id: cv.id, op: cv.op, target: cv.drive, mode: cv.mode, name: cv.name || "", ...cvPackFields(), ...cvDlcFields(), ...cvWholeFields() }) });
       if (seq !== cv.cseq || cp.view !== "cvplan") return;
       /* inzwischen wurde etwas anderes gewählt: diese Antwort gilt dem alten Stand und gibt den Start nicht frei; die neue Frage folgt
          gleich (finally) (Prüfung 04.12.2026) */
@@ -7944,45 +7960,6 @@
     cvCheckSoon();
   };
 
-  /* Dump Forge, the engine of the debug FPKG: fetch it from GitHub (the app checks SHA256SUMS), then the plan is drawn anew. */
-  const cvFetchEngine = async (btn) => {
-    btn.disabled = true;
-    btn.textContent = "Wird geladen …";
-    try {
-      const r = await api("/api/v1/dumpforge", { method: "POST", timeoutMs: 620000, body: JSON.stringify({ action: "fetch" }) });
-      if (r.message) toast(r.message);
-    } catch (e) { toast(e.message, "error"); }
-    if (cp.view !== "cvplan" || !cv.plan) return;
-    try { cv.plan.dumpforge = await api("/api/v1/dumpforge"); } catch (e) { /* the plan stays as it was */ }
-    cvRenderPlan();
-  };
-  /* The guide for Dump Forge with the plain ELF (button "Anleitung" under the format FPKG): one sentence per element, so that each is translated whole. */
-  const cvGuideHtml = () => `<div class="cv-guide">
-      <h4>Dump Forge bei der reinen ELF-Version</h4>
-      <p class="muted">Dump Forge steckt schon in der App. Du brauchst diese Anleitung nur, wenn du eine neuere Fassung willst.</p>
-      <h5>Weg 1: Die App lädt eine neuere Fassung selbst</h5>
-      <ol>
-        <li>Öffne die App im Browser unter der Adresse der Konsole, Port 8086:<br><code>http://&lt;IP der Konsole&gt;:8086</code></li>
-        <li>Wähle bei einem Spiel „Konvertieren“ und das Format „FPKG (Debug-.pkg)“.</li>
-        <li>Drücke „Neue Fassung von GitHub laden“.</li>
-        <li>Gibt es eine neuere Fassung, lädt die App sie von GitHub, prüft die SHA-256-Prüfsumme und legt sie ab (rund 18 MB). Sonst meldet sie, dass die neueste schon da ist.</li>
-        <li>Danach nimmt die App die neue Fassung für jeden Auftrag.</li>
-      </ol>
-      <h5>Weg 2: Von Hand ablegen (ohne Internet auf der Konsole)</h5>
-      <ol>
-        <li>Besorge dir die ELF-Datei von Dump Forge vom PC (GitHub-Projekt quer3q/ps5-dump-forge).</li>
-        <li>Kopiere sie per FTP (Port 2121) oder mit dem Dateimanager der App in diesen Ordner der Konsole:<br><code>/data/PS5-Cooling-Center/dumpforge/</code><br><span class="muted">Die App legt diesen Ordner bei jedem Start selbst an.</span></li>
-        <li>Der Name muss stimmen (die Version nur aus Ziffern und Punkten und neuer als die eingebaute):<br><code>ps5-dump-forge-&lt;Version&gt;-ps5.elf</code></li>
-        <li>Die Datei muss zwischen 1 und 40 MiB groß sein und eine echte ELF-Datei sein.</li>
-        <li>Ein Neustart der App ist nicht nötig; sie nimmt die Datei beim nächsten Auftrag.</li>
-      </ol>
-      <h5>Hinweise</h5>
-      <ul>
-        <li>Liegen mehrere Fassungen da, nimmt die App die höchste Version. Bei gleicher Version gewinnt der Ordner der App vor den Kachel-Ordnern.</li>
-        <li>Dump Forge steckt in der App und damit auch in beiden Kacheln (FAKE86921, FAKE86922).</li>
-        <li>Die App startet Dump Forge bei Bedarf selbst und beendet es nach dem Auftrag wieder. Du musst es nicht von Hand starten.</li>
-      </ul>
-    </div>`;
   /* A game with AMPR packs: Dump Forge decodes them before it writes the package, as Kraken Mount takes no package with packs in it. */
   const cvUnpackNote = (p) => {
     if (!p.fpkg_unpack) return "";
@@ -7994,20 +7971,17 @@
       <span>Das Spiel liegt in AMPR-Packs (${kind}), und Kraken Mount nimmt kein Paket mit Packs an. Dump Forge löst sie deshalb beim Umwandeln auf: Das Paket enthält die ungepackten Dateien, das Original bleibt unverändert.</span>
       <span>${size}</span></div>`;
   };
-  /* Where Dump Forge stands (there, or to be fetched): under the format FPKG and under the packing of an image. */
+  /* Where Dump Forge stands: under the format FPKG and under the packing of an image. It is part of the app (since 21.11.2026) and only the built-in one is
+     used: no button for a newer one and no guide for it any more (27.12.2026, wish of the user: new versions come with the app, worked in by us). */
   const cvEngineHtml = (df) => {
-    const ver = esc(df.version || "");
-    /* Dump Forge is part of the app since 21.11.2026, so it is always "da"; the button asks GitHub for a newer one (the answer is a message: "schon da" or "geladen"). */
-    return df.installed
-      ? `<div class="cv-engine cv-engine-row"><p class="muted">${df.running
-          ? `Dump Forge ${ver} ist da und läuft schon. Die App startet es für den Auftrag und beendet es danach wieder.`
-          : `Dump Forge ${ver} ist da. Die App startet es für den Auftrag und beendet es danach wieder.`}</p>
-          <button type="button" class="btn ghost" data-cp="dfetch"${df.fetching ? " disabled" : ""}>Neue Fassung von GitHub laden</button></div>`
-      : `<div class="cp-warn cv-engine"><b>Dump Forge fehlt noch.</b>
-          <span>Mit dem Knopf holt die App es von GitHub und vergleicht die Prüfsumme mit SHA256SUMS.</span>
-          <span>Selbst laden geht auch: Lege die ELF-Datei von Dump Forge (Name: ps5-dump-forge-VERSION-ps5.elf) in diesen Ordner der PS5:</span>
-          <code>${esc(df.folder || "/data/PS5-Cooling-Center/dumpforge")}</code>
-          <button type="button" class="btn" data-cp="dfetch"${df.fetching ? " disabled" : ""}>Dump Forge laden</button></div>`;
+    /* One that runs already is used as it is: a person's own, started by hand, may be another version than the built-in one, and the app does not end what
+       it did not start. Until 28.12.2026 the line named the built-in version for it and said the app would start and end it. */
+    const ver = esc((df.running && df.running_version) || df.version || "");
+    return `<p class="muted cv-engine">${df.silent
+      ? "Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen."
+      : df.running
+      ? `Dump Forge ${ver} läuft schon. Die App nutzt es für den Auftrag.`
+      : `Dump Forge ${ver} ist da. Die App startet es für den Auftrag und beendet es danach wieder.`}</p>`;
   };
   /* Under the format exFAT / ffpkg: pack the game while the image is written. One group of choices: whether and which level. The runtime is AMPR EMU NG:
      Dump Forge 0.6.0 no longer carries the original APR-EMU and refuses it for LZ4 packs, so the choice of 19.11.2026 is gone (26.11.2026). */
@@ -8026,7 +8000,7 @@
     const radios = (name, rows, cur) => rows.map(([v, t, d, off]) => `<label class="cp-choice${off ? " off" : ""}">
         <input type="radio" name="${name}" value="${esc(String(v))}" ${String(cur) === String(v) ? "checked" : ""} ${off ? "disabled" : ""}>
         <span class="cp-choice-text"><b>${esc(t)}</b>${d ? `<span class="muted">${esc(d)}</span>` : ""}</span></label>`).join("");
-    const rows = kinds.map(([v, t, d]) => [v, t, d, v !== "" && !df.installed]);          /* without Dump Forge nothing is packed: greyed out, with the button below */
+    const rows = kinds.map(([v, t, d]) => [v, t, d, v !== "" && !df.installed]);          /* without Dump Forge nothing is packed (it is built in, so it never is) */
     const lv = kind === "zstd" ? ZST_LEVELS : AL_LEVELS;
     return `<div class="cp-sub cv-pack"><h5>Packen (AMPR-Packs)</h5>
       <div class="cp-list">${radios("cv-pk", rows, kind)}</div>
@@ -8035,17 +8009,15 @@
       ${kind || !df.installed ? cvEngineHtml(df) : ""}</div>`;
   };
 
-  /* Under the format FPKG: the compression level, and where Dump Forge stands (there, or to be fetched). */
+  /* Under the format FPKG: the compression level, and where Dump Forge stands. */
   const cvLevels = (list) => `<h5>Kompressionsstufe</h5><div class="cp-list">${list.map(([op, t, d]) => `<label class="cp-choice">
         <input type="radio" name="cv-fl" value="${esc(op)}" ${cv.op === op ? "checked" : ""}>
         <span class="cp-choice-text"><b>${esc(t)}</b><span class="muted">${esc(d)}</span></span></label>`).join("")}</div>`;
-  /* Under the format PS4-PKG: the levels alone. No button for a newer Dump Forge: the official one writes the package without the game's trophies. */
+  /* Under the format PS4-PKG: the levels alone. */
   const cvPs4Extra = (p) => (p.ps4pkg_levels ? `<div class="cp-sub">${cvLevels(CV_P4LEVELS)}</div>` : "");
   const cvFpkgExtra = (p) => {
     const df = p.dumpforge || {};
-    const engine = cvEngineHtml(df);
-    const guide = `<div class="cv-engine-guide"><button type="button" class="btn ghost" data-cp="guide">${cv.guide ? "Anleitung schließen" : "Anleitung"}</button></div>${cv.guide ? cvGuideHtml() : ""}`;
-    return `<div class="cp-sub">${cvUnpackNote(p)}${cvLevels(CV_FLEVELS)}${cvDlcHtml(p)}${engine}${guide}</div>`;
+    return `<div class="cp-sub">${cvUnpackNote(p)}${cvLevels(CV_FLEVELS)}${cvDlcHtml(p)}${cvEngineHtml(df)}</div>`;
   };
 
   /* DLC als eigene Pakete (30.11.2026, Dump Forge 0.6.1): Der Plan nennt, was dlc_emu.ini des Spiels in [PSAC] und [PSAL] auflistet. Ein
@@ -8072,8 +8044,15 @@
         <span class="muted">${esc(on ? `${on} von ${n} gewählt` : "Keins gewählt: nur das Paket des Spiels")}</span></div>`;
   };
 
-  /* Why a format cannot be chosen for this game ("" when it can): the plan's ffpkg_error / fpkg_error (for "ps4pkg": a PS4 update or add-on). */
-  const cvOpWhy = (p, op) => (op === "ffpkg" ? p.ffpkg_error : op === "fpkg" || op === "ps4pkg" ? p.fpkg_error : "") || "";
+  /* Why a format cannot be chosen for this game ("" when it can): the plan's ffpkg_error / fpkg_error (for "ps4pkg": a PS4 update or add-on).
+     A PS4 game dumped with its update installed is marked like an update alone (plan.ps4_update): the switch "Das ist das ganze Spiel" lifts that
+     reason, and the app then tells Dump Forge so (whole_game, Dump Forge 0.7.3; 28.12.2026). */
+  const cvOpWhy = (p, op) => (op === "ffpkg" ? p.ffpkg_error : op === "ps4pkg" && p.ps4_update && cv.whole ? "" : op === "fpkg" || op === "ps4pkg" ? p.fpkg_error : "") || "";
+  const cvWholeSwitch = () => `<label class="cp-choice cv-whole">
+        <input type="checkbox" name="cv-whole" ${cv.whole ? "checked" : ""}>
+        <span class="cp-choice-text"><b>Das ist das ganze Spiel</b>
+          <span class="muted">Ein PS4-Spiel, das mit installiertem Update gedumpt wurde, kennzeichnet sich wie ein Update allein. Liegt hier das ganze Spiel, schalte das ein: Dann lässt sich „PS4-PKG (mit Trophäen)“ wählen.</span>
+          <span class="cp-why">Nur einschalten, wenn es stimmt: Aus einem Update allein entsteht kein spielbares Paket.</span></span></label>`;
 
   const cvRenderPlan = () => {
     const p = cv.plan;
@@ -8099,6 +8078,7 @@
           ${off ? `<span class="cp-why">Bei diesem Spiel nicht möglich: ${esc(why)}</span>` : ""}
           ${op === "ffpfsc" && cvStreamReasons(p).length ? `<span class="cp-why">Achtung: Bei diesem Spiel sind Ruckler möglich (viele Daten oder Texture-Streaming): ein komprimiertes Abbild muss beim Spielen ständig entpackt werden.</span>` : ""}</span></label>`
         + (op === "fpkg" && cvIsFpkg(cv.op) ? cvFpkgExtra(p) : "")
+        + (op === "ps4pkg" && p.ps4_update ? cvWholeSwitch() : "")
         + (op === "ps4pkg" && cvIsPs4Pkg(cv.op) ? cvPs4Extra(p) : "")
         + (cvPackable(op) && cv.op === op ? cvPackExtra(p) : "");
     }).join("")
@@ -8353,7 +8333,7 @@
       cv.qseq = (cv.qseq || 0) + 1;
       cv.queue = await api("/api/v1/library/convert/queue", { method: "POST", timeoutMs: 120000,
         body: JSON.stringify({ action: "add", id: cv.id, op: cv.op, target: cv.drive, mode: cv.mode, verify: cv.verify === "quick" ? "quick" : "full", name: cv.name || "",
-                               ampr_index: !!(cv.plan && cv.plan.kind === "folder" && !cv.plan.ps4 && cv.ampr && !cvIsFpkg(cv.op) && !cvPackKind()), ...cvPackFields(), ...cvDlcFields(), ...orig }) });
+                               ampr_index: !!(cv.plan && cv.plan.kind === "folder" && !cv.plan.ps4 && cv.ampr && !cvIsFpkg(cv.op) && !cvPackKind()), ...cvPackFields(), ...cvDlcFields(), ...cvWholeFields(), ...orig }) });
       cv.qseq++;
       toast("In die Warteschlange gestellt.");
       cvOpenQueue();
@@ -8475,7 +8455,7 @@
     const g = gm.list.find((x) => x.title_id === id);
     /* Ein komprimiertes Abbild lässt sich nur entpacken: gleich dorthin. */
     if (g && !g.can_convert && g.can_unpack) { mvOpen(id, "unpack", true); return; }
-    cv.id = id; cv.plan = null; cv.op = ""; cv.drive = ""; cv.mode = ""; cv.verify = "full"; cv.name = ""; cv.check = null; cv.pack = ""; cv.dlc = new Set(); cp.view = "cvloading";
+    cv.id = id; cv.plan = null; cv.op = ""; cv.drive = ""; cv.mode = ""; cv.verify = "full"; cv.name = ""; cv.check = null; cv.pack = ""; cv.dlc = new Set(); cv.whole = false; cp.view = "cvloading";
     ogLoad(id);                                     /* „Original danach“: der Plan der Konsole, einmal je Spiel */
     { const g0 = gm.list.find((x) => x.title_id === id); cv.ampr = !!(g0 && g0.mods && g0.mods.ampr_emu); }
     txt("#cp-title", `„${g ? g.name : id}“ konvertieren`);
@@ -8510,7 +8490,7 @@
       const base = orig.orig_after ? await ogBaseline("convert", cv.id) : undefined;
       cv.job = await api("/api/v1/library/convert", { method: "POST",
         body: JSON.stringify({ id: cv.id, op: cv.op, target: cv.drive, mode: cv.mode, verify: cv.verify === "quick" ? "quick" : "full", name: cv.name || "",
-                               ampr_index: !!(cv.plan && cv.plan.kind === "folder" && !cv.plan.ps4 && cv.ampr && !cvIsFpkg(cv.op) && !cvPackKind()), ...cvPackFields(), ...cvDlcFields(), ...orig }) });
+                               ampr_index: !!(cv.plan && cv.plan.kind === "folder" && !cv.plan.ps4 && cv.ampr && !cvIsFpkg(cv.op) && !cvPackKind()), ...cvPackFields(), ...cvDlcFields(), ...cvWholeFields(), ...orig }) });
       ogWatchSet("convert", cv.id, orig, base);
       cvRenderJob();
       jobBanner();
@@ -9552,9 +9532,9 @@
   };
   const FP_PACK = { plain: "Ordner", zstd: "Ordner (zstd)", lz4: "Ordner (LZ4)" };
 
-  /* Der Server arbeitet bei „fetch“ (GitHub, bis zu drei Dateien zu je 3 Minuten) und „delete“ (großer Spielordner, bis 20 s) in einem
-     Zug; mit den 8 Sekunden der übrigen Aufrufe meldete die Seite „keine Antwort“, während die Konsole weiterarbeitete. */
-  const FP_TIMEOUT = { fetch: 600000, delete: 40000, rebuild: 40000, rebuild_all: 40000, rescan: 40000, start: 20000, stop: 20000 };
+  /* Der Server arbeitet bei „delete“ (großer Spielordner, bis 20 s) in einem Zug; mit den 8 Sekunden der übrigen Aufrufe meldete die
+     Seite „keine Antwort“, während die Konsole weiterarbeitete. */
+  const FP_TIMEOUT = { delete: 40000, rebuild: 40000, rebuild_all: 40000, rescan: 40000, start: 20000, stop: 20000 };
   /* one request per action and game at a time: a double click on "Jetzt suchen" or "Neu aufbauen" sent it twice (review 14.12.2026) */
   const fpPending = new Set();
   const fpPost = async (body) => {
@@ -9568,7 +9548,7 @@
     finally { fpPending.delete(key); }
     $("#fp-list").__h = "";                       /* die Liste neu bauen: ein per Klick gesperrter Knopf wird frei */
     await loadFp();
-    if (body.action !== "fetch") setTimeout(loadFp, 4000);
+    setTimeout(loadFp, 4000);
   };
 
   const fpRender = () => {
@@ -9579,14 +9559,11 @@
     const running = new Set(k && k.running ? k.running : []);
     const drive = (m) => { const x = ((k && k.drives) || []).find((v) => v.mount === m); return x ? x.label : m; };
     txt("#fp-sub", k ? (d.stopping ? "wird beendet …" : k.waiting === "shadowmount" ? "wartet auf ShadowMountPlus" : k.waiting === "kstuff" ? "wartet auf kstuff" : k.busy ? "arbeitet gerade (sucht oder baut auf) …" : `läuft · Version ${k.version} · ${games.length} Spiel${games.length === 1 ? "" : "e"} auf den Laufwerken`)
-      : d.starting ? "startet gleich …" : "ausgeschaltet");
+      /* off: the version the app brings (the card "Programm" with the download of a newer one is gone, 27.12.2026); the Vollbild page says the same */
+      : [d.resting ? "ruht (Ruhemodus)" : d.starting ? "startet gleich …" : "ausgeschaltet", `eingebaut: ${d.embedded_version}`].join(" · "));
     $("#fp-on").checked = (!!k || !!d.starting) && !d.stopping;   /* it answers for a few seconds after "quit": the switch stays off (17.11.2026) */
     $("#fp-scan").disabled = !k || !!d.stopping;
     $("#fp-rebuild-all").disabled = !k || !!d.stopping;
-    $("#fp-fetch").disabled = !!d.fetching;
-    const prog = [`In der App: Kraken Mount ${d.embedded_version}`];
-    if (d.fetched_version) prog.push(`geladen: ${d.fetched_version} (wird beim Start genommen)`);
-    txt("#fp-prog", prog.join(" · "));
     /* the page of Kraken Mount answers only while it runs: the link is grey then (a dead tab helps nobody) */
     const fpOpen = $("#fp-open");
     /* ?t= changes every minute: a browser's stored copy of an older Kraken Mount page cannot stand in for it (PS5 browser, 30.11.2026;
@@ -9611,6 +9588,7 @@
       : roots ? `Suchordner: ${roots.join(", ")}`
       : k && !d.settings ? ""                       /* it runs and did not tell its settings this time: nothing is said rather than "switched off" (review 28.11.2026) */
       : d.settings ? "Suchordner (Grundeinstellung von Kraken Mount): /data/homebrew, /data/etaHEN/games, homebrew und etaHEN/games sowie der Hauptordner jedes USB- und M.2-Laufwerks. Diese Ordner durchsucht auch ShadowMountPlus: Lege Spiele für Kraken Mount besser in den Ordner Kraken-Games (/data/Kraken-Games oder Kraken-Games auf dem Laufwerk) und trage ihn auf der Seite von Kraken Mount als Suchordner ein."
+      : d.starting ? ""                             /* it starts or rests: the note says so, and "switched off" would be wrong here (28.12.2026) */
       : "Kraken Mount ist ausgeschaltet. Die App trägt beim ersten Start den Ordner Kraken-Games ein: /data/Kraken-Games und der Ordner Kraken-Games auf jedem USB- und M.2-Laufwerk.");
     /* ShadowMountPlus runs and the list still has its folders: the app is giving them back (a few seconds; longer while Kraken Mount is busy).
        Checked first, so that the page never says "läuft nicht" while it runs (review 28.11.2026). */
@@ -9630,11 +9608,14 @@
     txt("#fp-smp-text", smpTxt);
     const note = $("#fp-note");
     note.hidden = !!k && !k.waiting && !(k.cache && k.cache.low_space) && !k.paused && !d.restart_needed && !d.smp_port_taken;
-    if (!k) note.textContent = d.starting ? "Kraken Mount startet. Das dauert einige Sekunden." : "Kraken Mount ist ausgeschaltet. Einschalten, damit die Spiele gesucht und angemeldet werden.";
+    /* resting: Kraken Mount 0.6.4 and later closes its ports for rest mode and opens them about ten seconds after the console woke. It runs, so neither
+       "starts" nor "switched off" is right, and the way out is named in case it stays (28.12.2026; the Vollbild page says the same). */
+    if (!k) note.textContent = d.resting ? "Kraken Mount ruht: Es hat seine Seite für den Ruhemodus geschlossen und öffnet sie etwa zehn Sekunden nach dem Aufwachen der Konsole wieder. Bleibt es dabei, Kraken Mount auf der Seite „Payloads“ beenden und danach wieder einschalten."
+      : d.starting ? "Kraken Mount startet. Das dauert einige Sekunden." : "Kraken Mount ist ausgeschaltet. Einschalten, damit die Spiele gesucht und angemeldet werden.";
     else if (k.waiting) note.textContent = k.waiting === "kstuff" ? "Kraken Mount wartet, bis kstuff geladen ist. Vorher meldet es kein Spiel an." : "Kraken Mount wartet, bis ShadowMountPlus beendet ist. Solange es läuft, meldet Kraken Mount kein Spiel an (so arbeitet es seit Version 0.2.0).";
     else if (k.cache && k.cache.low_space) note.textContent = "Auf der internen SSD ist nur noch wenig Platz frei. Kraken Mount legt dort den Zwischenspeicher der Spiele an.";
     else if (k.paused) note.textContent = "Ein Spiel läuft. Kraken Mount sucht und baut erst nach dem Spiel weiter.";
-    else if (d.restart_needed) note.textContent = "Eine ältere Fassung läuft noch: Zum Wechsel Kraken Mount aus- und wieder einschalten.";   /* it runs on from before an update (the app never stops it itself) */
+    else if (d.restart_needed) note.textContent = "Eine andere Fassung als die eingebaute läuft noch: Zum Wechsel Kraken Mount aus- und wieder einschalten.";   /* it runs on from before an update of the app, or was sent by hand (the app never stops it itself) */
     /* a copy without the app's port change answers on ShadowMountPlus's port (loaded with an older app, or sent by hand): the app's start moves it (03.12.2026) */
     else if (d.smp_port_taken) note.textContent = "Kraken Mount antwortet auf dem Port von ShadowMountPlus (eine Fassung ohne die Änderung der App). Zum Wechsel Kraken Mount aus- und wieder einschalten.";
     dupFill($("#fp-dup"), d.conflicts);
@@ -9662,7 +9643,8 @@
           <button type="button" class="btn ghost" data-fp="delete" data-id="${esc(g.title_id)}" data-path="${esc(g.path)}" data-image="${esc(img)}" data-name="${esc(g.title_name || g.title_id)}" ${busy ? "disabled" : ""}
             title="${img ? "Löscht das Abbild vom Laufwerk, dazu Kachel und Zwischenspeicher." : "Löscht die PKG-Datei bzw. den Spielordner vom Laufwerk, dazu Kachel und Zwischenspeicher."}">Spiel löschen</button>
         </div></div>`;
-    }).join("") : `<p class="muted">${k ? "Kraken Mount hat auf den Laufwerken keine Spiele gefunden." : "Sobald Kraken Mount läuft, stehen hier seine Spiele."}</p>`;
+    }).join("") : `<p class="muted">${k ? "Kraken Mount hat auf den Laufwerken keine Spiele gefunden."
+      : d.resting ? "Sobald Kraken Mount wieder antwortet, stehen hier seine Spiele." : "Sobald Kraken Mount läuft, stehen hier seine Spiele."}</p>`;
     { const el = $("#fp-list");          /* nur bei geändertem Inhalt: sonst verliert der Knopf mit Fokus alle 5 s den Fokus, und jedes Symbol wird neu angefragt */
       if (el.__h !== fpListHtml) {
         setHtml(el, fpListHtml);
@@ -9701,14 +9683,16 @@
     txt("#ho-sub", job.running ? "Übergabe läuft …"
       : titles.length === 1 ? "1 Spiel noch von PS4Mount angemeldet"
       : titles.length ? `${titles.length} Spiele noch von PS4Mount angemeldet` : "Übergabe beendet");
+    const rests = !!(fp.data && fp.data.resting);   /* it runs, but it takes no hand-over until it answers again (28.12.2026) */
     const go = $("#ho-go");
     go.hidden = !titles.length && !job.running;   /* only the result is left: nothing to hand over */
-    go.disabled = ho.posting || !!job.running || !d.kraken_running || !can;
+    go.disabled = ho.posting || !!job.running || !d.kraken_running || rests || !can;
     const cur = job.current ? ho.names.get(job.current) || job.current : "";
     const of = [job.done || 0, job.total || 0];
     const stateTxt = ho.stale ? "Die Konsole antwortet gerade nicht: Der Stand kann veraltet sein."
       : job.running ? (cur ? `Übergebe ${cur} … (${of[0]} von ${of[1]})` : `Übergebe … (${of[0]} von ${of[1]})`)
-      : !d.kraken_running && titles.length ? "Zuerst Kraken Mount einschalten." : "";
+      : rests && titles.length ? "Kraken Mount ruht"
+      : !d.kraken_running && titles.length ? (fp.data && fp.data.starting ? "Kraken Mount startet. Das dauert einige Sekunden." : "Zuerst Kraken Mount einschalten.") : "";
     const st = $("#ho-state");
     st.hidden = !stateTxt;
     st.className = job.running && !ho.stale ? "muted" : "cp-why";
@@ -9931,29 +9915,6 @@
   $("#fp-on").addEventListener("change", (e) => fpPost({ action: e.target.checked ? "start" : "stop" }));
   $("#fp-scan").addEventListener("click", () => fpPost({ action: "rescan" }));
   $("#fp-rebuild-all").addEventListener("click", () => fpPost({ action: "rebuild_all" }));
-  $("#fp-fetch").addEventListener("click", async (e) => {
-    const b = e.currentTarget;
-    b.disabled = true;
-    toast("Kraken Mount wird von GitHub geladen …");
-    const res = $("#fp-fetch-res");
-    res.hidden = false;
-    res.classList.remove("err");
-    txt("#fp-fetch-when", "Prüfe bei GitHub …");
-    txt("#fp-fetch-msg", "");
-    let msg = "", bad = false;
-    try {
-      const r = await api("/api/v1/kraken", { method: "POST", body: JSON.stringify({ action: "fetch" }), timeoutMs: FP_TIMEOUT.fetch });
-      msg = r.message || "";
-      if (msg) toast(msg);
-    } catch (er) { msg = er.message; bad = true; toast(msg, "error"); }
-    /* the result stays on the card: "schon aktuell" or "neu geladen" (new version) or the error */
-    res.classList.toggle("err", bad);
-    txt("#fp-fetch-when", `Letzte Prüfung ${new Date().toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}`);
-    txt("#fp-fetch-msg", msg);
-    $("#fp-list").__h = "";
-    await loadFp();
-    b.disabled = false;
-  });
   $("#fp-list").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-fp]");
     if (!b || b.disabled) return;

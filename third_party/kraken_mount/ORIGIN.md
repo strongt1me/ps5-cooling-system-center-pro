@@ -1,14 +1,15 @@
 # Kraken Mount
 
-**Version:** v0.6.3 (25.12.2026; davor v0.6.2 vom 23.12.2026)
+**Version:** v0.6.4 (27.12.2026; davor v0.6.3 vom 25.12.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.6.3`)
+**Quelle:** https://github.com/quer3q/kraken-mount (Tag `v0.6.4`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext und Hinweise zu Fremdbausteinen im Quellprojekt: `LICENSE`, `THIRD_PARTY_NOTICES`)
-**Datei der Veröffentlichung:** `kraken-mount_v0.6.3.elf` (PS5-ELF, 7 947 888 Bytes), unverändert
-**SHA-256:** `8c2eb7eeb850a2893e7966996d696d2f6ed1e931a59f4bcee4d769a1efba6778` (gleich `SHA256SUMS` der Veröffentlichung; am 25.12.2026 von der Veröffentlichung v0.6.3 geladen)
+**Datei der Veröffentlichung:** `kraken-mount_v0.6.4.elf` (PS5-ELF, 8 242 880 Bytes), unverändert
+**SHA-256:** `8b9fa93dc980b2db3f26bb2b8c39aff7e817b48885d3c1ca77e4677ea793a7bc` (gleich `SHA256SUMS` der Veröffentlichung; am 28.12.2026 von der Veröffentlichung v0.6.4 geladen)
 
-`tools/patch_kraken.py` greift an allen sechs Stellen (2/2/2/4/2/6), und `src/kraken.c` (`patch_*`, für eine von GitHub geladene Fassung) ändert an
-dieser ELF genau dieselben 28 Bytes (am 25.12.2026 verglichen).
+`tools/patch_kraken.py` greift an allen sechs Stellen (2/2/2/4/2/6, 28 Bytes; am 28.12.2026 an v0.6.4 geprüft). Bis v0.6.3 änderte `src/kraken.c`
+(`patch_*`, für eine von GitHub geladene Fassung) genau dieselben Bytes. Seit 27.12.2026 lädt die App keine Fassung mehr von GitHub: Sie startet immer die
+eingebettete, auch nach dem Aus- und Wiedereinschalten; `patch_*` in `src/kraken.c` und die Aktion `fetch` sind entfernt, neue Fassungen kommen mit einem Update der App.
 
 ## Eigener Bau vom 13. bis 14.12.2026 (beendet)
 
@@ -27,9 +28,9 @@ Installation auf dem Startbildschirm anmeldet und sie mit ampr-emu-ng startet. D
 zeigt seine Spiele und bedient es über seine Schnittstelle auf Port 8097 (`src/kraken.c`).
 
 Die fertige ELF wird als zlib-Blob eingebettet (`tools/gen_blob.py`, `gen/kraken_blob.c`) und bei „Kraken Mount starten“ an den
-lokalen ELF-Lader (127.0.0.1:9021) gesendet. Eine neuere Fassung lädt die App nur auf Knopfdruck von
+lokalen ELF-Lader (127.0.0.1:9021) gesendet. Bis 27.12.2026 lud die App eine neuere Fassung auf Knopfdruck von
 `github.com/quer3q/kraken-mount/releases` (HTTPS, Prüfsumme aus `SHA256SUMS` der Veröffentlichung) nach
-`/data/PS5-Cooling-Center/kraken/`; sie wird dann statt der eingebauten gestartet.
+`/data/PS5-Cooling-Center/kraken/` und startete sie statt der eingebauten; seither startet sie nur die eingebaute.
 
 Kraken Mount legt bei jedem Start eine Kachel (KRKN00001) für seine Seite an (`register.rs`, `ensure_tile`). Die App will keine: Vor dem
 Start legt sie `/user/app/KRKN00001` als leere Datei an. Bis v0.3.1 ließ das Programm den Platz ohne seine Markierung
@@ -39,7 +40,30 @@ Datei, und es entsteht keine Kachel (nur eine Zeile „not registered“ im Prot
 löscht die Markierung (`keep_tile_away` in `src/kraken.c`, `src/tilekeep.c`).
 
 Aus dem Quellcode von Kraken Mount ist nichts in diese App übernommen; die ELF wird nur weitergegeben. Den Quellcode zu dieser Fassung
-gibt es unter der oben genannten Adresse (Tag `v0.6.3`).
+gibt es unter der oben genannten Adresse (Tag `v0.6.4`).
+
+## Neu in v0.6.4 (27.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.6.3…v0.6.4, 3 Commits)
+
+- **PS4-Spiele ohne `CUSA` in der Titel-ID** (`scan::ps4`, `src/ps4fake.rs`): Kraken Mount erkennt sie an ihren Dateien (`PCAS`, `PLAS`, Homebrew mit eigener
+  Kennung). Ein fake-signiertes Basis-`.pkg` mit solcher Kennung erscheint ohne Installation, wie bisher nur `CUSA`-Pakete. Hielt es ein solches Spiel vorher für
+  ein PS5-Spiel, baut es dessen Cache einmal neu. Die Einträge von `/api/state` und `/api/install` tragen dafür `ps4`. **Für diese App:** Sie liest das Feld nicht;
+  die Spieleliste bestimmt die Plattform weiter selbst.
+- **Ruhemodus** (`src/web.rs`, `src/shutdown.rs`): Beim Eintritt schließt Kraken Mount seine beiden Ports (8097 und den für die Schnittstelle von
+  ShadowMountPlus, in der Kopie der App 18097) und bindet sie rund 10 s nach dem Aufwachen wieder, 8097 zuerst. Solange steht seine Prozessnummer in
+  `/data/krakenmount/rest.pid`; eine in dieser Zeit gestartete Kopie wartet bis zu 30 s auf die ruhende (`wait_rested`, `take_port`). **Für diese App
+  (28.12.2026):** „Verbindung abgelehnt“ hieß bisher „ausgeschaltet“. `kr_resting()` in `src/kraken.c` liest die Datei und prüft, dass der Prozess lebt und
+  `kraken-mount.elf` heißt. Dann gilt Kraken Mount als laufend und beschäftigt: Die App sendet keine zweite Kopie (Start mit der App und Schalter),
+  benennt seine Ordner nicht um und schreibt seine Einstellungsdatei nicht; die zuletzt bekannte Spieleliste bleibt; „Einschalten“ und „Ausschalten“
+  antworten mit einem Hinweis (409); die Seite zeigt „ruht (Ruhemodus)“ (neues Feld `resting` in `GET /api/v1/kraken`, `starting` ist dann auch gesetzt); der Wächter für
+  NTFS-Laufwerke ändert in dieser Zeit und 20 s danach nichts. Die Entscheidungen stehen in `src/krakenboot.h` (`ps5tm_krakenboot_rest_pid`,
+  `_alive`, `_lately`, `_keep_games`, `_start_verdict`, `_stop_verdict`, `_off_verdict`, `_foreign_ntfs`), Test `test/krakenboot`.
+- **Suchlauf im Ruhemodus:** Er endet, bevor fehlende Spiele entfernt oder Abbilder gelöst werden (`shutdown::stopping()` zählt die geschlossenen Ports mit).
+- **Installer der Konsole mit Zeitgrenze** (`src/install.rs`, `ps5/installer.c`): Ein Aufruf, der nie zurückkommt, blockiert Suchläufe, Installationen und
+  Updates nicht mehr bis zum Neustart; „Cancel“ wirkt auch, solange eine Installation auf den Installer wartet; Zeit im Ruhemodus zählt nicht zu den 15 Minuten
+  ohne Fortschritt. Die App nutzt seinen Installer nicht (eigener: `src/pkginstall.c`).
+- Seine Seite gibt es auch auf Polnisch (quer3q/kraken-mount#194).
+- Unverändert: Schnittstelle auf Port 8097, `install_bundled_ampr` und ampr-emu-ng 0.5.4, der Startcode (Firmware bis 14.42) und die sechs Stellen der
+  App-Änderungen (2/2/2/4/2/6, 28 Bytes). Die Datei ist 8 242 880 statt 7 947 888 Bytes groß.
 
 ## Neu in v0.6.3 (25.12.2026, laut Veröffentlichung, `DESIGN.md` und Vergleich v0.6.2…v0.6.3, 2 Commits)
 
@@ -353,8 +377,8 @@ null) in `GET /api/state`. Läuft ShadowMountPlus dauerhaft, meldet Kraken Mount
 es nicht mehr auf kstuff (es prüft nur noch, ob es antwortet, und schreibt das ins Protokoll); `waiting` ist dann nur noch `"shadowmount"` oder null.
 
 **Änderung durch diese App (modifizierte Kopie, GPL-3.0):** Die App betreibt Kraken Mount absichtlich neben ShadowMountPlus (getrennte Suchordner, wie
-mit v0.0.1-beta). Deshalb ändert sie in der eingebetteten ELF beim Bau (`tools/patch_kraken.py`, `Makefile`) und in einer von GitHub geladenen
-Fassung beim Speichern (`patch_smp_wait`, `patch_self_update`, `patch_smp_port`, `patch_fan` und `patch_config`, `src/kraken.c`) zwei Zeichenketten, jede an einem Byte, ab v0.4.1
+mit v0.0.1-beta). Deshalb ändert sie in der eingebetteten ELF beim Bau (`tools/patch_kraken.py`, `Makefile`; bis 27.12.2026 auch in einer von GitHub geladenen
+Fassung beim Speichern, `patch_smp_wait`, `patch_self_update`, `patch_smp_port`, `patch_fan` und `patch_config` in `src/kraken.c`) zwei Zeichenketten, jede an einem Byte, ab v0.4.1
 eine Portnummer, ab v0.4.3 den Namen eines Geräts (ein Byte), seit 12.12.2026 den Namen seiner Einstellungsdatei und ab v0.6.0 die Kennung von NTFS (ein Byte), jede Änderung an zwei Stellen (das Programm trägt sich für seine Selbstkopie zweimal in der Datei):
 
 1. `shadowmountplus.elf` (die Konstante `SMP_PROCESS` in `src/main.rs`) wird zu `shadowmountplus.elX`: Kein Prozess hat diesen Namen, das Warten auf
@@ -362,14 +386,14 @@ eine Portnummer, ab v0.4.3 den Namen eines Geräts (ein Byte), seit 12.12.2026 d
 2. Ab v0.3.2: `https://api.github.com/repos/quer3q/kraken-mount/releases/latest` (die Konstante `RELEASE_URL` in `src/update.rs`) wird zu
    `xttps://…`: Die HTTP-Bibliothek der Konsole lehnt das unbekannte Schema sofort ab, keine Anfrage verlässt die Konsole, das Programm findet keine
    neuere Fassung und bietet auf seiner Seite kein „Update“ an. Sonst käme über diesen Knopf eine ungeänderte Fassung, die die laufende ablöst und
-   dann auf das Ende von ShadowMountPlus wartet. Neue Fassungen kommen über den Knopf der App, der alle Änderungen macht. Die Abfrage für
+   dann auf das Ende von ShadowMountPlus wartet. Neue Fassungen kommen mit einem Update der App (bis 27.12.2026 auch über einen Knopf der App, der alle Änderungen machte). Die Abfrage für
    ampr-emu-ng hat eine eigene Adresse und bleibt.
 3. Ab v0.4.1: Der Port seiner Schnittstelle für Programme, die nur ShadowMountPlus kennen (`SMP_PORT` = 10101 in `src/web.rs`), wird 18097. Er steht
    als 16-Bit-Wert in einem Befehl vor dem Binden (`movw $0x2775, <d>(%rsp)`, Bytes `66 C7 44 24 <d> 75 27`, je Stufe einmal; `<d>` ist `70` bis
    v0.4.3 und `60` seit v0.4.4, deshalb wird jeder 8-Bit-Abstand genommen) und wird zu `66 C7 44 24 <d> B1 46`. Die Schnittstelle bleibt, aber auf
    einem Port, den niemand fragt; ShadowMountPlus bleibt für diese App auf 127.0.0.1:10101 erreichbar. Seine eigene Schnittstelle auf 8097 bleibt
    unverändert. Hat eine spätere Fassung die Schnittstelle (Protokolltext „ShadowMount+ API on“), aber diesen Befehl nicht, bricht der Bau ab
-   (`tools/patch_kraken.py`); eine von GitHub geladene Fassung meldet dann 0 Stellen (`kraken_patch`), und `src/smp.c` erkennt Kraken Mount auf 10101
+   (`tools/patch_kraken.py`); `src/smp.c` erkennt Kraken Mount auf 10101
    trotzdem.
    Achtung beim Prüfen: Seine Protokollzeile „ShadowMount+ API on 127.0.0.1:10101“ gibt die Konstante aus (`log!(… {SMP_PORT})`), nicht den Port
    des Bindens; sie nennt auch in der geänderten Fassung 10101. Ob ShadowMountPlus erreichbar bleibt, zeigt die App (kein `smp_port_kraken`).
@@ -377,19 +401,19 @@ eine Portnummer, ab v0.4.3 den Namen eines Geräts (ein Byte), seit 12.12.2026 d
    Kraken Mount liest und schreibt den Lüfter nie (es protokolliert den Fehler, solange sein Reiter „Fan“ an ist). Den Lüfter regelt nur die App
    (siehe „Neu in v0.4.3“). Derselbe Text steht noch in der Beschreibung von `fan_on` (Kommentar in seiner `config.toml`) und ändert sich dort mit;
    in der Datei sind es deshalb zwei Stellen je Stufe, vier insgesamt.
-5. Ab 12.12.2026 (jede Fassung): `/data/krakenmount/config.toml` wird zu `/data/krakenmount/appcfg.toml` (`patch_config` in `src/kraken.c`). Die
+5. Ab 12.12.2026 (jede Fassung): `/data/krakenmount/config.toml` wird zu `/data/krakenmount/appcfg.toml` (`tools/patch_kraken.py`; bis 27.12.2026 auch `patch_config` in `src/kraken.c`). Die
    Fassung der App liest ihre Einstellungen (Suchordner Kraken-Games) damit aus einer eigenen Datei; ein einzeln gesendetes Kraken Mount liest weiter
    `config.toml`, das die App mit Kraken-Games, `homebrew` und `etaHEN/games` füllt (`split_config`), und hängt so auch die Kacheln der App ein. Vorher
-   las es die Liste der App und durchsuchte `homebrew` nicht. Eine Fassung ohne diesen Text bricht den Bau ab; eine so von GitHub geladene verwirft die App.
-6. Ab v0.6.0: Die Kennung `NTFS    ` (8 Bytes, als Zahl in einem Befehl `movabs`) wird zu `NTFS   X` (`patch_ntfs` in `src/kraken.c`), an drei Stellen
+   las es die Liste der App und durchsuchte `homebrew` nicht. Eine Fassung ohne diesen Text bricht den Bau ab (bis 27.12.2026 verwarf die App auch eine so von GitHub geladene).
+6. Ab v0.6.0: Die Kennung `NTFS    ` (8 Bytes, als Zahl in einem Befehl `movabs`) wird zu `NTFS   X` (`tools/patch_kraken.py`; bis 27.12.2026 auch `patch_ntfs` in `src/kraken.c`), an drei Stellen
    je Stufe: `part_is_ntfs` und die Prüfung des ersten Sektors in `scan_mbr` (`vendor/ntfs-browser/part.c`) und `ntfs_boot_sector_is_ntfs` in NTFS-3G.
    Kraken Mount erkennt dann kein NTFS-Laufwerk, öffnet keines mit NTFS-3G und liest je Einstecken nur einmal die Partitionstabelle; NTFS-Sticks
    bleiben beim Dateimanager der App. Mount-Pfade `ntfs://` und der Rest seines Speicher-Reiters bleiben. Hat eine Fassung NTFS (`ntfs://`), aber diese
-   Kennung nicht, bricht der Bau ab; eine so von GitHub geladene verwirft die App, und ein so gestartetes Programm ersetzt sie durch die eingebaute.
+   Kennung nicht, bricht der Bau ab (bis 27.12.2026 verwarf die App auch eine so von GitHub geladene und ersetzte ein so gestartetes Programm durch die eingebaute).
 
-Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.6.3.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
+Gleiche Länge, sonst bleibt die ELF unverändert. Die Datei `kraken-mount_v0.6.4.elf` in diesem Ordner ist die unveränderte Veröffentlichung (SHA-256
 oben, wird eingebettet); die geänderte entsteht erst im Bau (`gen/kraken-mount-patched.elf`, nicht im Repository). Der Quelltext der Änderungen sind die vier Werte
-`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.6.3`,
+`SMP_PROCESS` (`src/main.rs`), `RELEASE_URL` (`src/update.rs`), `SMP_PORT` (`src/web.rs`) und `DEVICE` (`src/fan.rs`) im Quellprojekt, Tag `v0.6.4`,
 dazu der Pfad der Einstellungsdatei (`config.toml`, siehe DESIGN.md des Quellprojekts) und die NTFS-Kennung in `vendor/ntfs-browser/part.c` und in
 NTFS-3G (`bootsect.c`, siehe `THIRD_PARTY_NOTICES` des Quellprojekts).
 

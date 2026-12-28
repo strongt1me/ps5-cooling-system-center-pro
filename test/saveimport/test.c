@@ -151,7 +151,8 @@ typedef struct {
   unsigned fs_ext, backup_headers, mode_raw;
   int with_chives, with_sfo, zero_sfo, two_chives, with_icon, own_list;
   int corrupt_data;                    /* flip a byte of data.bin inside the ZIP after writing */
-  int foreign;                         /* the entries the other tool writes beside the files (the raw image, its key, a size) */
+  int foreign;                         /* the entries the other tool writes beside the files (the raw image, its key, the blob of its header, a size) */
+  int layer;                           /* chives.dat: the other tool read the save out in a form that can be edited */
   int dir_entries;                     /* folder entries: the save's folder itself, the ones on the way to it, sce_sys (7-Zip and the file manager of Windows write them) */
 } zipspec_t;
 
@@ -207,7 +208,9 @@ make_zip(const char *path, const zipspec_t *sp) {
     snprintf(name, sizeof(name), "%sPS5IMAGE", sp->prefix); szw_add_mem(w, name, DATA, 5000, now, 0644);
     snprintf(name, sizeof(name), "%sPS5KEY", sp->prefix); szw_add_mem(w, name, KEYSTONE, 32, now, 0644);
     snprintf(name, sizeof(name), "%sPS5PARAM_SIZE", sp->prefix); szw_add_mem(w, name, "3072", 4, now, 0644);
+    snprintf(name, sizeof(name), "%sPS5PARAM", sp->prefix); szw_add_mem(w, name, DATA, 3072, now, 0644);
   }
+  if(sp->layer) { snprintf(name, sizeof(name), "%schives.dat", sp->prefix); szw_add_mem(w, name, DATA, 64, now, 0644); }
   if(sp->with_chives) {
     chives_t g;
     chives_init(&g);
@@ -340,6 +343,8 @@ write_journal(const char *phase, const char *title, const char *slot, int replac
 }
 
 /* ---- PS4: a ZIP of plain files only (no sidecar), the donors a user's other saves are */
+static int g_ps4_plain;                                         /* nonzero: one more file whose ZIP entry says nothing about its rights (a ZIP made in a browser) */
+
 static int
 make_ps4_zip(const char *path, const char *title, const char *slot) {
   unlink(path);
@@ -352,6 +357,7 @@ make_ps4_zip(const char *path, const char *title, const char *slot) {
   szw_add_mem(w, "sce_sys/icon0.png", ICON, sizeof(ICON), now, 0644);
   szw_add_mem(w, "data.bin", DATA, sizeof(DATA), now, 0640);
   szw_add_mem(w, "sub/a.txt", "hello ps4\n", 10, now, 0600);
+  if(g_ps4_plain) szw_add_mem(w, "plain/b.dat", "plain", 5, now, 0);
   return szw_finish(w) == SZ_OK ? 0 : -1;
 }
 
@@ -476,6 +482,7 @@ main(int argc, char **argv) {
   int nb = 0;
   sp = good(); sp.with_chives = 0; bad[nb].s = sp; bad[nb++].want = "fehlt chives.json";
   sp = good(); sp.two_chives = 1; bad[nb].s = sp; bad[nb++].want = "mehrere Spielstände";
+  sp = good(); sp.layer = 1; bad[nb].s = sp; bad[nb++].want = "chives.dat";                    /* files in a form only the other tool can put back */
   sp = good(); sp.fs_ext = 3; bad[nb].s = sp; bad[nb++].want = "Blockzahlen";                    /* fs_ext says a copy-on-write image, the param.sfo says it is not */
   sp = good(); sp.mode_raw = 5; bad[nb].s = sp; bad[nb++].want = "Abbildformat";
   sp = good(); sp.zero_sfo = 1; bad[nb].s = sp; bad[nb++].want = "param.sfo";
@@ -533,6 +540,10 @@ main(int argc, char **argv) {
     CHECK(stat(p, &st) == 0 && (st.st_mode & 07777) == 0600);
     snprintf(p, sizeof(p), "%s/sub", STORED);
     CHECK(stat(p, &st) == 0 && (st.st_mode & 07777) == 0750);
+    snprintf(p, sizeof(p), "%s/data.bin", STORED);
+    CHECK(stat(p, &st) == 0 && (st.st_mode & 07777) == 0644);       /* what the list names keeps what the list says */
+    snprintf(p, sizeof(p), "%s/sce_sys/param.sfo", STORED);
+    CHECK(stat(p, &st) == 0 && (st.st_mode & 07777) == 0777);       /* what it does not name is open to all */
     /* the owner in the param.sfo: the account and the user of THIS console */
     snprintf(p, sizeof(p), "%s/sce_sys/param.sfo", STORED);
     size_t n = slurp(p, buf, sizeof(buf));
@@ -898,7 +909,41 @@ main(int argc, char **argv) {
     snprintf(p, sizeof(p), "%s/PS5KEY", STORED); CHECK(!exists(p));
     snprintf(p, sizeof(p), "%s/PS5IMAGE", STORED); CHECK(!exists(p));
     snprintf(p, sizeof(p), "%s/PS5PARAM_SIZE", STORED); CHECK(!exists(p));
+    snprintf(p, sizeof(p), "%s/PS5PARAM", STORED); CHECK(!exists(p));
     snprintf(p, sizeof(p), "%s/data.bin", STORED); CHECK(exists(p));
+  }
+
+  /* ---- a sidecar without the list of owners (the other tool writes none since its 2.0.5): every file is open to all, as that tool makes them */
+  reset();
+  sp = good(); sp.own_list = 0;
+  make_zip(ZIP, &sp);
+  CHECK(saveimport_inspect(ZIP, &info, err, sizeof(err)) == 0 && info.importable && info.files == 5);
+  a = args();
+  rc = saveimport_run(&a, hooks(&pr), &res, err, sizeof(err));
+  CHECK(rc == 0 && res.files == 5 && !strstr(res.note, "Zugriffsrechte"));
+  {
+    char p[700];
+    struct stat st;
+    snprintf(p, sizeof(p), "%s/data.bin", STORED); CHECK(stat(p, &st) == 0 && (st.st_mode & 07777) == 0777);
+    snprintf(p, sizeof(p), "%s/sce_sys/keystone", STORED); CHECK(stat(p, &st) == 0 && (st.st_mode & 07777) == 0777);
+    snprintf(p, sizeof(p), "%s/sub/dir/a.txt", STORED); CHECK(stat(p, &st) == 0 && (st.st_mode & 07777) == 0777);
+  }
+
+  /* ---- a PS4 ZIP: an entry with rights of its own keeps them, one that says nothing is open to all */
+  reset4();
+  g_ps4_plain = 1;
+  make_ps4_zip(ZIP, "CUSA12345", "SLOT0");
+  g_ps4_plain = 0;
+  make_donor("CUSA00099", "DON", ACC, UIDN);
+  a = args();
+  rc = saveimport_run(&a, hooks(&pr), &res, err, sizeof(err));
+  CHECK(rc == 0 && res.files == 5);
+  {
+    char p[700];
+    struct stat st;
+    snprintf(p, sizeof(p), "%s/sdimg_SLOT0/plain/b.dat", STORE); CHECK(stat(p, &st) == 0 && (st.st_mode & 07777) == 0777);
+    snprintf(p, sizeof(p), "%s/sdimg_SLOT0/data.bin", STORE); CHECK(stat(p, &st) == 0 && (st.st_mode & 07777) == 0640);
+    snprintf(p, sizeof(p), "%s/sdimg_SLOT0/sub/a.txt", STORE); CHECK(stat(p, &st) == 0 && (st.st_mode & 07777) == 0600);
   }
 
   /* ---- an image larger than any save can be: the sidecar is refused, nothing is made */

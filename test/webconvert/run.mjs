@@ -75,7 +75,7 @@ try {
   };
   const PLAN = { ok: true, title_id: gid, name: "PS4-Beispiel", source: "/mnt/usb0/homebrew/PS4-Beispiel", kind: "folder", ps4: true, raw_bytes: 12600000000, ffpkg_bytes: 12700000000, files: 2312,
     ops: ["ffpfsc", "ffpkg", "exfat", "ps4pkg"], ps4pkg_levels: true, pack_ok: false, pack_error: "PS4-Spiele haben keine AMPR-Packs: Packen geht nur bei PS5-Spielen.",
-    dumpforge: { ok: true, installed: true, version: "0.7.2", running: false, folder: "/data/PS5-Cooling-Center/dumpforge" }, running: false, busy: false, other_busy: false,
+    dumpforge: { ok: true, installed: true, version: "0.7.3", source: "built_in", built_in_version: "0.7.3", running: false }, running: false, busy: false, other_busy: false,
     targets: [D("/data", "Interne SSD", "ufs", 640e9, false), D("/mnt/usb0", "usb0", "exfatfs", 900e9, false), D("/mnt/usb1", "usb1", "msdosfs", 59e9, true)] };
   const JOB = (o) => ({ ok: true, state: "writing", active: true, title_id: gid, name: "PS4-Beispiel", op: "ps4pkg", mode: "kraken", target: "/data/Kraken-Games/PS4-Beispiel.pkg", done_bytes: 4.1e9, total_bytes: 12.6e9, bytes_per_s: 9.1e7, eta_s: 93, stages: [], ...o });
   const IDLE = { ok: true, state: "idle", active: false };
@@ -108,7 +108,10 @@ try {
   await click("input[name=cv-op][value=ps4pkg]", 900);
   let l = await levels();
   is("four levels, the fast one chosen", l.length === 4 && l[0][1] && l.map((x) => x[0]).join() === "ps4pkg,ps4pkg-bal,ps4pkg-min,ps4pkg-raw", l);
-  is("no Dump Forge download beside a PS4 game", await ev(`!document.querySelector('[data-cp=dfetch]')`));
+  /* only the built-in Dump Forge (27.12.2026): nothing offers another one */
+  const engine = () => ev(`[...document.querySelectorAll("#cp-body .cv-engine")].map((e) => e.innerText).join(" | ")`);
+  const noOther = () => ev(`!document.querySelector('#cp-body [data-cp=dfetch], #cp-body [data-cp=guide], #cp-body a[href*="github.com"]')`);
+  is("no download and no guide for another Dump Forge beside a PS4 game", await noOther());
   is("Kraken Mount's folder is chosen", await ev(`document.querySelector('input[name=cv-mode]:checked')?.value`) === "kraken");
   is("nothing runs over the side", (await ev("document.documentElement.scrollWidth - document.documentElement.clientWidth")) <= 0);
   await shot("ps4-stufen");
@@ -140,6 +143,72 @@ try {
   is("... and the start asks for the one package", (await startedOp()) === "ps4pkg", await startedOp());
   await finish();
 
+  /* A PS4 game dumped with its update installed: the plan calls it an update (ps4_update) and greys the package out. The switch "Das ist das ganze Spiel"
+     lifts that, and the check, the start and the queue then carry "whole_game" (Dump Forge 0.7.3, 28.12.2026). */
+  const WHY = "Das ist ein PS4-Update. Ein PS4-Paket entsteht nur aus dem Spiel selbst. Liegt hier das ganze Spiel mit installiertem Update, schalte „Das ist das ganze Spiel“ ein.";
+  await ev(`window.__ov["/api/v1/library/convert/plan"] = ${JSON.stringify({ ...PLAN, ps4_update: true, fpkg_error: WHY })}; 0`);
+  is("the window opens for a game marked as an update", await open());
+  const p4 = () => ev(`(() => { const r = document.querySelector('input[name=cv-op][value=ps4pkg]'); return [!!r && r.disabled, !!r && r.checked, r ? r.closest("label").textContent : ""]; })()`);
+  const sw = () => ev(`(() => { const s = document.querySelector("input[name=cv-whole]"); return s ? [s.checked, s.closest("label").textContent] : null; })()`);
+  const lastChk = () => ev("window.__chk.at(-1) || {}");
+  const isP4 = `String((window.__chk.at(-1) || {}).op).indexOf("ps4pkg") === 0`;
+  let a4 = await p4(), s4 = await sw();
+  is("the package is greyed out with the reason", a4[0] && !a4[1] && a4[2].includes("Das ist ein PS4-Update"), a4);
+  is("the switch is there, off, with its warning", !!s4 && !s4[0] && s4[1].includes("Das ist das ganze Spiel") && s4[1].includes("Nur einschalten, wenn es stimmt"), s4);
+  is("another format is chosen first", await ev(`document.querySelector("input[name=cv-op]:checked")?.value`) === "ffpfsc");
+  await click("input[name=cv-whole]", 900);
+  a4 = await p4(); s4 = await sw();
+  is("switched on: the package can be chosen and its reason is gone", !a4[0] && !a4[2].includes("Bei diesem Spiel nicht möglich") && !!s4 && s4[0], [a4, s4]);
+  await click("input[name=cv-op][value=ps4pkg]", 900);
+  await click(`input[name=cv-drive][value="/data"]`, 900);          /* a check is asked once format, kind and target are chosen */
+  is("the check carries the word", await until(`${isP4} && (window.__chk.at(-1) || {}).whole_game === true`, 6000), await lastChk());
+  is("nothing runs over the side with the switch", (await ev("document.documentElement.scrollWidth - document.documentElement.clientWidth")) <= 0);
+  await shot("ps4-ganzes-spiel");
+  /* switched off again with the package chosen: the choice does not stay on a format that is greyed out */
+  await click("input[name=cv-whole]", 900);
+  a4 = await p4();
+  is("switched off: the package is greyed out and no longer chosen", a4[0] && !a4[1], a4);
+  is("... and no check carries the word for it", await until(`!(${isP4}) && (window.__chk.at(-1) || {}).whole_game === undefined`, 6000), await lastChk());
+  await click("input[name=cv-whole]", 900);
+  await click("input[name=cv-op][value=ps4pkg]", 900);
+  /* the queue gets the word too (the answer is the list, as the app gives it) */
+  await ev(`window.__ov["POST /api/v1/library/convert/queue"] = () => ({ ok: true, running: true, running_id: 0, items: [] }); 0`);
+  is("the queue button can be pressed", await until(`(() => { const b = document.querySelector('#cp-body [data-cp="queue"]'); return !!b && !b.disabled; })()`, 8000));
+  await click('#cp-body [data-cp="queue"]', 900);
+  const queued = await ev(`(() => { const p = window.__posts.filter((x) => x.k === "/api/v1/library/convert/queue").at(-1); return p ? JSON.parse(p.body) : null; })()`);
+  is("the queue gets the word with the package", !!queued && queued.action === "add" && queued.whole_game === true && String(queued.op).indexOf("ps4pkg") === 0, queued);
+  await ev(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
+  is("the window opens once more for it", await open());
+  is("a fresh window starts with the switch off", (await sw())?.[0] === false, await sw());
+  await click("input[name=cv-whole]", 900);
+  await click("input[name=cv-op][value=ps4pkg]", 900);
+  await click(`input[name=cv-drive][value="/data"]`, 900);
+  await start();
+  const sent = await ev(`(() => { const p = window.__posts.filter((x) => x.k === "/api/v1/library/convert").at(-1); return p ? JSON.parse(p.body) : null; })()`);
+  is("the start sends the word with the package", !!sent && sent.whole_game === true && String(sent.op).indexOf("ps4pkg") === 0, sent);
+  await finish();
+  /* the package as the only format (the image of a PS4 game): nothing can be chosen at first, and the switch takes the package by itself */
+  await ev(`window.__ov["/api/v1/library/convert/plan"] = ${JSON.stringify({ ...PLAN, ops: ["ps4pkg"], ps4_update: true, fpkg_error: WHY })}; 0`);
+  is("the window opens for a source with the package alone", await open());
+  is("nothing is chosen while it is greyed out", await ev(`!document.querySelector("input[name=cv-op]:checked")`));
+  await click("input[name=cv-whole]", 900);
+  a4 = await p4();
+  is("switched on: the package is chosen by itself", !a4[0] && a4[1], a4);
+  await click(`input[name=cv-drive][value="/data"]`, 900);
+  is("... and its check carries the word", await until(`${isP4} && (window.__chk.at(-1) || {}).whole_game === true`, 6000), await lastChk());
+  await ev(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
+  /* a plain game after it: no switch, and nothing of the word is left over */
+  await ev(`window.__ov["/api/v1/library/convert/plan"] = ${JSON.stringify(PLAN)}; 0`);
+  is("the window opens for a plain game again", await open());
+  is("no switch for a game that is not marked as an update", await ev(`!document.querySelector("input[name=cv-whole]")`));
+  await click("input[name=cv-op][value=ps4pkg]", 900);
+  await click(`input[name=cv-drive][value="/data"]`, 900);
+  is("its check carries no word", await until(`${isP4} && (window.__chk.at(-1) || {}).whole_game === undefined`, 6000), await lastChk());
+  await start();
+  const plain = await ev(`(() => { const p = window.__posts.filter((x) => x.k === "/api/v1/library/convert").at(-1); return p ? JSON.parse(p.body) : null; })()`);
+  is("... and its start neither", !!plain && plain.whole_game === undefined, plain);
+  await finish();
+
   /* a PS5 game after it: its FPKG does not carry the PS4 level along */
   const PS5 = { ...PLAN, name: "PS5-Beispiel", source: "/mnt/usb0/homebrew/PS5-Beispiel", ps4: false, ops: ["ffpfsc", "ffpkg", "exfat", "fpkg"], ps4pkg_levels: true, pack_ok: false, pack_error: "" };
   await ev(`window.__ov["/api/v1/library/convert/plan"] = ${JSON.stringify(PS5)}; 0`);
@@ -147,6 +216,8 @@ try {
   is("no PS4-PKG for it", await ev(`!document.querySelector('input[name=cv-op][value=ps4pkg]')`));
   await click("input[name=cv-op][value=fpkg]", 900);
   l = await levels();
+  is("the built-in Dump Forge is named", /Dump Forge 0\.7\.3 ist da\. Die App startet es für den Auftrag und beendet es danach wieder\./.test(await engine()), await engine());
+  is("no download and no guide for another Dump Forge", await noOther() && !/GitHub|laden/.test(await engine()), await engine());
   is("the FPKG's own four levels", l.length === 4 && l.map((x) => x[0]).join() === "fpkg,fpkg-bal,fpkg-min,fpkg-raw" && l[0][1], l);
   is("a compressed FPKG may go to FAT32 (it gets smaller)", !(await ev(`document.querySelector('input[name=cv-drive][value="/mnt/usb1"]').disabled`)));
   await click('input[name=cv-fl][value="fpkg-raw"]', 900);
@@ -155,6 +226,20 @@ try {
   await click(`input[name=cv-drive][value="/data"]`, 900);
   await start();
   is("the start sends the FPKG's level", (await startedOp()) === "fpkg", await startedOp());
+  await finish();
+
+  /* a Dump Forge that runs already (a person's own, another version): the job goes to that one, and the line names it and promises no end (28.12.2026) */
+  await ev(`window.__ov["/api/v1/library/convert/plan"] = ${JSON.stringify({ ...PS5, dumpforge: { ok: true, installed: true, version: "0.7.3", source: "built_in", built_in_version: "0.7.3", running: true, running_version: "0.6.0" } })}; 0`);
+  is("the window opens with a Dump Forge that runs", await open());
+  await click("input[name=cv-op][value=fpkg]", 900);
+  is("the running version is named, not the built-in one", /Dump Forge 0\.6\.0 läuft schon\. Die App nutzt es für den Auftrag\./.test(await engine()) && !/0\.7\.3|beendet es/.test(await engine()), await engine());
+
+  /* ... and one that takes the connection and does not answer: neither "it runs" nor "the app starts it" */
+  await ev(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
+  await ev(`window.__ov["/api/v1/library/convert/plan"] = ${JSON.stringify({ ...PS5, dumpforge: { ok: true, installed: true, version: "0.7.3", source: "built_in", built_in_version: "0.7.3", running: false, silent: true } })}`);
+  is("the window opens with a silent Dump Forge", await open());
+  await click("input[name=cv-op][value=fpkg]", 900);
+  is("a silent Dump Forge: the line asks to try again", /Dump Forge antwortet gerade nicht/.test(await engine()) && !/startet es|läuft schon/.test(await engine()), await engine());
   is("no script errors", errors.length === 0, errors);
 } catch (e) { bad++; console.log("FAIL", e.stack || e); }
 finally { br.kill(); srv.kill(); }

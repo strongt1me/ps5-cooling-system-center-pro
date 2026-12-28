@@ -33,6 +33,7 @@ enum Row
     kRowMode = 1,
     kRowOp,
     kRowAmpr,
+    kRowWhole,
     kRowVerify,
     kRowName,
     kRowQueue,
@@ -41,10 +42,8 @@ enum Row
     kRowOrig,       // "Original danach": Behalten, Löschen, Verschieben
     kRowOrigDrive,  // ... for a move: the drive
     kRowOrigFolder, // ... and the folder on it
-    kRowEngine,
-    kRowGuide,
-    kRowPack,      // packing the game while an exFAT or ffpkg image is written: no / LZ4 / zstd
-    kRowPackLevel, // ... its level
+    kRowPack,       // packing the game while an exFAT or ffpkg image is written: no / LZ4 / zstd
+    kRowPackLevel,  // ... its level
     kRowStart,
     kRowCancel, // the delete question's "Abbrechen", where its focus opens
     kRowInfo = 20,
@@ -664,7 +663,6 @@ void GameTools::open_dialog(Tool tool, ui::Feedback &feedback)
     check_pending_ = false;
     check_ticket_ = 0;
     name_mode_ = 0;
-    engine_fetching_ = false;
     prompt_for_ = 0;
     orig_plan_ = OrigPlan{};
     orig_choice_ = OrigChoice{};
@@ -708,42 +706,6 @@ void GameTools::absorb(const Snapshot &data)
     }
     if (queue_open_)
         rebuild_queue();
-    // Dump Forge came (or the download failed): the dialog takes it in and asks the check again.
-    if (data.dumpforge.epoch != engine_epoch_)
-    {
-        engine_epoch_ = data.dumpforge.epoch;
-        // the wait ends with the answer, whatever is on screen then: taken in only by the convert
-        // dialog, it stayed "wird geladen …" when the answer came while the queue view was open
-        // (audit 01.12.2026)
-        if (!data.dumpforge.fetching)
-            engine_fetching_ = false;
-        if (open_ && tool_ == Tool::convert && plan_.ok && !data.dumpforge.fetching)
-        {
-            plan_.dumpforge.installed = data.dumpforge.installed;
-            plan_.dumpforge.version = data.dumpforge.version;
-            check_key_.clear();
-            refresh();
-            // whether a DLC can be built hangs on the Dump Forge version: the plan is asked again
-            // and only its blocks are taken over, what was chosen stays (review 30.11.2026)
-            if (!plan_.dlc.empty())
-                replan_ = source().request_plan(tool_, game_.id);
-        }
-    }
-    if (open_ && replan_ != 0 && data.plan.ticket == replan_)
-    {
-        replan_ = 0;
-        const Plan fresh = parse_plan(tool_, data.plan);
-        bool changed = false;
-        for (PlanDlc &d : plan_.dlc)
-            for (const PlanDlc &f : fresh.dlc)
-                if (f.content_id == d.content_id && f.blocked != d.blocked)
-                {
-                    d.blocked = f.blocked;
-                    changed = true;
-                }
-        if (changed)
-            build_form(form_.focus_id());
-    }
     if (open_ && tool_ == Tool::convert && check_pending_ && check_ticket_ != 0 &&
         data.convert_check.ticket == check_ticket_)
     {
@@ -789,13 +751,13 @@ void GameTools::absorb(const Snapshot &data)
 
 bool GameTools::modal() const
 {
-    return menu_.is_open() || open_ || queue_open_ || guide_open_;
+    return menu_.is_open() || open_ || queue_open_;
 }
 
 bool GameTools::visible() const
 {
     return menu_.visible() || open_ || shown_.value > 0.01f || queue_open_ ||
-           queue_shown_.value > 0.01f || guide_open_ || guide_shown_.value > 0.01f;
+           queue_shown_.value > 0.01f;
 }
 
 void GameTools::build_form(int keep_focus)
@@ -837,7 +799,6 @@ void GameTools::build_form(int keep_focus)
         form_.add_header("1. Was soll entstehen?");
         std::vector<std::string> options;
         int index = 0;
-        bool fpkg_offered = false;
         for (const std::string &op : plan_.ops)
         {
             for (int o = 0; o < kOps; ++o)
@@ -848,7 +809,6 @@ void GameTools::build_form(int keep_focus)
                 // is the PS4 package of a PS4 game (its place), when the console app knows them.
                 const bool ps4pkg = o == kOpFpkg && plan_.ps4pkg;
                 const int levels = o == kOpFpkg && (!ps4pkg || plan_.ps4pkg_levels) ? kLevels : 1;
-                fpkg_offered = fpkg_offered || o == kOpFpkg;
                 for (int l = 0; l < levels; ++l)
                 {
                     if (o == choice_.op && l == choice_.level)
@@ -862,6 +822,11 @@ void GameTools::build_form(int keep_focus)
         if (!options.empty())
             form_.add_choice(kRowOp, "Format", options, index).description =
                 choice_.op >= 0 ? op_text(plan_, choice_.op, choice_.level) : std::string();
+        // A PS4 game dumped with its update installed is marked like an update alone, and the
+        // package is greyed out for an update: the person says which it is (28.12.2026).
+        if (plan_.ps4_update)
+            form_.add_toggle(kRowWhole, "Das ist das ganze Spiel", choice_.whole).description =
+                "Mit installiertem Update gedumpt? Dann einschalten: Das PS4-Paket wird wählbar.";
         // Packing the game on the way into an exFAT or ffpkg image: no, LZ4 or zstd, with its level
         // and (LZ4) the runtime. Greyed out, with the reason, when the game cannot be packed.
         if (pack_rows(plan_, choice_.op))
@@ -880,17 +845,9 @@ void GameTools::build_form(int keep_focus)
                     .description = pack_level_text(kind, choice_.pack_level);
             }
         }
-        // Dump Forge writes the debug FPKG. It is part of the app, so it is always there; the row
-        // asks GitHub for a newer one (the app answers "schon da" or "geladen").
-        // Not for a PS4 game: only the built-in one writes the trophies into its package, a release
-        // from GitHub does not.
-        fpkg_offered = fpkg_offered && !plan_.ps4pkg;
-        if (fpkg_offered && plan_.dumpforge.known)
-            form_.add_action(kRowEngine, "Neue Fassung laden");
-        // how to get Dump Forge with the plain ELF (the web page has the same button)
-        if (fpkg_offered)
-            form_.add_action(kRowGuide, "Anleitung").description =
-                "Dump Forge bei der reinen ELF-Version: laden oder von Hand ablegen.";
+        // Dump Forge writes the debug FPKG. It is part of the app and only that one is used: the
+        // rows that loaded a newer one from GitHub and the guide for it are gone (user,
+        // 27.12.2026). The check below names its version.
         // DLC as packages of their own (Dump Forge 0.6.1, 30.11.2026): one switch per DLC the
         // game's dlc_emu.ini lists, all off at first. Kraken Mount needs none of them (the DLC are
         // in the game's package); they are for installing game and DLC on the console.
@@ -1084,19 +1041,6 @@ void GameTools::refresh()
                                : packs
                                    ? "Dump Forge schreibt den Index selbst ins Abbild."
                                    : "Für Spiele mit APR-EMU: ampr_emu.index kommt mit ins Abbild.";
-        }
-        if (ui::FormRow *row = form_.row(kRowEngine))
-        {
-            row->disabled = engine_fetching_;
-            row->text = engine_fetching_ ? std::string("wird geladen …")
-                        : plan_.dumpforge.installed
-                            ? "Version " + plan_.dumpforge.version + " ist da"
-                            : std::string("fehlt noch");
-            row->description = plan_.dumpforge.installed
-                                   ? "Dump Forge ist da. Die App startet es für den Auftrag und "
-                                     "beendet es danach wieder."
-                                   : "Holt das Programm von GitHub (SHA-256 geprüft), das die "
-                                     "Debug-Pakete schreibt.";
         }
         if (ui::FormRow *row = form_.row(kRowQueue))
             row->disabled = !queue_ready();
@@ -1375,11 +1319,6 @@ void GameTools::handle(const InputFrame &input, ui::Feedback &feedback)
         }
         return;
     }
-    if (guide_open_)
-    {
-        handle_guide(input, feedback);
-        return;
-    }
     if (queue_open_)
     {
         handle_queue(input, feedback);
@@ -1506,6 +1445,14 @@ void GameTools::handle(const InputFrame &input, ui::Feedback &feedback)
         }
         else if (id == kRowAmpr)
             choice_.ampr = form_.toggle_value(kRowAmpr);
+        else if (id == kRowWhole)
+        {
+            choice_.whole = form_.toggle_value(kRowWhole);
+            // Greyed out, the package was no first choice: now it is taken, and the form is built
+            // anew for it (its words, the kinds of "Ziel"), with the focus still on the switch.
+            if (choose_whole_game(plan_, choice_))
+                build_form(kRowWhole);
+        }
         else if (id >= kRowDlc && id < kRowDlc + kDlcMax)
         {
             // the chosen DLC in the plan's order, then the count beside "DLC als eigene Pakete"
@@ -1547,20 +1494,6 @@ void GameTools::handle(const InputFrame &input, ui::Feedback &feedback)
         else if (id == kRowCancel)
         {
             close_dialog(feedback);
-        }
-        else if (id == kRowGuide)
-        {
-            open_guide(feedback);
-        }
-        else if (id == kRowEngine)
-        {
-            if (!engine_fetching_)
-            {
-                engine_fetching_ = true;
-                source().dumpforge_fetch();
-                feedback.play(audio::Cue::select);
-                refresh();
-            }
         }
         else if (id == kRowStart)
         {
@@ -1621,114 +1554,6 @@ void GameTools::open_queue(ui::Feedback &feedback)
     queue_list_.enter();
     source().convert_queue("");
     feedback.play(audio::Cue::open);
-}
-
-void GameTools::open_guide(ui::Feedback &feedback)
-{
-    using ui::TextBlock;
-    guide_view_.style.theme = theme_;
-    guide_view_.style.panel = false;
-    guide_view_.style.focus_ring = false;
-    guide_view_.style.footer = false;
-    guide_view_.style.body_size = 22.0f;
-    guide_view_.style.heading_size = 30.0f;
-    guide_view_.style.subheading_size = 25.0f;
-    guide_view_.style.block_gap = 12.0f;
-    guide_view_.style.item_gap = 8.0f;
-    guide_view_.style.heading_gap = 22.0f;
-    // one whole sentence per block: the translator looks each up as it is. Most are the web page's
-    // guide (its dictionary comes first on the console); way 1 points to this window's own row
-    // instead of the browser (user, 22.11.2026), its first step is in assets/lang.
-    guide_view_.set_content({
-        TextBlock::heading("Dump Forge bei der reinen ELF-Version", 2),
-        TextBlock::paragraph("Dump Forge steckt schon in der App. Du brauchst diese Anleitung nur, "
-                             "wenn du eine neuere Fassung willst."),
-        TextBlock::heading("Weg 1: Die App lädt eine neuere Fassung selbst", 3),
-        TextBlock::numbered("Schließe diese Anleitung. „Neue Fassung laden“ ist die Zeile direkt "
-                            "über „Anleitung“.",
-                            "1."),
-        TextBlock::numbered("Drücke „Neue Fassung laden“.", "2."),
-        TextBlock::numbered("Gibt es eine neuere Fassung, lädt die App sie von GitHub, prüft die "
-                            "SHA-256-Prüfsumme und legt sie ab (rund 18 MB). Sonst meldet sie, "
-                            "dass die neueste schon da ist.",
-                            "3."),
-        TextBlock::numbered("Danach nimmt die App die neue Fassung für jeden Auftrag.", "4."),
-        TextBlock::heading("Weg 2: Von Hand ablegen (ohne Internet auf der Konsole)", 3),
-        TextBlock::numbered("Besorge dir die ELF-Datei von Dump Forge vom PC (GitHub-Projekt "
-                            "quer3q/ps5-dump-forge).",
-                            "1."),
-        TextBlock::numbered("Kopiere sie per FTP (Port 2121) oder mit dem Dateimanager der App in "
-                            "diesen Ordner der Konsole:",
-                            "2."),
-        TextBlock::code("/data/PS5-Cooling-Center/dumpforge/"),
-        TextBlock::paragraph("Die App legt diesen Ordner bei jedem Start selbst an."),
-        TextBlock::numbered("Der Name muss stimmen (die Version nur aus Ziffern und Punkten und "
-                            "neuer als die eingebaute):",
-                            "3."),
-        TextBlock::code("ps5-dump-forge-<Version>-ps5.elf"),
-        TextBlock::numbered(
-            "Die Datei muss zwischen 1 und 40 MiB groß sein und eine echte ELF-Datei sein.", "4."),
-        TextBlock::numbered("Ein Neustart der App ist nicht nötig; sie nimmt die Datei beim "
-                            "nächsten Auftrag.",
-                            "5."),
-        TextBlock::heading("Hinweise", 3),
-        TextBlock::bullet(
-            "Liegen mehrere Fassungen da, nimmt die App die höchste Version. "
-            "Bei gleicher Version gewinnt der Ordner der App vor den Kachel-Ordnern."),
-        TextBlock::bullet("Dump Forge steckt in der App und damit auch in beiden Kacheln "
-                          "(FAKE86921, FAKE86922)."),
-        TextBlock::bullet(
-            "Die App startet Dump Forge bei Bedarf selbst und beendet es nach dem Auftrag wieder. "
-            "Du musst es nicht von Hand starten."),
-    });
-    guide_view_.set_bounds(
-        {kPanel.x + 40.0f, kPanel.y + 100.0f, kPanel.w - 80.0f, kPanel.h - 170.0f});
-    guide_view_.set_active(true);
-    guide_view_.scroll_to(0.0f, true);
-    guide_open_ = true;
-    feedback.play(audio::Cue::open);
-}
-
-void GameTools::close_guide(ui::Feedback &feedback)
-{
-    guide_open_ = false;
-    feedback.play(audio::Cue::back);
-}
-
-void GameTools::handle_guide(const InputFrame &input, ui::Feedback &feedback)
-{
-    if (input.is_pressed(Action::back))
-    {
-        close_guide(feedback);
-        return;
-    }
-    guide_view_.handle(input, feedback); // up and down and the right stick scroll
-}
-
-void GameTools::draw_guide(ui::Canvas &canvas) const
-{
-    const float amount = guide_shown_.value;
-    if (amount <= 0.01f)
-        return;
-    gfx::DrawList &list = canvas.list;
-    const ui::Fonts &fonts = canvas.fonts;
-    list.rounded_rect({0.0f, 0.0f, 1920.0f, 1080.0f}, 0.0f, kNavy.with_alpha(0.86f * amount));
-    list.push_opacity(amount);
-    const float rise = 24.0f * (1.0f - amount);
-    const Rect panel{kPanel.x, kPanel.y + rise, kPanel.w, kPanel.h};
-    ui::Painter paint(list, fonts, theme_);
-    solid_floor(list, panel, theme_.radius_card);
-    solid_floor(list, panel, theme_.radius_card);
-    paint.panel(panel);
-    ui::text(list, fonts.display, "Anleitung", panel.x + 40.0f, panel.y + 66.0f, 36.0f, kInk);
-    guide_view_.draw(canvas);
-    ui::HintLayout layout;
-    layout.size = 34.0f;
-    layout.text_size = 21.0f;
-    layout.cy = panel.y + panel.h - 42.0f;
-    const ui::Hint hints[] = {{ui::Button::dpad, "Blättern"}, {ui::Button::circle, "Schließen"}};
-    ui::draw_hints(list, fonts, ui::GlyphStyle::dark(), hints, 2, panel.x + 40.0f, false, layout);
-    list.pop_opacity();
 }
 
 void GameTools::close_queue(ui::Feedback &feedback)
@@ -1944,9 +1769,6 @@ void GameTools::update(float dt)
     shown_.update(dt, 18.0f);
     queue_shown_.target = queue_open_ ? 1.0f : 0.0f;
     queue_shown_.update(dt, 18.0f);
-    guide_shown_.target = guide_open_ ? 1.0f : 0.0f;
-    guide_shown_.update(dt, 18.0f);
-    guide_view_.update(dt);
     if (queue_open_)
     {
         fit_queue();
@@ -2198,8 +2020,12 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
             para(check_.target, kInk, 2);
         if (choice_.op == 1 && !plan_.ffpkg_error.empty())
             para("Bei diesem Spiel nicht möglich: " + plan_.ffpkg_error, kCritical, 3);
-        if (choice_.op == kOpFpkg && !plan_.fpkg_error.empty())
-            para("Bei diesem Spiel nicht möglich: " + plan_.fpkg_error, kCritical, 3);
+        if (choice_.op == kOpFpkg && !plan_.fpkg_error.empty() && !whole_game(plan_, choice_))
+            para("Bei diesem Spiel nicht möglich: " + plan_.fpkg_error, kCritical, 4);
+        if (whole_game(plan_, choice_))
+            para("Das ganze Spiel: nur einschalten, wenn es stimmt. Aus einem Update allein "
+                 "entsteht kein spielbares Paket.",
+                 kWarning, 3);
         // Red first, then orange, the grey notes last: the column ends with the window, and what
         // is cut must never be a warning (audit 08.12.2026: the title-id warning lost its end in
         // en, fr and sv under notes that the rows and the check list say as well).
@@ -2256,16 +2082,6 @@ void GameTools::draw_side(ui::Canvas &canvas, const Rect &box) const
             para("ShadowMountPlus findet das Spiel danach zweimal (Original und neues Abbild). "
                  "Lösche das Original erst, wenn das neue Abbild startet.",
                  kWarning, 3);
-        if (choice_.op == kOpFpkg && plan_.dumpforge.known && !plan_.dumpforge.installed)
-        {
-            heading("Dump Forge fehlt noch", kWarning);
-            para("Die Zeile „Neue Fassung laden“ holt es von GitHub. Selbst laden: Die ELF-Datei "
-                 "(Name: ps5-dump-forge-VERSION-ps5.elf) gehört in diesen Ordner der PS5:",
-                 kWarning, 3);
-            para(plan_.dumpforge.folder.empty() ? std::string("/data/PS5-Cooling-Center/dumpforge")
-                                                : plan_.dumpforge.folder,
-                 kInk, 2);
-        }
         // why there are no DLC packages; not while that row has the focus: it shows the reason
         // itself, and the copy here was the one cut at the window's edge
         if (choice_.op == kOpFpkg && !plan_.ps4pkg && plan_.dlc.empty() &&
@@ -2663,7 +2479,6 @@ void GameTools::draw_overlay(ui::Canvas &canvas) const
         list.pop_opacity();
     }
     draw_queue(canvas);
-    draw_guide(canvas);
     prompt_.draw(canvas);
     ask_.draw(canvas); // last: it asks before anything starts
 }

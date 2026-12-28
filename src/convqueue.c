@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "ps5tm.h"
+#include "cvops.h"
 #include "third_party/cJSON.h"
 
 #define CQ_MAX 24
@@ -30,6 +31,7 @@ typedef struct {
   int      state;
   char     id[12], name[128], op[12], mount[40], mode[12], name_tpl[200], target[400];
   int      ampr, quick;
+  int      whole;             /* "Das ist das ganze Spiel": a PS4 source marked as an update is packed as the game (gameconvert.c) */
   ps5tm_cvpack_t pack;        /* the game is packed into LZ4 / zstd packs while the image is written (Dump Forge), kind 0 = not */
   ps5tm_cvdlc_t  dlc;         /* format FPKG: the DLC that get a package of their own after the game's, n 0 = none (30.11.2026) */
   int      starting;          /* ps5tm_gameconvert_start is being called for it: it cannot be removed in that moment */
@@ -38,6 +40,9 @@ typedef struct {
   char     orig_path[320];    /* the original the person confirmed when the entry was added: the entry starts only when the title still lies there (audit 18.11.2026, F-301) */
   char     msg[640];          /* as long as the job's own text (gameconvert.c): a sentence that ends with a path keeps the path (third review 22.12.2026) */
   uint64_t out_bytes, started_ms, finished_ms;
+  int      df_tries;          /* how often it was tried again because Dump Forge did not answer (runner); 0 again when the person says "retry" */
+  int      counted;           /* it counts in the runner's "tried" already: one that is started a second time counts once */
+  int      again;             /* its job ended on a silent Dump Forge: 0 not decided yet, 1 it is started again, 2 it is not (again_locked, per start) */
 } cq_item_t;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -65,6 +70,24 @@ remove_at_locked(int i) {
   g_n--;
 }
 
+/* A job of this entry failed. Whether the queue starts the entry again by itself: its job ended on a Dump Forge that did not answer before anything was
+   sent to it (cvops.h), the queue runs, and the tries are not used up. Asked twice, by the job at its end (ps5tm_convqueue_again: it leaves the history
+   and "Original danach" alone then) and by the runner; whoever asks first decides, the other gets the same answer. The caller holds g_lock. */
+static int
+again_locked(cq_item_t *it, const char *error) {
+  if(!it->again) it->again = g_run && cvops_df_silent_again(error, it->df_tries) ? 1 : 2;
+  return it->again == 1;
+}
+
+int
+ps5tm_convqueue_again(int qid, const char *error) {
+  pthread_mutex_lock(&g_lock);
+  cq_item_t *it = find_locked(qid);
+  const int again = it ? again_locked(it, error) : 0;
+  pthread_mutex_unlock(&g_lock);
+  return again;
+}
+
 /* Waits until the job this entry started has ended and notes how. The result is the one gameconvert.c keeps for this entry, so that a job
    which another start followed within the second between two looks is still found. */
 static void
@@ -79,6 +102,11 @@ wait_for_job(int qid) {
       /* it ended between the two looks: its result is there now, and it is not "no longer to be seen" (core audit 01.12.2026) */
       have = ps5tm_gameconvert_queue_result(qid, s, sizeof(s), err, sizeof(err), &ob);
     }
+    /* The result is known before the job has ended: it may still be ending a Dump Forge it started (up to about 36 s), and only then does it ask whether the
+       queue repeats it and settle "Original danach". Going on before that let the next start of the same entry meet the old choice for the original (refused:
+       "läuft oder wartet schon ein Vorgang"), and let the old job's late question be taken for the new start's (review 28.12.2026). Waited for at most a
+       minute; a job that hangs longer is left behind as before. */
+    for(int w = 0; w < 60 && ps5tm_gameconvert_queue_ending(qid); w++) sleep(1);
     pthread_mutex_lock(&g_lock);
     cq_item_t *it = find_locked(qid);
     if(it) {
@@ -124,7 +152,7 @@ start_marked(const cq_item_t *it, char *err, size_t err_len) {
     }
   }
   if(rc == 200) {
-    rc = ps5tm_gameconvert_start(it->id, it->op, it->ampr, it->mount, it->mode, it->quick, it->name_tpl, &it->pack, it->dlc.n ? &it->dlc : NULL,
+    rc = ps5tm_gameconvert_start(it->id, it->op, it->ampr, it->mount, it->mode, it->quick, it->whole, it->name_tpl, &it->pack, it->dlc.n ? &it->dlc : NULL,
                                  it->qid, err, err_len);
     if(it->orig_mode != PS5TM_ORIG_KEEP) ps5tm_orig_commit(&orq, "convert", rc == 200);
   }
@@ -137,10 +165,25 @@ start_marked(const cq_item_t *it, char *err, size_t err_len) {
   return rc;
 }
 
+/* The line of an entry that waits: why, or "" (then it says "waiting" alone); tries: its count of tries for a silent Dump Forge, -1 leaves it. */
+static void
+wait_note(int qid, const char *why, int tries) {
+  pthread_mutex_lock(&g_lock);
+  cq_item_t *w = find_locked(qid);
+  if(w) {
+    set_msg(w, why);
+    if(tries >= 0) w->df_tries = tries;               /* kept with the entry: another entry may run in between */
+  }
+  pthread_mutex_unlock(&g_lock);
+}
+
 static void *
 runner(void *arg) {
   (void)arg;
   int done_n = 0, tried = 0;
+  pthread_mutex_lock(&g_lock);                        /* "tried" begins at 0 with this thread: so do every entry's mark for it and its tries */
+  for(int i = 0; i < g_n; i++) g_it[i].counted = g_it[i].df_tries = 0;
+  pthread_mutex_unlock(&g_lock);
   ps5tm_powerguard_hold();                            /* the console stays awake from entry to entry too, not only inside a job (audit F-45) */
   for(;;) {
     /* an original of an earlier entry that is still to be deleted or moved goes first (origafter.c): the next conversion would keep it from running */
@@ -157,17 +200,28 @@ runner(void *arg) {
     }
     g_it[idx].msg[0] = 0;                             /* the entry stays "waiting" until its job has really started */
     g_it[idx].starting = 1;                           /* marked under the same lock as the choice: no removal between choosing and starting */
+    g_it[idx].again = 0;                              /* a new start: what its job's end means is decided anew (again_locked) */
     it = g_it[idx];
     pthread_mutex_unlock(&g_lock);
 
     char err[640] = "";
-    int rc, stopped = 0;
+    int rc, stopped = 0, df_silent = it.df_tries;
     for(;;) {
       rc = start_marked(&it, err, sizeof(err));
+      /* A Dump Forge that runs and did not answer in time (busy with a job of its own page): the sentence asks for another try, and nobody sits here to
+         make it. Tried again every 30 s, ten times at most; then the entry ends with that sentence. Meanwhile the entry says why it waits, and only
+         then: the note goes when the next try starts the job or waits for something else (28.12.2026). */
+      const int silent = rc == 409 && cvops_df_silent_again(err, df_silent);
+      if(silent) df_silent++;
+      if(df_silent) wait_note(it.qid, silent ? err : "", df_silent);
       if(rc == 200) break;
       /* Refused because another job runs (the sentences of gameconvert.c: other_job_active and the claim of the one place): wait. The words
          are read from the refusal itself. */
       int busy = rc == 409 && (strstr(err, "laufen nicht gleichzeitig") || strstr(err, "Es läuft schon eine Konvertierung"));
+      if(silent) {
+        busy = 1;
+        if(df_silent == 1) PS5TM_INFO("convq_df_silent", "Konvertier-Warteschlange: %s (%s) wartet: %s", it.name, it.id, err);
+      }
       if(!busy) break;
       /* Another job runs. While one of the app's own jobs is the reason, that is looked at here (no start, so nobody is asked over the port of
          ShadowMountPlus); when none is, ShadowMountPlus is the reason and the start is tried again only after 30 seconds. The wait ends
@@ -191,7 +245,10 @@ runner(void *arg) {
       }
       if(stopped) break;
     }
-    if(stopped) continue;                             /* stopped or removed while waiting: the entry (if still there) stays "waiting" */
+    if(stopped) {                                     /* stopped or removed while waiting: the entry (if still there) stays "waiting" */
+      if(df_silent) wait_note(it.qid, "", -1);
+      continue;
+    }
     if(rc != 200) {
       pthread_mutex_lock(&g_lock);
       cq_item_t *me = find_locked(it.qid);
@@ -201,19 +258,45 @@ runner(void *arg) {
       continue;
     }
     PS5TM_INFO("convq_item_started", "Konvertier-Warteschlange: %s (%s) gestartet.", it.name, it.id);
-    tried++;
+    if(!it.counted) tried++;
     pthread_mutex_lock(&g_lock);
     {
       cq_item_t *run = find_locked(it.qid);
-      if(run) { run->state = CQ_RUN; run->started_ms = ps5tm_mono_ms(); run->starting = 0; }
+      if(run) { run->state = CQ_RUN; run->started_ms = ps5tm_mono_ms(); run->starting = 0; run->counted = 1; }
       g_running_qid = it.qid;
     }
     pthread_mutex_unlock(&g_lock);
     wait_for_job(it.qid);
+    /* The job ended on a Dump Forge that did not answer, before anything was sent to it (it went silent between the look of the start and the job's own:
+       the same sentence, cvops.h). Like the refused start above: the entry waits again, says why, and is started once more after 30 s; the tries of both
+       are counted together. The wait ends when the queue is stopped or the entry removed (28.12.2026). The job asks the same question at its end
+       (ps5tm_convqueue_again) and then writes no line into the history and leaves "Original danach" without a note: one answer for both. */
+    int again = 0;
     pthread_mutex_lock(&g_lock);
     cq_item_t *me = find_locked(it.qid);
     if(me && me->state == CQ_DONE) done_n++;
+    else if(me && me->state == CQ_FAIL && again_locked(me, me->msg)) {
+      again = 1;
+      me->state = CQ_WAIT;
+      me->started_ms = me->finished_ms = 0;
+      me->df_tries = df_silent + 1;
+      g_running_qid = 0;
+      snprintf(err, sizeof(err), "%s", me->msg);
+    }
     pthread_mutex_unlock(&g_lock);
+    if(again) {
+      if(!df_silent) PS5TM_INFO("convq_df_silent", "Konvertier-Warteschlange: %s (%s) wartet: %s", it.name, it.id, err);
+      int keep = 1;
+      ps5tm_powerguard_release();                     /* as the wait above: Dump Forge works for somebody else, the console may rest meanwhile */
+      for(int s = 0; s < 30 && keep; s++) {
+        sleep(1);
+        pthread_mutex_lock(&g_lock);
+        keep = g_run && find_locked(it.qid);
+        pthread_mutex_unlock(&g_lock);
+      }
+      ps5tm_powerguard_hold();
+      if(!keep) wait_note(it.qid, "", -1);            /* stopped: the entry (if still there) stays "waiting", without the old reason */
+    }
   }
   ps5tm_powerguard_release();
   if(tried) {
@@ -266,6 +349,7 @@ ps5tm_convqueue_status(void) {
       if(it->pack.kind == 1) cJSON_AddStringToObject(o, "pack_runtime", it->pack.runtime == 1 ? "ampr_emu" : "ng");
     }
     if(it->dlc.n) cJSON_AddNumberToObject(o, "dlc", it->dlc.n);  /* how many DLC packages follow the game's */
+    if(it->whole) cJSON_AddBoolToObject(o, "whole_game", 1);     /* "Das ist das ganze Spiel" was switched on for it */
     if(it->orig_mode != PS5TM_ORIG_KEEP) {
       cJSON_AddStringToObject(o, "orig_after", it->orig_mode == PS5TM_ORIG_MOVE ? "move" : "delete");
       if(it->orig_mode == PS5TM_ORIG_MOVE) cJSON_AddStringToObject(o, "orig_dest", it->orig_dest);
@@ -315,13 +399,14 @@ ps5tm_convqueue_action(const cJSON *body, char *err, size_t err_len) {
     int os = ps5tm_orig_prepare_body("convert", id, body, &orq, err, err_len);
     if(os != 0) return os;
     int ampr = cJSON_IsTrue(cJSON_GetObjectItem(body, "ampr_index"));
+    const int whole = cJSON_IsTrue(cJSON_GetObjectItem(body, "whole_game"));   /* a PS4 source marked as an update is the whole game (op "ps4pkg") */
     ps5tm_cvpack_t pack;
     const int ps = ps5tm_cvpack_parse(body, &pack, err, err_len);
     if(ps != 0) return ps;
     ps5tm_cvdlc_t dlc;                                          /* "dlc": the DLC packages after the game's (format FPKG) */
     const int ds = ps5tm_cvdlc_parse(body, &dlc, err, err_len);
     if(ds != 0) return ds;
-    cJSON *chk = ps5tm_gameconvert_check(id, op, mount, mode, tpl, pack.kind ? &pack : NULL, dlc.n ? &dlc : NULL, err, err_len);
+    cJSON *chk = ps5tm_gameconvert_check(id, op, mount, mode, tpl, whole, pack.kind ? &pack : NULL, dlc.n ? &dlc : NULL, err, err_len);
     if(!chk) return 409;
     const cJSON *cq = cJSON_GetObjectItem(chk, "can_queue");
     const cJSON *tg = cJSON_GetObjectItem(chk, "target");
@@ -367,6 +452,7 @@ ps5tm_convqueue_action(const cJSON *body, char *err, size_t err_len) {
       snprintf(it->target, sizeof(it->target), "%s", tg->valuestring);
       it->ampr = ampr && !pack.kind;
       it->quick = quick;
+      it->whole = whole && cvops_is_ps4pkg(op);            /* the word counts for the PS4 package alone: the list says nothing else */
       it->pack = pack;
       it->dlc = dlc;
       it->orig_mode = orq.mode;
@@ -402,6 +488,7 @@ ps5tm_convqueue_action(const cJSON *body, char *err, size_t err_len) {
       it->msg[0] = 0;
       it->out_bytes = 0;
       it->started_ms = it->finished_ms = 0;
+      it->df_tries = it->counted = it->again = 0;
       g_run = 1;
       ensure_runner_locked();
     }

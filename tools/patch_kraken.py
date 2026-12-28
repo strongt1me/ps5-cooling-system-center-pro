@@ -14,8 +14,8 @@ usage: patch_kraken.py <kraken-mount.elf> <out.elf>
    offers "Update", which downloads the release ELF and sends it to the loader. That copy is not changed as in 1: it takes the port over
    from this one and then waits for ShadowMountPlus, so nothing mounts while ShadowMountPlus runs. The first byte of that one URL is
    changed ("https://..." -> "xttps://..."): the console's HTTP library refuses the unknown scheme at once (no request leaves the console),
-   no newer release is found, the page offers no update. A newer version comes through the app's own button, which makes both changes
-   (src/kraken.c). The ampr-emu-ng update of Kraken Mount has a URL of its own and is not touched.
+   no newer release is found, the page offers no update. A newer version comes with an update of the app (until 27.12.2026 also through a
+   button of the app, which made the same changes in src/kraken.c). The ampr-emu-ng update of Kraken Mount has a URL of its own and is not touched.
 3. Since v0.4.1 Kraken Mount also answers ShadowMountPlus's API on 127.0.0.1:10101 (src/web.rs serve_smp, for apps that only know
    ShadowMountPlus). ShadowMountPlus binds 0.0.0.0:10101; Rust binds with SO_REUSEADDR, and the BSD kernel lets a socket bound to the more
    precise 127.0.0.1 take every connection to 127.0.0.1:10101 - the way this app talks to ShadowMountPlus (src/smp.c: game list, eject,
@@ -99,6 +99,12 @@ def main():
     # two NTFS drivers on one stick can break its file system: a Kraken Mount with NTFS support must not go out with it working (19.12.2026)
     if b"ntfs://" in data and b"NTFS   X" not in data:
         sys.exit("patch_kraken: %s mounts NTFS drives (ntfs://) but its NTFS boot sector check was not found: look at how this version knows NTFS" % src)
+    # 0.6.4 and later closes its ports for rest mode and leaves its process number in rest.pid; the app reads that file and the name of the process to
+    # tell a copy that rests from one that is switched off (src/kraken.c kr_resting, KR_REST_PID, KR_PROCESS). A version that says it another way
+    # would be taken for "off" and get a second copy sent beside it (28.12.2026)
+    for need, what in ((b"/data/krakenmount/rest.pid", "the file it writes while it rests (src/web.rs)"), (b"\0kraken-mount.elf\0", "the name of its process as a string of its own (ps5/entry.c)")):
+        if need not in data:
+            sys.exit("patch_kraken: %s has no %s, %s: src/kraken.c kr_resting relies on it, look at how this version rests" % (src, need.strip(b"\0").decode(), what))
     open(dst, "wb").write(data)
 
 

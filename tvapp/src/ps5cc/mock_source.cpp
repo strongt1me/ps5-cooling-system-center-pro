@@ -91,6 +91,13 @@ struct MockGame
 
 // The console's own list as it looked on 27.10.2026, with a few made-up ones
 // to reach a realistic length.
+// The PS4 folder that is marked as an update (the plan's "ps4_update"), and the reason the console
+// app gives for it (fpkgprogress.h).
+constexpr const char *kWholeGameId = "CUSA31007";
+constexpr const char *kUpdateWhy =
+    "Das ist ein PS4-Update. Ein PS4-Paket entsteht nur aus dem Spiel selbst. Liegt hier das ganze "
+    "Spiel mit installiertem Update, schalte „Das ist das ganze Spiel“ ein.";
+
 constexpr MockGame kGames[] = {
     {"PPSA02433", "Crash Bandicoot 4: It's About Time", "PS5", "01.000.002", "exfat", 47.8, 2.9},
     {"PPSA06240", "Neon Courier", "PS5", "01.000.010", "folder", 0.06, 0.03},
@@ -115,6 +122,9 @@ constexpr MockGame kGames[] = {
     {"PPSA06330", "Neon Harbor", "PS5", "01.002.000", "fpkgmount", 0.4, 0.0},
     {"PPSA10777", "Echo Valley", "PS5", "01.001.000", "ffpkg", 15.0, 2.2},
     {"PPSA12345", "Starlight Express Tour", "PS5", "01.000.000", "exfat", 11.1, 0.7},
+    // A PS4 game that was dumped with its update installed: its param.sfo says "update", so the
+    // plan greys the PS4 package out until the person says it is the whole game (kWholeGameId).
+    {"CUSA31007", "Lighthouse Keeper", "PS4", "01.03", "folder", 5.2, 0.0},
     // The console app lists the app's own tiles too (they lie in /data/homebrew); the source drops
     // them, as http_source.cpp does.
     {"FAKE86921", "PS5 Cooling & System Center", "PS5", "01.000.010", "folder", 0.06, 0.0},
@@ -1149,6 +1159,18 @@ class MockSource final : public Source
         if (g != nullptr && g->id == data_.status.game_id)
             add("running", "error", "Das Spiel läuft gerade.",
                 "Beende das Spiel, dann geht es weiter.");
+        // the PS4 package of a source marked as an update: refused, unless the request says it
+        // is the whole game (gameconvert.c: whole_game)
+        if (g != nullptr && g->id == kWholeGameId && op.rfind("ps4pkg", 0) == 0)
+        {
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "whole_game")))
+                add("whole_game", "ok",
+                    "Das ganze Spiel mit installiertem Update: Im Paket steht es als Spiel, nicht "
+                    "als Update.");
+            else
+                add("fpkg", "error", "Ein PS4-Paket ist bei diesem Spiel nicht möglich.",
+                    kUpdateWhy);
+        }
         if (packing && g != nullptr && (!g->packing.empty() || g->platform == "PS4"))
             add("pack", "error", "Packen ist bei diesem Spiel nicht möglich.",
                 g->platform == "PS4"
@@ -1188,17 +1210,9 @@ class MockSource final : public Source
                                           : ".ffpfsc";
         if (fpkg || packing)
         {
-            if (data_.dumpforge.installed)
-                add("engine", "ok",
-                    packing ? "Dump Forge 0.7.2 schreibt das Abbild"
-                            : "Dump Forge 0.7.2 schreibt das Paket");
-            else
-                add("engine", "error",
-                    packing ? "Dump Forge, das die Abbilder packt, ist noch nicht da."
-                            : "Dump Forge, das die Pakete schreibt, ist noch nicht da.",
-                    "Dump Forge laden (Knopf im Fenster) oder die Datei "
-                    "ps5-dump-forge-VERSION-ps5.elf in den Ordner "
-                    "/data/PS5-Cooling-Center/dumpforge legen.");
+            add("engine", "ok",
+                packing ? "Dump Forge 0.7.3 schreibt das Abbild"
+                        : "Dump Forge 0.7.3 schreibt das Paket");
         }
         if (drive == nullptr)
             add("drive", "error", "Dieses Ziel gibt es nicht.");
@@ -1709,17 +1723,6 @@ class MockSource final : public Source
         changed();
     }
 
-    // Dump Forge "fetched" at once (the real one downloads 18 MB).
-    void dumpforge_fetch() override
-    {
-        data_.dumpforge.installed = true;
-        data_.dumpforge.fetching = false;
-        data_.dumpforge.version = "0.7.2";
-        ++data_.dumpforge.epoch;
-        notice(Notice::Kind::success, "Dump Forge", "Dump Forge 0.7.2 ist geladen.");
-        changed();
-    }
-
     // Enough of Kraken Mount for the preview: starting and stopping it, building and deleting
     // games.
     void kraken_post(const std::string &json) override
@@ -1731,9 +1734,9 @@ class MockSource final : public Source
         {
             k.running = true;
             k.starting = false;
-            k.version = "0.5.1";
+            k.version = "0.6.4";
             data_.ps4handover.kraken_running = true;
-            msg = "Kraken Mount 0.6.3 wird gestartet. Das dauert einige Sekunden.";
+            msg = "Kraken Mount 0.6.4 wird gestartet. Das dauert einige Sekunden.";
         }
         else if (has("\"stop\""))
         {
@@ -1747,8 +1750,6 @@ class MockSource final : public Source
             msg = "Kraken Mount baut alle Spiele neu auf.";
         else if (has("\"rebuild\""))
             msg = "Das Spiel wird neu aufgebaut.";
-        else if (has("\"fetch\""))
-            msg = "Die neueste Fassung (0.3.2) ist schon da.";
         else if (has("\"delete\""))
         {
             for (std::size_t i = 0; i < k.games.size(); ++i)
@@ -3889,6 +3890,11 @@ class MockSource final : public Source
             cJSON_AddItemToArray(ops, cJSON_CreateString(ps4 ? "ps4pkg" : "fpkg"));
             if (ps4)
                 cJSON_AddBoolToObject(root, "ps4pkg_levels", 1);
+            if (ps4 && g->id == kWholeGameId)
+            {
+                cJSON_AddBoolToObject(root, "ps4_update", 1);
+                cJSON_AddStringToObject(root, "fpkg_error", kUpdateWhy);
+            }
             // DLC the game's dlc_emu.ini lists (gameconvert.c: dlc): two with data, one a licence
             // alone. A game in AMPR packs gets none, only the reason (the console does the same).
             if (!ps4 && !g->packing.empty())
@@ -3923,10 +3929,8 @@ class MockSource final : public Source
                 }
             }
             cJSON *engine = cJSON_AddObjectToObject(root, "dumpforge");
-            cJSON_AddBoolToObject(engine, "installed", data_.dumpforge.installed);
-            if (data_.dumpforge.installed)
-                cJSON_AddStringToObject(engine, "version", "0.7.2");
-            cJSON_AddStringToObject(engine, "folder", "/data/PS5-Cooling-Center/dumpforge");
+            cJSON_AddBoolToObject(engine, "installed", 1);
+            cJSON_AddStringToObject(engine, "version", "0.7.3");
             cJSON_AddBoolToObject(engine, "running", 0);
             cJSON_AddBoolToObject(root, "busy", job_active(JobKind::convert));
             cJSON_AddBoolToObject(root, "other_busy", 0);
@@ -4645,8 +4649,8 @@ class MockSource final : public Source
     {
         KrakenState &k = data_.kraken;
         k.loaded = k.running = true;
-        k.version = "0.5.1";
-        k.embedded_version = "0.5.1";
+        k.version = "0.6.4";
+        k.embedded_version = "0.6.4";
         struct Seed
         {
             const char *id, *name, *version, *kind, *packing, *drive, *status;

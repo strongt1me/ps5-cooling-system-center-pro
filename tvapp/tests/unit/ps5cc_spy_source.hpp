@@ -348,13 +348,6 @@ class SpySource final : public Source
             return;
         inner_.ps4handover_post(json);
     }
-    void dumpforge_fetch() override
-    {
-        calls.push_back(std::string("dumpforge_fetch"));
-        if (held("dumpforge_fetch"))
-            return;
-        inner_.dumpforge_fetch();
-    }
     void disc_post(const std::string &route, const std::string &json) override
     {
         calls.push_back(std::string("disc_post") + "|" + note(route) + "|" + note(json));

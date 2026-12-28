@@ -1,4 +1,5 @@
-// Host test (21.12.2026): messages of the browser interface that hide themselves after 5 s, and the bar while the console reads a package in.
+// Host test (21.12.2026): messages of the browser interface that hide themselves after 5 s, the bar while the console reads a package in, and the
+// Kraken Mount page while it rests, is switched off and runs (28.12.2026).
 // Needs Python 3, Node 22+ and Edge or Chromium (BROWSER=path):  node test/webcards/run.mjs [--shots <folder>]
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
@@ -82,6 +83,45 @@ try {
   is("no backups: says so", (await until("/Noch keine Spiele gesichert/.test(document.querySelector('#bk-sub').textContent)", 20000)) >= 0);
   t = await text("#bk-list"); await shot("sicherungen");
   is("no backups: names the tab of the saved data", /ganze Spiele/.test(t) && /Reiter „Spielstände“/.test(t), t);
+
+  /* Kraken Mount: only the built-in one (no download, 27.12.2026), and a copy that rests is neither "off" nor "starting" (0.6.4, 28.12.2026) */
+  const KR = (more) => `{ "/api/v1/kraken": { ok: true, embedded_version: "0.6.4", start_version: "0.6.4", autostart: true, running: false, stopping: false, ...${more} } }`;
+  const kraken = async (mock) => { await open([TAB("games"), "#gm-tab-fpkg"], mock); return until(`/eingebaut|läuft/.test((document.querySelector("#fp-sub") || {}).textContent || "")`, 20000); };
+  const pane = () => text("#gm-pane-fpkg");
+  /* what the page says about the state now (the text above it names "ausgeschaltet" and "startet" for every state) */
+  const said = async () => [await text("#fp-sub"), await text("#fp-note"), await text("#fp-roots")].join(" | ");
+  const noLoad = async (name) => {
+    is(`${name}: no button to load another version`, !(await ev(`!!document.querySelector("#fp-fetch, #fp-prog, #fp-fetch-res")`)));
+    is(`${name}: nothing about GitHub`, !/GitHub|herunterladen|Neue Fassung/.test(await pane()), await pane());
+  };
+  is("resting: the page is there", (await kraken(KR("{ starting: true, resting: true }"))) >= 0);
+  t = await text("#fp-sub"); await shot("kraken-ruht");
+  is("resting: the line says so", /^ruht \(Ruhemodus\) · eingebaut: 0\.6\.4$/.test(t.trim()), t);
+  t = await text("#fp-note");
+  is("resting: the note says what it does and the way out", /Kraken Mount ruht/.test(t) && /zehn Sekunden nach dem Aufwachen/.test(t) && /Seite „Payloads“ beenden/.test(t), t);
+  is("resting: neither off nor starting", !/ausgeschaltet|startet/.test(await said()), await said());
+  is("resting: the list waits for its answer, it does not call it off", /Sobald Kraken Mount wieder antwortet/.test(await pane()) && !/Sobald Kraken Mount läuft/.test(await pane()));
+  is("resting: the switch is on", await ev(`document.querySelector("#fp-on").checked`));
+  is("resting: the buttons that need it look switched off, all three alike", (await ev(`["#fp-scan", "#fp-rebuild-all", "#fp-open"].map((s) => getComputedStyle(document.querySelector(s)).opacity).join()`)) === "0.45,0.45,0.45");
+  is("resting: nothing about folders of a switched-off one", (await text("#fp-roots")).trim() === "", await text("#fp-roots"));
+  await noLoad("resting");
+  is("starting: the page is there", (await kraken(KR("{ starting: true, resting: false }"))) >= 0);
+  t = await text("#fp-sub");
+  is("starting: the line says so", /^startet gleich … · eingebaut: 0\.6\.4$/.test(t.trim()), t);
+  is("starting: the note", /Kraken Mount startet\. Das dauert einige Sekunden\./.test(await text("#fp-note")));
+  is("starting: not switched off", !/ausgeschaltet/.test(await said()), await said());
+  is("off: the page is there", (await kraken(KR("{ autostart: false, starting: false, resting: false }"))) >= 0);
+  t = await text("#fp-sub"); await shot("kraken-aus");
+  is("off: the line says so", /^ausgeschaltet · eingebaut: 0\.6\.4$/.test(t.trim()), t);
+  is("off: the switch is off", !(await ev(`document.querySelector("#fp-on").checked`)));
+  is("off: the note and the folders", /Kraken Mount ist ausgeschaltet\. Einschalten/.test(await text("#fp-note")) && /trägt beim ersten Start den Ordner Kraken-Games ein/.test(await text("#fp-roots")));
+  await noLoad("off");
+  is("running: the page is there", (await kraken("{}")) >= 0);          /* the answer of the demo: it runs */
+  t = await text("#fp-sub"); await shot("kraken-laeuft");
+  is("running: the line says so", /^läuft · Version 0\.6\.4 · \d+ Spiele? auf den Laufwerken$/.test(t.trim()), t);
+  is("running: the switch is on", await ev(`document.querySelector("#fp-on").checked`));
+  is("running: the buttons can be pressed", (await ev(`["#fp-scan", "#fp-rebuild-all", "#fp-open"].map((s) => getComputedStyle(document.querySelector(s)).opacity).join()`)) === "1,1,1");
+  await noLoad("running");
 } catch (e) { bad++; console.log("FAIL", e.stack || e); }
 finally { br.kill(); srv.kill(); }
 console.log(`webcards: ${good} ok, ${bad} failed`);

@@ -120,12 +120,16 @@ ieq(const char *a, const char *b) {
   return !*a && !*b;
 }
 
-/* The other tool writes a few entries beside the files of a save of newer firmware (the raw image, its key, a size): they are no files of the save, and the key of an
-   image has no business in a ZIP at all - never written into a new image, never counted. */
+/* The other tool writes a few entries beside the files of a save of newer firmware (the raw image, its key, the blob of its header, a size): they are no files of the
+   save, and the key of an image has no business in a ZIP at all - never written into a new image, never counted. */
 static int
 is_foreign_sidecar(const char *rel) {
-  return !strcmp(rel, "PS5IMAGE") || !strcmp(rel, "PS5KEY") || !strcmp(rel, "PS5PARAM_SIZE");
+  return chives_is_peer_file(rel);
 }
+
+/* (the text both looks give when a ZIP carries chives.dat) */
+#define SI_LAYER_WHY "Diese ZIP-Datei enthält chives.dat: Garlic SaveMgr hat den Spielstand in einer bearbeitbaren Form ausgelesen. Seine Dateien müssen vor dem Einspielen " \
+                     "wieder in die Form des Spiels gebracht werden, und das kann nur Garlic SaveMgr. Bitte dort einspielen."
 
 static uint64_t
 le_num(const uint8_t *v, size_t n) {
@@ -191,6 +195,7 @@ inspect_ps4(szr_t *z, saveimport_info_t *info, chives_t *geo, uint8_t **sfo_out,
     if(is_prefix_dir(e, info->prefix, pl)) continue;
     if(strncmp(e->name, info->prefix, pl)) { free(sfo); why_set(info, "Die ZIP-Datei enthält Dateien außerhalb des Spielstand-Ordners (%.100s).", e->name); return 1; }
     if(e->is_dir) { info->dirs++; continue; }
+    if(chives_is_layer_file(e->name + pl)) { free(sfo); why_set(info, SI_LAYER_WHY); return 1; }
     if(chives_is_sidecar(e->name + pl) || is_foreign_sidecar(e->name + pl)) continue;
     if(e->method != 0 && e->usize > SI_MEM_MAX) { free(sfo); why_set(info, "Eine Datei in der ZIP-Datei ist gepackt und größer als %u MB (%.100s): So große gepackte Dateien liest die App nicht.", SI_MEM_MAX >> 20, e->name); return 1; }
     info->files++;
@@ -290,6 +295,7 @@ inspect_open(const char *zip, szr_t **zp, saveimport_info_t *info, chives_t *geo
     if(is_prefix_dir(e, info->prefix, pl)) continue;
     if(strncmp(e->name, info->prefix, pl)) { why_set(info, "Die ZIP-Datei enthält Dateien außerhalb des Spielstand-Ordners (%.100s).", e->name); return 0; }
     if(e->is_dir) { info->dirs++; continue; }
+    if(chives_is_layer_file(e->name + pl)) { why_set(info, SI_LAYER_WHY); return 0; }
     if((int)i == side || is_foreign_sidecar(e->name + pl)) continue;
     if(e->method != 0 && e->usize > SI_MEM_MAX) { why_set(info, "Eine Datei in der ZIP-Datei ist gepackt und größer als %u MB (%.100s): So große gepackte Dateien liest die App nicht.", SI_MEM_MAX >> 20, e->name); return 0; }
     info->files++;
@@ -517,6 +523,29 @@ own_apply(fill_t *f, const char *rel) {
 }
 
 static int
+own_listed(const fill_t *f, const char *rel) {
+  for(unsigned i = 0; i < f->geo->nown; i++)
+    if(!strcmp(f->geo->own[i].path, rel)) return 1;
+  return 0;
+}
+
+/* A file the ZIP says nothing about (no entry in the sidecar's list, no mode of its own): what the tool that wrote such a ZIP gives every file. It writes no list since
+   its 2.0.5. Open to all, because a game checks that when it loads a save and calls the save damaged otherwise; the game's account as the owner, the console's own for
+   what the console keeps itself. The folders on the way get the owner alone (their mode is the one of the folder they were made in, as before). */
+static void
+own_default(fill_t *f, const char *rel) {
+  char p[PATH_MAX], part[PATH_MAX];
+  if(snprintf(p, sizeof(p), "%s/%s", f->mnt, rel) >= (int)sizeof(p) || snprintf(part, sizeof(part), "%s", rel) >= (int)sizeof(part)) return;
+  if(chmod(p, CHIVES_DEFAULT_MODE) != 0) f->chmod_failed++;
+  if(chown(p, (uid_t)chives_default_uid(rel), 0) != 0) { /* where the console refuses, the file keeps the owner it got */ }
+  for(char *s = strchr(part, '/'); s; s = strchr(s + 1, '/')) {
+    *s = 0;
+    if(!own_listed(f, part) && snprintf(p, sizeof(p), "%s/%s", f->mnt, part) < (int)sizeof(p) && chown(p, (uid_t)chives_default_uid(part), 0) != 0) { /* as above */ }
+    *s = '/';
+  }
+}
+
+static int
 fill(fill_t *f, uint64_t *done_files) {
   run_t *r = f->r;
   const unsigned n = szr_count(f->z);
@@ -553,10 +582,9 @@ fill(fill_t *f, uint64_t *done_files) {
     if(rc == SZ_E_CRC) { fail(r, "Eine Datei in der ZIP-Datei ist beschädigt (%s): Die Prüfsumme stimmt nicht.", rel); return -1; }
     if(rc == SZ_E_TOO_BIG) { fail(r, "Eine Datei in der ZIP-Datei ist zu groß (%s).", rel); return -1; }
     if(rc != SZ_OK) { fail(r, "Eine Datei ließ sich nicht in das neue Abbild schreiben (%s): %s", rel, ps5tm_io_strerror(wrote_errno ? wrote_errno : EIO)); return -1; }
-    if(f->ps4) {
-      const unsigned mode = (e->attr >> 16) & 01777;
-      if(mode && chmod(p, mode) != 0) f->chmod_failed++;
-    }
+    const unsigned mode = f->ps4 ? (e->attr >> 16) & 01777 : 0;
+    if(mode && chmod(p, mode) != 0) f->chmod_failed++;
+    if(!mode && !own_listed(f, rel)) own_default(f, rel);
     (*done_files)++;
   }
   /* folders the sidecar names that no file brought, then modes and owners of everything it lists */

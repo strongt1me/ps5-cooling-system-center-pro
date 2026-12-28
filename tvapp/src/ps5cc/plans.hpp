@@ -121,14 +121,13 @@ struct UnsignedExec
     std::vector<std::string> files; // the first few
 };
 
-// Dump Forge, the engine of the debug FPKG: there (folder, version) or still to be fetched.
+// Dump Forge, the engine of the debug FPKG: built into the app, so always there; its version.
 struct Engine
 {
     bool known = false; // the plan said anything about it
     bool installed = false;
     bool running = false;
     std::string version;
-    std::string folder;
 };
 
 // A DLC the game's dlc_emu.ini lists ([PSAC] with its data folder, [PSAL] a licence alone): with
@@ -178,6 +177,10 @@ struct Plan
     // levels when the console app says so (an older one stores the package).
     bool ps4pkg = false;
     bool ps4pkg_levels = false;
+    // The source is marked as a PS4 update, which fpkg_error says. A game that was dumped with its
+    // update installed is marked the same: the switch "Das ist das ganze Spiel" (PlanChoice::whole)
+    // lifts the reason, and the app tells Dump Forge so (whole_game, 28.12.2026).
+    bool ps4_update = false;
     StreamRisk stream;
     UnsignedExec unsigned_exec;
     Engine dumpforge;         // the format "fpkg"
@@ -219,6 +222,9 @@ struct PlanChoice
     int pack_level = 0;
     int drive = -1; // index into Plan::drives
     bool ampr = false;
+    // convert, the PS4 package of a source marked as an update: the person says it is the whole
+    // game with its update installed. Only counts where whole_game() says so.
+    bool whole = false;
     // convert: check the result the quick way (structure and a sample), no checksum file
     bool quick = false;
     // unpack, only when the app has no "Original danach" plan (an older one): the old switch; else
@@ -343,6 +349,13 @@ const char *pack_key(int pack);
 int pack_level_value(const PlanChoice &choice);
 // "LZ4-Packs", "zstd-Packs" for "lz4", "zstd"; "" for anything else.
 std::string pack_label(const std::string &pack);
+// Whether the choice sends "whole_game": the PS4 package of a source the plan calls an update, with
+// the switch on. The package's reason (fpkg_error) does not hold then.
+bool whole_game(const Plan &plan, const PlanChoice &choice);
+// The switch went on while no format was chosen: the package was greyed out, and it may be the only
+// one the plan offers (a row with one option cannot be stepped). The package is taken then, at its
+// first level. True when the choice changed.
+bool choose_whole_game(const Plan &plan, PlanChoice &choice);
 // The body of the start's POST, exactly as the web app sends it.
 std::string start_body(const Plan &plan, const PlanChoice &choice);
 // Why a compressed image may stutter, one sentence each; empty when nothing speaks against it.

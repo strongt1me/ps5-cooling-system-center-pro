@@ -6,8 +6,9 @@
 // carries, starts and stops (src/kraken.c); it registers (F)PKG games and game folders on the home
 // screen without installing them. The list is its own list. Square opens what one game allows
 // (build it again, delete it after a question that names it), triangle the rest (start, stop,
-// search, build all, a newer release from GitHub, its log). Starting and stopping fire at once,
-// nothing is asked twice; only deleting asks first (user, 06.11.2026).
+// search, build all, its log). Starting and stopping fire at once, nothing is asked twice; only
+// deleting asks first (user, 06.11.2026). A newer release is not loaded from GitHub any more: the
+// app starts the Kraken Mount it carries and no other (user, 27.12.2026).
 //
 // PS4Mount left the app on 13.12.2026: Kraken Mount plays PS4 games itself. The games an old
 // PS4Mount still registered head the list ("Alte PS4Mount-Spiele", as the web page's card) with a
@@ -17,6 +18,7 @@
 #include "core/tween.hpp"
 #include "gfx/font.hpp"
 #include "ps5cc/covers.hpp"
+#include "ps5cc/kraken_texts.hpp"
 #include "ps5cc/look.hpp"
 #include "ps5cc/pages.hpp"
 
@@ -47,7 +49,6 @@ enum MenuTag
     kPageSwitch = 20,
     kPageScan,
     kPageRebuildAll,
-    kPageFetch,
     kPageLog,
     kPageWeb,
     kPageHandover,
@@ -414,8 +415,8 @@ class KrakenPage final : public Page
         const float line_y = kBottom - 96.0f;
         list.line(card.x + 30.0f, line_y, card.x + card.w - 30.0f, line_y, 1.0f,
                   Color::rgb(0x3880ff, 0.18f));
-        footer_lines(canvas, paint, status_line(), card.x + 30.0f, line_y + 40.0f, card.w - 60.0f,
-                     21.0f, state_.running ? kMuted : kWarning);
+        footer_lines(canvas, paint, kraken_status_line(state_), card.x + 30.0f, line_y + 40.0f,
+                     card.w - 60.0f, 21.0f, state_.running ? kMuted : kWarning);
     }
 
     void draw_overlay(ui::Canvas &canvas) const override
@@ -545,8 +546,9 @@ class KrakenPage final : public Page
 
     bool can_hand_over() const
     {
-        return handover_.loaded && handover_.kraken_running && !handover_.job_running &&
-               posting_ <= 0.0f && ready_count() > 0;
+        // while it rests it runs but takes nothing until it answers again (28.12.2026)
+        return handover_.loaded && handover_.kraken_running && !state_.resting &&
+               !handover_.job_running && posting_ <= 0.0f && ready_count() > 0;
     }
 
     // The question before the hand-over: the games that go (the first four by name) and what is
@@ -617,8 +619,9 @@ class KrakenPage final : public Page
                 return "Übergebe … " + of;
             return "Übergebe " + name_of(handover_.current) + " … " + of;
         }
-        if (!handover_.kraken_running && !handover_.titles.empty())
-            return "Zuerst Kraken Mount einschalten.";
+        if ((!handover_.kraken_running || state_.resting) && !handover_.titles.empty())
+            return state_.starting || state_.resting ? kraken_empty_list(state_)
+                                                     : "Zuerst Kraken Mount einschalten.";
         if (ready_count() == 0 && !handover_.titles.empty())
         {
             // a game that runs has its package; it waits only for the end of the game
@@ -784,10 +787,8 @@ class KrakenPage final : public Page
             y += step;
         }
         if (count == 0)
-            ui::text(canvas.list, canvas.fonts.regular,
-                     state_.running ? "Das Protokoll ist leer."
-                                    : "Kraken Mount läuft nicht: kein Protokoll.",
-                     box.x, y, 21.0f, kMuted);
+            ui::text(canvas.list, canvas.fonts.regular, kraken_empty_log(state_), box.x, y, 21.0f,
+                     kMuted);
     }
 
     // The folders Kraken Mount searches: its setting, else its defaults (the same texts as the web
@@ -796,6 +797,10 @@ class KrakenPage final : public Page
     {
         if (state_.running && !state_.settings_known)
             return {}; // it did not tell its settings this time: nothing rather than a wrong text
+        // It rests or starts: what the web page says in its note. "Switched off" stood here for
+        // both (28.12.2026).
+        if (std::string note = kraken_pause_note(state_); !note.empty())
+            return note;
         if (state_.scanpaths.empty())
         {
             // Not running: its setting is not known, the app writes the folder Kraken-Games at the
@@ -923,62 +928,6 @@ class KrakenPage final : public Page
         return paragraph(canvas, text, x + 40.0f, y, width - 40.0f, kMuted, max_lines);
     }
 
-    std::string status_line() const
-    {
-        // parts divided by " · ": the translator looks each one up (a version number inside a part
-        // is a value of a pattern)
-        if (!state_.loaded)
-            return "Wird gefragt …";
-        if (state_.fetching)
-            return "Eine neue Fassung wird von GitHub geladen …";
-        std::string s = "Kraken Mount";
-        if (!state_.running)
-            return s + (state_.starting ? " · startet gleich …" : " · ausgeschaltet") +
-                   " · eingebaut: " + state_.embedded_version +
-                   (state_.fetch_result.empty() ? "" : " · " + state_.fetch_result);
-        if (!state_.version.empty())
-            s += " " + state_.version;
-        if (state_.stopping)
-            return s + " · wird beendet …"; // switched off a moment ago: it answers for a few
-                                            // seconds more
-        if (state_.waiting == "shadowmount")
-            return s + " · wartet auf ShadowMountPlus";
-        if (state_.waiting == "kstuff")
-            return s + " · wartet auf kstuff";
-        if (state_.busy)
-            return s + " · arbeitet gerade …";
-        if (state_.paused)
-            return s + " · ein Spiel läuft";
-        // The count comes first and the line does not end with "Spiele": the translator would take
-        // the whole line for the pattern
-        // "{0} Spiele" (the version number and all), and a Russian plural is chosen by the digits
-        // of {0} (audit 15.11.2026).
-        const std::size_t n = state_.games.size();
-        s = std::to_string(n) + (n == 1 ? " Spiel" : " Spiele") + " · " + s;
-        // what the web page says in its note: the cache of the games is built on the internal
-        // storage, and that one is nearly full
-        if (state_.low_space)
-            s += " · wenig Platz auf der internen SSD";
-        // a newer release was loaded: the next start takes it (the web page says the same). Not
-        // beside the note below, which says what to do about it: the two lines of the footer hold
-        // one of them whole (audit 01.12.2026)
-        if (!state_.fetched_version.empty() && !state_.restart_needed && !state_.smp_port_taken)
-            s += " · geladen: " + state_.fetched_version + " (wird beim Start genommen)";
-        if (!state_.fetch_result.empty())
-            s += " · " + state_.fetch_result;
-        // it runs on from before an update (the app never stops it itself): the web page says the
-        // same in its note
-        if (state_.restart_needed)
-            s += " · Eine ältere Fassung läuft noch: Zum Wechsel Kraken Mount aus- und wieder "
-                 "einschalten.";
-        // a copy without the app's port change answers on ShadowMountPlus's port (loaded with an
-        // older app, or sent by hand): the app's own start moves it (the web page says the same)
-        else if (state_.smp_port_taken)
-            s += " · Kraken Mount antwortet auf dem Port von ShadowMountPlus (eine Fassung ohne "
-                 "die Änderung der App). Zum Wechsel Kraken Mount aus- und wieder einschalten.";
-        return s;
-    }
-
     // ---------------------------------------------------------------- menus
 
     void open_game_menu(const KrakenGame &g, ui::Feedback &feedback)
@@ -1031,17 +980,18 @@ class KrakenPage final : public Page
             items.push_back(m);
         };
         // the entry does what it says here, also when the state turns while the menu is open
-        // (audit 01.12.2026)
-        menu_stop_ = state_.running;
+        // (audit 01.12.2026). While it starts or rests it is "beenden", as the web page's switch is
+        // on then: a start the app still waits with is called off, else the app says what it does
+        // (28.12.2026; the entry was "starten" and could not be chosen).
+        menu_stop_ = state_.running || state_.starting || state_.resting;
         add(menu_stop_ ? "Kraken Mount beenden" : "Kraken Mount starten", kPageSwitch,
-            !state_.loaded || state_.starting || state_.stopping);
+            !state_.loaded || state_.stopping);
         // the row at the top of the list, here too, under the list's own condition (with only
         // results left the list has no button, and neither has the menu)
         if (!handover_.titles.empty() || handover_.job_running)
             add("An Kraken Mount übergeben", kPageHandover, !can_hand_over());
         add("Jetzt suchen", kPageScan, !state_.running || state_.stopping);
         add("Alle neu aufbauen", kPageRebuildAll, !state_.running || state_.stopping);
-        add("Neue Fassung von GitHub laden", kPageFetch, state_.fetching);
         // its own web page answers only while it runs (30.11.2026)
         add("Weboberfläche von Kraken Mount", kPageWeb, !state_.running || state_.stopping);
         add("Protokoll", kPageLog);
@@ -1082,9 +1032,6 @@ class KrakenPage final : public Page
             break;
         case kPageRebuildAll:
             source().kraken_post("{\"action\":\"rebuild_all\"}");
-            break;
-        case kPageFetch:
-            source().kraken_post("{\"action\":\"fetch\"}");
             break;
         case kPageLog:
             log_open_ = true;
@@ -1183,10 +1130,7 @@ class KrakenPage final : public Page
         if (out.size() == first)
         {
             ui::ListItem n;
-            n.title = !state_.loaded    ? "Wird gefragt …"
-                      : state_.starting ? "Kraken Mount startet …"
-                      : !state_.running ? "Kraken Mount ist ausgeschaltet"
-                                        : "Keine Spiele gefunden";
+            n.title = kraken_empty_list(state_);
             n.disabled = true;
             n.tag = -1;
             out.push_back(n);

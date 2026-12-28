@@ -3,7 +3,7 @@
 #
 #   tools/pack-dumpforge.sh
 #
-# ⚠ Since 14.12.2026 the app embeds its OWN build of Dump Forge (since 23.12.2026 v0.7.2 plus the trophy entries of the PS4 writer; third_party/dump_forge/ORIGIN.md).
+# ⚠ Since 14.12.2026 the app embeds its OWN build of Dump Forge (since 28.12.2026 v0.7.3 plus the trophy entries of the PS4 writer; third_party/dump_forge/ORIGIN.md).
 #   This script would put the release back and lose the format "PS4-PKG": use tools/build-dumpforge-own.sh instead, unless the PS4 writer
 #   has reached a release of quer3q.
 #
@@ -14,7 +14,7 @@
 # 3. zstd -19 packs the patched file from the FILE (not through a pipe: the frame must carry the size of the program, gen_zstd_blob.py reads it
 #    from there) into third_party/dump_forge/ps5-dump-forge-<version>-ps5.elf.zst (17.7 MiB -> 8.0 MiB for 0.5.6 and 0.5.7, 18.0 MiB -> 8.2 MiB for 0.6.0).
 # 4. The frame is unpacked again and compared with the patched file (SHA-256), the patch check runs on it; the SHA-256 of the patched file goes
-#    into the .sha256 beside the frame (the app compares the program it unpacks and the files of its folders with that sum); the sum of the
+#    into the .sha256 beside the frame (the app compares the program it unpacks with that sum); the sum of the
 #    release stays pinned in tools/fetch-dumpforge.sh.
 # 5. Frames of other versions in that folder are removed (the Makefile names exactly one: DF_ZST).
 # Needs the zstd tool (WSL: apt install zstd). Afterwards: change DF_ZST in the Makefile, third_party/dump_forge/ORIGIN.md, tools/upstream.json.

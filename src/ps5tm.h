@@ -925,6 +925,9 @@ void          ps5tm_orig_commit(const ps5tm_orig_req_t *r, const char *kind, int
    the end of a job that began before the choice was noted belongs to another job and is not taken for this one's. Records only: nothing slow happens in the
    caller's thread. */
 void          ps5tm_orig_job_done(const char *kind, const char *title_id, int ok, const char *target, uint64_t started_ms);
+/* A job ended before it did anything and its queue starts it again by itself (ps5tm_convqueue_again): the choice is taken back without a word, as if the
+   start had been refused; the next start notes it afresh. started_ms as above. */
+void          ps5tm_orig_job_again(const char *kind, const char *title_id, uint64_t started_ms);
 /* 1 while a choice is being carried out (the original is copied or deleted): no other job of the app starts beside it (src/jobreg.c). Not for the thread that
    carries it out itself. */
 int           ps5tm_orig_busy(void);
@@ -1099,9 +1102,10 @@ void          ps5tm_amprlib_smp_info(struct cJSON *o);
 const char   *ps5tm_amprlib_smp_key(void);
 struct cJSON *ps5tm_amprng_fetch(char *why, size_t why_len, int *http);
 
-/* KrakenMount (src/kraken.c): Kraken Mount (quer3q) started, asked and stopped by the app. The state is {embedded_version, fetched_version?,
-   start_version, project, fetching, running, starting?, kraken:{…Kraken Mount's own /api/state…}}. The action is a JSON object with "action":
-   start, stop, rescan, rebuild (id), rebuild_all, delete (id, path), fetch; the result is an HTTP status (200 = done) with a sentence in msg. */
+/* KrakenMount (src/kraken.c): Kraken Mount (quer3q) started, asked and stopped by the app. The state is {embedded_version, start_version (always the
+   embedded one since 27.12.2026), project, autostart, running, stopping, resting (its ports are closed for rest mode, 0.6.4 and later), starting? (only
+   while it does not answer), kraken:{…Kraken Mount's own /api/state…}}. The action is a JSON object with "action": start, stop, rescan, rebuild (id),
+   rebuild_all, playgo (id, off), delete (id, path); the result is an HTTP status (200 = done) with a sentence in msg. */
 struct cJSON *ps5tm_kraken_state(void);
 int           ps5tm_kraken_action(const struct cJSON *body, char *msg, size_t n);
 /* Starts a thread that sends Kraken Mount ~5 s after the app's start when the person switched it on in the page (kraken/zustand.txt, krakenboot.h; off from the start since 21.11.2026);
@@ -1169,7 +1173,8 @@ int ps5tm_kraken_smp_handover(void);
 /* The eject of a USB drive (usbeject.c, 03.12.2026): Kraken Mount looks through the drives every 10 s on its own and knows nothing of an eject through
    ShadowMountPlus, which suspends only its own scanner. hold: from 0.4.4 its scanning is switched off (POST /api/scanning "off") and the app waits until no
    pass runs any more (/api/state "busy"); an older copy without the switch is only waited for. 0: nothing of Kraken Mount on the drives (or it does not run);
-   -1: it was still busy after max_ms (scanning is switched on again, msg says why). release_after: switches its scanning on again after ms (0: now), only
+   -1: it was still busy after max_ms, or a copy at rest (0.6.4 and later, its ports closed for rest mode) did not answer in that time (scanning is
+   switched on again, msg says why). release_after: switches its scanning on again after ms (0: now), only
    when the app switched it off; a later hold cancels a release that has not come yet. A marker file brings it back after a crash of the app. */
 int  ps5tm_kraken_scan_hold(unsigned max_ms, char *msg, size_t n);
 /* The same, and *off says whether Kraken Mount really does not look now (it does not run, or its scanning is switched off): 0 when the switch
@@ -1179,11 +1184,12 @@ int  ps5tm_kraken_scan_hold_ex(unsigned max_ms, char *msg, size_t n, int *off);
 void ps5tm_kraken_scan_release_after(unsigned ms);
 void ps5tm_kraken_scan_release_now(void);
 void ps5tm_kraken_scan_release_stale(void);              /* at the start of the app: a hold the last run did not give back */
-/* The hand-over of old PS4Mount games (ps4old.c, 13.12.2026): alive 1 when Kraken Mount answers on its port; rescan asks it to look through its
-   folders now (0 when it took the ask). */
+/* The hand-over of old PS4Mount games (ps4old.c, 13.12.2026): alive 1 when Kraken Mount is there - it answers on its port, is busy, or has its ports
+   closed for rest mode (0.6.4 and later; an ask right after may be refused for some seconds then); rescan asks it to look through its folders now (0 when
+   it took the ask). */
 int  ps5tm_kraken_alive(void);
 #define KRAKEN_PS4  "0.5.0"                           /* the first Kraken Mount that plays PS4 packages */
-int  ps5tm_kraken_running_version(char *out, size_t n);   /* 1 when it answers (its version in out), -2 busy, 0 off */
+int  ps5tm_kraken_running_version(char *out, size_t n);   /* 1 when it answers (its version in out), -2 there and not to be asked now (busy, or its ports closed for rest mode), 0 off */
 int  ps5tm_kraken_rescan(void);
 
 /* Titles two mounters want at once (src/mounters.c, 14.11.2026): a game Kraken Mount lists that ShadowMountPlus (a folder or an image) or
@@ -1199,8 +1205,9 @@ void  ps5tm_fantrace_add(int cpu_c, int soc_c, int avg_c100, int wish, int fan_x
 char *ps5tm_fantrace_csv(size_t *len_out);                 /* the table, "zeit_utc;cpu_c;..." ; the caller frees it */
 int   ps5tm_fantrace_save(char *name, size_t name_len);   /* into the data folder; 0 or an errno */
 
-/* Dump Forge as the engine of the format "FPKG (Debug-.pkg)" (src/dumpforge.c): its PS5 program in the folder PS5TM_DATA_DIR/dumpforge, started
-   through the loader, asked on 127.0.0.1:8095. The state is {installed, version?, folder, running, running_version?, project, fetching}. */
+/* Dump Forge as the engine of the format "FPKG (Debug-.pkg)" (src/dumpforge.c): its PS5 program is built into the app (only that one is started since
+   27.12.2026), started through the loader, asked on 127.0.0.1:8095. The state is {ok, installed (always), version, source ("built_in"), built_in_version,
+   running, running_version?, silent, project}. */
 typedef struct {
   int      state;             /* 0 running, 1 done, 2 failed; -1 not found */
   char     stage[24];         /* scan, preflight, check, plan, compress, write, verify, finalize */
@@ -1217,12 +1224,11 @@ typedef struct {
   int      has_compress;      /* the job's stages name "compress" (Dump Forge 0.7.0 PS4 package: files, then digests in "write") */
 } ps5tm_dumpforge_job_t;
 struct cJSON *ps5tm_dumpforge_state(void);
-int           ps5tm_dumpforge_installed(char *version, size_t n);
-int           ps5tm_dumpforge_lacks_zstd_unpack(int probe_running, char *ver, size_t vn); /* 1: the Dump Forge a job would use is older than 0.5.0 (probe_running: asks the running one too) */
-int           ps5tm_dumpforge_lacks_image_pack(int probe_running, char *ver, size_t vn);  /* 1: older than 0.5.6, which writes an image with the game packed straight in (19.11.2026) */
+int           ps5tm_dumpforge_job_version(char *version, size_t n);                       /* the version a job would go to: 1 one that runs, 0 the built-in one, -1 ("?") one that runs and does not answer now */
+int           ps5tm_dumpforge_lacks_zstd_unpack(int probe_running, char *ver, size_t vn); /* 1: the Dump Forge a job would use is older than 0.5.0 (probe_running: asks the running one too); -1: one runs and does not answer */
+int           ps5tm_dumpforge_lacks_image_pack(int probe_running, char *ver, size_t vn);  /* 1: older than 0.5.6, which writes an image with the game packed straight in (19.11.2026); -1 as above */
 int           ps5tm_dumpforge_builds_ps4pkg(int probe_running, char *ver, size_t vn);     /* -1: one runs and does not answer; 1: it builds the PS4 package of a PS4 game (op "ps4pkg", 14.12.2026) */
-int           ps5tm_dumpforge_older_than(const char *min, int probe_running, char *ver, size_t vn);
-void          ps5tm_dumpforge_prepare(void);                              /* makes the app's folder for Dump Forge (at the start of the app) */
+int           ps5tm_dumpforge_older_than(const char *min, int probe_running, char *ver, size_t vn);   /* 1 older, 0 not (or no version known), -1 one runs and does not answer in time */
 /* Keeps the home-screen tile /user/app/<tile_id> of a helper program (Kraken Mount, Dump Forge) away while the app starts it: an empty file
    takes the place of the folder, which the program leaves alone; an existing tile stays (tilekeep.c). The file is not for good: it is taken
    away again after delay_s seconds (_release_later) and at the start of the app (_release_stale), so that the program, started by the person
@@ -1236,12 +1242,12 @@ int           ps5tm_dumpforge_start(char *msg, size_t n);              /* 0 = ru
 int           ps5tm_dumpforge_start_c(char *msg, size_t n, int (*cancelled)(void)); /* as the start; the wait ends when cancelled() says 1 */
 int           ps5tm_dumpforge_probe(void);                              /* 1 = runs, 0 = not there, -1 = listens but does not answer in time */
 int           ps5tm_dumpforge_stop(int force);                          /* 0 = ended (or not running), 1 = left running: it is busy and force is 0 */
-int           ps5tm_dumpforge_fetch(char *msg, size_t n);              /* 200 = there, else an HTTP-like status with a sentence */
 /* unpack: 0 = the game is written as it is, 1 = its LZ4 packs are decoded first, 2 = its zstd packs (Kraken Mount refuses a package that holds packs).
    format: "pkg" (NULL too) or the image to write ("exfat", "ffpkg") when pack asks for packing (pack may be NULL).
+   whole_game: a PS4 source that says "update" is the whole game with its update installed (Dump Forge 0.7.3 and newer), else 0.
    0 = taken; -1 = refused (with the reason in err); -2 = no answer (the job may have been taken all the same). */
 int           ps5tm_dumpforge_job_start(const char *source, const char *output, const char *format, const char *level, int full_verify, int unpack,
-                                        const ps5tm_cvpack_t *pack, int *job, char *err, size_t n);
+                                        int whole_game, const ps5tm_cvpack_t *pack, int *job, char *err, size_t n);
 /* An edit of an image in place (Dump Forge 0.6.0 and newer): the file `from` (a path on the console) replaces `to` in the game (its folder must be
    there). format: "exfat" or "ffpkg". 0 and the job, -2 no answer, -1 refused (err). */
 int  ps5tm_dumpforge_job_start_put(const char *image, const char *format, const char *from, const char *to, int *job, char *err, size_t errn);
@@ -1369,17 +1375,21 @@ struct cJSON *ps5tm_fsign_info(const char *folder);
 /* name_tpl: the template of the result's name (cvname.h), NULL or "" for the name of the source; qid: the entry of the queue (convqueue.c) the
    job runs for, else 0 */
 /* pack: pack the game into LZ4 or zstd packs while it is written (exfat and ffpkg only, through Dump Forge); NULL = not */
+/* whole: the person says a PS4 source that is marked as an update is the whole game with its update installed (op "ps4pkg" only, the plan's
+   "ps4_update"; 28.12.2026). Without that mark, or with another op, it changes nothing. */
 int           ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index,
-                                      const char *mount, const char *mode, int quick,
+                                      const char *mount, const char *mode, int quick, int whole,
                                       const char *name_tpl, const ps5tm_cvpack_t *pack, const ps5tm_cvdlc_t *dlc, int qid,
                                       char *err, size_t err_len);
 /* Everything that speaks for or against the start with these choices, as a list (id, level ok/warn/error, text, hint) plus can_start and
    can_queue, the target and the name (13.11.2026); NULL with the reason in err. */
-struct cJSON *ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount, const char *mode, const char *name_tpl,
+struct cJSON *ps5tm_gameconvert_check(const char *title_id, const char *op, const char *mount, const char *mode, const char *name_tpl, int whole,
                                       const ps5tm_cvpack_t *pack, const ps5tm_cvdlc_t *dlc, char *err, size_t err_len);
 struct cJSON *ps5tm_gameconvert_status(void);
 /* How the last job that ran for queue entry qid ended ('done', 'failed' or 'cancelled'): 1 when known, else 0 (convqueue.c) */
 int ps5tm_gameconvert_queue_result(int qid, char *state, size_t state_len, char *error, size_t error_len, uint64_t *bytes);
+/* 1 while that job still holds its place although its result is known: its end is being settled (convqueue.c waits for it before it goes on) */
+int ps5tm_gameconvert_queue_ending(int qid);
 /* expect_qid < 0: the job that runs; >= 0: only the job of that queue entry (0 = one that is not from the queue). 0 cancelled, -1 none runs,
    -2 another job than the expected one runs (the one the person saw has ended and the next has begun) */
 int           ps5tm_gameconvert_cancel(int expect_qid);
@@ -1387,6 +1397,10 @@ int           ps5tm_gameconvert_cancel(int expect_qid);
    the action returns an HTTP status with the reason in err when it is not 200. */
 struct cJSON *ps5tm_convqueue_status(void);
 int           ps5tm_convqueue_action(const struct cJSON *body, char *err, size_t err_len);
+/* Asked by a job of the queue that failed, at its end (gameconvert.c): 1 when the queue starts this entry again by itself (Dump Forge did not answer
+   before anything was sent to it). Then the try is no result: no line in the history, and "Original danach" forgets the choice without a word. The
+   answer binds the queue: its runner follows it. */
+int           ps5tm_convqueue_again(int qid, const char *error);
 
 /* Copying a game folder or image file to another drive — see gamecopy.c. The
    plan measures the source (cached for a minute) and lists the drives it
@@ -1820,12 +1834,6 @@ typedef struct {
 unsigned ps5tm_procmgr_list(ps5tm_process_t *out, unsigned max);
 /* The name of a process as the payload list shows it (a payload's label, else the kernel's name); 0, or -1 when there is none. */
 int      ps5tm_procmgr_name_of(int pid, char *out, size_t n);
-/* The loader calls every payload it starts without a name of its own "payload.elf"; Dump Forge, which this app starts, is
-   named in the list all the same (Kraken Mount names its process itself from 0.4.5 on). Before the send: the pids called "payload.elf" now (at most max). After a send that worked: the payload
-   that appears next under that name is label (looked for on a thread of its own for up to 10 s; kept with its start time, so that a pid used
-   again is not taken for it, and in a file, so that a restart of the app keeps it). */
-int      ps5tm_procmgr_unnamed_pids(int *pids, int max);
-void     ps5tm_procmgr_name_next(const int *before, int nbefore, const char *label);
 /* Returns 0 on success; `why` receives a reason the caller can show. */
 int      ps5tm_procmgr_kill(int pid, const char **why);
 /* Logs this process's own name, thread name and application id, once. */

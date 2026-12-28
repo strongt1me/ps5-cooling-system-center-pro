@@ -2655,6 +2655,8 @@ handle_convert_start(int fd, const ps5tm_request_t *req) {
     snprintf(tpl, sizeof(tpl), "%s", jn->valuestring);
   }
   int ampr = body && cJSON_IsTrue(cJSON_GetObjectItem(body, "ampr_index"));
+  /* "whole_game": true - a PS4 source marked as an update is the whole game with its update installed (op "ps4pkg", the plan's "ps4_update") */
+  const int whole = body && cJSON_IsTrue(cJSON_GetObjectItem(body, "whole_game"));
   /* "pack": "lz4" | "zstd" (exfat and ffpkg only: Dump Forge writes the image with the game packed into asset packs on the way), "pack_level", "pack_runtime" (19.11.2026) */
   ps5tm_cvpack_t cvpack;
   char perr[200] = "";
@@ -2686,7 +2688,7 @@ handle_convert_start(int fd, const ps5tm_request_t *req) {
   if(!orig_ok) return;
 
   char err[640] = "";
-  int status = ps5tm_gameconvert_start(id, op, ampr, target, mode, quick, tpl, cvpack.kind ? &cvpack : NULL, cvdlc.n ? &cvdlc : NULL, 0, err, sizeof(err));
+  int status = ps5tm_gameconvert_start(id, op, ampr, target, mode, quick, whole, tpl, cvpack.kind ? &cvpack : NULL, cvdlc.n ? &cvdlc : NULL, 0, err, sizeof(err));
   ps5tm_orig_commit(&orq, "convert", status == 200);
   if(status != 200) {
     ps5tm_http_send_error(fd, status, "convert_refused", err);
@@ -2695,7 +2697,7 @@ handle_convert_start(int fd, const ps5tm_request_t *req) {
   send_cjson(fd, 200, ps5tm_gameconvert_status());
 }
 
-/* The check before the start: POST {id, op, target, mode, name}; the answer lists everything that speaks for or against it (gameconvert.c).
+/* The check before the start: POST {id, op, target, mode, name[, whole_game, pack…, dlc]}; the answer lists everything that speaks for or against it (gameconvert.c).
    POST, not GET: the name is free text (a template), and the query of a GET is not decoded here. */
 static void
 handle_convert_check(int fd, const ps5tm_request_t *req) {
@@ -2719,12 +2721,13 @@ handle_convert_check(int fd, const ps5tm_request_t *req) {
   const int pst = ps5tm_cvpack_parse(body, &cvpack, err, sizeof(err));
   ps5tm_cvdlc_t cvdlc;
   const int dlc_st = pst != 0 ? pst : ps5tm_cvdlc_parse(body, &cvdlc, err, sizeof(err));
+  const int whole = body && cJSON_IsTrue(cJSON_GetObjectItem(body, "whole_game"));
   cJSON_Delete(body);
   if(dlc_st != 0) {
     ps5tm_http_send_error(fd, dlc_st, pst != 0 ? "convert_pack_invalid" : "convert_dlc_invalid", err);
     return;
   }
-  cJSON *root = ps5tm_gameconvert_check(id, op, target, mode, tpl, cvpack.kind ? &cvpack : NULL, cvdlc.n ? &cvdlc : NULL, err, sizeof(err));
+  cJSON *root = ps5tm_gameconvert_check(id, op, target, mode, tpl, whole, cvpack.kind ? &cvpack : NULL, cvdlc.n ? &cvdlc : NULL, err, sizeof(err));
   if(!root) {
     ps5tm_http_send_error(fd, 409, "convert_check_failed", err);
     return;
@@ -5758,7 +5761,7 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     return;
   }
   /* KrakenMount (kraken.c): Kraken Mount started, asked and stopped; GET the state with its game list, POST {action: start|stop|rescan|rebuild|
-     rebuild_all|delete|fetch, id?, path?}. */
+     rebuild_all|playgo|delete, id?, path?, off?}. */
   if(!strcmp(req->path, "/api/v1/kraken")) {
     if(is_get) { send_cjson(fd, 200, ps5tm_kraken_state()); return; }
     if(!is_post) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur GET und POST erlaubt."); return; }
@@ -5774,7 +5777,7 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     send_cjson(fd, 200, o);
     return;
   }
-  /* Dump Forge, the engine of the format "FPKG (Debug-.pkg)" (dumpforge.c): GET the state, POST {action: fetch|start|stop}. */
+  /* Dump Forge, the engine of the format "FPKG (Debug-.pkg)" (dumpforge.c): GET the state, POST {action: start|stop}. */
   if(!strcmp(req->path, "/api/v1/dumpforge")) {
     if(is_get) { send_cjson(fd, 200, ps5tm_dumpforge_state()); return; }
     if(!is_post) { ps5tm_http_send_error(fd, 405, "method_not_allowed", "Nur GET und POST erlaubt."); return; }
@@ -5784,13 +5787,12 @@ ps5tm_api_handle(int fd, ps5tm_request_t *req) {
     if(cJSON_IsString(ja)) snprintf(action, sizeof(action), "%s", ja->valuestring);
     cJSON_Delete(b);
     int http = 200;
-    if(!strcmp(action, "fetch")) http = ps5tm_dumpforge_fetch(msg, sizeof(msg));
-    else if(!strcmp(action, "start")) { if(ps5tm_dumpforge_start(msg, sizeof(msg)) != 0) http = 502; }
+    if(!strcmp(action, "start")) { if(ps5tm_dumpforge_start(msg, sizeof(msg)) != 0) http = 502; }
     else if(!strcmp(action, "stop")) {
       if(ps5tm_gameconvert_busy()) { http = 409; snprintf(msg, sizeof(msg), "Es läuft gerade eine Konvertierung."); }
       else if(ps5tm_dumpforge_probe() < 0) { http = 409; snprintf(msg, sizeof(msg), "Dump Forge antwortet gerade nicht (es arbeitet vermutlich). Bitte gleich noch einmal versuchen."); }   /* listens, stays silent: not "ended" (audit F-264) */
       else if(ps5tm_dumpforge_stop(0)) { http = 409; snprintf(msg, sizeof(msg), "Dump Forge arbeitet gerade (ein Auftrag läuft oder ein Gerät überträgt). Es lässt sich erst danach beenden."); }
-      else if(ps5tm_dumpforge_running()) { http = 502; snprintf(msg, sizeof(msg), "Dump Forge hat sich nach 30 Sekunden noch nicht beendet."); }   /* not "ended" when it is still there (core audit 01.12.2026) */
+      else if(ps5tm_dumpforge_probe() != 0) { http = 502; snprintf(msg, sizeof(msg), "Dump Forge hat sich nach 30 Sekunden noch nicht beendet."); }   /* not "ended" when it is still there (core audit 01.12.2026) */
       else snprintf(msg, sizeof(msg), "Dump Forge ist beendet.");
     } else { http = 400; snprintf(msg, sizeof(msg), "Diese Aktion kennt die App nicht."); }
     if(http != 200) { ps5tm_http_send_error(fd, http, http == 409 ? "busy" : "dumpforge_failed", msg); return; }

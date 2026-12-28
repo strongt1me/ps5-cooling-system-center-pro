@@ -182,7 +182,6 @@ def fix_games(an, route, res):
         res = subdemo(res, tid)
         if route == "library_convert_plan":
             res.get("dumpforge", {})["project"] = "https://github.com/quer3q/ps5-dump-forge"
-            res.get("dumpforge", {})["folder"] = "/data/PS5-Cooling-Center/dumpforge"
         else:
             res["delete_why"] = ""
             res["move_why"] = ""

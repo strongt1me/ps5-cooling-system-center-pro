@@ -434,7 +434,6 @@ main(int argc, char **argv) {
   migrate_data_dir();
   mkdir(PS5TM_DATA_DIR, 0755);
   mkdir(PS5TM_DATA_DIR "/Profilbilder", 0777);   /* own pictures for the Profil page (31.10.2026); 0777 as an FTP copy */
-  ps5tm_dumpforge_prepare();                     /* the folder for the program Dump Forge (a file put there by hand is found at once) */
   ps5tm_log_file_start();                        /* app.log: the log survives a restart of the console (03.11.2026) */
   ps5tm_usbeject_init();                         /* did the last eject of a USB drive not come back (a crash)? Then ejecting stays off until it is allowed again */
   {                                              /* ampr-emu-ng files of earlier app versions that are no longer carried (v1.86.2) */

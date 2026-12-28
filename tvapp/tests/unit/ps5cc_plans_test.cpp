@@ -447,11 +447,11 @@ TEST(Ps5ccPlans, TheStepsOfAJobHaveNamesTimesAndShare)
     EXPECT_TRUE(hui::ps5cc::stage_texts(job).empty());
 }
 
-// The debug FPKG (Dump Forge): one format, four levels; the engine may be missing.
+// The debug FPKG (Dump Forge): one format, four levels; the engine is built into the app.
 constexpr const char *kConvertFpkg =
     R"({"ok":true,"title_id":"PPSA02664","name":"Alex Kidd in Miracle World DX",
   "source":"/mnt/ext1/etaHEN/games/Alex Kidd.exfat","kind":"image","ps4":false,"raw_bytes":4871608285,
-  "files":1,"ops":["ffpfsc","fpkg"],"dumpforge":{"ok":true,"installed":false,"folder":"/data/PS5-Cooling-Center/dumpforge","running":false},
+  "files":1,"ops":["ffpfsc","fpkg"],"dumpforge":{"ok":true,"installed":true,"version":"0.7.3","source":"built_in","built_in_version":"0.7.3","running":false},
   "running":false,"busy":false,"other_busy":false,"targets":[
   {"mount":"/mnt/usb1","label":"USB-Stick","fs":"msdosfs","free_bytes":59000000000,"source_here":false,
    "fat32_too_big":true,"fat32_too_big_ffpkg":true,"enough_space":true,
@@ -468,8 +468,9 @@ TEST(Ps5ccPlans, TheDebugFpkgIsAFormatWithFourLevelsAndAnEngine)
     ASSERT_EQ(p.ops.size(), 2u);
     EXPECT_EQ(p.ops[1], "fpkg");
     EXPECT_TRUE(p.dumpforge.known);
-    EXPECT_FALSE(p.dumpforge.installed);
-    EXPECT_EQ(p.dumpforge.folder, "/data/PS5-Cooling-Center/dumpforge");
+    EXPECT_TRUE(p.dumpforge.installed);
+    EXPECT_FALSE(p.dumpforge.running);
+    EXPECT_EQ(p.dumpforge.version, "0.7.3");
 
     // each level is an op of its own for the console app
     PlanChoice c;
@@ -580,6 +581,76 @@ TEST(Ps5ccPlans, ThePs4PackageOfAPs4GameTakesThePlaceOfTheFpkg)
 }
 
 // Its four levels since Dump Forge 0.7.1 (22.12.2026): the console app says "ps4pkg_levels".
+// A PS4 game dumped with its update installed is marked as an update: the package is greyed out
+// until the person says it is the whole game, and then check, start and queue carry "whole_game"
+// (Dump Forge 0.7.3, 28.12.2026).
+TEST(Ps5ccPlans, AWholePs4GameMarkedAsAnUpdateNeedsThePersonsWord)
+{
+    std::string json = kConvertPs4Pkg;
+    const std::string mark = R"("ops":["ps4pkg"],)";
+    const std::size_t at = json.find(mark);
+    ASSERT_NE(at, std::string::npos);
+    json.insert(at, R"("ps4_update":true,"fpkg_error":"Das ist ein PS4-Update.",)");
+    const Plan p = hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, json.c_str()));
+    ASSERT_TRUE(p.ok);
+    EXPECT_TRUE(p.ps4pkg);
+    EXPECT_TRUE(p.ps4_update);
+    const Plan plain = hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, kConvertPs4Pkg));
+    EXPECT_FALSE(plain.ps4_update);
+
+    PlanChoice c = hui::ps5cc::first_choice(p, nullptr);
+    EXPECT_EQ(c.op, -1) << "its only format is greyed out";
+    EXPECT_FALSE(c.whole) << "never switched on by the app";
+    // The switch takes the package when nothing could be chosen (it may be the only format, and
+    // such a row cannot be stepped): never without the switch, never for a plain game, never over
+    // a format that is chosen already.
+    {
+        PlanChoice s = c;
+        EXPECT_FALSE(hui::ps5cc::choose_whole_game(p, s)) << "the switch is off";
+        s.whole = true;
+        EXPECT_FALSE(hui::ps5cc::choose_whole_game(plain, s)) << "no mark in the plan";
+        EXPECT_EQ(s.op, -1);
+        EXPECT_TRUE(hui::ps5cc::choose_whole_game(p, s));
+        EXPECT_EQ(s.op, hui::ps5cc::kOpFpkg);
+        EXPECT_EQ(s.level, 0);
+        EXPECT_TRUE(hui::ps5cc::whole_game(p, s));
+        EXPECT_FALSE(hui::ps5cc::choose_whole_game(p, s)) << "chosen already";
+        Plan copy = p;
+        copy.tool = Tool::copy;
+        PlanChoice t = c;
+        t.whole = true;
+        EXPECT_FALSE(hui::ps5cc::choose_whole_game(copy, t));
+    }
+    c.op = hui::ps5cc::kOpFpkg;
+    c.mode = hui::ps5cc::kModeKraken;
+    c.drive = 1;
+    EXPECT_FALSE(hui::ps5cc::whole_game(p, c));
+    EXPECT_FALSE(hui::ps5cc::ready(p, c)) << "an update alone is no package";
+    EXPECT_EQ(hui::ps5cc::start_body(p, c).find("whole_game"), std::string::npos);
+    EXPECT_EQ(hui::ps5cc::check_body(p, c).find("whole_game"), std::string::npos);
+
+    c.whole = true;
+    EXPECT_TRUE(hui::ps5cc::whole_game(p, c));
+    EXPECT_TRUE(hui::ps5cc::ready(p, c));
+    EXPECT_EQ(
+        hui::ps5cc::start_body(p, c),
+        R"({"id":"CUSA12345","op":"ps4pkg","target":"/data","mode":"kraken","ampr_index":false,"verify":"full","name":"","whole_game":true})");
+    EXPECT_EQ(
+        hui::ps5cc::check_body(p, c),
+        R"({"id":"CUSA12345","op":"ps4pkg","target":"/data","mode":"kraken","name":"","whole_game":true})");
+    EXPECT_NE(hui::ps5cc::queue_add_body(p, c).find(R"("whole_game":true)"), std::string::npos);
+
+    // the word counts only where the plan found the mark: a plain game never sends it
+    EXPECT_FALSE(hui::ps5cc::whole_game(plain, c));
+    EXPECT_TRUE(hui::ps5cc::ready(plain, c));
+    EXPECT_EQ(hui::ps5cc::start_body(plain, c).find("whole_game"), std::string::npos);
+    EXPECT_EQ(hui::ps5cc::check_body(plain, c).find("whole_game"), std::string::npos);
+    // ... and only for the package: another tool's plan with the same choice does not
+    Plan other = p;
+    other.tool = Tool::copy;
+    EXPECT_FALSE(hui::ps5cc::whole_game(other, c));
+}
+
 TEST(Ps5ccPlans, ThePs4PackageHasTheFourLevelsWhenTheAppKnowsThem)
 {
     std::string body = kConvertPs4Pkg;

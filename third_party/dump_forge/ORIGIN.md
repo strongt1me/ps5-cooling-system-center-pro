@@ -1,20 +1,20 @@
 # Dump Forge
 
-**Version:** v0.7.2 (23.12.2026; davor v0.7.1 vom 22.12.2026, v0.7.0 vom 19.12.2026, v0.6.4 vom 12.12.2026, v0.6.3 vom 09.12.2026, v0.6.2 vom 05.12.2026, v0.6.1 vom 29.11.2026)
+**Version:** v0.7.3 (27.12.2026; davor v0.7.2 vom 23.12.2026, v0.7.1 vom 22.12.2026, v0.7.0 vom 19.12.2026, v0.6.4 vom 12.12.2026, v0.6.3 vom 09.12.2026, v0.6.2 vom 05.12.2026, v0.6.1 vom 29.11.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.7.2`, Commit `7b46479`)
+**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.7.3`, Commit `66e78f6`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext im Quellprojekt)
 
-> **Seit 14.12.2026 ein eigener Bau, nicht die Veröffentlichung** (Abschnitt „Eigener Bau: PS4-Pakete mit Trophäen“ unten): seit 23.12.2026 v0.7.2 plus die
-> Trophäen-Einträge im PS4-Schreiber (Zweig `ps4-pkg-trophies-072` von strongt1me/ps5-dump-forge, ab Tag `v0.7.2`, Stand Commit `8d0a37e`, fünf Commits: `6e925fd` Trophäen-Einträge, `7d89e71` Prüfung des Eintrags, `511b849` Vergleich nur für den Trophäen-Eintrag, `584655b` PS4-Programmdateien fake-signieren, `8d0a37e` Kopien eines Dumps auslassen (die letzten beiden aus dem Hauptzweig von quer3q nach v0.7.2); AMPR EMU NG 0.5.4 bringt v0.7.2 selbst mit), gebaut mit dem PS5-Payload-SDK v0.52. Eingebettet ist `ps5-dump-forge-0.7.2-ps5.elf` aus diesem Bau, 21 679 984 Bytes,
-> SHA-256 des Baus `9abc336b3d62b82517c57beb025b97c5e4d0752a4a17bae9d3e3708bb64e6cb0`, nach `tools/patch_dumpforge.py` `2600ed71acf617a0f0eeef50962c44f766197766bab29923788ee472d211cdca`
-> (steht in der `.sha256`), zstd-Rahmen 9 334 444 Bytes. Die Angaben zur Veröffentlichung darunter gelten für deren Datei. **`tools/pack-dumpforge.sh` nicht laufen lassen,
+> **Seit 14.12.2026 ein eigener Bau, nicht die Veröffentlichung** (Abschnitt „Eigener Bau: PS4-Pakete mit Trophäen“ unten): seit 28.12.2026 v0.7.3 plus die
+> Trophäen-Einträge im PS4-Schreiber (Zweig `ps4-pkg-trophies-073` von strongt1me/ps5-dump-forge, ab Tag `v0.7.3`, Stand Commit `b41afc2`, drei Commits: `43b650e` Trophäen-Einträge, `3fa9365` Prüfung des Eintrags, `b41afc2` Vergleich nur für den Trophäen-Eintrag; das Fake-Signieren der PS4-Programmdateien und das Auslassen der Kopien eines Dumps, bis v0.7.2 zwei weitere eigene Commits, stecken seit v0.7.3 in der Veröffentlichung); AMPR EMU NG 0.5.4 bringt v0.7.3 selbst mit), gebaut mit dem PS5-Payload-SDK v0.52. Eingebettet ist `ps5-dump-forge-0.7.3-ps5.elf` aus diesem Bau,
+> SHA-256 des Baus `28a80bf8423f4d31bb43d288fa0c0f0ff7a8f326354d44bbfc927a734d52e63b`, nach `tools/patch_dumpforge.py` `db17e81402dea14c33e698e3c49119a9f87d715761fef7bc59cc5f5f0833e78f`
+> (steht in der `.sha256`), 21 974 896 Bytes, zstd-Rahmen 9 461 449 Bytes. Die Angaben zur Veröffentlichung darunter gelten für deren Datei. **`tools/pack-dumpforge.sh` nicht laufen lassen,
 > solange keine Veröffentlichung die Trophäen-Einträge enthält:** es lädt die offizielle Datei und ersetzt den Bau; deren PS4-Pakete hätten keine Trophäen (Start bleibt mit NP-103284-8 stehen).
-**Datei der Veröffentlichung:** `ps5-dump-forge-0.7.2-ps5.elf` (PS5-ELF, 21 647 144 Bytes; die Angaben bis zum Ende dieses Absatzes gelten noch für die zuletzt eingebettete offizielle Datei 0.6.4, 20 581 568 Bytes), **in seinen Texten geändert: der Name des Konsolenherstellers
+**Datei der Veröffentlichung:** `ps5-dump-forge-0.7.3-ps5.elf` (PS5-ELF, 21 925 672 Bytes; die Angaben bis zum Ende dieses Absatzes gelten noch für die zuletzt eingebettete offizielle Datei 0.6.4, 20 581 568 Bytes), **in seinen Texten geändert: der Name des Konsolenherstellers
 steht nicht mehr darin** (seit 03.12.2026, siehe „Änderung an der Kopie“ unten; gleiche Länge, jede andere Stelle bleibt, `tools/patch_dumpforge.py`). Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
 `ps5-dump-forge-0.6.4-ps5.elf.zst` (Stufe 19, 8 839 126 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
-**SHA-256:** der **geänderten** entpackten ELF `028f5f9a5a4ddda02cbdbb3c823b14a3f8b0c702a81575249fe3f1f9c0e08c68` (steht in `ps5-dump-forge-0.6.4-ps5.elf.sha256`; die App vergleicht das entpackte Programm und
-Dateien in ihren Ordnern damit); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): 0.6.4 `033ae5e174f536ca416ab74c3bd0142d80bcc275fe9f128eaaf5c0a166795883`, 0.7.0 `f7d33b34ae368b5b9b5d4ab778d300d9230d6e62fcf9ae53e2c76bac6f547824`, 0.7.1 `c9147264f53b60c573c457e646c23573969280680a481a0cb7dfce1ef904a632`, 0.7.2 `43a309b0bd4494b31333f827d0f9442b49ad756e2beb5dede4d25400394bff14`
+**SHA-256:** der **geänderten** entpackten ELF `028f5f9a5a4ddda02cbdbb3c823b14a3f8b0c702a81575249fe3f1f9c0e08c68` (steht in `ps5-dump-forge-0.6.4-ps5.elf.sha256`; die App vergleicht das entpackte Programm
+damit, bis 27.12.2026 auch Dateien in ihren Ordnern); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): 0.6.4 `033ae5e174f536ca416ab74c3bd0142d80bcc275fe9f128eaaf5c0a166795883`, 0.7.0 `f7d33b34ae368b5b9b5d4ab778d300d9230d6e62fcf9ae53e2c76bac6f547824`, 0.7.1 `c9147264f53b60c573c457e646c23573969280680a481a0cb7dfce1ef904a632`, 0.7.2 `43a309b0bd4494b31333f827d0f9442b49ad756e2beb5dede4d25400394bff14`, 0.7.3 `a68ceb3d5f9774c907e95bea5aff601c6c438669f9ebcdf4a7f7ddb1c1e914c8`
 
 ## Verwendung
 
@@ -26,9 +26,11 @@ schreibt (Kompressionsstufen `fast`, `balanced`, `smallest`, `stored`). Die App 
   `tools/fetch-dumpforge.sh` (feste SHA-256), packt sie mit `zstd -19` (0.6.4 und 0.6.3: 19,6 MiB auf 8,4 MiB; 0.6.2: 18,5 MiB auf 8,4 MiB; 0.6.1: 18,1 MiB auf 8,2 MiB; zlib hätte bei 0.5.6 10,2 statt 8,0 MiB ergeben) und prüft den Rahmen durch Entpacken gegen die SHA-256;
   `tools/gen_zstd_blob.py` legt den Rahmen unverändert in `gen/dumpforge_blob.c` (`Makefile`, `DF_ZST`), die ELF der App wächst um rund 8 MiB. Die App entpackt ihn bei
   jedem Auftrag im Speicher (`ZSTD_decompress`), vergleicht Größe, ELF-Kennung und SHA-256 und sendet die Datei von dort an den ELF-Lader (`src/dumpforge.c`, `unpack_built_in`);
-  auf die Konsole wird nichts geschrieben. Die Kacheln tragen keine eigene Kopie mehr (`tools/make_starter.sh`); ihr Ordner `dumpforge/` wird nur noch gelesen, falls ein älterer
-  Bau ihn gefüllt hat.
-- **Eine neuere Fassung hat Vorrang:** „Neue Fassung von GitHub laden“ (Browser, im Konvertieren-Fenster; vorher „Dump Forge laden“, das mit dem Einbau nicht mehr erschien; `POST /api/v1/dumpforge {"action":"fetch"}`) holt die neueste Veröffentlichung nur auf Knopfdruck von GitHub (HTTPS, die
+  auf die Konsole wird nichts geschrieben. Die Kacheln tragen keine eigene Kopie mehr (`tools/make_starter.sh`); ihr Ordner `dumpforge/` wird seit 27.12.2026 nicht mehr gelesen.
+- **Seit 27.12.2026 gilt nur noch die eingebaute Fassung** (Vorgabe: neue Fassungen arbeiten wir selbst ein und liefern sie mit einem Update der App). Die App lädt keine mehr von
+  GitHub (`POST /api/v1/dumpforge {"action":"fetch"}` gibt es nicht mehr) und liest weder `/data/PS5-Cooling-Center/dumpforge/` noch die Ordner der Kacheln; Dateien dort bleiben liegen.
+  `GET /api/v1/dumpforge` nennt als `source` immer `built_in`. Der folgende Absatz beschreibt den Stand davor.
+- **Bis 27.12.2026 hatte eine neuere Fassung Vorrang:** „Neue Fassung von GitHub laden“ (Browser, im Konvertieren-Fenster; vorher „Dump Forge laden“, das mit dem Einbau nicht mehr erschien; `POST /api/v1/dumpforge {"action":"fetch"}`) holt die neueste Veröffentlichung nur auf Knopfdruck von GitHub (HTTPS, die
   Prüfsumme wird mit `SHA256SUMS` der Veröffentlichung verglichen) nach `/data/PS5-Cooling-Center/dumpforge/`; wer sie selbst laden will, legt `ps5-dump-forge-<Version>-ps5.elf` in diesen
   Ordner. Es zählt die höchste Version aus der eingebauten Datei, dem Ordner der App und den Ordnern der Kacheln; bei gleicher Version geht eine Datei im Ordner der App vor der eingebauten,
   eine Datei ohne Version im Namen ist älter als die eingebaute. `GET /api/v1/dumpforge` nennt die Quelle (`source`: `built_in` oder `folder`).
@@ -131,6 +133,16 @@ rief den mitgebrachten PS4-Schreiber von ps5upload nie auf; dieser hatte in der 
   Kopien, die ein Dumper unter `decrypted/` aufhebt, werden nicht mehr gemeldet und nicht mehr signiert und kommen nicht ins PS4-`.pkg`. Beide ohne Konflikt übernommen. Geprüft am PC: core, ps5upload-fpkg, server und cli, 479 Tests
   bestanden. Die übrigen Änderungen nach v0.7.2 (Schalter für ein mit seinem Update gedumptes PS4-Spiel, alle Laufwerke eines Windows-PCs unter Connect, Übersetzungen) sind nicht dabei. Der Bau davor: Commit `511b849`,
   SHA-256 `29ce5834…`, geändert `0fb42543…`.
+- **Neu aufgesetzt auf v0.7.3 (28.12.2026, Zweig `ps4-pkg-trophies-073`, Commit `b41afc2`):** drei eigene Commits statt fünf, weil v0.7.3 das Fake-Signieren der PS4-Programmdateien (`ead7e56`) und das Auslassen der
+  `decrypted/`-Kopien (`f75106c`) selbst enthält. Konflikt nur in der Patch-Tabelle von `vendor/README.md`. v0.7.3 vergibt die Nummer 0037 selbst (`0037-playgo-own-layout.patch`); unsere beiden Vendor-Patches heißen
+  seitdem `0038-ps4-trophy-entries.patch` und `0039-ps4-trophy-case.patch`, die Verweise in `README.md`, `vendor/README.md`, `ps4.rs` und `api.rs` sind nachgezogen. Sonst sind die eigenen Dateien Zeile für Zeile dieselben wie auf v0.7.2.
+  v0.7.3 bringt für die App: Ein FPKG behält die eigene PlayGo-Aufteilung des Spiels (Abschnitte, Szenarien, Sprachen), wenn `sce_sys/playgo-chunk.dat`, `playgo-hash-table.dat` und `playgo-ficm.dat` vorhanden sind (#103,
+  Protokollzeile „PlayGo: keeping the game's own layout“); das behebt bei einzelnen Spielen einen schwarzen Bildschirm oder gesperrte Menüpunkte. Neues Auftragsfeld `whole_game` (ein PS4-Spiel, das mit seinem Update gedumpt
+  wurde und deshalb CATEGORY `gp` trägt, wird als ganzes Spiel umgewandelt): Es hat einen Vorgabewert, die Aufträge der App gehen unverändert durch. Die App setzt es seit dem 28.12.2026, wenn die Person den Schalter „Das ist das ganze Spiel“ einschaltet
+  (er erscheint nur bei CATEGORY `gp`; `ps4pkg_category_why` und `whole_game` in `src/gameconvert.c`, `ps5tm_dumpforge_job_start`); ohne ihn bleibt „PS4-Paket“ dort ausgegraut. Die Ablehnungstexte, an denen die App Updates und Add-ons erkennt („a PS4 update holds only“, „only a PS4 game becomes“, für den Schalter auch „the whole game with its update installed is“,
+  `ps5tm_ps4pkg_refusal_why` in `src/fpkgprogress.h`), beginnen wie vorher; `fself.rs` ist gleich dem des vorigen Baus (`src/fsign.c` passt weiter). Der Rest betrifft die PC-Seite (alle Laufwerke eines Windows-PCs, Port auf der
+  Verbinden-Seite, Emoji unter Linux) und die README. AMPR EMU NG bleibt 0.5.4. Geprüft am PC: core, ps5upload-fpkg, server und cli, 500 Tests bestanden; an einer Konsole noch nichts. Der Bau davor: Commit `8d0a37e`,
+  SHA-256 `9abc336b…`, geändert `2600ed71…`.
 - **Bau ohne die Pfade des Bau-Rechners (22.12.2026):** `tools/lib/dumpforge-own-wsl.sh` gibt rustc `--remap-path-prefix` für den Heimordner (`/build`) und den Baum (`/work`) mit; vorher standen 290 Pfade der
   Form `/home/<Name>/.cargo/…` und `/home/<Name>/.rustup/…` in den Meldungen des Programms. Geprüft: kein solcher Pfad mehr im Bau, das Skript meldet einen Rest.
 - Rückweg: Sobald eine Veröffentlichung die Trophäen-Einträge enthält (und `GET /api/session` das passend meldet), wieder die offizielle Datei mit `tools/pack-dumpforge.sh` einbetten und diesen Abschnitt streichen. Bringt sie eine ältere NG mit als die neueste, bleibt der eigene Bau (nur mit `swap`).
@@ -171,8 +183,8 @@ Spiels kommen vom offiziellen Update-Server), und zwar in der Weboberfläche (11
   eine Änderung bräche die Prüfung). `tools/patch_dumpforge.py --check` listet jede andere Stelle des Wortes und endet mit Fehler, wenn eine bleibt; derselbe Aufruf läuft in der Prüfung
   der Schritte (`.github/workflows/tests.yml`) gegen den eingebetteten Rahmen.
 - **Folgen:** `tools/pack-dumpforge.sh` lädt die Veröffentlichung weiter über die festgelegte Prüfsumme, ändert sie und legt die geänderte Datei in den Rahmen; deren Summe steht in der `.sha256`.
-  Eine Datei `ps5-dump-forge-0.6.4-ps5.elf` aus der Veröffentlichung in einem Ordner der App oder einer Kachel hat eine andere Summe als das eingebettete Programm und wird mit einer Zeile
-  im Protokoll (`dumpforge_file`) nicht benutzt; es gilt das eingebettete. Eine **neuere** Fassung („Neue Fassung von GitHub laden“) bleibt unverändert, ihre Weboberfläche nennt den Namen
+  Bis 27.12.2026 hatte eine Datei `ps5-dump-forge-0.6.4-ps5.elf` aus der Veröffentlichung in einem Ordner der App oder einer Kachel eine andere Summe als das eingebettete Programm und wurde mit einer Zeile
+  im Protokoll (`dumpforge_file`) nicht benutzt; seither liest die App diese Ordner gar nicht mehr, es gilt immer das eingebettete. Bis dahin blieb auch eine **neuere** Fassung („Neue Fassung von GitHub laden“) unverändert, ihre Weboberfläche nannte den Namen
   wieder; bei einer neuen Fassung, die die App einbetten soll, `tools/patch_dumpforge.py` prüfen (stoppt mit dem Text, wenn eine Wendung fehlt).
 
 ## Hinweise des Autors (aus `ps5-dump-forge convert --help`)

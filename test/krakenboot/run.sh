@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host test of src/krakenboot.h (Kraken Mount starts with the app; the version of the running one) - Linux/WSL, gcc:
+# Host test of src/krakenboot.h (Kraken Mount starts with the app; the version of the running one; a copy that rests, 0.6.4) - Linux/WSL, gcc:
 #   sh test/krakenboot/run.sh
 set -e
 cd "$(dirname "$0")/../.."

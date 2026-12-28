@@ -558,6 +558,20 @@ ps5tm_orig_job_done(const char *kind, const char *title_id, int ok, const char *
 }
 
 void
+ps5tm_orig_job_again(const char *kind, const char *title_id, uint64_t started_ms) {
+  int touched = 0;
+  pthread_mutex_lock(&g_lock);
+  oa_item_t *it = find_open_locked(kind, title_id);                         /* noted or firm, never one that is being carried out */
+  if(it && started_ms != 0 && started_ms < it->armed_ms) it = NULL;         /* another job's choice, as in ps5tm_orig_job_done */
+  if(it) {
+    touched = it->state == OA_ARMED;                                         /* only a firm one was written to the file */
+    memset(it, 0, sizeof(*it));                                              /* one not yet made firm goes too: the commit after the start then finds none */
+  }
+  pthread_mutex_unlock(&g_lock);
+  if(touched) persist();
+}
+
+void
 ps5tm_orig_gate(int max_s) {
   for(int s = 0; s < max_s; s++) {
     int waiting = 0;

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the app's own Dump Forge from the fork and packs it into third_party/dump_forge (15.12.2026).
 #
-# Since 14.12.2026 the app embeds its own build of Dump Forge, not the release: since 23.12.2026 v0.7.2 plus the trophy entries of the PS4 writer,
-# branch ps4-pkg-trophies-072 of github.com/strongt1me/ps5-dump-forge (before: v0.7.1 and branch ps4-pkg-trophies-071; third_party/dump_forge/ORIGIN.md).
+# Since 14.12.2026 the app embeds its own build of Dump Forge, not the release: since 28.12.2026 v0.7.3 plus the trophy entries of the PS4 writer,
+# branch ps4-pkg-trophies-073 of github.com/strongt1me/ps5-dump-forge (before: v0.7.2 and branch ps4-pkg-trophies-072; third_party/dump_forge/ORIGIN.md).
 # A folder of its own in WSL: FORGE_OWN_DIR=/home/<name>/<folder> WSLENV=FORGE_OWN_DIR bash tools/build-dumpforge-own.sh ...
 # tools/pack-dumpforge.sh would put the release back and lose that format. This script makes the frame from the fork instead, in one go and repeatably:
 #
@@ -23,7 +23,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo=https://github.com/strongt1me/ps5-dump-forge.git
-branch=ps4-pkg-trophies-072
+branch=ps4-pkg-trophies-073
 commit=HEAD
 distro=Ubuntu-26.04
 pack=1

@@ -567,6 +567,8 @@ body.offline .offline-note { display: flex; }
 /* a link styled as a button that cannot be used now (Kraken Mount's page while it does not run) */
 a.btn { text-decoration: none; }          /* a link that looks like the other buttons */
 a.btn.is-off { opacity: .45; pointer-events: none; }
+/* the two buttons beside that link are switched off with it while Kraken Mount does not run, and looked as if they could be pressed (28.12.2026) */
+#fp-scan:disabled, #fp-rebuild-all:disabled { opacity: .45; cursor: default; background: none; border-color: var(--hairline); }
 .gap-mark { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 4; opacity: .55; fill: none; vector-effect: non-scaling-stroke; }
 .chart-host.hover .cross { opacity: .5; }
 
@@ -2274,20 +2276,12 @@ input[type=checkbox]:focus-visible { outline: 2px solid rgba(138,180,255,.7); ou
 .apr-state.bad { background: rgba(208,59,59,.16); color: #ffb3b3; border: 1px solid rgba(208,59,59,.5); }
 .apr-note { font-size: 12.5px; margin: 4px 0 14px; }
 .cp-choice.cv-ampr { margin-top: 8px; }
+.cp-choice.cv-whole { margin-top: 8px; }   /* „Das ist das ganze Spiel“: gehört zur Karte „PS4-PKG“ darüber */
 .cp-sub { margin: -2px 0 2px 26px; padding: 8px 0 2px 12px; border-left: 2px solid var(--hairline); }
 .cp-sub h5 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
 .cp-sub .cp-choice { padding: 7px 10px; }
 .cv-pack .cp-list + h5 { margin-top: 12px; }
 .cv-engine { margin: 8px 0 0; }
-.cv-engine-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }   /* the state and the button for a newer Dump Forge side by side */
-.cv-engine-row p { margin: 0; }
-.cv-engine-guide { margin: 8px 0 0; }
-.cv-guide { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; font-size: 13px; line-height: 1.5; }
-.cv-guide h4 { margin: 0 0 4px; font-size: 14px; }
-.cv-guide h5 { margin: 12px 0 4px; font-size: 13px; }
-.cv-guide ol, .cv-guide ul { margin: 4px 0 0; padding-left: 20px; }
-.cv-guide li { margin: 3px 0; }
-.cv-guide code { word-break: break-all; }
 .cv-engine.cp-warn { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 
 /* Verlauf (11.10.2026) */
@@ -2832,8 +2826,6 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="
 :root[data-theme="hell"] .p4m-state.bad,
 :root[data-theme="hell"] .apr-state.bad { color: #8e0b0b; }
 :root[data-theme="hell"] .p4m-state.warn { color: #7a5200; }
-.fp-fetch-res { margin: 14px 0 0; }
-.fp-fetch-res.err { border-color: rgba(255,107,107,.5); }
 
 /* Lüfterkurve (16.11.2026) */
 .fc-host { margin: 6px 0 2px; }
