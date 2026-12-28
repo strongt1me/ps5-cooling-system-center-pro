@@ -3879,12 +3879,13 @@ class MockSource final : public Source
             }
             cJSON_AddNumberToObject(root, "files", folder ? 2312 : 1);
             cJSON *ops = cJSON_AddArrayToObject(root, "ops");
-            cJSON_AddItemToArray(ops, cJSON_CreateString("ffpfsc"));
+            // the console's order (gameconvert.c): the exFAT image first, the compressed one last
             if (folder)
             {
-                cJSON_AddItemToArray(ops, cJSON_CreateString("ffpkg"));
                 cJSON_AddItemToArray(ops, cJSON_CreateString("exfat"));
+                cJSON_AddItemToArray(ops, cJSON_CreateString("ffpkg"));
             }
+            cJSON_AddItemToArray(ops, cJSON_CreateString("ffpfsc"));
             // a PS4 game: the PS4 package with its trophies, at the same four levels (Dump Forge
             // 0.7.1)
             cJSON_AddItemToArray(ops, cJSON_CreateString(ps4 ? "ps4pkg" : "fpkg"));

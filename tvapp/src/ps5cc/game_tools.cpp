@@ -78,7 +78,7 @@ std::string op_title(int op, bool folder, int level)
     switch (op)
     {
     case 0:
-        return folder ? "ffpfsc · komprimiert (empfohlen)" : "ffpfsc · komprimiert";
+        return "ffpfsc · komprimiert";
     case 1:
         return "ffpkg (UFS2) · unkomprimiert";
     case kOpFpkg:
@@ -86,7 +86,8 @@ std::string op_title(int op, bool folder, int level)
                kLevelNames[level >= 0 && level < kLevels ? level : 0] +
                (level == 0 ? " (empfohlen)" : "");
     default:
-        return "exFAT-Abbild · unkomprimiert";
+        // the image a game plays from without unpacking: the one of a folder the app suggests
+        return folder ? "exFAT-Abbild · unkomprimiert (empfohlen)" : "exFAT-Abbild · unkomprimiert";
     }
 }
 

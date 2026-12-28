@@ -368,14 +368,16 @@ es vollständig ist: Bei einer Kopie kommt `sce_sys/param.json` zuletzt, ein Abb
 
 ### Formate
 
-- **exFAT-Abbild** (`.exfat`) aus einem Dump-Ordner.
+- **exFAT-Abbild** (`.exfat`) aus einem Dump-Ordner: unkomprimiert. Im Fenster steht es zuerst, ist vorgewählt und trägt die Marke
+  „(empfohlen)“, weil beim Spielen nichts entpackt werden muss (bis 28.12.2026 stand die Marke bei ffpfsc).
 - **`.ffpkg`** (UFS2, unkomprimiert) im Aufbau, den ShadowMountPlus empfiehlt: 64-KiB-Blöcke und -Fragmente, kein
   reservierter Platz (`newfs -O 2 -b 65536 -f 65536 -m 0 -i 262144`). Jede Datei belegt volle 64-KiB-Blöcke; ein Spiel mit
   sehr vielen winzigen Dateien wird dadurch größer. Größe: Spieldaten (aufgerundet) plus gut 1,2 % Verwaltung und etwa 0,5 %
   frei, mindestens 64 MB, höchstens 512 MB Zuschlag; der Dialog nennt die genaue Größe vorab. Eine Datei darf über 4 TB groß
   sein; ein Ordner fasst bei 20-Zeichen-Namen etwa 24.000, bei 255-Zeichen-Namen etwa 1.500 Einträge (höchstens 32.765
   Unterordner).
-- **`.ffpfsc`** (exFAT innen, komprimiert), der Aufbau, den MkPFS und ShadowMountPlus empfehlen. Auch ein exFAT-, ffpkg-
+- **`.ffpfsc`** (exFAT innen, komprimiert) im Aufbau von MkPFS und ShadowMountPlus: spart Platz, wird beim Spielen aber
+  laufend entpackt. Auch ein exFAT-, ffpkg-
   oder ffpfs-Abbild lässt sich zu `.ffpfsc` machen. Ein Block wird nur komprimiert, wenn er mindestens 5 % spart; Kopf und
   Abschluss sind ausdrücklich als Nullen geschrieben, nicht als Loch in der Datei.
 - **Debug-FPKG** (`.pkg`) für Kraken Mount, geschrieben von Dump Forge (unten).

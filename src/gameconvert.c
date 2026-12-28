@@ -3041,9 +3041,11 @@ plan_body(const char *title_id, char *err, size_t err_len) {
   }
   cJSON_AddNumberToObject(root, "files", files);
   cJSON *ops = cJSON_AddArrayToObject(root, "ops");
-  if(can_ffpfsc) cJSON_AddItemToArray(ops, cJSON_CreateString("ffpfsc"));
-  if(can_ffpkg)  cJSON_AddItemToArray(ops, cJSON_CreateString("ffpkg"));
+  /* The order is the one the pages show, and they start on the first format that can be chosen: the exFAT image, which a game plays from without
+     anything being unpacked (28.12.2026; until then the compressed .ffpfsc was first and marked "recommended", which is true for room, not for playing). */
   if(can_exfat)  cJSON_AddItemToArray(ops, cJSON_CreateString("exfat"));
+  if(can_ffpkg)  cJSON_AddItemToArray(ops, cJSON_CreateString("ffpkg"));
+  if(can_ffpfsc) cJSON_AddItemToArray(ops, cJSON_CreateString("ffpfsc"));
   if(can_fpkg)   cJSON_AddItemToArray(ops, cJSON_CreateString("fpkg"));
   if(can_ps4pkg) cJSON_AddItemToArray(ops, cJSON_CreateString("ps4pkg"));   /* a PS4 game: its PS4 package (trophies); its target is the "fpkg" one below */
   if(can_ps4pkg) cJSON_AddBoolToObject(root, "ps4pkg_levels", 1);           /* "ps4pkg-bal", "ps4pkg-min" and "ps4pkg-raw" are known too (22.12.2026) */

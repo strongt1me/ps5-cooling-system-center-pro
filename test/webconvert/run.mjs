@@ -74,7 +74,7 @@ try {
     return o;
   };
   const PLAN = { ok: true, title_id: gid, name: "PS4-Beispiel", source: "/mnt/usb0/homebrew/PS4-Beispiel", kind: "folder", ps4: true, raw_bytes: 12600000000, ffpkg_bytes: 12700000000, files: 2312,
-    ops: ["ffpfsc", "ffpkg", "exfat", "ps4pkg"], ps4pkg_levels: true, pack_ok: false, pack_error: "PS4-Spiele haben keine AMPR-Packs: Packen geht nur bei PS5-Spielen.",
+    ops: ["exfat", "ffpkg", "ffpfsc", "ps4pkg"], ps4pkg_levels: true, pack_ok: false, pack_error: "PS4-Spiele haben keine AMPR-Packs: Packen geht nur bei PS5-Spielen.",
     dumpforge: { ok: true, installed: true, version: "0.7.3", source: "built_in", built_in_version: "0.7.3", running: false }, running: false, busy: false, other_busy: false,
     targets: [D("/data", "Interne SSD", "ufs", 640e9, false), D("/mnt/usb0", "usb0", "exfatfs", 900e9, false), D("/mnt/usb1", "usb1", "msdosfs", 59e9, true)] };
   const JOB = (o) => ({ ok: true, state: "writing", active: true, title_id: gid, name: "PS4-Beispiel", op: "ps4pkg", mode: "kraken", target: "/data/Kraken-Games/PS4-Beispiel.pkg", done_bytes: 4.1e9, total_bytes: 12.6e9, bytes_per_s: 9.1e7, eta_s: 93, stages: [], ...o });
@@ -155,7 +155,7 @@ try {
   let a4 = await p4(), s4 = await sw();
   is("the package is greyed out with the reason", a4[0] && !a4[1] && a4[2].includes("Das ist ein PS4-Update"), a4);
   is("the switch is there, off, with its warning", !!s4 && !s4[0] && s4[1].includes("Das ist das ganze Spiel") && s4[1].includes("Nur einschalten, wenn es stimmt"), s4);
-  is("another format is chosen first", await ev(`document.querySelector("input[name=cv-op]:checked")?.value`) === "ffpfsc");
+  is("another format is chosen first", await ev(`document.querySelector("input[name=cv-op]:checked")?.value`) === "exfat");
   await click("input[name=cv-whole]", 900);
   a4 = await p4(); s4 = await sw();
   is("switched on: the package can be chosen and its reason is gone", !a4[0] && !a4[2].includes("Bei diesem Spiel nicht möglich") && !!s4 && s4[0], [a4, s4]);
@@ -210,10 +210,17 @@ try {
   await finish();
 
   /* a PS5 game after it: its FPKG does not carry the PS4 level along */
-  const PS5 = { ...PLAN, name: "PS5-Beispiel", source: "/mnt/usb0/homebrew/PS5-Beispiel", ps4: false, ops: ["ffpfsc", "ffpkg", "exfat", "fpkg"], ps4pkg_levels: true, pack_ok: false, pack_error: "" };
+  const PS5 = { ...PLAN, name: "PS5-Beispiel", source: "/mnt/usb0/homebrew/PS5-Beispiel", ps4: false, ops: ["exfat", "ffpkg", "ffpfsc", "fpkg"], ps4pkg_levels: true, pack_ok: false, pack_error: "" };
   await ev(`window.__ov["/api/v1/library/convert/plan"] = ${JSON.stringify(PS5)}; 0`);
   is("the window opens for a PS5 game", await open());
   is("no PS4-PKG for it", await ev(`!document.querySelector('input[name=cv-op][value=ps4pkg]')`));
+  /* 28.12.2026: the exFAT image is the first format, the one chosen when the window opens and the one marked as recommended (a game plays from it without
+     unpacking); the compressed image was that until then, and now says what it gives and costs */
+  const fmts = await ev(`[...document.querySelectorAll("input[name=cv-op]")].map((x) => [x.value, x.checked, x.closest("label").querySelector("b").textContent])`);
+  is("the exFAT image is first and chosen", fmts[0][0] === "exfat" && fmts[0][1] && fmts.filter((x) => x[1]).length === 1, fmts);
+  is("it alone is marked as recommended", fmts.filter((x) => /\(empfohlen\)$/.test(x[2])).map((x) => x[0]).join() === "exfat", fmts);
+  is("the compressed image says what it gives and costs", /Spart Platz, wird beim Spielen aber laufend entpackt\./.test(await ev(`document.querySelector('input[name=cv-op][value=ffpfsc]').closest("label").textContent`)));
+  await shot("ps5-formate");
   await click("input[name=cv-op][value=fpkg]", 900);
   l = await levels();
   is("the built-in Dump Forge is named", /Dump Forge 0\.7\.3 ist da\. Die App startet es für den Auftrag und beendet es danach wieder\./.test(await engine()), await engine());

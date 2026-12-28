@@ -282,9 +282,9 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p>Cada copia y cada conversión se vuelve a leer y se comprueba tras escribirla; no se sobrescribe nada.</p>
 <table>
 <tr><th>Formato</th><th>Qué es</th></tr>
-<tr><td><b>ffpfsc</b></td><td>Comprimido, recomendado. A partir de una carpeta de volcado o de un <code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>. Un bloque solo se guarda comprimido si así ahorra al menos un 5 %. Un <code>.ffpfsc</code> después solo se puede extraer.</td></tr>
+<tr><td><b>exFAT</b></td><td>Sin comprimir, recomendado: la imagen no tiene que descomprimirse al jugar. A partir de una carpeta de volcado.</td></tr>
 <tr><td><b>ffpkg</b> (UFS2)</td><td>Sin comprimir, a partir de una carpeta de volcado.</td></tr>
-<tr><td><b>exFAT</b></td><td>Sin comprimir, a partir de una carpeta de volcado.</td></tr>
+<tr><td><b>ffpfsc</b></td><td>Comprimido, ahorra espacio; se descomprime continuamente al jugar. A partir de una carpeta de volcado o de un <code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>. Un bloque solo se guarda comprimido si así ahorra al menos un 5 %. Un <code>.ffpfsc</code> después solo se puede extraer.</td></tr>
 <tr><td><b>FPKG</b> (<code>.pkg</code> de depuración)</td><td>Para Kraken Mount, solo juegos de PS5; lo escribe Dump Forge (véase más abajo).</td></tr>
 </table>
 <div class='warn'><b>Tirones con ffpfsc:</b> la consola tiene que descomprimir constantemente un juego comprimido mientras se juega. Por eso, en juegos con muchísimos datos o con streaming de texturas pueden aparecer tirones. La ventana muestra un aviso en la entrada «ffpfsc» a partir de unos 40 GB de datos, con contenedores de streaming grandes (<code>.ucas</code>, <code>.utoc</code>, <code>.pak</code>, <code>.forge</code>, <code>.streamdb</code>, <code>.resources</code>, <code>.cas</code>, <code>.rpf</code>; juntos a partir de 4 GB) o con una carpeta de streaming a partir de 2 GB. Es una estimación por nombres y tamaños; «Iniciar» convierte sin más preguntas.</div>

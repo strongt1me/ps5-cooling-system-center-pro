@@ -282,9 +282,9 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p>Chaque copie et chaque conversion est relue et vérifiée après l’écriture ; rien n’est écrasé.</p>
 <table>
 <tr><th>Format</th><th>Ce que c’est</th></tr>
-<tr><td><b>ffpfsc</b></td><td>Compressé, recommandé. À partir d’un dossier de dump ou d’un <code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>. Un bloc n’est enregistré compressé que s’il économise ainsi au moins 5 %. Un <code>.ffpfsc</code> ne peut ensuite plus qu’être extrait.</td></tr>
+<tr><td><b>exFAT</b></td><td>Non compressé, recommandé : l’image n’a pas à être décompressée pendant le jeu. À partir d’un dossier de dump.</td></tr>
 <tr><td><b>ffpkg</b> (UFS2)</td><td>Non compressé, à partir d’un dossier de dump.</td></tr>
-<tr><td><b>exFAT</b></td><td>Non compressé, à partir d’un dossier de dump.</td></tr>
+<tr><td><b>ffpfsc</b></td><td>Compressé, économise de la place ; il est décompressé en continu pendant le jeu. À partir d’un dossier de dump ou d’un <code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>. Un bloc n’est enregistré compressé que s’il économise ainsi au moins 5 %. Un <code>.ffpfsc</code> ne peut ensuite plus qu’être extrait.</td></tr>
 <tr><td><b>FPKG</b> (<code>.pkg</code> debug)</td><td>Pour Kraken Mount, jeux PS5 uniquement ; écrit par Dump Forge (voir ci-dessous).</td></tr>
 </table>
 <div class='warn'><b>Saccades avec ffpfsc :</b> la console doit décompresser en permanence un jeu compressé pendant qu’on joue. Pour les jeux avec énormément de données ou du streaming de textures, des saccades sont donc possibles. La fenêtre affiche un avertissement à l’entrée « ffpfsc » à partir d’environ 40 Go de données, pour de gros conteneurs de streaming (<code>.ucas</code>, <code>.utoc</code>, <code>.pak</code>, <code>.forge</code>, <code>.streamdb</code>, <code>.resources</code>, <code>.cas</code>, <code>.rpf</code> ; à partir de 4 Go au total) ou pour un dossier de streaming à partir de 2 Go. C’est une estimation d’après les noms et les tailles ; « Démarrer » convertit sans autre question.</div>

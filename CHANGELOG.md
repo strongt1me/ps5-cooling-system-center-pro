@@ -47,6 +47,14 @@
 - **Handbuch** (sieben Sprachen), `docs/HANDBUCH.md` und Herkunftsangaben angepasst; Garlic SaveMgr steht jetzt in der täglichen Prüfung der Fremdbausteine (`tools/upstream.json`, nur beobachten).
 - **Tests:** `test/chives` prüft die Obergrenze, die Zusatzdateien und die Besitzer-Regel (776 Prüfungen mehr), `test/saveimport` die Rechte ohne Liste, `PS5PARAM` und `chives.dat` (13 mehr); ein neuer Text in den sechs Wörterbüchern.
 
+### Konvertieren: „(empfohlen)“ steht jetzt beim exFAT-Abbild, 28.12.2026
+
+- **Konvertieren-Fenster (Browser und Vollbild-App):** Bei einem Spielordner steht das **exFAT-Abbild** jetzt an erster Stelle, ist vorgewählt und trägt die Marke „(empfohlen)“. Aus ihm spielt die Konsole, ohne dass etwas entpackt werden muss. Vorher stand die Marke bei ffpfsc: Das spart Platz, wird beim Spielen aber laufend entpackt, und bei großen Spielen warnt die App dort ohnehin vor Rucklern.
+- **Reihenfolge der Formate:** exFAT-Abbild, ffpkg, ffpfsc, danach FPKG oder PS4-PKG. Beim Eintrag ffpfsc steht im Browser jetzt, was er bringt und was er kostet.
+- **Schnittstelle:** `GET /api/v1/library/convert/plan` nennt die Formate unter `ops` in dieser Reihenfolge.
+- **Handbuch und FAQ** (sieben Sprachen) und `docs/HANDBUCH.md`: Die Tabelle der Formate beginnt mit dem exFAT-Abbild und nennt es als empfohlen; die Frage „Welches Format soll ich beim Konvertieren wählen?“ ist entsprechend beantwortet.
+- **Tests:** `test/webconvert` prüft Reihenfolge, Vorauswahl und Marke (3 Prüfungen mehr), die Tests der Vollbild-App die Vorauswahl (1 Test mehr).
+
 ## v2.17.6 – 26.12.2026
 
 - **Vollbild-App, LZ4-/zstd-Packen:** Fehlt einem Spiel der AMPR-Index, stand in der Zeile „Plan“ die Aufforderung, ihn zuerst zu bauen. Das Packen baut ihn aber selbst. Die Zeile sagt das jetzt wie im Browser: „Der AMPR-Index des Spiels wird zuerst gebaut.“

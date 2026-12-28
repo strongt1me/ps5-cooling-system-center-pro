@@ -281,9 +281,9 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p>Ogni copia e ogni conversione viene riletta e verificata dopo la scrittura; non viene sovrascritto nulla.</p>
 <table>
 <tr><th>Formato</th><th>Che cos’è</th></tr>
-<tr><td><b>ffpfsc</b></td><td>Compresso, consigliato. Da una cartella dump o da un <code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>. Un blocco viene salvato compresso solo se così risparmia almeno il 5 %. Un <code>.ffpfsc</code> poi si può solo estrarre.</td></tr>
+<tr><td><b>exFAT</b></td><td>Non compresso, consigliato: durante il gioco l’immagine non deve essere decompressa. Da una cartella dump.</td></tr>
 <tr><td><b>ffpkg</b> (UFS2)</td><td>Non compresso, da una cartella dump.</td></tr>
-<tr><td><b>exFAT</b></td><td>Non compresso, da una cartella dump.</td></tr>
+<tr><td><b>ffpfsc</b></td><td>Compresso, fa risparmiare spazio; viene decompresso di continuo durante il gioco. Da una cartella dump o da un <code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>. Un blocco viene salvato compresso solo se così risparmia almeno il 5 %. Un <code>.ffpfsc</code> poi si può solo estrarre.</td></tr>
 <tr><td><b>FPKG</b> (<code>.pkg</code> di debug)</td><td>Per Kraken Mount, solo giochi PS5; lo scrive Dump Forge (vedi sotto).</td></tr>
 </table>
 <div class='warn'><b>Scatti con ffpfsc:</b> un gioco compresso deve essere decompresso di continuo dalla console mentre giochi. Con giochi con moltissimi dati o con streaming delle texture sono quindi possibili scatti. La finestra mostra un avviso alla voce «ffpfsc» da circa 40 GB di dati, con grandi contenitori di streaming (<code>.ucas</code>, <code>.utoc</code>, <code>.pak</code>, <code>.forge</code>, <code>.streamdb</code>, <code>.resources</code>, <code>.cas</code>, <code>.rpf</code>; insieme da 4 GB) o con una cartella di streaming da 2 GB. È una stima in base a nomi e dimensioni; «Avvia» converte senza altre domande.</div>

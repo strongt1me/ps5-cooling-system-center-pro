@@ -839,7 +839,7 @@ TEST(Ps5ccPlans, TheStepOfACompressedFpkgIsCalledCompressing)
 constexpr const char *kConvertPack =
     R"({"ok":true,"title_id":"PPSA13001","name":"Arkanoid","source":"/mnt/usb0/homebrew/PPSA13001",
   "kind":"folder","ps4":false,"stem":"PPSA13001","raw_bytes":4182000000,"ffpkg_bytes":4264000000,
-  "pack_ok":true,"files":812,"ops":["ffpfsc","ffpkg","exfat","fpkg"],
+  "pack_ok":true,"files":812,"ops":["exfat","ffpkg","ffpfsc","fpkg"],
   "dumpforge":{"ok":true,"installed":true,"version":"0.5.6","folder":"/data/PS5-Cooling-Center/dumpforge","running":false},
   "running":false,"busy":false,"other_busy":false,"targets":[
   {"mount":"/mnt/usb1","label":"USB-Stick","fs":"msdosfs","free_bytes":59000000000,"source_here":false,
@@ -850,6 +850,17 @@ constexpr const char *kConvertPack =
    "fat32_too_big":false,"fat32_too_big_ffpkg":false,"enough_space":true,
    "homebrew":{"dir":"/mnt/ext0/homebrew","exfat":{"path":"/mnt/ext0/homebrew/PPSA13001.exfat","exists":false,"enough_space":true},
                "ffpkg":{"path":"/mnt/ext0/homebrew/PPSA13001.ffpkg","exists":false,"enough_space":true}}}]})";
+
+// The console lists the exFAT image first (28.12.2026): the window starts on it, the format a game
+// plays from without anything being unpacked. The compressed image was first until then.
+TEST(Ps5ccPlans, TheConvertWindowStartsOnTheExfatImage)
+{
+    const Plan p = hui::ps5cc::parse_plan(Tool::convert, reply(Tool::convert, kConvertPack));
+    ASSERT_TRUE(p.ok);
+    ASSERT_EQ(p.ops.size(), 4u);
+    EXPECT_EQ(p.ops[0], "exfat");
+    EXPECT_EQ(hui::ps5cc::first_choice(p, nullptr).op, 2); // the index into kOpKeys: exfat
+}
 
 PlanChoice exfat_choice()
 {

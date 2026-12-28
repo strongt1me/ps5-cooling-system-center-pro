@@ -7771,7 +7771,7 @@
     ffpfsc: {
       t: "ffpfsc · komprimiert",
       d: (p) => p.kind === "folder"
-        ? "Der Ordner wird als exFAT-Abbild in einen komprimierten PFS-Container gepackt, in einem Durchgang ohne Zwischendatei. Der Aufbau, den MkPFS und ShadowMountPlus empfehlen."
+        ? "Der Ordner wird als exFAT-Abbild in einen komprimierten PFS-Container gepackt, in einem Durchgang ohne Zwischendatei. Spart Platz, wird beim Spielen aber laufend entpackt."
         : "Das Abbild wird in einen komprimierten PFS-Container gepackt."
     },
     ffpkg: {
@@ -8073,7 +8073,7 @@
       const off = !!why;
       return `<label class="cp-choice${off ? " off" : ""}">
         <input type="radio" name="cv-op" value="${esc(op)}" ${cvChoice(cv.op) === op ? "checked" : ""} ${off ? "disabled" : ""}>
-        <span class="cp-choice-text"><b>${esc(CV_OPS[op].t)}${op === "ffpfsc" && p.kind === "folder" ? " (empfohlen)" : ""}</b>
+        <span class="cp-choice-text"><b>${esc(CV_OPS[op].t)}${op === "exfat" && p.kind === "folder" ? " (empfohlen)" : ""}</b>
           <span class="muted">${esc(CV_OPS[op].d(p))}</span>
           ${off ? `<span class="cp-why">Bei diesem Spiel nicht möglich: ${esc(why)}</span>` : ""}
           ${op === "ffpfsc" && cvStreamReasons(p).length ? `<span class="cp-why">Achtung: Bei diesem Spiel sind Ruckler möglich (viele Daten oder Texture-Streaming): ein komprimiertes Abbild muss beim Spielen ständig entpackt werden.</span>` : ""}</span></label>`

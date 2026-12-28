@@ -281,9 +281,9 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p>Every copy and every conversion is read back and checked after writing; nothing is overwritten.</p>
 <table>
 <tr><th>Format</th><th>What it is</th></tr>
-<tr><td><b>ffpfsc</b></td><td>Compressed, recommended. From a dump folder or an <code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>. A block is stored packed only if that saves at least 5 % on it. An <code>.ffpfsc</code> can afterwards only be unpacked.</td></tr>
+<tr><td><b>exFAT</b></td><td>Uncompressed, recommended: the image does not have to be unpacked while playing. From a dump folder.</td></tr>
 <tr><td><b>ffpkg</b> (UFS2)</td><td>Uncompressed, from a dump folder.</td></tr>
-<tr><td><b>exFAT</b></td><td>Uncompressed, from a dump folder.</td></tr>
+<tr><td><b>ffpfsc</b></td><td>Compressed, saves space; it is unpacked all the time while playing. From a dump folder or an <code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>. A block is stored packed only if that saves at least 5 % on it. An <code>.ffpfsc</code> can afterwards only be unpacked.</td></tr>
 <tr><td><b>FPKG</b> (debug <code>.pkg</code>)</td><td>For Kraken Mount, PS5 games only; written by Dump Forge (see below).</td></tr>
 </table>
 <div class='warn'><b>Stutter with ffpfsc:</b> the console has to unpack a compressed game over and over while playing. Games with a great deal of data or texture streaming can therefore stutter. The window shows a note next to the “ffpfsc” entry from about 40 GB of data, with large streaming containers (<code>.ucas</code>, <code>.utoc</code>, <code>.pak</code>, <code>.forge</code>, <code>.streamdb</code>, <code>.resources</code>, <code>.cas</code>, <code>.rpf</code>; 4 GB together or more) or with a streaming folder of 2 GB or more. This is an estimate from names and sizes; “Start” converts without any further question.</div>

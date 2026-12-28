@@ -282,9 +282,9 @@ background:rgba(20,27,41,.92);border:1px solid rgba(59,130,246,.55);color:#cfe0f
 <p>Jede Kopie und jede Umwandlung wird nach dem Schreiben zurückgelesen und geprüft; nichts wird überschrieben.</p>
 <table>
 <tr><th>Format</th><th>Was es ist</th></tr>
-<tr><td><b>ffpfsc</b></td><td>Komprimiert, empfohlen. Aus einem Dump-Ordner oder einem <code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>. Ein Block wird nur gepackt gespeichert, wenn er dabei mindestens 5 % spart. Ein <code>.ffpfsc</code> lässt sich danach nur noch entpacken.</td></tr>
+<tr><td><b>exFAT</b></td><td>Unkomprimiert, empfohlen: Beim Spielen muss das Abbild nicht entpackt werden. Aus einem Dump-Ordner.</td></tr>
 <tr><td><b>ffpkg</b> (UFS2)</td><td>Unkomprimiert, aus einem Dump-Ordner.</td></tr>
-<tr><td><b>exFAT</b></td><td>Unkomprimiert, aus einem Dump-Ordner.</td></tr>
+<tr><td><b>ffpfsc</b></td><td>Komprimiert, spart Platz; wird beim Spielen laufend entpackt. Aus einem Dump-Ordner oder einem <code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>. Ein Block wird nur gepackt gespeichert, wenn er dabei mindestens 5 % spart. Ein <code>.ffpfsc</code> lässt sich danach nur noch entpacken.</td></tr>
 <tr><td><b>FPKG</b> (Debug-<code>.pkg</code>)</td><td>Für Kraken Mount, nur PS5-Spiele; schreibt Dump Forge (siehe unten).</td></tr>
 </table>
 <div class='warn'><b>Ruckler bei ffpfsc:</b> Ein komprimiertes Spiel muss die Konsole beim Spielen ständig entpacken. Bei Spielen mit sehr vielen Daten oder Texture-Streaming sind deshalb Ruckler möglich. Das Fenster zeigt beim Eintrag „ffpfsc“ einen Hinweis ab etwa 40 GB Daten, bei großen Streaming-Containern (<code>.ucas</code>, <code>.utoc</code>, <code>.pak</code>, <code>.forge</code>, <code>.streamdb</code>, <code>.resources</code>, <code>.cas</code>, <code>.rpf</code>; zusammen ab 4 GB) oder bei einem Streaming-Ordner ab 2 GB. Das ist eine Schätzung nach Namen und Größen; „Start“ wandelt ohne weitere Frage um.</div>
