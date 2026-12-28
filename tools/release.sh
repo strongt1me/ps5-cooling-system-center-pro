@@ -406,7 +406,7 @@ words = [w for w in args[i + 1:] if len(w) >= 4 and w.lower() not in ("strongt1m
 pats = [rb'/home/(?!runner/)[A-Za-z0-9_.-]+/',                                   # Linux home, but not the CI runner of the ps5-opengl SDK
         rb'[A-Za-z]:[/\x5c]+Users[/\x5c]+(?!Public[/\x5c])[A-Za-z0-9_. -]{1,64}',  # Windows user folder, both slash kinds
         rb'/(?:mnt/)?[a-z]/Users/',                                               # the same folder as MSYS or WSL sees it
-        rb'wsl\.localhost|wsl\$',                                                 # WSL share paths
+        rb'wsl\.localhost|[/\x5c]wsl\$[/\x5c]',                                   # WSL share paths; the slashes keep out four chance bytes in packed data
         rb'(?<![\d.])192\.168\.(?!1\.20(?!\d))\d{1,3}\.\d{1,3}(?!\d)']            # home network, except the preview address 192.168.1.20
 pats += [rb'(?<![A-Za-z0-9_])' + re.escape(w.encode()) + rb'(?![A-Za-z0-9_])' for w in words]   # own names only as a whole word
 bad = 0
