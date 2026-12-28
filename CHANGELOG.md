@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.17.7 – 28.12.2026
 
 - **Dump Forge und Kraken Mount kommen nur noch mit der App:** Die App bietet nicht mehr an, eine neuere Fassung der beiden von GitHub zu laden, und nutzt nur noch die eingebauten Fassungen (zurzeit Dump Forge 0.7.3 und Kraken Mount 0.6.4). Neue Fassungen werden von uns geprüft und eingearbeitet und kommen dann mit einem Update der App.
 - **Kraken Mount aus- und wieder einschalten** startet immer die eingebaute Fassung. Vorher nahm der nächste Start eine Fassung, die zuvor von GitHub geladen worden war. Eine solche Datei unter `/data/PS5-Cooling-Center/kraken/` bleibt liegen und wird nicht mehr benutzt.
