@@ -8223,6 +8223,18 @@
       <p class="muted">Das Paket des Spiels ist fertig und geprüft. Das Original bleibt liegen.</p>`;
   };
 
+  /* Hinweise von Dump Forge zum Auftrag (gameconvert.c: hints, dfhints.h, 28.12.2026): Zeilen seines Protokolls, die sagen, dass das Ergebnis anders ist
+     als erwartet, obwohl der Auftrag weiterläuft und gut endet (eine PlayGo-Aufteilung, die nicht übernommen wurde; seine Warnungen). Die App zeigt sie,
+     solange der Auftrag läuft und danach, bis der nächste beginnt; ein Eintrag der Warteschlange behält seine. */
+  const cvHintList = (h) => (Array.isArray(h) ? h.filter((s) => typeof s === "string" && s) : []);
+  const cvHintsHtml = (h) => {
+    const list = cvHintList(h);
+    if (!list.length) return "";
+    return `<div class="cv-hints"><h4 class="cp-step">${list.length === 1 ? "Hinweis von Dump Forge" : "Hinweise von Dump Forge"}</h4>
+      ${list.map((s) => `<p class="cp-warn">${esc(s)}</p>`).join("")}
+      <p class="muted">Der Auftrag bricht deswegen nicht ab. Ob das Ergebnis läuft, zeigt ein Test.</p></div>`;
+  };
+
   const cvRenderJob = () => {
     const j = cv.job;
     const body = $("#cp-body");
@@ -8287,7 +8299,7 @@
       html = `<p class="muted">Keine Konvertierung.</p>`;
     }
     const active = !!j.active;
-    html = cvStages(j) + html + cvDlcJobHtml(j) + ogJobHtml("convert", j.title_id);
+    html = cvStages(j) + html + cvDlcJobHtml(j) + cvHintsHtml(j.hints) + ogJobHtml("convert", j.title_id);
     const qn = cvQueueOpen();
     paintJob(body, html, `
         ${active ? `<button type="button" class="btn" data-cp="cancel">Konvertieren abbrechen</button>` : ""}
@@ -8363,7 +8375,9 @@
     const body = $("#cp-body");
     const q = cv.queue;
     if (!body || !q || cp.view !== "cvqueue") return;
-    const sig = JSON.stringify([q.running, (q.items || []).map((i) => [i.qid, i.state, i.message || "", i.output_bytes || 0])]);
+    /* was Dump Forge zum Auftrag eines Eintrags sagte: beim laufenden steht es am Auftrag, danach am Eintrag */
+    const said = (i) => cvHintList(i.state === "running" && cv.job && cv.job.queue_id === i.qid ? cv.job.hints : i.hints);
+    const sig = JSON.stringify([q.running, (q.items || []).map((i) => [i.qid, i.state, i.message || "", i.output_bytes || 0, said(i)])]);
     const live = (i) => {
       const j = cv.job;
       if (i.state !== "running" || !j || j.queue_id !== i.qid) return i.state === "running" ? "wird gestartet …" : "";
@@ -8387,7 +8401,8 @@
             ${i.state === "running" ? `<small class="cv-qlive" data-qid="${i.qid}">${esc(live(i))}</small>` : ""}
             ${i.state === "done" ? `<small>${i.output_bytes && i.elapsed_s ? `Fertig und geprüft: ${esc(bytes(i.output_bytes))} in ${esc(cvDur(i.elapsed_s * 1000))}.`
               : i.output_bytes ? `Fertig und geprüft: ${esc(bytes(i.output_bytes))}.` : "Fertig und geprüft."}</small>` : ""}
-            ${i.message ? `<small class="cv-qmsg">${esc(i.message)}</small>` : ""}</div>
+            ${i.message ? `<small class="cv-qmsg">${esc(i.message)}</small>` : ""}
+            ${said(i).map((s) => `<small class="cv-qmsg cv-qsaid">${esc(s)}</small>`).join("")}</div>
           <span class="cv-qtag ${esc(i.state)}">${esc(CV_QSTATE[i.state] || i.state)}</span>
           ${i.state === "running" ? `<button type="button" class="btn" data-cp="jobview">Ansehen</button>` : ""}
           ${i.state === "failed" || i.state === "cancelled" ? `<button type="button" class="btn" data-cq="retry" data-qid="${i.qid}">Erneut versuchen</button>` : ""}

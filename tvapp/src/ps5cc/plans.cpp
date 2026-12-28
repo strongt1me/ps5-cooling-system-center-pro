@@ -1043,6 +1043,7 @@ ConvertQueue parse_queue(const std::string &json)
         it.dlc = static_cast<int>(num(item, "dlc"));
         it.output_bytes = bytes(item, "output_bytes");
         it.elapsed_s = num(item, "elapsed_s");
+        it.hints = hint_list(item);
         if (it.qid == 0 || it.name.empty())
             continue;
         if (it.state == "waiting" || it.state == "running")
@@ -1055,6 +1056,38 @@ ConvertQueue parse_queue(const std::string &json)
     }
     cJSON_Delete(root);
     return q;
+}
+
+std::string hints_count_text(std::size_t n)
+{
+    return n == 0   ? std::string()
+           : n == 1 ? std::string("1 Hinweis von Dump Forge")
+                    : std::to_string(n) + " Hinweise von Dump Forge";
+}
+
+std::string hints_body(const std::vector<std::string> &said)
+{
+    const bool many = said.size() > 3;
+    std::string out;
+    for (std::size_t i = 0; i < said.size(); ++i)
+    {
+        if (i > 0)
+            out += many ? "\n" : "\n\n";
+        out += many ? std::to_string(i + 1) + ". " + said[i] : said[i];
+    }
+    return out;
+}
+
+std::vector<std::string> hint_list(const cJSON *owner)
+{
+    std::vector<std::string> out;
+    const cJSON *said = nullptr;
+    cJSON_ArrayForEach(said, cJSON_GetObjectItemCaseSensitive(owner, "hints"))
+    {
+        if (cJSON_IsString(said) && said->valuestring != nullptr && said->valuestring[0] != 0)
+            out.emplace_back(said->valuestring);
+    }
+    return out;
 }
 
 std::string duration_text(double ms)

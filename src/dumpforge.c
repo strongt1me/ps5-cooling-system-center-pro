@@ -22,6 +22,7 @@
 
 #include "lhttp.h"
 #include "ps5tm.h"
+#include "dfhints.h"
 #include "vercmp.h"
 #include "sha256.h"
 #include "third_party/cJSON.h"
@@ -456,9 +457,10 @@ ps5tm_dumpforge_job_start_dlc(const char *source, const char *outdir, const char
   return rc;
 }
 
-/* The state of job `job` from GET /api/jobs. state: 0 running, 1 done, 2 failed; -1 when the job (or the program) cannot be found. */
+/* The state of job `job` from GET /api/jobs. state: 0 running, 1 done, 2 failed; -1 when the job (or the program) cannot be found. hints, when given, takes what
+   the job's log says that the person should hear (dfhints.h, 28.12.2026): the whole log is looked at every time, a sentence that is there already is not added. */
 int
-ps5tm_dumpforge_job_poll(int job, ps5tm_dumpforge_job_t *out) {
+ps5tm_dumpforge_job_poll_hints(int job, ps5tm_dumpforge_job_t *out, ps5tm_dfhints_t *hints) {
   memset(out, 0, sizeof *out);
   out->state = -1;
   unsigned char *body = NULL;
@@ -501,6 +503,12 @@ ps5tm_dumpforge_job_poll(int job, ps5tm_dumpforge_job_t *out) {
     if(cJSON_IsArray(log) && cJSON_GetArraySize(log) > 0) {
       const cJSON *last = cJSON_GetArrayItem(log, cJSON_GetArraySize(log) - 1);
       if(cJSON_IsString(last)) snprintf(out->log, sizeof out->log, "%s", last->valuestring);
+      if(hints) {
+        int over = 0;
+        const cJSON *ln;
+        cJSON_ArrayForEach(ln, log) if(cJSON_IsString(ln)) (void)ps5tm_dfhints_line(hints, ln->valuestring, &over);
+        if(over) hints->more = 1;
+      }
     }
     out->held = held;
     const cJSON *done = cJSON_GetObjectItem(x, "done");
@@ -526,6 +534,11 @@ ps5tm_dumpforge_job_poll(int job, ps5tm_dumpforge_job_t *out) {
   }
   cJSON_Delete(root);
   return -1;
+}
+
+int
+ps5tm_dumpforge_job_poll(int job, ps5tm_dumpforge_job_t *out) {
+  return ps5tm_dumpforge_job_poll_hints(job, out, NULL);
 }
 
 int

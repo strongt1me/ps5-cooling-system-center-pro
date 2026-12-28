@@ -662,6 +662,13 @@ class Ps5cc final : public app::Concept
                  power("Abgesicherter Modus", kMenuSafe, true)});
         }
 
+        // what Dump Forge said about a conversion (dfhints.h of the console app, 28.12.2026): □ on
+        // the job's card once the job has ended
+        hints_dialog_.style.theme = ps5cc::solid_theme(theme_);
+        hints_dialog_.style.frosted = false;
+        hints_dialog_.style.width = 1180.0f;
+        hints_dialog_.style.body_size = 23.0f;
+        hints_dialog_.style.body_lines = 16;
         link_dialog_.style.theme = ps5cc::solid_theme(theme_);
         link_dialog_.style.dismissable = false;
         link_dialog_.style.frosted = false;
@@ -883,6 +890,7 @@ class Ps5cc final : public app::Concept
         language_menu_.update(dt);
         link_dialog_.update(dt);
         upd_dialog_.update(dt);
+        hints_dialog_.update(dt);
         update_overheat(feedback);
         oh_banner_.update(dt);
         upd_banner_.update(dt);
@@ -905,8 +913,9 @@ class Ps5cc final : public app::Concept
     {
         const ps5cc::Page *page = current_page();
         return sheet_.is_open() || link_dialog_.is_open() || upd_dialog_.is_open() ||
-               tools_.modal() || extras_.modal() || history_ask_.is_open() || menu_.is_open() ||
-               language_menu_.is_open() || (page != nullptr && page->modal());
+               hints_dialog_.is_open() || tools_.modal() || extras_.modal() ||
+               history_ask_.is_open() || menu_.is_open() || language_menu_.is_open() ||
+               (page != nullptr && page->modal());
     }
 
     void draw(app::Frame &frame) const override
@@ -915,8 +924,8 @@ class Ps5cc final : public app::Concept
         frame.backdrop.time = clock_;
         const ps5cc::Page *page = current_page();
         frame.glass = sheet_.visible() || link_dialog_.visible() || upd_dialog_.visible() ||
-                      tools_.visible() || extras_.visible() || history_ask_.is_open() ||
-                      (page != nullptr && page->modal());
+                      hints_dialog_.visible() || tools_.visible() || extras_.visible() ||
+                      history_ask_.is_open() || (page != nullptr && page->modal());
 
         ui::Canvas canvas{frame.scene, context_.fonts, 0, clock_};
         draw_area_picture(canvas);
@@ -960,11 +969,40 @@ class Ps5cc final : public app::Concept
         if (loader_.visible())
             loader_.draw(top);
         upd_dialog_.draw(top);
+        hints_dialog_.draw(top);
         link_dialog_.draw(top);
     }
 
     std::span<const app::TourStep> tour() const override
     {
+        // PC preview, PS5CC_DEMO_DFHINTS=1 (mock_source.cpp): what Dump Forge said about a
+        // conversion - the job's card, the window □ opens, the queue's entry. A tour of its own,
+        // so the long one keeps its times.
+        static constexpr app::TourStep kHints[] = {
+            {1.0f, 0, Direction::none},
+            // Spiele, then its last tab: Aufträge
+            {0.5f, action_bit(Action::page_next)},
+            {0.3f, action_bit(Action::jump_next)},
+            {0.3f, action_bit(Action::jump_next)},
+            {0.3f, action_bit(Action::jump_next)},
+            {0.3f, action_bit(Action::jump_next)},
+            {0.3f, action_bit(Action::jump_next)},
+            {0.3f, action_bit(Action::jump_next)},
+            {0.3f, action_bit(Action::jump_next)},
+            {0.6f, 0, Direction::none},
+            {0.2f, 0, Direction::down},
+            {0.9f, 0, Direction::none, "hinweise-karte"},
+            {0.3f, action_bit(Action::west)},
+            {0.9f, 0, Direction::none, "hinweise-fenster"},
+            {0.3f, action_bit(Action::confirm)},
+            {0.4f, 0, Direction::none},
+            {0.3f, action_bit(Action::north)},
+            {0.9f, 0, Direction::none, "hinweise-warteschlange"},
+            {0.3f, action_bit(Action::back)},
+            {0.5f},
+        };
+        if (const char *demo = std::getenv("PS5CC_DEMO_DFHINTS"); demo && std::atoi(demo) == 1)
+            return kHints;
         static constexpr app::TourStep kTour[] = {
             {1.4f, 0, Direction::none, "kuehlung"},
             {0.25f, 0, Direction::right},
@@ -3748,6 +3786,11 @@ class Ps5cc final : public app::Concept
             tools_.handle(input, feedback);
             return;
         }
+        if (hints_dialog_.is_open())
+        {
+            (void)hints_dialog_.handle(input, feedback); // one button, ○ closes it as well
+            return;
+        }
         if (history_ask_.is_open())
         {
             // only "Löschen" in the question empties the history
@@ -4041,6 +4084,13 @@ class Ps5cc final : public app::Concept
             const ps5cc::Job &job = data_.jobs[static_cast<std::size_t>(job_focus_)];
             if (!job.active)
             {
+                // a conversion that has ended and that Dump Forge said something about: □ shows
+                // what it said (while the job runs □ cancels it, the card names the count)
+                if (!job.hints.empty())
+                {
+                    open_hints(job, feedback);
+                    return;
+                }
                 feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
                 return;
             }
@@ -4057,6 +4107,31 @@ class Ps5cc final : public app::Concept
             feedback.play(audio::Cue::select);
             ps5cc::source().cancel_job(static_cast<JobKind>(job_focus_));
         }
+    }
+
+    // What Dump Forge said about a conversion: each sentence in the language of the app (a dialog
+    // looks its lines up as they are drawn, and a wrapped sentence matches no entry).
+    void open_hints(const ps5cc::Job &job, app::Feedback &feedback)
+    {
+        ui::DialogContent content;
+        content.icon = ui::StatusKind::warning;
+        content.title =
+            job.hints.size() == 1 ? "Hinweis von Dump Forge" : "Hinweise von Dump Forge";
+        std::vector<std::string> said;
+        for (const std::string &hint : job.hints)
+            said.emplace_back(gfx::filter_text(hint));
+        content.body = "„" + job.name + "“\n\n" + ps5cc::hints_body(said);
+        content.note =
+            "Der Auftrag bricht deswegen nicht ab.\nOb das Ergebnis läuft, zeigt ein Test.";
+        content.buttons = {{"Schließen", ui::ButtonKind::primary}};
+        hints_dialog_.open(content, feedback);
+    }
+
+    // □ on a job's card: its hints once a conversion has ended with some, else "Abbrechen".
+    const char *jobs_square_label() const
+    {
+        const ps5cc::Job &job = data_.jobs[static_cast<std::size_t>(job_focus_)];
+        return !job.active && !job.hints.empty() ? "Hinweise" : "Abbrechen";
     }
 
     // Power-Optionen fire at once – nothing is asked twice (user, 27.10.2026).
@@ -4481,12 +4556,22 @@ class Ps5cc final : public app::Concept
                              r.x + r.w - 32.0f, r.y + 46.0f, 22.0f, kWarning, gfx::Align::right);
                 continue;
             }
+            // What Dump Forge said about the conversion (28.12.2026): how many sentences, at the
+            // right end of the title line; □ shows them once the job has ended.
+            float said_w = 0.0f;
+            if (!job.hints.empty())
+            {
+                const std::string said = ps5cc::hints_count_text(job.hints.size());
+                said_w = fonts.regular.font->measure(said, 22.0f) + 28.0f;
+                ui::text(list, fonts.regular, said, r.x + r.w - 32.0f, r.y + 46.0f, 22.0f, kWarning,
+                         gfx::Align::right);
+            }
             // The phase is translated on its own: joined to a game name it would match no entry.
             const std::string detail =
                 job.detail.empty() ? "" : "  " + std::string(gfx::filter_text(job.detail));
             ui::text(list, fonts.regular,
-                     ui::fit_label(paint, job.name + detail, 22.0f, r.x + r.w - 32.0f - x), x,
-                     r.y + 46.0f, 22.0f, kMuted);
+                     ui::fit_label(paint, job.name + detail, 22.0f, r.x + r.w - 32.0f - x - said_w),
+                     x, r.y + 46.0f, 22.0f, kMuted);
             bars_[static_cast<std::size_t>(i)].draw(canvas);
             if (i == static_cast<int>(JobKind::convert) && !job.stages.empty())
                 draw_stages(canvas, r, job);
@@ -4642,7 +4727,7 @@ class Ps5cc final : public app::Concept
                 break;
             case kJobs:
                 hints[count++] = {ui::Button::dpad, "Auswählen"};
-                hints[count++] = {ui::Button::square, "Abbrechen"};
+                hints[count++] = {ui::Button::square, jobs_square_label()};
                 if (!data_.history.empty())
                     hints[count++] = {ui::Button::cross, "Verlauf leeren"};
                 if (job_focus_ == static_cast<int>(JobKind::convert))
@@ -4731,12 +4816,13 @@ class Ps5cc final : public app::Concept
     float leave_in_ = 0.0f; // seconds until the app ends itself for a booked launch
     ui::Dialog link_dialog_;
     ui::ToastStack toasts_;
-    ui::Banner oh_banner_;  // the over-temperature countdown
-    ui::Dialog upd_dialog_; // "Neue Version": Aktualisieren / Später
-    ui::Banner upd_banner_; // the update's progress
-    std::string upd_asked_; // the version the window was shown for on its own
-    bool upd_want_ = false; // "Jetzt suchen" found one: the window waits for the copies' search
-    float upd_wait_ = 0.0f; // seconds the window has waited for the search of the copies
+    ui::Banner oh_banner_;    // the over-temperature countdown
+    ui::Dialog upd_dialog_;   // "Neue Version": Aktualisieren / Später
+    ui::Dialog hints_dialog_; // what Dump Forge said about a conversion (□ on its ended job)
+    ui::Banner upd_banner_;   // the update's progress
+    std::string upd_asked_;   // the version the window was shown for on its own
+    bool upd_want_ = false;   // "Jetzt suchen" found one: the window waits for the copies' search
+    float upd_wait_ = 0.0f;   // seconds the window has waited for the search of the copies
     // what the update window asks: the update, or the older copies after it
     enum class UpdAsk : std::uint8_t
     {

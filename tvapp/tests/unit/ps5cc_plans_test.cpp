@@ -6,6 +6,7 @@
 #include "core/save_file.hpp"
 #include "gfx/font.hpp"
 #include "ps5cc/plans.hpp"
+#include "third_party/cjson/cJSON.h"
 
 #include <gtest/gtest.h>
 
@@ -355,6 +356,47 @@ TEST(Ps5ccPlans, TheQueueIsParsedAndCounted)
     EXPECT_EQ(hui::ps5cc::queue_summary(q), "2 offen · 1 fertig · 2 mit Fehler");
     EXPECT_FALSE(hui::ps5cc::parse_queue("kaputt").ok);
     EXPECT_EQ(hui::ps5cc::queue_summary(hui::ps5cc::ConvertQueue{}), "0 offen");
+}
+
+// What Dump Forge said about a conversion (28.12.2026): the sentences of "hints" in a job and in a
+// queue entry, and the words of the job's card for their number.
+TEST(Ps5ccPlans, HintsOfDumpForgeAreReadAndCounted)
+{
+    EXPECT_EQ(hui::ps5cc::hints_count_text(0), "") << "nothing said, nothing shown";
+    EXPECT_EQ(hui::ps5cc::hints_count_text(1), "1 Hinweis von Dump Forge");
+    EXPECT_EQ(hui::ps5cc::hints_count_text(2), "2 Hinweise von Dump Forge");
+    EXPECT_EQ(hui::ps5cc::hints_count_text(7), "7 Hinweise von Dump Forge");
+
+    EXPECT_EQ(hui::ps5cc::hints_body({}), "");
+    EXPECT_EQ(hui::ps5cc::hints_body({"A."}), "A.");
+    EXPECT_EQ(hui::ps5cc::hints_body({"A.", "B.", "C."}), "A.\n\nB.\n\nC.");
+    EXPECT_EQ(hui::ps5cc::hints_body({"A.", "B.", "C.", "D."}), "1. A.\n2. B.\n3. C.\n4. D.")
+        << "many: no blank lines, or the window cuts the last ones";
+
+    cJSON *job = cJSON_Parse(
+        R"({"ok":true,"state":"done","hints":["Erster Satz.","",7,null,"Zweiter Satz."]})");
+    ASSERT_NE(job, nullptr);
+    const std::vector<std::string> said = hui::ps5cc::hint_list(job);
+    cJSON_Delete(job);
+    ASSERT_EQ(said.size(), 2u) << "only texts, and no empty one";
+    EXPECT_EQ(said[0], "Erster Satz.");
+    EXPECT_EQ(said[1], "Zweiter Satz.");
+
+    cJSON *none = cJSON_Parse(R"({"ok":true,"hints":"kein Feld"})");
+    ASSERT_NE(none, nullptr);
+    EXPECT_TRUE(hui::ps5cc::hint_list(none).empty()) << "a text is not a list";
+    cJSON_Delete(none);
+    EXPECT_TRUE(hui::ps5cc::hint_list(nullptr).empty());
+
+    const hui::ps5cc::ConvertQueue q = hui::ps5cc::parse_queue(
+        R"({"ok":true,"running":false,"running_id":0,"items":[
+      {"qid":1,"id":"PPSA01","name":"A","op":"fpkg","state":"done","hints":["Dump Forge warnt: x."]},
+      {"qid":2,"id":"PPSA02","name":"B","op":"fpkg","state":"waiting"}]})");
+    ASSERT_TRUE(q.ok);
+    ASSERT_EQ(q.items.size(), 2u);
+    ASSERT_EQ(q.items[0].hints.size(), 1u);
+    EXPECT_EQ(q.items[0].hints[0], "Dump Forge warnt: x.");
+    EXPECT_TRUE(q.items[1].hints.empty());
 }
 
 // A line of the queue that the list's one row cannot show whole is written out under the list

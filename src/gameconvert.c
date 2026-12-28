@@ -63,6 +63,7 @@
 #include "conv_ufs2.h"
 #include "cvops.h"
 #include "cvsample.h"
+#include "dfhints.h"
 #include "dlclist.h"
 #include "dump_image.h"
 #include "fpkgprogress.h"
@@ -205,7 +206,43 @@ static void cv_fail(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
    syncs its time, and a difference across a step is garbage. */
 /* how the last job of a queue entry ended; the next start overwrites g_job. The text has the room of g_job.error: with 300 bytes a sentence that ends with
    a path lost the path in the queue's list ("the package could not be removed, delete it by hand: ..."; third review 22.12.2026) */
-static struct { int qid, state; char error[640]; uint64_t bytes; } g_qres;
+static struct { int qid, state; char error[640]; uint64_t bytes; ps5tm_dfhints_t hints; } g_qres;
+
+/* What Dump Forge's job log says that the person should hear (dfhints.h, 28.12.2026): of the job that runs or ran last. The pages show it under the job, the
+   queue's entry gets it with the job's result (g_qres), and each sentence stands once in the app's log. A worker collects in a list of its own on the heap (it
+   asks Dump Forge without the lock) and makes it known after each look. */
+static ps5tm_dfhints_t g_hints;
+
+static ps5tm_dfhints_t *
+cv_hints_begin(void) {
+  ps5tm_dfhints_t *h = malloc(sizeof(*h));
+  if(!h) return NULL;                                      /* no room: the job runs without hints */
+  pthread_mutex_lock(&g_lock);
+  *h = g_hints;                                            /* the DLC job goes on with what the game's job said */
+  pthread_mutex_unlock(&g_lock);
+  return h;
+}
+
+static void
+cv_hints_take(const char *title_id, const ps5tm_dfhints_t *h) {
+  if(!h) return;
+  pthread_mutex_lock(&g_lock);
+  const int had = g_hints.n;
+  if(h->n != had || h->more != g_hints.more) g_hints = *h;
+  pthread_mutex_unlock(&g_lock);
+  for(int i = had; i < h->n; i++) PS5TM_WARN("game_convert_hint", "Hinweis von Dump Forge zu %s: %s", title_id, h->text[i]);
+}
+
+/* The hints as the pages get them: an array of sentences, the last one saying that there were more; NULL when there are none. */
+cJSON *
+ps5tm_dfhints_json(const struct ps5tm_dfhints *h) {
+  if(!h || h->n <= 0) return NULL;
+  cJSON *arr = cJSON_CreateArray();
+  if(!arr) return NULL;
+  for(int i = 0; i < h->n && i < PS5TM_DFHINT_MAX; i++) cJSON_AddItemToArray(arr, cJSON_CreateString(h->text[i]));
+  if(h->more) cJSON_AddItemToArray(arr, cJSON_CreateString(PS5TM_DFHINT_MORE));
+  return arr;
+}
 
 static void
 cv_state(int s) {
@@ -224,6 +261,7 @@ cv_state(int s) {
         snprintf(g_qres.error, sizeof(g_qres.error), "DLC-Pakete abgebrochen: %d von %d gebaut. Das Paket des Spiels ist fertig.", g_job.dlc_built,
                  g_job.dlc_total);
       g_qres.bytes = g_job.output_bytes;
+      g_qres.hints = g_hints;
     }
   }
   pthread_mutex_unlock(&g_lock);
@@ -242,6 +280,17 @@ ps5tm_gameconvert_queue_result(int qid, char *state, size_t state_len, char *err
   }
   pthread_mutex_unlock(&g_lock);
   return have;
+}
+
+/* What Dump Forge said about the last job that ran for queue entry qid (dfhints.h): how many sentences, 0 when it said nothing or the job is not that entry's. */
+int
+ps5tm_gameconvert_queue_hints(int qid, struct ps5tm_dfhints *out) {
+  int n = 0;
+  memset(out, 0, sizeof(*out));
+  pthread_mutex_lock(&g_lock);
+  if(qid && g_qres.qid == qid) { *out = g_qres.hints; n = out->n; }
+  pthread_mutex_unlock(&g_lock);
+  return n;
 }
 
 /* 1 while the job that ran for queue entry qid has not given up its place. Its result may be there already (above), but its end is still being settled: a
@@ -929,6 +978,7 @@ dlc_df_job(const cv_args_t *a, const char *source, const char *const *ids, int n
   int cancel_sent = 0, lost = 0, final = -1, too_big = 0, force = 0;
   uint64_t cancel_first_ms = 0, cancel_last_ms = 0;
   memset(jb, 0, sizeof(*jb));
+  ps5tm_dfhints_t *hints = cv_hints_begin();               /* what this job says joins what the game's job said */
   for(;;) {
     if(__atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE)) {
       uint64_t t = ps5tm_mono_ms();
@@ -937,7 +987,7 @@ dlc_df_job(const cv_args_t *a, const char *source, const char *const *ids, int n
       if(t - cancel_first_ms >= 120000) { final = 2; force = 1; break; }
     }
     usleep(1000 * 1000);
-    int st = ps5tm_dumpforge_job_poll(job, jb);
+    int st = ps5tm_dumpforge_job_poll_hints(job, jb, hints);
     if(st == -2) {                                          /* alive, the list only too long to read: not for ever, as for the game's job */
       if(++too_big >= 600) { final = 3; break; }
       continue;
@@ -948,6 +998,7 @@ dlc_df_job(const cv_args_t *a, const char *source, const char *const *ids, int n
       continue;
     }
     lost = 0;
+    cv_hints_take(a->title_id, hints);
     /* "dlc: package 2 of 3: <content id>" is the line it logs before each one */
     const char *pk = strstr(jb->log, "package ");
     unsigned k = 0, of = 0;
@@ -960,6 +1011,7 @@ dlc_df_job(const cv_args_t *a, const char *source, const char *const *ids, int n
     }
     if(st == 1 || st == 2) { final = st == 1 ? 1 : 2; break; }
   }
+  free(hints);
   if(final == 3 && !cancel_sent) ps5tm_dumpforge_job_cancel(job);
   if(final == 3) force = 1;
   *final_out = final;
@@ -1525,6 +1577,7 @@ cv_run_dumpforge(const cv_args_t *a) {
   ps5tm_fpkgprog_t prog;                                   /* Dump Forge counts the whole job in one bar; the page has one for writing and one for reading back */
   memset(&prog, 0, sizeof(prog));
   ps5tm_dumpforge_job_t jb;
+  ps5tm_dfhints_t *hints = cv_hints_begin();               /* what its log says that the person should hear (dfhints.h) */
   for(;;) {
     if(__atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE)) {
       /* The request to cancel is sent again every 10 s until the job ends (the first one may not have arrived), and Dump Forge has
@@ -1535,7 +1588,7 @@ cv_run_dumpforge(const cv_args_t *a) {
       if(t - cancel_first_ms >= 120000) { hung = 1; final = CV_FAILED; break; }
     }
     usleep(1000 * 1000);
-    int st = ps5tm_dumpforge_job_poll(job, &jb);
+    int st = ps5tm_dumpforge_job_poll_hints(job, &jb, hints);
     if(st == -2) {                                          /* alive, but the list of its jobs is too long to read: not a silence, but not for ever */
       if(++too_big >= 600) { list_big = 1; final = CV_FAILED; break; }
       continue;
@@ -1546,6 +1599,7 @@ cv_run_dumpforge(const cv_args_t *a) {
       continue;
     }
     lost = 0;
+    cv_hints_take(a->title_id, hints);
     uint64_t now = ps5tm_mono_ms();
     pthread_mutex_lock(&g_lock);
     /* "measure" of an image with packs stays "scanning": the page says the game is measured; the writing starts with "write" */
@@ -1631,6 +1685,7 @@ cv_run_dumpforge(const cv_args_t *a) {
     if(st == 1) { final = CV_DONE; break; }
     if(st == 2) { final = CV_FAILED; break; }
   }
+  free(hints);
   /* Dump Forge went silent and the job was not asked to stop yet: ask once, so that it does not write on without anyone watching. */
   if((lost_out || list_big) && !cancel_sent) ps5tm_dumpforge_job_cancel(job);
   const int cancelled = cancel_sent || __atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE);
@@ -3568,6 +3623,7 @@ cv_launch(cv_args_t *a, const char *title_id, const char *name, const char *sour
     return 409;
   }
   memset(&g_job, 0, sizeof(g_job));
+  memset(&g_hints, 0, sizeof(g_hints));                /* the hints of the job before are not this one's */
   g_thread_live = 1;
   g_job.state = CV_SCANNING;
   snprintf(g_job.title_id, sizeof(g_job.title_id), "%s", title_id);
@@ -4032,6 +4088,13 @@ ps5tm_gameconvert_status(void) {
   }
   if(j.sums[0]) cJSON_AddStringToObject(root, "sums", j.sums);
   if(j.note[0]) cJSON_AddStringToObject(root, "note", j.note);
+  {
+    /* what Dump Forge said that the person should hear (dfhints.h): while the job runs and after it, until the next one starts */
+    pthread_mutex_lock(&g_lock);
+    cJSON *ha = j.started_ms == g_job.started_ms ? ps5tm_dfhints_json(&g_hints) : NULL;    /* not those of a job that started since the copy above */
+    pthread_mutex_unlock(&g_lock);
+    if(ha) cJSON_AddItemToObject(root, "hints", ha);
+  }
   uint64_t end = j.finished_ms ? j.finished_ms : ps5tm_mono_ms();
   cJSON_AddNumberToObject(root, "elapsed_s", (double)((end - j.started_ms) / 1000));
   cJSON_AddNumberToObject(root, "started_ms", (double)j.started_ms);   /* the monotonic clock: which "Original danach" entry is this job's (armed_ms) */

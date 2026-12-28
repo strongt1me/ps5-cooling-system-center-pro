@@ -1255,6 +1255,10 @@ int  ps5tm_dumpforge_job_start_put(const char *image, const char *format, const 
 int  ps5tm_dumpforge_job_start_dlc(const char *source, const char *outdir, const char *const *ids, int n, const char *level, int full_verify,
                                    int *job, char *err, size_t errn);
 int           ps5tm_dumpforge_job_poll(int job, ps5tm_dumpforge_job_t *out);
+struct ps5tm_dfhints;                                      /* dfhints.h: what the job's log says that the person should hear */
+int           ps5tm_dumpforge_job_poll_hints(int job, ps5tm_dumpforge_job_t *out, struct ps5tm_dfhints *hints);
+struct cJSON *ps5tm_dfhints_json(const struct ps5tm_dfhints *h);        /* gameconvert.c: the sentences as an array for the pages, NULL when none */
+int           ps5tm_gameconvert_queue_hints(int qid, struct ps5tm_dfhints *out);   /* of the last job of that queue entry; how many */
 int           ps5tm_dumpforge_job_cancel(int job);                     /* the HTTP status of the request, -1 when it did not arrive */
 
 /* Checking, unpacking and repairing the image of a game (imgjob.c). */

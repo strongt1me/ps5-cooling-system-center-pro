@@ -17,6 +17,7 @@
 #include "ps5cc/file_picture.hpp"
 #include "ps5cc/files_net.hpp"
 #include "ps5cc/i18n.hpp"
+#include "ps5cc/plans.hpp"
 #include "ps5cc/save_auto.hpp"
 #include "ps5cc/self_copies.hpp"
 #include "third_party/cjson/cJSON.h"
@@ -6742,6 +6743,8 @@ void HttpSource::poll_jobs()
             job.measure_done = num(root, "measure_done_bytes");
             job.measure_total = num(root, "measure_total_bytes");
             job.queue_id = static_cast<int>(num(root, "queue_id"));
+            // what Dump Forge said about the job that the person should hear (28.12.2026)
+            job.hints = hint_list(root);
             // the DLC packages after the game's package (format FPKG, 30.11.2026)
             if (const cJSON *dlc = cJSON_GetObjectItemCaseSensitive(root, "dlc");
                 cJSON_IsObject(dlc))

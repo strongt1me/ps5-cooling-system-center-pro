@@ -55,6 +55,19 @@
 - **Handbuch und FAQ** (sieben Sprachen) und `docs/HANDBUCH.md`: Die Tabelle der Formate beginnt mit dem exFAT-Abbild und nennt es als empfohlen; die Frage „Welches Format soll ich beim Konvertieren wählen?“ ist entsprechend beantwortet.
 - **Tests:** `test/webconvert` prüft Reihenfolge, Vorauswahl und Marke (3 Prüfungen mehr), die Tests der Vollbild-App die Vorauswahl (1 Test mehr).
 
+### Hinweise von Dump Forge stehen jetzt beim Auftrag, 28.12.2026
+
+- **Worum es geht:** Dump Forge schreibt beim Bauen eines Pakets oder gepackten Abbilds in sein eigenes Protokoll, wenn etwas anders wird als erwartet, der Auftrag aber weiterläuft und gut endet. Zum Beispiel übernimmt es die PlayGo-Aufteilung eines Spiels nicht, wenn dessen PlayGo-Dateien beschädigt sind, und baut dann eine neue. Bisher stand das nur bei Dump Forge selbst, und die App zeigte „fertig“ ohne ein Wort dazu.
+- **Die App liest diese Zeilen jetzt mit** und zeigt sie als Hinweise: eine nicht übernommene PlayGo-Aufteilung mit dem Grund, den Dump Forge nennt, und alle seine Warnungen (etwa ein Bild in `sce_sys`, das nicht das erwartete Format hat). Bekannte Meldungen stehen als deutscher Satz da, alle anderen mit den Worten von Dump Forge. Höchstens sechs Hinweise je Auftrag; gab es mehr, steht das dabei.
+- **Browser:** Im Fenster des Auftrags erscheint der Block „Hinweise von Dump Forge“, solange der Auftrag läuft und danach. In der Warteschlange stehen die Hinweise beim Eintrag.
+- **Vollbild-App:** Auf der Karte „Konvertieren“ unter Aufträge steht rechts, wie viele Hinweise es gibt. Ist der Auftrag beendet, öffnet die Quadrat-Taste das Fenster mit den Hinweisen (ab vier Hinweisen nummeriert und ohne Leerzeilen, damit auch der letzte noch hineinpasst); solange er läuft, bricht sie wie bisher ab. In der Warteschlange stehen die Hinweise in der Zeile des Eintrags.
+- **Protokoll:** Jeder Hinweis steht einmal als Warnung im Protokoll der App und bleibt dort nachlesbar.
+- **Der Auftrag bricht deswegen nicht ab.** Ob das Ergebnis läuft, zeigt weiter nur ein Test an der Konsole.
+- **Schnittstelle:** `GET /api/v1/library/convert` und die Einträge von `GET /api/v1/library/convert/queue` tragen das neue Feld `hints` (`docs/API.md`).
+- **Wörterbücher:** alle neuen Texte in den sechs Sprachen, Browser und Vollbild-App.
+- **Handbuch** (sieben Sprachen) und `docs/HANDBUCH.md`: ein Absatz „Hinweise von Dump Forge“ im Kapitel zum Konvertieren.
+- **Tests:** neu `test/dfhints` (das Erkennen und Übersetzen der Zeilen, auch abgeschnittene und überlange); `test/webconvert` prüft den Block im Auftragsfenster und in der Warteschlange und dass ein Hinweis als Text und nie als HTML erscheint (19 Prüfungen mehr); ein Test der Vollbild-App liest die Hinweise aus Auftrag und Warteschlange.
+
 ## v2.17.6 – 26.12.2026
 
 - **Vollbild-App, LZ4-/zstd-Packen:** Fehlt einem Spiel der AMPR-Index, stand in der Zeile „Plan“ die Aufforderung, ihn zuerst zu bauen. Das Packen baut ihn aber selbst. Die Zeile sagt das jetzt wie im Browser: „Der AMPR-Index des Spiels wird zuerst gebaut.“

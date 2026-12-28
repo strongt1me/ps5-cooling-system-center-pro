@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+struct cJSON;
+
 namespace hui::ps5cc
 {
 
@@ -278,6 +280,7 @@ struct QueueItem
     int dlc = 0; // format FPKG: how many DLC packages follow the game's
     std::uint64_t output_bytes = 0;
     double elapsed_s = 0.0;
+    std::vector<std::string> hints; // what Dump Forge said about the entry's job (as Job::hints)
 };
 
 struct ConvertQueue
@@ -377,6 +380,16 @@ std::string queue_add_body(const Plan &plan, const PlanChoice &choice);
 // 0).
 std::string queue_action_body(const std::string &action, int qid = 0);
 ConvertQueue parse_queue(const std::string &json);
+// "1 Hinweis von Dump Forge", "3 Hinweise von Dump Forge": what the card of a conversion says when
+// Dump Forge said something about the job that the person should hear; "" for none.
+std::string hints_count_text(std::size_t n);
+// The sentences for the window of them: up to three with a blank line between, more of them
+// numbered and without one - the window has 16 lines, and seven sentences with blank lines lost
+// their end (28.12.2026).
+std::string hints_body(const std::vector<std::string> &said);
+// The sentences of "hints" in a job or a queue entry of the app (an array of texts; anything else
+// in it is left out).
+std::vector<std::string> hint_list(const cJSON *owner);
 // "0:42", "16:06", "1:02:11" (the time of a step).
 std::string duration_text(double ms);
 // The steps of a conversion's job with their times; empty when the app sent none.

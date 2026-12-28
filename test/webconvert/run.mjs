@@ -247,6 +247,54 @@ try {
   is("the window opens with a silent Dump Forge", await open());
   await click("input[name=cv-op][value=fpkg]", 900);
   is("a silent Dump Forge: the line asks to try again", /Dump Forge antwortet gerade nicht/.test(await engine()) && !/startet es|läuft schon/.test(await engine()), await engine());
+
+  /* what Dump Forge said about a job (dfhints.h, 28.12.2026): the job's window names it while the job runs and after it, the queue's entry keeps it,
+     and its words (they can come from the names of a game's files) are shown as text, never as markup */
+  const SAID = ["Die PlayGo-Aufteilung des Spiels wurde nicht übernommen, das Paket bekommt eine neu erzeugte. Grund laut Dump Forge: playgo-hash-table.dat is damaged.",
+    "sce_sys/pic2.png ist kein 8-Bit-RGBA-PNG, wie es die Konsole erwartet.", 'Dump Forge warnt: <b id="xss">x</b> & mehr.'];
+  const said = () => ev(`[...document.querySelectorAll("#cp-body .cv-hints .cp-warn")].map((e) => e.textContent.trim())`);
+  const saidHead = () => ev(`(document.querySelector("#cp-body .cv-hints .cp-step")?.textContent || "").trim()`);
+  const FJOB = (o) => JOB({ op: "fpkg", name: "PS5-Beispiel", target: "/data/Kraken-Games/PS5-Beispiel.pkg", queue_id: 0, ...o });
+  const QUEUE = (h) => ({ ok: true, running: false, running_id: 0, open: 0, done: 2, failed: 0, items: [
+    { qid: 7, id: "PPSA00007", name: "Fertiges Beispiel", op: "fpkg", mode: "kraken", mount: "/data", target: "/data/Kraken-Games/Fertiges Beispiel.pkg", state: "done", output_bytes: 8.2e9, elapsed_s: 600, hints: h },
+    { qid: 8, id: "PPSA00008", name: "Ohne Hinweis", op: "ffpkg", mode: "homebrew", mount: "/data", target: "/data/homebrew/Ohne Hinweis.ffpkg", state: "done", output_bytes: 9.1e9, elapsed_s: 300 }] });
+  await ev(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
+  await ev(`(() => { window.__job = ${JSON.stringify(IDLE)}; window.__ov["/api/v1/library/convert/plan"] = ${JSON.stringify(PS5)};
+    window.__ov["POST /api/v1/library/convert"] = () => { window.__job = ${JSON.stringify(FJOB({ hints: SAID.slice(0, 2) }))}; return window.__job; };
+    window.__ov["/api/v1/library/convert/queue"] = ${JSON.stringify(QUEUE([SAID[0]]))}; return 0; })()`);
+  is("the window opens for a job that gets hints", await open());
+  is("no hints before a job", (await said()).length === 0);
+  await click("input[name=cv-op][value=fpkg]", 900);
+  await click(`input[name=cv-drive][value="/data"]`, 900);
+  await start();
+  is("the running job names what Dump Forge said", await until(`document.querySelectorAll("#cp-body .cv-hints .cp-warn").length === 2`, 10000), await said());
+  is("each hint in its own words", JSON.stringify(await said()) === JSON.stringify(SAID.slice(0, 2)), await said());
+  is("several hints: the plural", (await saidHead()) === "Hinweise von Dump Forge", await saidHead());
+  is("the job is said to go on", /Der Auftrag bricht deswegen nicht ab\. Ob das Ergebnis läuft, zeigt ein Test\./.test(await ev(`document.querySelector("#cp-body .cv-hints")?.textContent || ""`)));
+  is("the hints do not run over the side", (await ev("document.documentElement.scrollWidth - document.documentElement.clientWidth")) <= 0);
+  await shot("hinweise-auftrag");
+  /* one more while it runs, with markup in it */
+  await ev(`window.__job = ${JSON.stringify(FJOB({ hints: SAID }))}; 0`);
+  is("a later hint joins the others", await until(`document.querySelectorAll("#cp-body .cv-hints .cp-warn").length === 3`, 10000), await said());
+  is("a hint is text, not markup", (await said())[2] === SAID[2] && await ev(`!document.querySelector("#xss") && !document.querySelector("#cp-body .cv-hints .cp-warn b")`), await said());
+  await ev(`window.__job = ${JSON.stringify(FJOB({ state: "done", active: false, output_bytes: 8.2e9, done_bytes: 12.6e9, hints: [SAID[1]] }))}; 0`);
+  is("the finished job keeps its hint", await until(`!!document.querySelector('#cp-body [data-cp="close"].primary') && document.querySelectorAll("#cp-body .cv-hints .cp-warn").length === 1`, 15000), await said());
+  is("one hint: the singular", (await saidHead()) === "Hinweis von Dump Forge", await saidHead());
+  await shot("hinweise-fertig");
+  /* the queue: the finished entry carries its hints, the one without has no such line */
+  is("the queue can be opened from the job", await until(`!!document.querySelector('[data-cp="queueview"]')`, 8000));
+  await click('[data-cp="queueview"]', 300);
+  is("the queue shows its entries", await until(`document.querySelectorAll("#cp-body .cv-qrow").length === 2`, 10000));
+  const qsaid = () => ev(`[...document.querySelectorAll("#cp-body .cv-qrow")].map((r) => [...r.querySelectorAll(".cv-qsaid")].map((e) => e.textContent.trim()))`);
+  let rows = await qsaid();
+  is("the entry keeps what Dump Forge said, the other has nothing", !!rows && rows.length === 2 && JSON.stringify(rows[0]) === JSON.stringify([SAID[0]]) && rows[1].length === 0, rows);
+  is("the queue does not run over the side", (await ev("document.documentElement.scrollWidth - document.documentElement.clientWidth")) <= 0);
+  await shot("hinweise-warteschlange");
+  await ev(`window.__ov["/api/v1/library/convert/queue"] = ${JSON.stringify(QUEUE([SAID[0], SAID[2]]))}; 0`);
+  is("a new hint of an entry is drawn", await until(`document.querySelectorAll("#cp-body .cv-qsaid").length === 2`, 10000));
+  rows = await qsaid();
+  is("a hint in the queue is text, not markup", !!rows && rows[0][1] === SAID[2] && await ev(`!document.querySelector("#xss") && !document.querySelector("#cp-body .cv-qsaid b")`), rows);
+  await ev(`(() => { window.__job = ${JSON.stringify(IDLE)}; delete window.__ov["/api/v1/library/convert/queue"]; return 0; })()`);
   is("no script errors", errors.length === 0, errors);
 } catch (e) { bad++; console.log("FAIL", e.stack || e); }
 finally { br.kill(); srv.kill(); }

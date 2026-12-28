@@ -430,6 +430,33 @@ class MockSource final : public Source
                                                  [](const FsPlace &p) { return p.fs == "ntfs"; }),
                                   data_.fs_places.end());
         }
+        // For pictures of what Dump Forge said about a conversion (28.12.2026):
+        // PS5CC_DEMO_DFHINTS=1 has a package that was just built, with two hints, and gives the
+        // queue's finished entry one
+        if (const char *demo = std::getenv("PS5CC_DEMO_DFHINTS"); demo && std::atoi(demo) == 1)
+        {
+            Job &conv = data_.jobs[static_cast<std::size_t>(JobKind::convert)];
+            conv = Job{};
+            conv.finished = true;
+            conv.state = "done";
+            conv.id = "PPSA03860";
+            conv.name = "Lantern Pass";
+            conv.op = "fpkg";
+            conv.detail = "→ /mnt/usb0/Kraken-Games/Lantern Pass [PPSA03860].pkg";
+            conv.total = conv.done = 12900000000.0;
+            conv.hints = {
+                "Die PlayGo-Aufteilung des Spiels wurde nicht übernommen, das Paket bekommt "
+                "eine neu erzeugte. Grund laut Dump Forge: playgo-hash-table.dat is damaged.",
+                "sce_sys/pic2.png ist kein 8-Bit-RGBA-PNG, wie es die Konsole erwartet."};
+            fill_stages(conv);
+            if (!queue_.empty())
+            {
+                queue_[0].op = "fpkg";
+                queue_[0].target = "/mnt/usb0/Kraken-Games/Lantern Pass [PPSA03860].pkg";
+                queue_[0].hints = {conv.hints[0]};
+                sync_queue();
+            }
+        }
     }
 
     // For pictures of another language: PS5CC_LANG=en and
@@ -597,6 +624,7 @@ class MockSource final : public Source
                             q.state = "done";
                             q.elapsed_s = 2460.0;
                             q.output_bytes = 21700000000ull;
+                            q.hints = job.hints; // the entry keeps what Dump Forge said
                         }
                     }
                     sync_queue();
@@ -1310,6 +1338,12 @@ class MockSource final : public Source
             }
             if (!q.message.empty())
                 cJSON_AddStringToObject(o, "message", q.message.c_str());
+            if (!q.hints.empty()) // what Dump Forge said about the entry's job
+            {
+                cJSON *said = cJSON_AddArrayToObject(o, "hints");
+                for (const std::string &hint : q.hints)
+                    cJSON_AddItemToArray(said, cJSON_CreateString(hint.c_str()));
+            }
             if (q.output_bytes > 0)
                 cJSON_AddNumberToObject(o, "output_bytes", static_cast<double>(q.output_bytes));
             if (q.elapsed_s > 0.0)

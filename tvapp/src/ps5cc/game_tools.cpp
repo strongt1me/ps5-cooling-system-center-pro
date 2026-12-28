@@ -1586,19 +1586,24 @@ std::string GameTools::queue_line(const QueueItem &item) const
         }
         return what;
     }
+    // what Dump Forge said about the entry's job (28.12.2026): its sentences after the entry's own;
+    // the focused entry's line is written out below the list when it is longer than its row
+    std::string said;
+    for (const std::string &hint : item.hints)
+        said += " · " + hint;
     if (item.state == "done" && !item.message.empty()) // done, with a note (DLC packages missing)
-        return "Fertig und geprüft. · " + item.message;
+        return "Fertig und geprüft. · " + item.message + said;
     if (item.state == "done") /* whole sentences, as the dictionaries know them */
     {
         if (item.output_bytes <= 0)
-            return "Fertig und geprüft.";
+            return "Fertig und geprüft." + said;
         if (item.elapsed_s <= 0.0)
-            return "Fertig und geprüft: " + format_bytes(item.output_bytes) + ".";
+            return "Fertig und geprüft: " + format_bytes(item.output_bytes) + "." + said;
         return "Fertig und geprüft: " + format_bytes(item.output_bytes) + " in " +
-               duration_text(item.elapsed_s * 1000.0) + ".";
+               duration_text(item.elapsed_s * 1000.0) + "." + said;
     }
     if (!item.message.empty())
-        return item.message;
+        return item.message + said;
     return what;
 }
 

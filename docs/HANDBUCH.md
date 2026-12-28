@@ -423,6 +423,15 @@ dem Start. Kein DLC, kein Packen; die Prüfung danach liest immer jede Datei zur
 „stream“ beginnt (ab 2 GB); dann steht beim Eintrag „ffpfsc“ ein Hinweis. Eine Schätzung an Namen und Größen, keine Prüfung
 der Engine.
 
+**Hinweise von Dump Forge** (seit 28.12.2026). Dump Forge schreibt beim Bauen eines Pakets oder eines gepackten Abbilds in sein Auftragsprotokoll, wenn etwas
+anders wird als erwartet, der Auftrag aber weiterläuft und gut endet. Die App liest das mit (`src/dfhints.h`) und behält zwei Arten von Zeilen: eine
+PlayGo-Aufteilung des Spiels, die nicht übernommen wurde (mit dem Grund in Dump Forges Worten; es baut dann eine neue), und seine Warnungen (`warning: …`,
+etwa ein Bild in `sce_sys`, das nicht das erwartete Format hat). Bekannte Zeilen stehen als deutscher Satz da, die übrigen mit den Worten von Dump Forge;
+höchstens sechs je Auftrag. Zu sehen sind sie im Browser im Fenster des Auftrags und beim Eintrag der Warteschlange, in der Vollbild-App auf der Karte
+„Konvertieren“ unter Aufträge (rechts die Anzahl; die Quadrat-Taste öffnet sie, sobald der Auftrag beendet ist) und in der Zeile der Warteschlange, dazu
+einmal als Warnung im Protokoll (`game_convert_hint`). Die Schnittstelle trägt sie im Feld `hints` (`GET /api/v1/library/convert` und die Einträge von
+`…/convert/queue`). Der Auftrag bricht deswegen nicht ab; ob das Ergebnis läuft, zeigt ein Test.
+
 **Unsignierte Programmdateien.** Sind `eboot.bin`, `.prx`, `.sprx`, `.elf` oder `.self` einfache ELF-Dateien (`e_type`
 `0xFE00`/`0xFE10`/`0xFE18`), startet die Konsole das Spiel nicht (PS5: `0x80020008`, PS4: CE-100008-9). Der Plan meldet sie (`unsigned_exec`). Das gilt auch für eine andere `.bin` direkt im Spielordner (etwa `tllr-boot.bin`); `.bin`-Datendateien in Unterordnern bleiben unberührt. Beim
 Konvertieren eines **Spielordners** (PS5, seit 25.12.2026 auch PS4) schreibt die App sie als **fake-signierte SELF** (FSELF, Aufbau wie `make_fself.py

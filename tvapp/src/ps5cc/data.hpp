@@ -160,6 +160,10 @@ struct Job
     // none.
     int dlc_total = 0, dlc_done = 0, dlc_built = 0;
     std::string dlc_state, dlc_message;
+    // convert: what Dump Forge said about the job that the person should hear (dfhints.h of the
+    // console app, 28.12.2026: a PlayGo layout that was not kept, its warnings). Sentences of the
+    // app, while the job runs and after it, until the next one starts.
+    std::vector<std::string> hints;
 };
 
 // The game tools of Spiele → Bibliothek, in the order of their menu.

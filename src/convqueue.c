@@ -19,6 +19,7 @@
 
 #include "ps5tm.h"
 #include "cvops.h"
+#include "dfhints.h"
 #include "third_party/cJSON.h"
 
 #define CQ_MAX 24
@@ -38,6 +39,7 @@ typedef struct {
   int      orig_mode;         /* what to do with the original afterwards (PS5TM_ORIG_*, origafter.c) */
   char     orig_dest[300];    /* move: where it goes */
   char     orig_path[320];    /* the original the person confirmed when the entry was added: the entry starts only when the title still lies there (audit 18.11.2026, F-301) */
+  ps5tm_dfhints_t hints;      /* what Dump Forge said about its job that the person should hear (dfhints.h, 28.12.2026): the next job takes the job card */
   char     msg[640];          /* as long as the job's own text (gameconvert.c): a sentence that ends with a path keeps the path (third review 22.12.2026) */
   uint64_t out_bytes, started_ms, finished_ms;
   int      df_tries;          /* how often it was tried again because Dump Forge did not answer (runner); 0 again when the person says "retry" */
@@ -107,9 +109,12 @@ wait_for_job(int qid) {
        "läuft oder wartet schon ein Vorgang"), and let the old job's late question be taken for the new start's (review 28.12.2026). Waited for at most a
        minute; a job that hangs longer is left behind as before. */
     for(int w = 0; w < 60 && ps5tm_gameconvert_queue_ending(qid); w++) sleep(1);
+    static ps5tm_dfhints_t said;                           /* only the one runner thread comes here: not on its stack */
+    (void)ps5tm_gameconvert_queue_hints(have ? qid : 0, &said);
     pthread_mutex_lock(&g_lock);
     cq_item_t *it = find_locked(qid);
     if(it) {
+      it->hints = said;
       if(have && !strcmp(s, "done")) {
         it->state = CQ_DONE;
         it->out_bytes = ob;
@@ -199,6 +204,7 @@ runner(void *arg) {
       break;
     }
     g_it[idx].msg[0] = 0;                             /* the entry stays "waiting" until its job has really started */
+    memset(&g_it[idx].hints, 0, sizeof(g_it[idx].hints));
     g_it[idx].starting = 1;                           /* marked under the same lock as the choice: no removal between choosing and starting */
     g_it[idx].again = 0;                              /* a new start: what its job's end means is decided anew (again_locked) */
     it = g_it[idx];
@@ -356,6 +362,8 @@ ps5tm_convqueue_status(void) {
       if(it->orig_path[0]) cJSON_AddStringToObject(o, "orig_path", it->orig_path);
     }
     if(it->msg[0]) cJSON_AddStringToObject(o, "message", it->msg);
+    cJSON *said = ps5tm_dfhints_json(&it->hints);            /* what Dump Forge said about the job (dfhints.h) */
+    if(said) cJSON_AddItemToObject(o, "hints", said);
     if(it->out_bytes) cJSON_AddNumberToObject(o, "output_bytes", (double)it->out_bytes);
     if(it->started_ms) {
       uint64_t end = it->finished_ms ? it->finished_ms : now;
@@ -486,6 +494,7 @@ ps5tm_convqueue_action(const cJSON *body, char *err, size_t err_len) {
     else {
       it->state = CQ_WAIT;
       it->msg[0] = 0;
+      memset(&it->hints, 0, sizeof(it->hints));
       it->out_bytes = 0;
       it->started_ms = it->finished_ms = 0;
       it->df_tries = it->counted = it->again = 0;
