@@ -1647,7 +1647,7 @@ cv_run_dumpforge(const cv_args_t *a) {
       } else if(ps4pkg) {
         if(p4 == 1) { g_job.done_bytes = p4_done; g_job.total_bytes = p4_total; }      /* the game's files alone (fpkgprogress.h) */
       }
-      else ps5tm_fpkgprog_write(&prog, !strcmp(jb.stage, "compress"), jb.done, jb.total, &g_job.done_bytes, &g_job.total_bytes);
+      else ps5tm_fpkgprog_write_stage(&prog, !strcmp(jb.stage, "compress"), jb.stage_done, jb.stage_total, jb.done, jb.total, &g_job.done_bytes, &g_job.total_bytes);
       if(now > last_ms + 1500 && jb.done >= last_done) {
         double r = (double)(jb.done - last_done) * 1000.0 / (double)(now - last_ms);
         if(p4_squeezed) r /= 2;                            /* its two passes count the game twice, the bar once */

@@ -47,6 +47,38 @@ main(void) {
   ps5tm_fpkgprog_write(&r, 0, 5000, 12000, &d, &t);
   CHECK(t == 5000 && d == 5000, "first look in write");
 
+  /* Dump Forge 0.7.3 with a game of 7.2 GB (its numbers of 28.12.2026, measured on the PC): the job-wide total is 21.7 GB, so a quarter of it said 5.4 GB and the
+     bar was full with a quarter of the game still to come. The stage's own numbers are the image: the total stands still from the first look to the last */
+  const uint64_t SJ = 21670870931ull, ST = 7180517376ull, SB = 7667712ull;       /* the job's total, the stage's, what was counted before the stage */
+  CHECK(SJ / 4 < ST / 4 * 3 + ST / 100, "the old guess is about three quarters of the game");
+  ps5tm_fpkgprog_t n = {0};
+  ps5tm_fpkgprog_write_stage(&n, 1, 2530889045ull, ST, SB + 2530889045ull, SJ, &d, &t);
+  CHECK(d == 2530889045ull && t == ST, "stage: %llu of %llu", (unsigned long long)d, (unsigned long long)t);
+  ps5tm_fpkgprog_write_stage(&n, 1, SJ / 4 + 1, ST, SB + SJ / 4 + 1, SJ, &d, &t);
+  CHECK(t == ST && d * 100 / t == 75, "where the old guess was full the bar says 75 %% (%llu %%)", (unsigned long long)(d * 100 / t));
+  ps5tm_fpkgprog_write_stage(&n, 1, ST, ST, SB + ST, SJ, &d, &t);
+  CHECK(d == ST && t == ST, "stage full at its end");
+  ps5tm_fpkgprog_write_stage(&n, 1, ST + 5, ST, SB + ST + 5, SJ, &d, &t);
+  CHECK(d == ST && t == ST, "never past its end");
+  /* the stages after it have totals of their own (the package): the bar stays full and keeps the game's size */
+  ps5tm_fpkgprog_write_stage(&n, 0, 1000, 3471242130ull, SB + ST + 1000, SJ, &d, &t);
+  CHECK(d == ST && t == ST, "stays full while the package is written (%llu of %llu)", (unsigned long long)d, (unsigned long long)t);
+
+  /* the first look falls before the stage's first byte: the guess, and the real size as soon as it is told */
+  ps5tm_fpkgprog_t e = {0};
+  ps5tm_fpkgprog_write_stage(&e, 1, 0, 0, SB, SJ, &d, &t);
+  CHECK(t == SJ / 4 && d == SB, "no stage numbers yet: the guess");
+  ps5tm_fpkgprog_write_stage(&e, 1, 100, ST, SB + 100, SJ, &d, &t);
+  CHECK(t == ST && d == 100, "then the stage's own");
+  /* an older Dump Forge tells no stage numbers at all: as before */
+  ps5tm_fpkgprog_t o = {0};
+  ps5tm_fpkgprog_write_stage(&o, 1, 0, 0, F / 2, E0, &d, &t);
+  CHECK(d == F / 2 && t == E0 / 4, "an older Dump Forge");
+  /* a tiny game whose compress pass was over before the first look */
+  ps5tm_fpkgprog_t y = {0};
+  ps5tm_fpkgprog_write_stage(&y, 0, 10, 900, 5000, 12000, &d, &t);
+  CHECK(d == 5000 && t == 5000, "first look in write, with stage numbers");
+
   /* reading back: the bar starts at 0 where the check began and ends at the job's end */
   const uint64_t ET = F + 2 * W + F;                     /* the job-wide total after the write pass renewed it */
   ps5tm_fpkgprog_t c = {0};

@@ -38,6 +38,23 @@ ps5tm_fpkgprog_write(ps5tm_fpkgprog_t *p, int compress, uint64_t jdone, uint64_t
   *done = jdone < p->game ? jdone : p->game;
 }
 
+/* The same bar with the numbers Dump Forge 0.6.0 and newer tell for the stage itself (stage_done, stage_total). A quarter of the job-wide total was the game
+ * as long as Dump Forge took four times the source for the whole job. Since 0.6.2 that holds only until the pass moves its first byte, which renews the total with
+ * what the passes read (package.rs on_bytes): a first look after that made the game a quarter too small, and on the Slim 7.2 GB stood at "5.2 of 5.2 GB, 100 %"
+ * after 3:15 of 5:28 with a growing total (28.12.2026). In "compress" the stage's own numbers are the image read once, which is what the bar
+ * shows; its total stands for the stages after it, where the bar stays at its end. Without them (an older Dump Forge, or a stage that has not moved a byte yet)
+ * the guess stays. */
+static inline void
+ps5tm_fpkgprog_write_stage(ps5tm_fpkgprog_t *p, int compress, uint64_t sdone, uint64_t stotal, uint64_t jdone, uint64_t jtotal, uint64_t *done, uint64_t *total) {
+  if(compress && stotal) {
+    p->game = stotal;
+    *total = stotal;
+    *done = sdone < stotal ? sdone : stotal;
+    return;
+  }
+  ps5tm_fpkgprog_write(p, compress, jdone, jtotal, done, total);
+}
+
 /* The bar of the MEASURE pass of an image with packs (20.11.2026: on a 6 GB game the page said only "wird vermessen" for nearly three minutes, as if it hung,
  * though Dump Forge counts this pass like every other). Dump Forge's numbers are the job-wide ones again (jobs.rs: Ctx::expect_rest, Ctx::progress): when the pass
  * begins, "total" is the job's whole expected movement, measure pass + write pass + the checks, and nothing before the pass has moved yet ("done" is the count

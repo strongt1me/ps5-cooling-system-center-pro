@@ -55,6 +55,13 @@
 - **Handbuch und FAQ** (sieben Sprachen) und `docs/HANDBUCH.md`: Die Tabelle der Formate beginnt mit dem exFAT-Abbild und nennt es als empfohlen; die Frage „Welches Format soll ich beim Konvertieren wählen?“ ist entsprechend beantwortet.
 - **Tests:** `test/webconvert` prüft Reihenfolge, Vorauswahl und Marke (3 Prüfungen mehr), die Tests der Vollbild-App die Vorauswahl (1 Test mehr).
 
+### Fortschritt beim PS5-Paket: der Balken steht nicht mehr zu früh auf 100 %, 28.12.2026
+
+- **Fehler:** Beim Bauen eines PS5-Pakets (FPKG) war der Schreibbalken oft schon voll, wenn erst drei Viertel des Spiels komprimiert waren. Danach wuchs die Gesamtgröße mit („5,2 von 5,2 GB“, später „6,6 von 6,6 GB“), und eine Restzeit fehlte. Das Paket selbst wurde richtig gebaut und geprüft.
+- **Ursache:** Die App nahm ein Viertel der Gesamtzahl von Dump Forge als Größe des Spiels. Dump Forge rechnet diese Gesamtzahl seit Fassung 0.6.2 um, sobald das erste Byte komprimiert ist. Sah die App erst danach zum ersten Mal hin, war das Viertel zu klein.
+- **Jetzt** nimmt die App beim Komprimieren die Zahlen, die Dump Forge für genau diesen Schritt nennt. Größe, Prozent und Restzeit stimmen damit vom Anfang bis zum Ende. Browser und Vollbild-App zeigen dieselben Zahlen. Die alte Schätzung bleibt nur für ein älteres Dump Forge, das keine Zahlen je Schritt nennt.
+- **Tests:** `test/fpkgprogress` prüft den Balken mit den gemessenen Zahlen eines echten Spiels.
+
 ### Hinweise von Dump Forge stehen jetzt beim Auftrag, 28.12.2026
 
 - **Worum es geht:** Dump Forge schreibt beim Bauen eines Pakets oder gepackten Abbilds in sein eigenes Protokoll, wenn etwas anders wird als erwartet, der Auftrag aber weiterläuft und gut endet. Zum Beispiel übernimmt es die PlayGo-Aufteilung eines Spiels nicht, wenn dessen PlayGo-Dateien beschädigt sind, und baut dann eine neue. Bisher stand das nur bei Dump Forge selbst, und die App zeigte „fertig“ ohne ein Wort dazu.
