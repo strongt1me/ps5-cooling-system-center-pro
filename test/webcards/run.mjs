@@ -1,5 +1,5 @@
-// Host test (21.12.2026): messages of the browser interface that hide themselves after 5 s, the bar while the console reads a package in, and the
-// Kraken Mount page while it rests, is switched off and runs (28.12.2026).
+// Host test (21.12.2026): messages of the browser interface that hide themselves after 5 s, the bar while the console reads a package in, the
+// Kraken Mount page while it rests, is switched off and runs (28.12.2026), and what the page sends for a profile picture (30.12.2026).
 // Needs Python 3, Node 22+ and Edge or Chromium (BROWSER=path):  node test/webcards/run.mjs [--shots <folder>]
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
@@ -21,7 +21,7 @@ const STUB = () => {
   const real = window.fetch;
   window.fetch = (u, o) => {
     const p = String(u && u.url ? u.url : u).replace(/^https?:\/\/[^/]+/, "").split("?")[0], m = window.MOCK[p];
-    return m ? Promise.resolve(new Response(JSON.stringify(typeof m === "function" ? m() : m), { status: 200, headers: { "Content-Type": "application/json" } })) : real(u, o);
+    return m ? Promise.resolve(new Response(JSON.stringify(typeof m === "function" ? m(u, o) : m), { status: 200, headers: { "Content-Type": "application/json" } })) : real(u, o);
   };
 };
 try {
@@ -122,6 +122,19 @@ try {
   is("running: the switch is on", await ev(`document.querySelector("#fp-on").checked`));
   is("running: the buttons can be pressed", (await ev(`["#fp-scan", "#fp-rebuild-all", "#fp-open"].map((s) => getComputedStyle(document.querySelector(s)).opacity).join()`)) === "1,1,1");
   await noLoad("running");
+
+  /* a profile picture: the files the page really sends, and that none of them makes the profile look officially verified */
+  await open([TAB("profile")], `{ "/api/v1/profile/avatar/file": (u, o) => { (window.sent ??= {})[new URL(u, location.href).searchParams.get("name")] = o.body; return { ok: true }; },
+    "/api/v1/profile/avatar/apply": () => { window.applied = true; return { ok: true, copied: Object.keys(window.sent).length }; } }`);
+  is("picture: the built-in ones are there", (await until(`!!document.querySelector("#av-gallery .av-thumb")`)) >= 0);
+  await ev(`document.querySelector("#av-gallery .av-thumb").click(); 0`);
+  is("picture: one is chosen", (await until(`!!document.querySelector('#av-gallery .av-thumb[aria-pressed="true"]')`)) >= 0);
+  await ev(`document.querySelector("#av-apply").click(); 0`);
+  is("picture: it is applied", (await until("window.applied === true", 20000)) >= 0, await text("#av-status"));
+  const names = await ev(`Object.keys(window.sent || {}).sort().join()`);
+  is("picture: eleven files", names.split(",").length === 11 && /online\.json/.test(names), names);
+  const own = JSON.parse(await ev(`new TextDecoder().decode((window.sent || {})["online.json"] || new Uint8Array([123, 125]))`));
+  is("picture: no tick of a verified profile", own.isOfficiallyVerified === "false", JSON.stringify(own.isOfficiallyVerified));
 } catch (e) { bad++; console.log("FAIL", e.stack || e); }
 finally { br.kill(); srv.kill(); }
 console.log(`webcards: ${good} ok, ${bad} failed`);

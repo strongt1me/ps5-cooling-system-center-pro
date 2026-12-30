@@ -2,6 +2,15 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+- **Profilbild ohne Häkchen:** Wer in der App ein Profilbild übernahm, konnte danach am Fernseher neben dem Namen das Häkchen eines offiziell geprüften Profils sehen. Die Vorlage der Datei `online.json` setzte dieses Kennzeichen; Browser und Vollbild-App schreiben es jetzt als „nein“. Ein schon vorhandenes Häkchen geht laut ps5upload weg, wenn das Bild noch einmal übernommen und die PS5 neu gestartet wird. An einer Slim steht das Kennzeichen danach auch nach dem Neustart auf „nein“; die Anzeige am Fernseher ist nicht eigens geprüft. Aufgefallen durch die Änderungsliste von ps5upload 14.0.17 (phantomptr).
+- **Tests:** `test/webcards` übernimmt ein Bild und prüft die elf gesendeten Dateien (5 Prüfungen mehr), der Test der Vollbild-App prüft das Kennzeichen.
+
+### Fremdbausteine, 30.12.2026
+
+- **Payload Manager 0.6.7** (itsPLK): nur mit dem neuen SDK gebaut, sonst wie 0.6.6. An der App ändert sich nichts.
+
 ## v2.17.7 – 28.12.2026
 
 - **Dump Forge und Kraken Mount kommen nur noch mit der App:** Die App bietet nicht mehr an, eine neuere Fassung der beiden von GitHub zu laden, und nutzt nur noch die eingebauten Fassungen (zurzeit Dump Forge 0.7.3 und Kraken Mount 0.6.4). Neue Fassungen werden von uns geprüft und eingearbeitet und kommen dann mit einem Update der App.

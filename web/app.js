@@ -4343,14 +4343,15 @@
     return c;
   };
 
-  /* Vorlage aus dem Referenzcode; nur firstName wird ersetzt. */
+  /* Vorlage aus dem Referenzcode; ersetzt wird firstName. isOfficiallyVerified steht dort auf "true", und die PS5 zeigt dann neben
+     dem Namen das Häkchen eines geprüften Profils (aufgefallen bei ps5upload 14.0.17; 30.12.2026). Als Text, weil sie ihn so liest. */
   const onlineJson = (username) => JSON.stringify({
     avatarUrl: "http://static-resource.np.community.playstation.net/avatar_xl/WWS_E/E0012_XL.png",
     firstName: username || "",
     lastName: "",
     pictureUrl: "https://image.api.np.km.playstation.net/images/?format=png&w=440&h=440&image=https%3A%2F%2Fkfscdn.api.np.km.playstation.net%2F00000000000008%2F000000000000003.png&sign=blablabla019501",
     trophySummary: "{\"level\":1,\"progress\":0,\"earnedTrophies\":{\"platinum\":0,\"gold\":0,\"silver\":0,\"bronze\":0}}",
-    isOfficiallyVerified: "true",
+    isOfficiallyVerified: "false",
   });
 
   const buildAvatarFiles = async (img, mode, username) => {

@@ -88,7 +88,8 @@ TEST(AvatarBuild, OnlineJsonCarriesTheName)
 {
     const std::string json = avatar_online_json("Spieler \"1\"");
     EXPECT_NE(json.find("\"firstName\":\"Spieler \\\"1\\\"\""), std::string::npos);
-    EXPECT_NE(json.find("isOfficiallyVerified"), std::string::npos);
+    // a picture of one's own never makes the profile look officially verified
+    EXPECT_NE(json.find("\"isOfficiallyVerified\":\"false\""), std::string::npos);
 }
 
 } // namespace

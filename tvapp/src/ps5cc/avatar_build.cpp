@@ -331,7 +331,9 @@ std::string avatar_online_json(const std::string &username)
     cJSON_AddStringToObject(o, "trophySummary",
                             "{\"level\":1,\"progress\":0,\"earnedTrophies\":{\"platinum\":0,"
                             "\"gold\":0,\"silver\":0,\"bronze\":0}}");
-    cJSON_AddStringToObject(o, "isOfficiallyVerified", "true");
+    // "true" makes the PS5 show the tick of a verified profile next to the name (noticed by
+    // ps5upload 14.0.17; 30.12.2026). A string, the form the console reads.
+    cJSON_AddStringToObject(o, "isOfficiallyVerified", "false");
     char *text = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     std::string out = text != nullptr ? text : "{}";
