@@ -3,7 +3,7 @@
 // Then (30.12.2026): payload profiles, the text editor, the choice of a target and the dump settings, where typed or changed things got lost.
 // Needs Python 3, Node 22+ and Edge or Chromium (BROWSER=path):  node test/webcards/run.mjs [--shots <folder>] [--part 1|2]
 import { spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -207,7 +207,9 @@ try {
   is("target: a late answer leaves the editor alone", await ev(open2), await text("#fm-dlg-body"));
 
   /* the dump settings: two changes right after each other both arrive, the first answer does not put the second back */
-  await open([TAB("games"), "#gm-tab-disc"], `{ "/api/v1/dump": null }`);
+  /* with a disc drive: the demo server says that there is none, and the page takes the tab away as soon as it reads that */
+  const DISC = JSON.stringify({ ...JSON.parse(readFileSync(join(repo, "tools/demo/fixtures/disc.json"), "utf8")), has_drive: true });
+  await open([TAB("games"), "#gm-tab-disc"], `{ "/api/v1/dump": null, "/api/v1/disc": ${DISC} }`);
   is("dump settings: there", (await until(shown("#dm-card"), 20000)) >= 0);
   await ev(`(async () => { const d = await (await window.fetch("/api/v1/dump")).json(); d.settings = { ...d.settings, folder_titles: false, dump_dlc: false, decrypt: false }; window.set = d.settings; window.sentAll = [];
     const f = window.fetch; window.fetch = (u, o) => !/api\\/v1\\/dump(\\?|$)/.test(String(u)) ? f(u, o) : new Promise((r) => setTimeout(r, 250)).then(() => {

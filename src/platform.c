@@ -828,7 +828,9 @@ rank_threads(const usage_bank_t *old, const usage_bank_t *cur, double span) {
     if(!a) continue;
 
     double pct = (thread_seconds(b) - thread_seconds(a)) / span * 100.0;
-    if(pct < 1.0) continue;
+    /* A thread is on one CPU at a time. After the rest mode the console adds hours to the time of one of its threads at once: 3193 % stood in the
+       log, and as the line is written once per start, a real one would have been kept back after it (30.12.2026). */
+    if(pct < 1.0 || pct > 110.0) continue;
 
     unsigned pos = nb;
     while(pos > 0 && best[pos - 1].pct < pct) pos--;

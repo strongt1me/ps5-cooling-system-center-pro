@@ -58,6 +58,7 @@ Kühlung und Protokoll:
 - **Nachtmodus:** Er richtet sich nach der Zeitzone der Konsole, samt Sommerzeit. Vorher galt der Versatz des Geräts, das zuletzt gespeichert hatte.
 - **Uhr der Konsole zurückgestellt:** Altersangaben und Wartezeiten stimmen jetzt auch dann.
 - **Verlauf in der Vollbild-App:** Der Höchstwert nennt auch den Tag.
+- **Nach dem Ruhemodus:** Im Protokoll steht kein unmöglicher Wert mehr wie „belegte eine CPU zu 3193 %“. Die Zeile gibt es nur einmal je Start; ein echter Dauerverbraucher fehlte danach.
 - **Protokoll als Datei:** Der Export nennt dieselbe Uhrzeit wie die Protokolldatei auf der Konsole; steht eine Zeit in UTC, trägt sie ein „Z“.
 
 Dazu:
