@@ -70,6 +70,10 @@
 #ifndef DL_TRUNC_STEP
 #define DL_TRUNC_STEP     (512ll << 20)
 #endif
+/* A file that is being shortened carries this at the end of its name: what a power cut leaves of an image is then taken neither for the game (no
+   scanner knows the ending) nor for a whole backup (the list calls names with ".ps5cc-" unfinished). */
+#define DL_GONE_SUFFIX    ".ps5cc-geloescht"
+#define DL_UNFINISHED     "/.ps5cc-kopie-unfertig"     /* gamecopy.c's mark of a backup folder that is not whole */
 #define BACKUP_DIR        "PS5-Sicherung/Spiele"
 /* Where the console's drives hang: "" on the console; a host test sets a folder of its own, and nothing outside it is
    then looked at or deleted. */
@@ -314,6 +318,7 @@ walk(char *path, size_t plen, int depth, walk_t *w) {
     struct dirent *e;
     while(!w->err && (e = readdir(d)) != NULL) {
       if(!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+      if(depth == 0 && !w->count_only && !strcmp(e->d_name, &DL_UNFINISHED[1])) continue;     /* the last to go: until then the rest is known as one */
       size_t nl = strlen(e->d_name);
       if(plen + 1 + nl >= DL_PATH) { w->err = ENAMETOOLONG; break; }
       path[plen] = '/';
@@ -322,6 +327,11 @@ walk(char *path, size_t plen, int depth, walk_t *w) {
       path[plen] = 0;
     }
     closedir(d);
+    if(!w->err && !w->count_only && depth == 0 && plen + strlen(DL_UNFINISHED) < DL_PATH) {
+      strcpy(path + plen, DL_UNFINISHED);
+      (void)unlink(path);
+      path[plen] = 0;
+    }
     if(!w->err && !w->count_only && rmdir(path) != 0) w->err = errno;
     return;
   }
@@ -439,12 +449,22 @@ delete_path(const char *path, int lo, int hi, uint64_t *files, uint64_t *bytes, 
   }
   int64_t total = size_of(path);                        /* -1 (not countable): the bar stays at lo until the end */
   job_stage(lo, hi, total > 0 ? (uint64_t)total : 0);
+  /* a big image is shortened step by step (shrink_big): out of its name first (review 30.12.2026: half an image kept the game's or the backup's name
+     when the power went). A drive that refuses the new name gets the deletion as before. */
+  char gone[DL_PATH];
+  const char *at = path;
+  struct stat gs;
+  if(S_ISREG(st.st_mode) && st.st_nlink == 1 && st.st_size > (off_t)DL_TRUNC_STEP && !ends_with(path, DL_GONE_SUFFIX) &&
+     snprintf(gone, sizeof(gone), "%s" DL_GONE_SUFFIX, path) < (int)sizeof(gone) && lstat(gone, &gs) != 0 && errno == ENOENT && rename(path, gone) == 0)
+    at = gone;
   walk_t w = { st.st_dev, 0, 0, 0, 0, 0, 1, 0 };
-  walk_top(path, &w);
+  walk_top(at, &w);
+  if(w.err && at == gone && lstat(gone, &gs) == 0 && gs.st_size == st.st_size) (void)rename(gone, path);   /* untouched: its name back */
   *files += w.files;
   *bytes += w.bytes;
   if(w.err) {
-    snprintf(why, why_len, "Beim Löschen von %s: %s (%llu Dateien waren schon gelöscht).", path,
+    /* the name what is left of it has now: the file manager can delete it */
+    snprintf(why, why_len, "Beim Löschen von %s: %s (%llu Dateien waren schon gelöscht).", lstat(at, &gs) == 0 ? at : path,
              w.err == EXDEV ? "Ein Teil liegt auf einem anderen Laufwerk und wurde nicht angefasst" : ps5tm_io_strerror(w.err),
              (unsigned long long)w.files);
     return w.err;
@@ -511,7 +531,7 @@ list_backups(backup_t *out, int max) {
         snprintf(k->type, sizeof(k->type), "Ordner");
         char mark[400];
         struct stat ms;
-        snprintf(mark, sizeof(mark), "%s/.ps5cc-kopie-unfertig", k->path);
+        snprintf(mark, sizeof(mark), "%s" DL_UNFINISHED, k->path);
         k->unfinished = lstat(mark, &ms) == 0;
       } else {
         const char *dot = strrchr(nm, '.');
@@ -1042,28 +1062,31 @@ smp_unregister(const dl_args_t *a) {
   return 0;
 }
 
+/* A game folder that is about to be emptied loses what a scanner knows a game by first, so that neither a scan that comes in between nor a look after a
+   power cut takes the half-deleted rest for a game (audit F-35). The paths are fixed, below the folder. 1 when the folder is one the delete will
+   go ahead with (the same checks): one that is a mount point or lies behind a link is refused there, and its markers must not be gone then. */
+static int
+drop_game_marks(const char *path) {
+  static const char *const marks[] = { "/sce_sys/param.json", "/sce_sys/param.sfo" };
+  char mp[1100];
+  const char *root = deletable_root(path);
+  struct stat gs, ss;
+  if(!root || !path_is_plain(path, root) || lstat(path, &gs) != 0 || !S_ISDIR(gs.st_mode)) return 0;
+  /* sce_sys itself must be a plain folder on the game's own drive: a link there would carry the unlink into another game (audit N-1) */
+  int plain = snprintf(mp, sizeof(mp), "%s/sce_sys", path) < (int)sizeof(mp) && lstat(mp, &ss) == 0 && S_ISDIR(ss.st_mode) && ss.st_dev == gs.st_dev;
+  for(size_t i = 0; plain && i < sizeof(marks) / sizeof(marks[0]); i++) {
+    if(snprintf(mp, sizeof(mp), "%s%s", path, marks[i]) >= (int)sizeof(mp)) continue;
+    struct stat ms;
+    if(lstat(mp, &ms) == 0 && S_ISREG(ms.st_mode)) (void)unlink(mp);
+  }
+  return 1;
+}
+
 /* The game's data at path (a folder or an image file), and the checksum file next to it. rc as delete_path (0 = gone). */
 static int
 delete_game_folder(const char *path, uint64_t *files, uint64_t *bytes, char *why, size_t why_len) {
   job_phase("Die Spieldaten werden gelöscht");
-  /* ShadowMountPlus has let the game go; its markers go first, so that a scan that comes while the folder is being emptied does not take the
-     half-deleted rest for a game and register it again (audit F-35). The paths are fixed, below the game's own folder. */
-  {
-    static const char *const marks[] = { "/sce_sys/param.json", "/sce_sys/param.sfo" };
-    char mp[1100];
-    /* only when the delete below will go ahead as well (the same checks on the folder): a game folder that is a mount point or lies behind a
-       link is refused there, and its markers must not be gone then */
-    const char *root = deletable_root(path);
-    /* sce_sys itself must be a plain folder on the game's own drive: a link there would carry the unlink into another game (audit N-1) */
-    struct stat gs, ss;
-    int plain = root && path_is_plain(path, root) && snprintf(mp, sizeof(mp), "%s/sce_sys", path) < (int)sizeof(mp) &&
-                lstat(path, &gs) == 0 && lstat(mp, &ss) == 0 && S_ISDIR(ss.st_mode) && ss.st_dev == gs.st_dev;
-    for(size_t i = 0; plain && i < sizeof(marks) / sizeof(marks[0]); i++) {
-      if(snprintf(mp, sizeof(mp), "%s%s", path, marks[i]) >= (int)sizeof(mp)) continue;
-      struct stat ms;
-      if(lstat(mp, &ms) == 0 && S_ISREG(ms.st_mode)) (void)unlink(mp);
-    }
-  }
+  (void)drop_game_marks(path);              /* ShadowMountPlus has let the game go */
   int rc = delete_path(path, 10, 99, files, bytes, why, why_len);
   pthread_mutex_lock(&g_lock);
   g_job.files = *files;
@@ -1277,6 +1300,13 @@ run_backup(const dl_args_t *a) {
   job_phase("Die Sicherung wird gelöscht");
   uint64_t files = 0, bytes = 0;
   char why[640] = "";
+  /* a backup folder is marked unfinished before the first file goes: broken off, its rest was listed as a whole backup (review 30.12.2026) */
+  if(drop_game_marks(b.path)) {
+    char mark[400];
+    snprintf(mark, sizeof(mark), "%s" DL_UNFINISHED, b.path);
+    const int mfd = open(mark, O_WRONLY | O_CREAT | O_NOFOLLOW, 0666);
+    if(mfd >= 0) close(mfd);
+  }
   int rc = delete_path(b.path, 2, 99, &files, &bytes, why, sizeof(why));
   pthread_mutex_lock(&g_lock);
   g_job.files = files;

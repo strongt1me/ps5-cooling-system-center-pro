@@ -133,8 +133,10 @@ static const char *const k_sv_dirs[2] = { SV_DIR, SV_DIR_OLD };
 #define SV_MAX_DEPTH  6
 #define SV_REL_MAX    240
 #define SV_MANIFEST_MAX (8u << 20)
-#define SV_MAX_BACKUPS 100              /* the page lists this many, the newest, of each kind: automatic ones and the others (automatic backups
-                                           add up and must not push a backup made by hand out of the list: 07.12.2026, 40 before; 08.12.2026) */
+#define SV_MAX_BACKUPS 100              /* the page lists this many, the newest, of each kind: automatic ones, the states from before a change
+                                           (vor-Zurueckspielen, vor-Loeschen, vor-Einspielen) and those made by hand. Automatic ones add up and must
+                                           not push a backup made by hand out of the list (07.12.2026, 40 before; 08.12.2026), and neither must the
+                                           states from before a change (30.12.2026) */
 #define SV_NAMES_MAX   1024             /* folders looked at to find them: the newest by name (a UTC stamp), in any order of the folder */
 
 /* ProsperoEden, an emulator (title PPSA99008, and PPSA99016, the same emulator under another title), keeps its saves as plain files,
@@ -1227,8 +1229,9 @@ bk_write(bk_t *b, const char *tag, const char *phase, char *err, size_t err_len)
     b->files.v[b->files.n - 1].crc = dcrc;
   }
 
-  if(!rc) {
-    /* a game that started while the files were copied may have written to them */
+  if(rc != ECANCELED) {
+    /* A game that started while the files were copied may have written to them. It may also be why the copy failed (the console holds the files of the
+       game it starts): then too this is the reason, and an automatic backup comes back after the game instead of being given up (review 30.12.2026). */
     char gid[16];
     if(game_running(gid, sizeof(gid))) {
       rc = EBUSY;
@@ -3789,6 +3792,15 @@ ps5tm_saves_export_path(const char *name, char *out, size_t out_len) {
 static int zip_path_in(const char *dir, const char *name, char *out, size_t n);
 static int drive_zip_dir(const char *from, char *out, size_t n);
 
+/* 1 while a job reads, writes or puts in a ZIP of saved games */
+static int
+zip_job_active(void) {
+  pthread_mutex_lock(&g_lock);
+  const int r = job_active_locked() && (!strcmp(g_job.kind, "import") || !strcmp(g_job.kind, "export"));
+  pthread_mutex_unlock(&g_lock);
+  return r;
+}
+
 /* mount: a ZIP in the ZIP folder of that drive (the fullscreen app lists those), else one of the export folder (the browser's). Never
    while a job with the saved games runs: it may read or write that very file (audit 23.11.2026; before, mount was not looked at and the
    export folder's file of that name went instead). */
@@ -3808,6 +3820,7 @@ export_delete_gated(const char *name, const char *mount, char *err, size_t err_l
     if(zip_path_in(dir, name, p, sizeof(p)) != 0) { snprintf(err, err_len, "Diese Datei gibt es nicht (mehr)."); return 404; }
     if(ps5tm_saves_busy()) { snprintf(err, err_len, "Gerade läuft eine Übertragung der Spielstände; bitte danach noch einmal."); return 409; }
   } else if(ps5tm_saves_export_path(name, p, sizeof(p)) != 0) { snprintf(err, err_len, "Diese Datei gibt es nicht (mehr)."); return 404; }
+  else if(zip_job_active()) { snprintf(err, err_len, "Gerade läuft eine Übertragung der Spielstände; bitte danach noch einmal."); return 409; }
   if(unlink(p) != 0) { snprintf(err, err_len, "Die Datei ließ sich nicht löschen: %s", err_text(errno ? errno : EIO)); return 503; }
   return 200;
 }
@@ -4023,6 +4036,7 @@ int
 ps5tm_saves_import_discard(const char *name, char *err, size_t err_len) {
   char p[PATH_MAX];
   if(import_zip_path(name, p, sizeof(p)) != 0) { snprintf(err, err_len, "Diese Datei gibt es nicht (mehr)."); return 404; }
+  if(zip_job_active()) { snprintf(err, err_len, "Gerade läuft eine Übertragung der Spielstände; bitte danach noch einmal."); return 409; }
   if(unlink(p) != 0) { snprintf(err, err_len, "Die Datei ließ sich nicht löschen: %s", err_text(errno ? errno : EIO)); return 503; }
   return 200;
 }
@@ -4262,7 +4276,7 @@ import_main(void *arg) {
     g_job.note[0] = 0;
     if(total > 1) n = (size_t)snprintf(g_job.note, sizeof(g_job.note), "%u Spielstände eingespielt.", done);
     if(notes[0] && n + 2 < sizeof(g_job.note)) n += (size_t)snprintf(g_job.note + n, sizeof(g_job.note) - n, "%s%s", n ? " " : "", notes);
-    if(!acc_found && n + 2 < sizeof(g_job.note))
+    if((!acc_found || !account) && n + 2 < sizeof(g_job.note))
       snprintf(g_job.note + n, sizeof(g_job.note) - n, "%sFür diesen Benutzer wurde im Register der Konsole kein Konto gefunden; es wurde die Konto-ID %llu eingetragen.", n ? " " : "", (unsigned long long)account);
     pthread_mutex_unlock(&g_lock);
     job_state(J_DONE);
@@ -5369,16 +5383,17 @@ ps5tm_saves_json(void) {
     }
   }
   if(bn) qsort(bn, nbn, sizeof(*bn), cmp_bname_newest_first);
-  cJSON *found[2 * SV_MAX_BACKUPS];
-  unsigned nfound = 0, nauto = 0, nhand = 0;
+  cJSON *found[3 * SV_MAX_BACKUPS];
+  unsigned nfound = 0, nkind[3] = { 0, 0, 0 };        /* made by hand, automatic, from before a change */
   for(unsigned i = 0; bn && i < nbn; i++) {
     char full[PATH_MAX];
     if(snprintf(full, sizeof(full), "%s/%s/%s", dr[bn[i].d].base, k_sv_dirs[bn[i].r], bn[i].name) >= (int)sizeof(full)) continue;
     struct stat st;
     if(stat(full, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
     if(!backup_complete(full)) { unfinished++; continue; }
-    const int is_auto = strstr(bn[i].name, "_auto_") != NULL;      /* the name says it (bk_write): the manifest is read for those listed alone */
-    if((is_auto ? nauto : nhand) >= SV_MAX_BACKUPS || nfound >= 2 * SV_MAX_BACKUPS) continue;
+    /* the name says it (bk_write): the manifest is read for those listed alone */
+    const int which = strstr(bn[i].name, "_auto_") ? 1 : strstr(bn[i].name, "_vor-") ? 2 : 0;
+    if(nkind[which] >= SV_MAX_BACKUPS || nfound >= 3 * SV_MAX_BACKUPS) continue;
     cJSON *m = backup_summary(full);
     if(!m) continue;
     {
@@ -5395,8 +5410,7 @@ ps5tm_saves_json(void) {
         else cJSON_AddStringToObject(tt, "name", shown);
       }
     }
-    if(is_auto) nauto++;
-    else nhand++;
+    nkind[which]++;
     const drive_t *dd = &dr[bn[i].d];
     cJSON *b = cJSON_CreateObject();
     cJSON *cr = cJSON_GetObjectItem(m, "created");

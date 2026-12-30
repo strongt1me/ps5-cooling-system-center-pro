@@ -821,6 +821,11 @@ ps5tm_procmgr_kill(int pid, const char **why) {
     if(why) *why = "Das Programm hängt und die Konsole gibt es nicht frei. Erst ein Neustart der Konsole beendet es.";
     return -1;
   }
+  if(st >= 0 && st != SZOMB) {                           /* still there, in the middle of something the kernel does not break off */
+    PS5TM_WARN("payload_alive", "Payload %s (PID %d) läuft 1,5 s nach dem Beenden noch.", name, pid);
+    if(why) *why = "Das Programm ist noch nicht beendet. Bitte gleich noch einmal nachsehen.";
+    return -1;
+  }
 
   PS5TM_INFO("payload_killed", "Payload %s (PID %d) beendet.", name, pid);
   return 0;

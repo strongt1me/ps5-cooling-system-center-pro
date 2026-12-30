@@ -64,6 +64,7 @@ struct ps5tm_dav {
   char     *dir;
   dc_ent_t *ent;
   size_t    n, cap;
+  unsigned  unread;                      /* entries the server refuses, or whose name is none: counted as left out, as in ftpvol.c */
   uint64_t  listed_ms;
 };
 
@@ -605,7 +606,8 @@ typedef struct {
   int         begun, ended, err;
   /* where the reading stands */
   int         resp, stat, res, take;     /* inside <response>, <propstat>, <resourcetype>; take: text is wanted */
-  int         good, code, dir;           /* of the response; of the propstat */
+  int         good, gone, code, dir;     /* of the response (gone: "404", deleted since); of the propstat */
+  unsigned    unread;                    /* responses that name nothing the app can take */
   uint64_t    size;
   int64_t     mtime;
   dc_found_t  one;
@@ -670,7 +672,7 @@ dc_start(dc_xml_t *x, const char *nm, size_t n) {
     x->begun = 1;
   } else if(dc_is(nm, n, "response")) {
     x->resp = 1;
-    x->good = x->stat = x->res = 0;
+    x->good = x->gone = x->stat = x->res = 0;
     x->href[0] = 0;
     memset(&x->one, 0, sizeof(x->one));
     x->one.st.type = 'f';
@@ -691,6 +693,7 @@ dc_end(dc_xml_t *x, const char *nm, size_t n) {
   if(!x->resp) return;
   if(x->take && dc_is(nm, n, "href") && !x->stat && !x->href[0]) memcpy(x->href, x->text, x->tn + 1);
   else if(x->take && x->stat && dc_is(nm, n, "status")) { t = strchr(t, ' '); x->code = t ? atoi(t + 1) : 0; }
+  else if(x->take && dc_is(nm, n, "status")) { t = strchr(t, ' '); const int code = t ? atoi(t + 1) : 0; x->gone = code == 404 || code == 410; }
   else if(x->take && x->stat && dc_is(nm, n, "getcontentlength")) x->size = isdigit((unsigned char)*t) ? strtoull(t, NULL, 10) : 0;
   else if(x->take && x->stat && dc_is(nm, n, "getlastmodified")) x->mtime = dc_time(t);
   else if(dc_is(nm, n, "resourcetype")) x->res = 0;
@@ -704,7 +707,11 @@ dc_end(dc_xml_t *x, const char *nm, size_t n) {
     }
   } else if(dc_is(nm, n, "response")) {
     x->resp = 0;
-    if(!x->good || !x->href[0] || dc_href(x->href) != 0) return;
+    if(!x->good || !x->href[0] || dc_href(x->href) != 0) {
+      if(!x->gone && ++x->unread > DC_LIST_MAX) x->err = PS5TM_SMB_E_BIG;
+      x->take = 0;
+      return;
+    }
     if(x->n >= DC_LIST_MAX + 1) { x->err = PS5TM_SMB_E_BIG; return; }
     if(x->n == x->cap) {
       const size_t cap = x->cap ? x->cap * 2 : 64;
@@ -848,6 +855,7 @@ dc_forget(ps5tm_dav_t *c) {
   c->ent = NULL;
   c->dir = NULL;
   c->n = c->cap = 0;
+  c->unread = 0;
 }
 
 /* p is directly in the folder up (up: l characters): its name, else NULL */
@@ -913,10 +921,11 @@ dc_list(ps5tm_dav_t *c, const char *path) {
     if(!(c->ent[c->n].name = strdup(nm))) { err = ENOMEM; break; }
     c->ent[c->n++].st = x->f[i].st;
   }
+  const unsigned unread = x->unread;
   dc_xml_free(x);
   if(!err && !(c->dir = strdup(path))) err = ENOMEM;
   if(err) dc_forget(c);
-  else c->listed_ms = ps5tm_mono_ms();
+  else { c->listed_ms = ps5tm_mono_ms(); c->unread = unread; }
   return err;
 }
 
@@ -944,6 +953,16 @@ ps5tm_dav_list(ps5tm_dav_t *c, const char *path, int (*cb)(void *ctx, const char
   if(c->bad) return PS5TM_SMB_E_LOST;
   int rc = dc_list(c, path);
   for(size_t i = 0; !rc && i < c->n; i++) rc = cb(ctx, c->ent[i].name, &c->ent[i].st);
+  /* a name longer than any the app takes: the callers count such an entry as one that was left out, and say so (as in ftpvol.c, 30.12.2026) */
+  if(!rc && c->unread) {
+    char odd[400];
+    ps5tm_smbstat_t st;
+    memset(odd, '?', sizeof(odd) - 1);
+    odd[sizeof(odd) - 1] = 0;
+    memset(&st, 0, sizeof(st));
+    st.type = 'o';
+    for(unsigned i = 0; !rc && i < c->unread; i++) rc = cb(ctx, odd, &st);
+  }
   return rc;
 }
 

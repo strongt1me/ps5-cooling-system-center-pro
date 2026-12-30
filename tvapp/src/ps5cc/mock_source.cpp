@@ -1768,9 +1768,9 @@ class MockSource final : public Source
         {
             k.running = true;
             k.starting = false;
-            k.version = "0.6.4";
+            k.version = "0.6.5";
             data_.ps4handover.kraken_running = true;
-            msg = "Kraken Mount 0.6.4 wird gestartet. Das dauert einige Sekunden.";
+            msg = "Kraken Mount 0.6.5 wird gestartet. Das dauert einige Sekunden.";
         }
         else if (has("\"stop\""))
         {
@@ -2811,6 +2811,7 @@ class MockSource final : public Source
     void mock_network(const std::string &json)
     {
         FsNet n;
+        n.request = std::hash<std::string>{}(json);
         std::string old;
         if (cJSON *req = cJSON_Parse(json.c_str()))
         {
@@ -3196,6 +3197,7 @@ class MockSource final : public Source
                 p.why = "Dieser Spielstand hat ein Abbildformat, das die App nicht anlegen kann.";
             p.users = {{"10000001", "Mira", true, p.title_id == "PPSA01325"},
                        {"10000002", "Jonas", false, false}};
+            p.answer = ++save_plan_answers_;
             data_.saves.plan = std::move(p);
             changed();
             return;
@@ -4684,8 +4686,8 @@ class MockSource final : public Source
     {
         KrakenState &k = data_.kraken;
         k.loaded = k.running = true;
-        k.version = "0.6.4";
-        k.embedded_version = "0.6.4";
+        k.version = "0.6.5";
+        k.embedded_version = "0.6.5";
         struct Seed
         {
             const char *id, *name, *version, *kind, *packing, *drive, *status;
@@ -5594,6 +5596,7 @@ class MockSource final : public Source
     float handover_left_ = 0.0f;      // the next game the hand-over of the old PS4Mount games moves
     float sv_left_ = 0.0f;            // the next game of a saves job of several games (PC preview)
     std::vector<std::string> sv_ids_; // ... and the title ids of its games, in their order
+    int save_plan_answers_ = 0;       // SaveImportPlan::answer
     std::vector<std::string> handover_queue_; // title ids the running hand-over still takes
     float second_ = 0.0f;
     int pending_target_ = 0;

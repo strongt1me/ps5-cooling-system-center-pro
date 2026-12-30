@@ -221,6 +221,13 @@ conn_start_tls(conn_t *c, const char *host, upd_trust_t trust) {
   return 0;
 }
 
+/* A failed handshake: the certificate is expired or not valid yet on the console's date, or something else */
+static const char *
+tls_step(const conn_t *c) {
+  const int e = c->cc ? br_ssl_engine_last_error(&c->cc->eng) : BR_ERR_OK;
+  return e == BR_ERR_X509_EXPIRED || e == BR_ERR_X509_TIME_UNKNOWN ? "clock" : "tls";
+}
+
 static void
 conn_close(conn_t *c) {
   /* no close_notify: every request ends with Connection: close, and br_sslio_close spins when the peer has already gone */
@@ -479,7 +486,7 @@ upd_http(const upd_req_t *req, upd_res_t *res) {
       break;
     }
     if(https && conn_start_tls(&c, host, req->trust) != 0) {
-      snprintf(res->step, sizeof res->step, "%s", c.aborted ? "aborted" : c.timed_out ? "timeout" : "tls");
+      snprintf(res->step, sizeof res->step, "%s", c.aborted ? "aborted" : c.timed_out ? "timeout" : tls_step(&c));
       conn_close(&c);
       break;
     }
@@ -503,7 +510,7 @@ upd_http(const upd_req_t *req, upd_res_t *res) {
     if(wrc == 0 && !strcmp(method, "POST") && req->body_len) wrc = conn_write_all(&c, req->body, req->body_len);
     free(rq);
     if(wrc != 0) {
-      snprintf(res->step, sizeof res->step, "%s", c.aborted ? "aborted" : c.timed_out ? "timeout" : c.tls && br_ssl_engine_last_error(&c.cc->eng) != BR_ERR_OK && br_ssl_engine_last_error(&c.cc->eng) != BR_ERR_IO ? "tls" : "network");
+      snprintf(res->step, sizeof res->step, "%s", c.aborted ? "aborted" : c.timed_out ? "timeout" : c.tls && br_ssl_engine_last_error(&c.cc->eng) != BR_ERR_OK && br_ssl_engine_last_error(&c.cc->eng) != BR_ERR_IO ? tls_step(&c) : "network");
       if(!req->connect_ip && (c.timed_out || !strcmp(res->step, "network"))) upd_dns_forget(host);
       conn_close(&c);
       break;
@@ -514,6 +521,7 @@ upd_http(const upd_req_t *req, upd_res_t *res) {
     r->c = &c;
     if(resp_head(r, res) != 0) {
       if(!strcmp(res->step, "tls") && c.cc && br_ssl_engine_last_error(&c.cc->eng) == BR_ERR_IO) snprintf(res->step, sizeof res->step, "network");
+      if(!strcmp(res->step, "tls")) snprintf(res->step, sizeof res->step, "%s", tls_step(&c));
       if(!req->connect_ip && (c.timed_out || !strcmp(res->step, "network"))) upd_dns_forget(host);
       free(r->extra); free(r); conn_close(&c);
       break;

@@ -13,6 +13,7 @@ User "spieler" with the password "geheim 42ü". Prints "port N". Names with a me
         kurz.bin      a body shorter than the listing promised     ohne.bin   the listing gives no size
   dir   verboten      403     riesig      more entries than the client takes (100,002)
         boese         names with slashes, "..", another folder, a zero     halb  the answer ends in the middle
+        teils, weg    one of two entries is refused (403); is gone (404)
         doctype       entities of its own     fort  a redirect to another server     heim  a redirect to https
 """
 import argparse
@@ -37,7 +38,7 @@ A = ap.parse_args()
 MIB = 1 << 20
 USER, PW = "spieler", "geheim 42ü"
 ODD = ("gesperrt.bin", "kaputt.bin", "abbruch.bin", "stumm.bin", "kurz.bin", "ohne.bin")
-NAMED = ("verboten", "riesig", "boese", "halb", "doctype", "fort", "heim")
+NAMED = ("verboten", "riesig", "boese", "teils", "weg", "halb", "doctype", "fort", "heim")
 used = {}                                # nonce -> the numbers it was used with
 lock = threading.Lock()
 
@@ -148,6 +149,10 @@ class Client:
             for raw in ("%s/..", "%s/.", "%s/a%%2Fb", "%s/../../etc/passwd", "%s/null%%00.txt", "%s/zeile%%0Aneu", "%s//gut.txt", "%s/tief/passwd", "/passwd", "", "passwd",
                         "%s/" + "x" * 9000):
                 out.append(self.entry("", False, 5, now, raw=raw % (pre + p) if "%s" in raw else raw))
+            return out
+        if base in ("teils", "weg"):      # one file, and one more that the server refuses / that is gone since
+            out.append(self.entry(p + "/da.txt", False, 5, now))
+            out.append("<D:response><D:href>%s/nicht.txt</D:href><D:status>HTTP/1.1 %s</D:status></D:response>" % (pre + p, "403 Forbidden" if base == "teils" else "404 Not Found"))
             return out
         if base in NAMED:
             return out

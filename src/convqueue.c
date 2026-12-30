@@ -312,6 +312,17 @@ runner(void *arg) {
   return NULL;
 }
 
+/* 1 while the queue runs and an entry is under way or waits for its turn: between two entries no conversion runs, and an update of the app that looked in
+   that moment restarted the app with the rest of the queue lost (review 30.12.2026). */
+int
+ps5tm_convqueue_pending(void) {
+  int r = 0;
+  pthread_mutex_lock(&g_lock);
+  if(g_run && g_thread) for(int i = 0; i < g_n && !r; i++) r = g_it[i].state == CQ_WAIT || g_it[i].state == CQ_RUN;
+  pthread_mutex_unlock(&g_lock);
+  return r;
+}
+
 /* Starts the runner when the queue is to run and it is not already there. The caller holds g_lock. */
 static void
 ensure_runner_locked(void) {

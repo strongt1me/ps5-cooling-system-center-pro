@@ -402,6 +402,23 @@ json_str(const char *json, const char *key, char *out, size_t n) {
   if(e) snprintf(out, n, "%.*s", (int)(e - p), p);
 }
 
+/* A folder the console hangs in at a second place (nullfs) shows the same inodes with another device number: below FM_ROOT "/data/alias" the
+   names of this test are second names (hard links) of files elsewhere, and their device number differs (test 2n). */
+int __real_lstat(const char *p, struct stat *st);
+int __real_stat(const char *p, struct stat *st);
+int __wrap_lstat(const char *p, struct stat *st);
+int __wrap_stat(const char *p, struct stat *st);
+int __wrap_lstat(const char *p, struct stat *st) {
+  const int r = __real_lstat(p, st);
+  if(!r && strstr(p, "/data/alias/")) st->st_dev ^= 0x5a5a00;
+  return r;
+}
+int __wrap_stat(const char *p, struct stat *st) {
+  const int r = __real_stat(p, st);
+  if(!r && strstr(p, "/data/alias/")) st->st_dev ^= 0x5a5a00;
+  return r;
+}
+
 int
 main(void) {
   /* 1. nothing chosen: refused, with the list, nothing touched */
@@ -416,6 +433,39 @@ main(void) {
   CHECK(is("/data/dst/f.txt", "NEW"), "file replaced");
   CHECK(is("/data/src/f.txt", "NEW"), "copy keeps the original");
   CHECK(!has("/data/dst/f.txt.ps5cc-part"), "no temporary file left");
+
+  /* 2n. moved with "Ersetzen" from one place of a hung in folder to the other: it is the same file, and nothing is deleted (review 30.12.2026) */
+  {
+    char c[1400];
+    put("/data/dst/one.bin", "ONLY");
+    snprintf(c, sizeof(c), "mkdir -p '%s/data/alias' && ln -f '%s/data/dst/one.bin' '%s/data/alias/one.bin'", FM_ROOT, FM_ROOT, FM_ROOT);
+    CHECK(system(c) == 0, "alias: the second name");
+    CHECK(transfer("/api/v1/files/move", "/data/alias/one.bin", "/data/dst", "replace") == 200, "alias: %d %s", g_status, g_body);
+    CHECK(is("/data/dst/one.bin", "ONLY") && is("/data/alias/one.bin", "ONLY"), "alias: the only copy was deleted");
+    /* a file that is really another one, alike in size, still goes */
+    put("/data/alias/two.bin", "NEWT");
+    put("/data/dst/two.bin", "OLDT");
+    CHECK(transfer("/api/v1/files/move", "/data/alias/two.bin", "/data/dst", "replace") == 200, "alias, another file: %d %s", g_status, g_body);
+    CHECK(is("/data/dst/two.bin", "NEWT") && !has("/data/alias/two.bin"), "alias: another file was not moved");
+  }
+
+  /* 2o. a folder replaced by one that lies in it and holds one of the same name again: refused, else a file would be gone (review 30.12.2026) */
+  {
+    char c[700];
+    put("/data/N/N/f", "v1");
+    put("/data/N/N/N/f", "v2");
+    CHECK(transfer("/api/v1/files/copy", "/data/N/N", "/data", "replace") == 409 && strstr(g_body, "mit demselben Namen"), "nested: %d %s", g_status, g_body);
+    CHECK(transfer("/api/v1/files/move", "/data/N/N", "/data", "replace") == 409, "nested move: %d %s", g_status, g_body);
+    CHECK(is("/data/N/N/f", "v1") && is("/data/N/N/N/f", "v2"), "nested: something changed");
+    /* the usual case, a folder unpacked into one of its own name, still works */
+    snprintf(c, sizeof(c), "rm -rf '%s/data/N'", FM_ROOT);
+    CHECK(system(c) == 0, "nested: clean up");
+    put("/data/N/N/f", "v1");
+    put("/data/N/g", "g1");
+    CHECK(transfer("/api/v1/files/move", "/data/N/N", "/data", "replace") == 200, "nested twice: %d %s", g_status, g_body);
+    CHECK(is("/data/N/f", "v1") && is("/data/N/g", "g1") && !has("/data/N/N"), "nested twice: not moved up");
+    CHECK(system(c) == 0, "nested: clean up 2");
+  }
 
   /* 2a. a file of the user's own under the copy's working name is never touched (audit 30.11.2026, D6d: `<name>.fm-tmp` was deleted);
      the copy takes the next name and leaves nothing behind. A plain copy (no name taken) goes the same way (D2). */
@@ -1665,6 +1715,43 @@ main(void) {
     for(int i = 0; i < 100 && !g_hist_last[0]; i++) usleep(10000);
     CHECK(strstr(g_hist_last, "files_copy|2 Einträge|nach /data/hz|done||") == g_hist_last, "the line: %s", g_hist_last);
     CHECK(strstr(g_hist_last, "\"first\":\"a.txt\"") && strstr(g_hist_last, "\"items\":2") && strstr(g_hist_last, "\"dest\":\"/data/hz\""), "its fields: %s", g_hist_last);
+  }
+
+  /* 26. the saved passwords of the network connections: neither shown nor handed out nor carried off, by no name (review 30.12.2026) */
+  {
+    char cmd[1200], q[300];
+    snprintf(cmd, sizeof(cmd), "mkdir -p '%s/data/PS5-Cooling-Center' '%s/data/away' && printf '{\"password\":\"geheim\"}' > '%s/data/PS5-Cooling-Center/files-network.json'"
+             " && echo ok > '%s/data/PS5-Cooling-Center/config.json'", ROOT, ROOT, ROOT, ROOT);
+    if(system(cmd) != 0) exit(2);
+    snprintf(cmd, sizeof(cmd), "ln '%s/data/PS5-Cooling-Center/files-network.json' '%s/data/away/other-name.json'", ROOT, ROOT);
+    if(system(cmd) != 0) exit(2);
+    static const char *const k_route[] = { "/api/v1/files/view", "/api/v1/files/download" };
+    static const char *const k_name[] = { "path=/data/PS5-Cooling-Center/files-network.json", "path=/data/away/other-name.json" };
+    for(int r = 0; r < 2; r++)
+      for(int k = 0; k < 2; k++) {
+        snprintf(q, sizeof(q), "%s", k_name[k]);
+        callq(k_route[r], q);
+        CHECK(g_status == 403 && !strstr(g_body, "geheim"), "%s %s: %d %s", k_route[r], q, g_status, g_body);
+      }
+    callq("/api/v1/files/view", "path=/data/PS5-Cooling-Center/config.json");
+    CHECK(g_status != 403, "its neighbour is shown: %d %s", g_status, g_body);
+    call("POST", "/api/v1/files/copy", "{\"paths\":[\"/data/PS5-Cooling-Center/files-network.json\"],\"dest\":\"/data/away\"}");
+    CHECK(g_status == 403, "a copy of the file: %d", g_status);
+    call("POST", "/api/v1/files/move", "{\"paths\":[\"/data/PS5-Cooling-Center\"],\"dest\":\"/data/away\"}");
+    CHECK(g_status == 403, "a move of its folder: %d", g_status);
+    call("POST", "/api/v1/files/rename", "{\"path\":\"/data/PS5-Cooling-Center\",\"name\":\"x\"}");
+    CHECK(g_status == 403, "a new name for its folder: %d", g_status);
+    call("POST", "/api/v1/files/rename", "{\"path\":\"/data/PS5-Cooling-Center/files-network.json\",\"name\":\"x\"}");
+    CHECK(g_status == 403, "a new name for the file: %d", g_status);
+    call("POST", "/api/v1/files/copy", "{\"paths\":[\"/data/PS5-Cooling-Center\"],\"dest\":\"/data/away\"}");
+    for(int i = 0; i < 500 && ps5tm_filemgr_busy(); i++) usleep(10000);
+    callq("/api/v1/files/job", "");
+    CHECK(strstr(g_body, "nicht mitkopiert") && !strstr(g_body, "Einträge wurden ausgelassen"), "said at the end: %s", g_body);
+    char p[400];
+    snprintf(p, sizeof(p), "%s/data/away/PS5-Cooling-Center/config.json", ROOT);
+    CHECK(access(p, F_OK) == 0, "the rest of the folder is copied");
+    snprintf(p, sizeof(p), "%s/data/away/PS5-Cooling-Center/files-network.json", ROOT);
+    CHECK(access(p, F_OK) != 0, "without the passwords");
   }
 
   printf("%d checks passed, %d failed\n", g_ok, g_fail);

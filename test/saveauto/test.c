@@ -635,6 +635,15 @@ change_pe3(void) {
   wfile(p, "dritter Stand, noch etwas laenger");
 }
 
+/* a game starts while a backup reads a save, and that is what makes the read fail */
+extern void (*ps5tm_saves_mid_hook)(const char *src);
+static void
+game_starts_and_spoils(const char *src) {
+  ps5tm_saves_mid_hook = NULL;
+  g_game = 1;
+  if(truncate(src, 1) != 0) perror("truncate");
+}
+
 /* a game runs and ends; the app is restarted before the backup could start */
 static void
 play_restart(const char *id, void (*during)(void)) {
@@ -1110,6 +1119,51 @@ main(int argc, char **argv) {
 
   delete_with_rows();
   rows_after_review();
+
+  /* ---- a game that starts during the backup makes the copy fail: the backup comes back after that game, it is not given up (review 30.12.2026) */
+  {
+    const unsigned before = count_dirs("_auto_PPSA04242");
+    ps5tm_saves_mid_hook = game_starts_and_spoils;
+    play("PPSA04242", change_game);
+    wait_job(state, sizeof(state), NULL, 0);
+    CHECK(ps5tm_saves_mid_hook == NULL && strcmp(state, "done"));
+    CHECK(auto_pending() == 1);
+    CHECK(count_dirs("_auto_PPSA04242") == before);
+    change_game();
+    g_game = 0;
+    ps5tm_saves_auto_tick(g_t += 4000);
+    if(g_t < ps5tm_mono_ms()) g_t = ps5tm_mono_ms();              /* put back by the job itself: with the real clock */
+    ps5tm_saves_auto_tick(g_t += 120000);
+    wait_job(state, sizeof(state), NULL, 0);
+    CHECK(!strcmp(state, "done") && auto_pending() == 0);
+    if(strcmp(state, "done")) { char e[900]; job_str("error", e, sizeof(e)); printf("  state %s: %s, pending %d\n", state, e, auto_pending()); }
+    auto_last(res, sizeof(res));
+    CHECK(!strcmp(res, "done"));
+  }
+
+  /* ---- the list holds the newest 100 of each kind: 130 states from before a change do not push a backup made by hand out (review 30.12.2026) */
+  {
+    char d[900], m[1000];
+    for(int i = 0; i < 131; i++) {
+      if(i < 130) snprintf(d, sizeof(d), "%s/20270101T0%d%02d00Z_vor-Zurueckspielen_PPSA04242", BK, i / 60, i % 60);
+      else snprintf(d, sizeof(d), "%s/20260101T000000Z_vonHand", BK);
+      mkdirs(d);
+      snprintf(m, sizeof(m), "%s/manifest.json", d);
+      wfile(m, i < 130 ? "{\"format\":1,\"kind\":\"undo\",\"created\":1700000000,\"console\":\"x\",\"bytes\":1,\"files\":1,\"users\":[],\"titles\":[]}"
+                       : "{\"format\":1,\"kind\":\"backup\",\"created\":1600000000,\"console\":\"x\",\"bytes\":1,\"files\":1,\"users\":[],\"titles\":[]}");
+    }
+    cJSON *j = ps5tm_saves_json();
+    int undo = 0, hand = 0;
+    const cJSON *b;
+    cJSON_ArrayForEach(b, cJSON_GetObjectItem(j, "backups")) {
+      const char *nm = cJSON_GetObjectItem(b, "name")->valuestring;
+      if(strstr(nm, "_vor-")) undo++;
+      if(strstr(nm, "_vonHand")) hand++;
+    }
+    CHECK(undo == 100);
+    CHECK(hand == 1);
+    cJSON_Delete(j);
+  }
 
   /* ---- off again: no watching */
   CHECK(ps5tm_saves_auto_set(0, NULL, -1, err, sizeof(err)) == 200);

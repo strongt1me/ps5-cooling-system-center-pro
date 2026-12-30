@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "imgedit.h"
+#include "syncdir.h"
 #include "third_party/libdeflate/libdeflate.h"
 
 /* ------------------------------------------------------------------ small helpers */
@@ -74,18 +75,6 @@ say(char *why, size_t n, const char *fmt, ...) {
   va_start(ap, fmt);
   vsnprintf(why, n, fmt, ap);
   va_end(ap);
-}
-
-/* the folder of a file forced to the disk (a rename is only safe once that is) */
-static void
-sync_dir_of(const char *path) {
-  char d[1100];
-  snprintf(d, sizeof(d), "%s", path);
-  char *s = strrchr(d, '/');
-  if(!s) return;
-  if(s == d) s[1] = 0; else *s = 0;
-  int fd = open(d, O_RDONLY);
-  if(fd >= 0) { (void)fsync(fd); close(fd); }
 }
 
 static int
@@ -429,7 +418,7 @@ jr_write(const char *image, const jw_t *w, size_t n, int64_t len_before, char *w
   if(close(fd) != 0 && !rc) rc = errno ? errno : EIO;
   if(!rc && rename(part, jp) != 0) rc = errno ? errno : EIO;
   if(rc) { unlink(part); say(why, wn, "Das Undo-Journal ließ sich nicht schreiben: %s", strerror(rc)); return rc; }
-  sync_dir_of(jp);
+  ps5tm_sync_dir_of(jp);
   return 0;
 }
 

@@ -9,7 +9,62 @@
 
 ### Fremdbausteine, 30.12.2026
 
+- **Kraken Mount 0.6.5** (quer3q), wie bisher mit den sechs Änderungen der App: Während die Konsole einschläft, schreibt es nichts mehr nach `/data`; vorher konnte sie dabei abstürzen, vor allem mit eingeschaltetem „Debug“. Ein unterbrochener Suchlauf oder Cache-Bau läuft nach dem Aufwachen noch einmal. Zugriffe auf den Kernel laufen dort jetzt nacheinander. Auf seiner eigenen Seite lassen sich installierte Spiele ausblenden; die App zeigt installierte Spiele in ihrer Kraken-Liste wie bisher nicht. Wer Kraken Mount gerade benutzt, bekommt die neue Fassung mit dem nächsten Aus- und Einschalten auf der Seite Kraken Mount.
 - **Payload Manager 0.6.7** (itsPLK): nur mit dem neuen SDK gebaut, sonst wie 0.6.6. An der App ändert sich nichts.
+
+### Prüfrunde über das ganze Programm, 30.12.2026
+
+Konvertieren, Kopieren und Dumpen:
+
+- **Alter Dump beim Ersetzen:** Endete die App, während ein ersetzter Dump gerade entfernt wurde, konnte der halb gelöschte Rest danach als fertiger Dump in der Liste stehen. Er gilt jetzt von Anfang an als unfertig und wird beim nächsten Start weggeräumt.
+- **Dump stoppen:** Musste der alte Dump vorher weichen, weil der Platz nicht für beide reicht, versprach die Meldung beim Stoppen trotzdem, dass er bleibt. Jetzt steht dort, dass er schon gelöscht ist.
+- **Original nach dem Konvertieren oder Verschieben:** Auch der Name des fertigen Ergebnisses steht jetzt sicher auf dem Laufwerk, bevor das Original gelöscht wird. Bei einem Stromausfall in diesem Moment konnte vorher beides fehlen.
+- **Packen (LZ4 und zstd):** Reste eines abgebrochenen Laufs werden vor der Platzprüfung weggeräumt; vorher zählten sie als belegt, und das Packen konnte an „zu wenig Platz“ scheitern.
+- **Signieren von Programmdateien:** Das Rücklesen prüft jetzt wirklich das Laufwerk, nicht den Zwischenspeicher.
+- **Spiel oder Sicherung löschen:** Bricht das Löschen ab, bleibt kein halbes Spiel zurück, das noch wie ein ganzes aussieht.
+- **Kopieren startet nicht mehr neben einem laufenden Dump.**
+- **Ordner für Dumps in der Vollbild-App:** Eine zweite Einstellung gleich nach dem Ändern des Ordners setzt ihn nicht mehr zurück.
+
+Dateimanager:
+
+- **Verschieben und Ersetzen über zwei Wege zum selben Ordner** (zum Beispiel `/data` und `/user/data`) erkennt die App jetzt als dieselbe Datei. Vorher konnten dabei beide verloren gehen.
+- **Ersetzen eines Ordners, in dem noch einmal ein gleichnamiger liegt,** lehnt die App ab, wenn dabei Dateien verloren gingen, und nennt den Ausweg.
+- **Gespeicherte Kennwörter der Netzwerk-Verbindungen** gibt der Dateimanager nicht mehr heraus; beim Kopieren ihres Ordners fehlt die Datei, und das Ergebnis sagt es.
+- **FTP-Server ohne `MLSD`:** Zeilen, die die App nicht versteht, werden gezählt und genannt, statt still zu fehlen.
+- **WebDAV-Server:** Dasselbe gilt für Einträge, die der Server verweigert oder deren Namen die App nicht lesen kann.
+- **Texteditor im Browser:** Schließen mit ungespeicherten Änderungen fragt nach. Ein Einfügen, Entpacken oder Installieren, das im Hintergrund fertig wird, schließt den Editor nicht mehr.
+- **Vollbild-App:** Das Netzwerk-Fenster übernimmt nur noch die Antwort auf seine eigene Anfrage. Ordner- und Dateinamen werden nicht mehr übersetzt.
+
+Payloads und Updates:
+
+- **Neuer Dateiname nach einem Payload-Update:** Die Payload-Profile, auch das Profil zum App-Start, folgen dem neuen Namen. Vorher meldeten sie „nicht gestartet“.
+- **Von Hand ersetzte Payloads:** Hat jemand die Datei seit dem Laden selbst ausgetauscht, fragt die App vor dem Überschreiben. Heißt die neue Fassung anders, bleibt die ausgetauschte Datei liegen.
+- **Payload-Profile im Browser** werden vor dem Speichern frisch geladen und nacheinander gespeichert, damit weder eine Änderung von einem anderen Gerät noch die eigene davor verloren geht.
+- **Payload-Profil anhalten in der Vollbild-App:** „Anhalten“ hält nur an. War das Profil beim Drücken schon fertig, startete es vorher noch einmal.
+- **Payload beenden:** Die App sagt „beendet“ erst, wenn das Programm wirklich weg ist.
+- **Falsches Datum an der Konsole:** Scheitert eine sichere Verbindung daran, steht das jetzt da, mit der Bitte, Datum und Uhrzeit zu prüfen. Weitere Fehlermeldungen beim Herunterladen nennen den wahren Grund.
+- **Update der App:** Es wartet jetzt auch auf die Warteschlangen zum Konvertieren und für Pakete, und im letzten Moment beginnt kein neuer Auftrag mehr. „Die Kacheln sind schon neu“ steht nur noch da, wenn es stimmt.
+- **Kraken Mount ein- und ausschalten:** Lässt sich die Einstellung nicht speichern, sagt die App das.
+
+Spielstände:
+
+- **Liste der Sicherungen:** Die Stände vor dem Zurückspielen, Einspielen oder Löschen haben jetzt eine eigene Liste mit bis zu 100 Einträgen und verdrängen keine von Hand angelegten. Die Vollbild-App zeigt alle statt der ersten 40.
+- **Automatische Sicherung:** Startet das Spiel währenddessen neu, wird sie nach dem Spiel nachgeholt statt aufgegeben.
+- **ZIP-Datei während einer Übertragung:** Löschen und Verwerfen sind gesperrt, bis sie fertig ist. Eine inzwischen neu gewählte ZIP-Datei bleibt stehen.
+- **Hinweis zum Konto** erscheint jetzt auch bei einem Benutzer ohne aktiviertes Konto.
+
+Kühlung und Protokoll:
+
+- **Nachtmodus:** Er richtet sich nach der Zeitzone der Konsole, samt Sommerzeit. Vorher galt der Versatz des Geräts, das zuletzt gespeichert hatte.
+- **Uhr der Konsole zurückgestellt:** Altersangaben und Wartezeiten stimmen jetzt auch dann.
+- **Verlauf in der Vollbild-App:** Der Höchstwert nennt auch den Tag.
+- **Protokoll als Datei:** Der Export nennt dieselbe Uhrzeit wie die Protokolldatei auf der Konsole; steht eine Zeit in UTC, trägt sie ein „Z“.
+
+Dazu:
+
+- **Sprachen:** 44 neue oder bisher fehlende Texte der Browser-Oberfläche und 9 der Vollbild-App in den sechs Wörterbüchern.
+- **Handbuch und Schnittstellen-Doku** angepasst; der Abschnitt über Anfragen fremder Webseiten beschreibt jetzt genau, was der Browser dabei wirklich mitschickt.
+- **Tests:** neu `test/gamedelete`; neue Fälle in `test/filemgr`, `test/ntfsfm`, `test/ftp`, `test/dav`, `test/saveauto`, `test/savebackup`, `test/paystore`, `test/lz4pack`, `test/zstdpack`, `test/dumpdest`, `test/jobreg`, `test/applog`, `test/webcards`, in der Lüfter-Simulation und bei der Vollbild-App.
 
 ## v2.17.7 – 28.12.2026
 

@@ -47,10 +47,10 @@ static void own_tile_left(const char *tile, int eno);
 #include "third_party/libdeflate/libdeflate.h"
 
 #define KR_PORT              8097
-/* The release v0.6.4 (27.12.2026), unchanged apart from tools/patch_kraken.py (since 0.6.0 also: its NTFS detection off). From 13. to
+/* The release v0.6.5 (30.12.2026), unchanged apart from tools/patch_kraken.py (since 0.6.0 also: its NTFS detection off). From 13. to
    14.12.2026 the app embedded its own build of v0.5.0 with the M.2 fix and three more (PRs quer3q/kraken-mount#163, #165, #166, #168); v0.5.1 and
    later contain all of them (third_party/kraken_mount/ORIGIN.md). */
-#define KR_EMBEDDED_VERSION  "0.6.4"
+#define KR_EMBEDDED_VERSION  "0.6.5"
 #define KR_PROJECT           "https://github.com/quer3q/kraken-mount"
 #define KR_DIR               PS5TM_DATA_DIR "/kraken"
 #define PS5TM_KRAKEN_DATA    "/data/krakenmount"
@@ -108,7 +108,7 @@ kr_is_on(void) {
 }
 
 /* The choice is written whole under another name and put in place, so that a half-written file never turns a "switched off" into something else. */
-static void
+static int                                                 /* 1: written; 0: not, the old choice still holds */
 kr_set_on(int on) {
   make_dir(KR_DIR);
   FILE *f = fopen(KR_STATE ".tmp", "w");
@@ -116,10 +116,11 @@ kr_set_on(int on) {
   if(f && fclose(f) != 0) ok = 0;
   if(ok && rename(KR_STATE ".tmp", KR_STATE) == 0) {
     unlink(KR_OFF);                                        /* the marker of the old rule: the state file says it now */
-    return;
+    return 1;
   }
   PS5TM_WARN("kraken_state_marker", "Die Einstellung für Kraken Mount (%s) ließ sich nicht merken (%s): %s", on ? "an" : "aus", KR_STATE, strerror(errno));
   unlink(KR_STATE ".tmp");
+  return 0;
 }
 
 /* Seconds since the console started (the monotonic clock counts from the boot; it does not move when the clock is set, as the boot time of the system does). */
@@ -1254,7 +1255,7 @@ add_smp_folders(cJSON *o, const cJSON *set) {
    the first seconds). */
 static int
 start_kraken(char *msg, size_t n, int by_person) {
-  if(by_person) kr_set_on(1);
+  const int saved = by_person ? kr_set_on(1) : 1;
   int resting = 0;
   const int alive = kr_ask("GET", "/api/state", NULL, 0, 1500, NULL, NULL, &resting);
   pthread_mutex_lock(&g_lock);
@@ -1332,7 +1333,8 @@ start_kraken(char *msg, size_t n, int by_person) {
   }
   PS5TM_INFO("kraken_start", "Kraken Mount %s an den Payload-Lader gesendet.", which);
   ps5tm_tile_release_later(KR_TILE_ID, KR_TILE_RELEASE_S);   /* it has made (or left) its tile by then; started on its own later it makes the tile (03.12.2026) */
-  snprintf(msg, n, "Kraken Mount %s wird gestartet. Das dauert einige Sekunden.", which);
+  if(saved) snprintf(msg, n, "Kraken Mount %s wird gestartet. Das dauert einige Sekunden.", which);
+  else snprintf(msg, n, "Kraken Mount %s wird gestartet. Die Einstellung ließ sich nicht speichern: Nach dem nächsten Start der App bleibt es aus.", which);
   return 200;
 }
 
@@ -1342,13 +1344,13 @@ stop_kraken(char *msg, size_t n) {
   const int st = kr_ask("POST", "/api/quit", "shutdown", 8, 5000, NULL, NULL, &resting);
   const int verdict = ps5tm_krakenboot_stop_verdict(st, resting, LHTTP_NO_ANSWER);   /* the order of these is in krakenboot.h, where a host test tries it */
   if(verdict == PS5TM_KRSTOP_QUIT) {
-    kr_set_on(0);                                          /* switched off in the page: the app does not start it again with itself */
+    const int saved = kr_set_on(0);                                    /* switched off in the page: the app does not start it again with itself */
     pthread_mutex_lock(&g_lock);
     g_quit_ms = ps5tm_mono_ms();
     g_started_ms = 0;                                      /* its start is over: after "on" and "off" within seconds the page said "starts" for the rest of the 20 s */
     g_boot_sent_ms = 0;
     pthread_mutex_unlock(&g_lock);
-    snprintf(msg, n, "Kraken Mount wird beendet.");
+    snprintf(msg, n, "%s", saved ? "Kraken Mount wird beendet." : "Kraken Mount wird beendet. Die Einstellung ließ sich nicht speichern: Mit dem nächsten Start der App startet es wieder.");
     PS5TM_INFO("kraken_stop", "Kraken Mount beendet (Seite KrakenMount).");
     return 200;
   }
@@ -1372,11 +1374,12 @@ stop_kraken(char *msg, size_t n) {
   if(verdict == PS5TM_KRSTOP_RESTS) { snprintf(msg, n, "%s", KR_MSG_RESTS); return 409; }
   if(verdict == PS5TM_KRSTOP_OFF) {
     pthread_mutex_lock(&g_lock);
-    kr_set_on(0);
+    const int saved = kr_set_on(0);
     /* not there, but perhaps in a moment: the start with the app, or one by "Einschalten" (krakenboot.h) */
     const int off = ps5tm_krakenboot_off_verdict(g_boot_sending, g_boot_sent_ms, g_start_flying, g_started_ms, g_boot_pending, ps5tm_mono_ms());
     g_boot_pending = 0;
     pthread_mutex_unlock(&g_lock);
+    if(!saved) { snprintf(msg, n, "Die Einstellung für Kraken Mount ließ sich nicht speichern: Mit dem nächsten Start der App startet es wieder."); return 500; }
     if(off == PS5TM_KROFF_SENDING) {
       snprintf(msg, n, "Kraken Mount wird gerade mit der App gesendet und startet noch. Ab dem nächsten Start der App bleibt es aus; zum Beenden den Schalter in einigen Sekunden noch einmal ausschalten.");
       return 409;

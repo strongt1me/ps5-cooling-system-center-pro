@@ -754,6 +754,23 @@ write_tmp(const char *path, const uint8_t *a, size_t an, const uint8_t *b, size_
   return close(fd);
 }
 
+/* See lz4pack.h. Only regular files directly in dir, named "ampr_assets..." with the temporary ending: the volumes, the manifest and its sidecars. */
+void
+lzp_remove_parts(const char *dir) {
+  DIR *d = opendir(dir);
+  if(!d) return;
+  struct dirent *e;
+  const size_t pl = strlen(LZP_PART_SUFFIX);
+  while((e = readdir(d))) {
+    const size_t l = strlen(e->d_name);
+    if(l <= 11 + pl || strncmp(e->d_name, "ampr_assets", 11) || strcmp(e->d_name + l - pl, LZP_PART_SUFFIX)) continue;
+    char p[PATH_MAX + 260];
+    struct stat st;
+    if(snprintf(p, sizeof(p), "%s/%s", dir, e->d_name) < (int)sizeof(p) && lstat(p, &st) == 0 && S_ISREG(st.st_mode)) unlink(p);
+  }
+  closedir(d);
+}
+
 int
 lzp_pack(const char *root, const char *outdir, lzc_cfg_t *cfg, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t en) {
   lzp_stats_t zero_stats;

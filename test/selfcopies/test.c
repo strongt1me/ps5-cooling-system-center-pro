@@ -28,6 +28,8 @@ void ps5tm_log(const char *level, const char *code, const char *fmt, ...) { (voi
 void ps5tm_notify_plain(const char *fmt, ...) { (void)fmt; }
 uint64_t ps5tm_now_ms(void) { return 1765000000000ull; }
 int ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) { (void)self; (void)flags; if(why && n) why[0] = 0; return 0; }
+int ps5tm_convqueue_pending(void) { return 0; }
+int ps5tm_pkgqueue_pending(void) { return 0; }
 int ps5tm_procmgr_title_running(const char *t) { (void)t; return 0; }
 int ps5tm_loader_inject_mem(const unsigned char *d, unsigned long n, const char **why) { (void)d; (void)n; (void)why; return -1; }
 int upd_http(const upd_req_t *r, upd_res_t *res) { (void)r; memset(res, 0, sizeof *res); return -1; }

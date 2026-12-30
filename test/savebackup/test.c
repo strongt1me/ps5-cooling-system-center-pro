@@ -258,6 +258,17 @@ count_prefix(const char *dir, const char *prefix) {
 static void
 img_path(char *out, size_t n, const char *title, const char *slot) { snprintf(out, n, "%s/%s/savedata_prospero/%s/sdimg_%s", HOME_, UID, title, slot); }
 
+/* while a ZIP is put in, neither the uploaded file nor a finished one may be thrown away (review 30.12.2026) */
+static int g_drop_in, g_drop_out;
+static void
+drop_while_running(const char *mount_dir, int nth) {
+  char e[400];
+  (void)mount_dir;
+  if(nth != 1) return;
+  g_drop_in = ps5tm_saves_import_discard("run_SAVE0.zip", e, sizeof(e));
+  g_drop_out = ps5tm_saves_export_delete("PPSA01234_SAVE9_20261123-120000.zip", NULL, e, sizeof(e));
+}
+
 /* the second mount (the read-back) is where a game "starts" */
 static void
 start_game_on_second_mount(const char *mount_dir, int nth) { (void)mount_dir; if(nth == 2) g_game = 1; }
@@ -390,6 +401,24 @@ main(int argc, char **argv) {
     const size_t n = f ? fread(b2, 1, sizeof(b2), f) : 0;
     if(f) fclose(f);
     CHECK(n == 9 && !memcmp(b2, "OLD IMAGE", 9) && !exists(alt) && !exists(jp));
+  }
+
+  /* ---- the file of a running put-in stays: refused, not deleted under the job; afterwards an unused one goes */
+  reset();
+  CHECK(make_zip("run_SAVE0.zip", "PPSA01234", "SAVE0") == 0 && make_zip("left_SAVE1.zip", "PPSA01234", "SAVE1") == 0);
+  {
+    char p[600];
+    snprintf(p, sizeof(p), "%s/savexport/PPSA01234_SAVE9_20261123-120000.zip", DATA);
+    wfile(p, "zip", 3);
+    g_drop_in = g_drop_out = 0;
+    ps5tm_savemnt_test_on_open = drop_while_running;
+    CHECK(ps5tm_saves_import_start("run_SAVE0.zip", NULL, UID, NULL, 0, err, sizeof(err)) == 200);
+    wait_job(state, sizeof(state), jerr, sizeof(jerr));
+    ps5tm_savemnt_test_on_open = NULL;
+    CHECK(!strcmp(state, "done"));
+    CHECK(g_drop_in == 409 && g_drop_out == 409 && exists(p));
+    CHECK(ps5tm_saves_import_discard("left_SAVE1.zip", err, sizeof(err)) == 200);
+    CHECK(ps5tm_saves_export_delete("PPSA01234_SAVE9_20261123-120000.zip", NULL, err, sizeof(err)) == 200 && !exists(p));
   }
 
   /* ---- a game started while the new image was written and read back: the job asks again before the exchange, fails with the reason, changes nothing */

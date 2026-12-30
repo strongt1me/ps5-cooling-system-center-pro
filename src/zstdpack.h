@@ -43,6 +43,9 @@ int zsp_plan(const char *root, const char *upper, lzp_plan_t *plan, const lzp_ui
    1..22; workers is the number of compression threads (0: 3). */
 int zsp_pack(const char *root, const char *upper, const char *outdir, int level, unsigned workers, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t n);
 
+/* As lzp_remove_parts (lz4pack.h), for a zstd set; zsp_pack does it itself as well. */
+void zsp_remove_parts(const char *dir);
+
 /* The pack set in dir: 1 and filled (files_packed, chunks, logical_bytes, stored_bytes, volumes, build_id = the archive id; level
    in *level when not NULL), or 0 with info->why when something is there that does not read. */
 int zsp_info(const char *dir, lzp_info_t *info, int *level);

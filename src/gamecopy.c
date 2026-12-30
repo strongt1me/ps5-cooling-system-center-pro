@@ -83,6 +83,7 @@
 #include "ioerr.h"
 #include "iopolicy.h"
 #include "ps5tm.h"
+#include "syncdir.h"
 #include "third_party/cJSON.h"
 #include "third_party/libdeflate/libdeflate.h"
 
@@ -976,6 +977,7 @@ copy_run(void *arg) {
         struct stat st;
         if(lstat(a.target, &st) == 0)          rc = EEXIST;
         else if(rename(part, a.target) != 0)   rc = errno ? errno : EIO;
+        else ps5tm_sync_dir_of(a.target);
       }
       if(rc) unlink(part);              /* made by copy_file with O_EXCL: ours */
     }
@@ -1042,6 +1044,7 @@ copy_run(void *arg) {
         snprintf(where, sizeof(where), "%s", k_deferred[i]);
         if(rename(tmp, fin) != 0) rc = errno ? errno : EIO;
       }
+      if(!rc) ps5tm_sync_game_names(a.target);              /* before a move deletes the original */
     }
   }
   free(buf);
@@ -1260,6 +1263,15 @@ other_job_active(int ask_smp, char *err, size_t err_len) {
   return 0;
 }
 
+/* The dump shares the copy's entry in the job list (ps5tm_gamecopy_busy), and other_job_active leaves that entry out: a copy could start beside a dump,
+   both on the same drive (review 30.12.2026). Asked apart. */
+static int
+dump_active(char *err, size_t err_len) {
+  if(!ps5tm_dump_busy() && !ps5tm_dumpq_active()) return 0;
+  snprintf(err, err_len, "Es läuft gerade ein Dump. Kopieren und Dumpen laufen nicht gleichzeitig.");
+  return 1;
+}
+
 /* For the dump (dump_job.c): the reason in err when a copy or any other file job is running; 0 when none is. */
 int
 ps5tm_filejobs_busy_for_dump(char *err, size_t err_len) {
@@ -1386,7 +1398,7 @@ copy_start_impl(const char *title_id, const char *mount, const char *mode, const
 
   /* One file job at a time. Asked before this one is claimed, so a refusal
      leaves the last job's result on the page untouched. */
-  if(other_job_active(1, err, err_len)) {
+  if(dump_active(err, err_len) || other_job_active(1, err, err_len)) {
     free(a);
     return 409;
   }
@@ -1415,7 +1427,7 @@ copy_start_impl(const char *title_id, const char *mount, const char *mode, const
      sees the other now, and both stand down — neither runs, which is safe, and
      the person starts again. (The check above and the claim are not one step;
      this closes the gap.) */
-  if(other_job_active(0, err, err_len)) {
+  if(dump_active(err, err_len) || other_job_active(0, err, err_len)) {
     pthread_mutex_lock(&g_lock);
     memset(&g_job, 0, sizeof(g_job));              /* idle again */
     pthread_mutex_unlock(&g_lock);

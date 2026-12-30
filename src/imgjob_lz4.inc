@@ -765,6 +765,10 @@ lz4_run_pack(const char *id, const char *root, const lz4arg_t *a, int copy) {
     lz4_fail("Im Backport-Ordner dieses Spiels liegt ein AMPR-Index, der auch für die Kopie gelten würde. Bitte im Spielordner packen.", -1);
     return;
   }
+  /* what a try of either kind left in the game folder when the app or the console went down under it: gone before the index is built, which would name
+     it, and before the room is looked at, else its own rest makes the next try fail for want of room (review 30.12.2026) */
+  lzp_remove_parts(root);
+  zsp_remove_parts(root);
   if(ps5tm_ampr_build_game(root, NULL, id, &nf, &coll, &g_cancel, err, sizeof(err)) != 0) { lz4_fail(err, cancelled() ? ECANCELED : -1); return; }
   lzp_plan_t pl;
   if(zs) {
@@ -945,6 +949,7 @@ lz4_run_pack(const char *id, const char *root, const lz4arg_t *a, int copy) {
     }
     if(rename(tmp, fin) != 0) { int e = errno; rm_tree(tmp, 0); char m[300]; snprintf(m, sizeof(m), "Der fertige Ordner ließ sich nicht umbenennen: %s", ps5tm_io_strerror(e)); lz4_fail(m, -1); goto out; }
     made_tmp = 0;
+    ps5tm_sync_game_names(fin);
   } else if(ps5tm_procmgr_title_running(id) == 1) {
     /* asked again right before the originals go (audit 11.11.2026, F-11): the game may have been started while the packs were made */
     lz4_fail("Das Spiel wurde während des Packens gestartet. Die Pakete sind fertig, die Originale bleiben liegen. Spiel beenden und dann „Originale entfernen“ wählen.", -1);

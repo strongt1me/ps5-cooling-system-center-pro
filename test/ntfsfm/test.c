@@ -29,6 +29,19 @@ upload_thread(void *arg) {
   return NULL;
 }
 
+/* The hand-over is over: the app takes the drives again. A job says "cancelled" a moment before it lets go of its drive, and a drive that is held is never
+   opened twice, so one look can come too early on a busy PC (30.12.2026); the app looks again by itself every few seconds. */
+static void
+take_back(void) {
+  ps5tm_ntfs_yield(0);
+  for(int i = 0; i < 500; i++) {
+    ps5tm_ntfs_scan(1);
+    callq("/api/v1/files/places", "");
+    if(has("\"path\":\"/ntfs0")) return;
+    usleep(10 * 1000);
+  }
+}
+
 int
 main(int argc, char **argv) {
   if(argc < 4) { fprintf(stderr, "usage: test <writable image> <read-only image> <disk with an MBR partition>\n"); return 2; }
@@ -158,7 +171,7 @@ main(int argc, char **argv) {
   CHECK(transfer("/api/v1/files/copy", "/data/src", "/ntfs0/Spiele", "keep") == 200 && has("\"state\":\"done\""), "keep both");
   callq("/api/v1/files/list", "path=%2Fntfs0%2FSpiele");
   CHECK(has("\"name\":\"src (2)\""), "src (2) made");
-  CHECK(transfer("/api/v1/files/copy", "/data/src", "/ntfs0/Spiele", "skip") == 200 && has("blieben unverändert"), "skip");
+  CHECK(transfer("/api/v1/files/copy", "/data/src", "/ntfs0/Spiele", "skip") == 200 && has("Einen Eintrag gab es im Ziel schon; er blieb unverändert."), "skip");
 
   /* an image with a change that broke off goes back first, also on the way to an NTFS drive (17.12.2026: the half-written one went there, the original
      was deleted and its .undo stayed behind alone) */
@@ -183,6 +196,17 @@ main(int argc, char **argv) {
   free(b);
   callq("/api/v1/files/list", "path=%2Fntfs0%2Fmv");
   CHECK(g_status == 404, "the NTFS original went after the move");
+
+  /* the saved passwords of the network connections: refused before anything is copied, as between two places of the console (second look 30.12.2026) */
+  put_file("/data/app/files-network.json", "geheim", 6);
+  put_file("/data/app/x.txt", "x", 1);
+  CHECK(transfer("/api/v1/files/copy", "/data/app/files-network.json", "/ntfs0", NULL) == 403 && has("Kennw"), "passwords to NTFS: %s", g_body);
+  CHECK(transfer("/api/v1/files/move", "/data/app", "/ntfs0", NULL) == 403 && has("Kennw"), "their folder moved to NTFS: %s", g_body);
+  callq("/api/v1/files/list", "path=%2Fntfs0%2Fapp");
+  CHECK(g_status == 404 && exists("/data/app/files-network.json"), "a refused move left something on the drive");
+  CHECK(transfer("/api/v1/files/copy", "/data/app", "/ntfs0", NULL) == 200 && has("\"state\":\"done\"") && has("nicht mitkopiert"), "their folder copied: %s", g_body);
+  callq("/api/v1/files/list", "path=%2Fntfs0%2Fapp");
+  CHECK(g_status == 200 && has("x.txt") && !has("files-network"), "the copy on NTFS: %s", g_body);
 
   /* refusals */
   call("POST", "/api/v1/files/rename", "{\"path\":\"/ntfs0/Spiele/notiz.txt\",\"name\":\"x.txt\"}");
@@ -271,8 +295,7 @@ main(int argc, char **argv) {
     CHECK(ps5tm_ntfs_get("/ntfs0/Spiele", &rest) == NULL, "after the job no step gets the drive");
 
     /* a copy onto the stick is stopped before it writes, and says why; the target stays as it was */
-    ps5tm_ntfs_yield(0);
-    ps5tm_ntfs_scan(1);
+    take_back();
     __atomic_store_n(&g_gate, 1, __ATOMIC_RELEASE);
     call("POST", "/api/v1/files/copy", "{\"paths\":[\"/data/src/sub\"],\"dest\":\"/ntfs0/Spiele\"}");
     CHECK(g_status == 200, "a copy onto the stick starts: %d", g_status);
@@ -282,8 +305,7 @@ main(int argc, char **argv) {
     __atomic_store_n(&g_gate, 0, __ATOMIC_RELEASE);
     wait_job();
     CHECK(has("\"state\":\"cancelled\"") && has("hat die NTFS-Laufwerke übernommen") && has("Abgebrochen"), "the stopped copy says why");
-    ps5tm_ntfs_yield(0);
-    ps5tm_ntfs_scan(1);
+    take_back();
     callq("/api/v1/files/list", "path=%2Fntfs0%2FSpiele");
     CHECK(g_status == 200 && !has("\"name\":\"sub\""), "nothing of the stopped copy is on the stick");
 
@@ -301,8 +323,7 @@ main(int argc, char **argv) {
     __atomic_store_n(&g_gate, 0, __ATOMIC_RELEASE);
     wait_job();
     CHECK(has("\"state\":\"cancelled\"") && has("hat die NTFS-Laufwerke übernommen"), "the stopped delete says why");
-    ps5tm_ntfs_yield(0);
-    ps5tm_ntfs_scan(1);
+    take_back();
     callq("/api/v1/files/list", "path=%2Fntfs0");
     CHECK(g_status == 200 && has("\"name\":\"weg.txt\""), "the file of the stopped delete is still there");
     CHECK(delete_path("/ntfs0/weg.txt") == 200, "and goes afterwards");
@@ -325,8 +346,7 @@ main(int argc, char **argv) {
     close(sv[0]);
     CHECK(g_status >= 400 && has("hat die NTFS-Laufwerke übernommen") && has("nichts von dieser Datei wurde gespeichert"),
           "the stopped upload says why");
-    ps5tm_ntfs_yield(0);
-    ps5tm_ntfs_scan(1);
+    take_back();
     callq("/api/v1/files/list", "path=%2Fntfs0");
     CHECK(g_status == 200 && !has("halb.bin"), "nothing of the stopped upload is on the stick");
   }
@@ -367,8 +387,7 @@ main(int argc, char **argv) {
     CHECK(has("\"path\":\"/ntfs7\"") && !has("\"path\":\"/ntfs0\""), "a Kraken Mount sent by hand takes the sticks, not the image");
     callq("/api/v1/files/list", "path=%2Fntfs7");
     CHECK(g_status == 200, "the image stays readable meanwhile");
-    ps5tm_ntfs_yield(0);
-    ps5tm_ntfs_scan(1);
+    take_back();
     call("POST", "/api/v1/files/image", "{\"path\":\"/ntfs0\",\"action\":\"close\"}");
     CHECK(g_status == 404, "a stick is not closed as an image");
     call("POST", "/api/v1/files/image", "{\"path\":\"/ntfs7\",\"action\":\"close\"}");

@@ -496,8 +496,8 @@ remove_tmp_set(const char *dir, unsigned nvol) {
 
 /* What a run that broke off (the app ended, the power went) left under the temporary names of a set: removed before a new run, which
    writes the same names again (review 08.12.2026, K-4). Only ampr_zstd-NNN.pak and ampr_zstd.index with the temporary ending. */
-static void
-remove_stale_parts(const char *dir) {
+void
+zsp_remove_parts(const char *dir) {
   DIR *d = opendir(dir);
   if(!d) return;
   struct dirent *e;
@@ -542,8 +542,8 @@ zsp_pack(const char *root, const char *upper, const char *outdir, int level, uns
   struct stat src0;
   uint8_t *idx = NULL;
 
-  remove_stale_parts(outdir);
-  if(strcmp(root, outdir)) remove_stale_parts(root);
+  zsp_remove_parts(outdir);
+  if(strcmp(root, outdir)) zsp_remove_parts(root);
   ui_phase(ui, "Die Dateien werden ausgewählt");
   rc = scan_game(root, upper, &list, &plan, ui, err, en);
   if(rc != 0) goto out;

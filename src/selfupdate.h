@@ -8,7 +8,7 @@
 struct cJSON;
 
 void          ps5tm_selfupdate_start(void);                                     /* loads the last check, starts the daily check and the tile waiter */
-int           ps5tm_selfupdate_busy(void);                                      /* 1 while an update downloads, checks or installs */
+int           ps5tm_selfupdate_restarting(void);                                /* 1 while the new version is being started in place of this one */
 struct cJSON *ps5tm_selfupdate_json(void);                                      /* GET /api/v1/update */
 int           ps5tm_selfupdate_action(const struct cJSON *body, char *msg, size_t n);   /* POST /api/v1/update: the HTTP status */
 

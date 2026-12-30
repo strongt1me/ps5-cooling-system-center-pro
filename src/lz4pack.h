@@ -68,6 +68,10 @@ int lzp_plan(const char *root, lzc_cfg_t *cfg, lzp_plan_t *plan, const lzp_ui_t 
    temporary names and published at the end, the manifest last. The sources stay. workers: compression threads. */
 int lzp_pack(const char *root, const char *outdir, lzc_cfg_t *cfg, lzp_stats_t *st, const lzp_ui_t *ui, char *err, size_t n);
 
+/* Removes what a packing that broke off (the app ended, the power went) left under the temporary names of a set in dir: tens of gigabytes that the
+   next try counted as missing room. For the caller, before it looks at the free space; nothing may be packing into dir (review 30.12.2026). */
+void lzp_remove_parts(const char *dir);
+
 /* The pack set in dir: 1 and filled, or 0. */
 int lzp_info(const char *dir, lzp_info_t *info);
 

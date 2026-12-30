@@ -959,12 +959,16 @@ floor_value(const floor_track_t *t) {
   return m;
 }
 
-/* Is the wall clock inside the night window? The window may cross midnight; equal start and end mean never. */
+/* Is the wall clock inside the night window? The window may cross midnight; equal start and end mean never. The local time is the console's own (its zone
+   and daylight saving, regstats.c); only when it does not name one, the offset a page left with the schedule counts: that one stayed as it was when the
+   clocks changed, until somebody opened the page, and a page in a browser of another zone set it wrong (review 30.12.2026). */
 static int
 night_window_active(const ps5tm_config_t *cfg, uint64_t wall_ms) {
   if(!cfg->night_enabled || cfg->night_start_min == cfg->night_end_min) return 0;
   if(wall_ms < 86400000ull) return 0;                          /* the clock is not set yet */
-  int64_t m = (int64_t)(wall_ms / 60000ull) + (int64_t)cfg->night_tz_offset_min;
+  ps5tm_regstats_t rs;
+  ps5tm_regstats_get(&rs);
+  int64_t m = (int64_t)(wall_ms / 60000ull) + (int64_t)(rs.local_offset_valid ? rs.local_offset_min : cfg->night_tz_offset_min);
   int local = (int)(((m % 1440) + 1440) % 1440);
   int s = (int)cfg->night_start_min, e = (int)cfg->night_end_min;
   return s < e ? (local >= s && local < e) : (local >= s || local < e);

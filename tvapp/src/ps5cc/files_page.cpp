@@ -896,10 +896,12 @@ class FilesPage final : public Page
         const FsEntry *e = focused_entry();
         const FsPlace *pl = focused_place();
         const FsBookmark *bm = focused_bookmark();
-        const std::string title = e != nullptr    ? e->name
-                                  : pl != nullptr ? pl->label
-                                  : bm != nullptr ? bm->label
-                                                  : base_or_root(where);
+        // names stay as they are: a folder "Spiele" is no word of the app
+        const std::string title = e != nullptr           ? i18n::as_is(e->name)
+                                  : pl != nullptr        ? pl->label
+                                  : bm != nullptr        ? i18n::as_is(bm->label)
+                                  : folder_.path.empty() ? base_or_root(where)
+                                                         : i18n::as_is(base_or_root(where));
         // a large sign beside the name, then what it is
         const Glyph sign = e != nullptr    ? entry_glyph(*e)
                            : pl != nullptr ? Glyph::drive
@@ -2615,15 +2617,22 @@ class FilesPage final : public Page
         net_.error = error;
         net_.busy = "Wird gelesen …";
         net_focus_ = error.empty() ? kNetServer : kNetPassword;
-        source().files_post("network",
-                            "{\"action\":\"read\",\"name\":" + json_text(net_.old) + "}");
+        post_net("{\"action\":\"read\",\"name\":" + json_text(net_.old) + "}");
+    }
+
+    // Remembers what was asked: an answer to an earlier window (closed meanwhile, a slow server)
+    // was taken for this one's (review 30.12.2026).
+    void post_net(const std::string &body)
+    {
+        net_asked_ = std::hash<std::string>{}(body);
+        source().files_post("network", body);
     }
 
     void ask_net(const char *action, const char *busy, ui::Feedback &feedback)
     {
         net_.error.clear();
         net_.busy = busy;
-        source().files_post("network", net_request(net_, action));
+        post_net(net_request(net_, action));
         open_net_menu(net_focus_, feedback);
     }
 
@@ -2752,8 +2761,8 @@ class FilesPage final : public Page
         if (n.seq == net_seq_)
             return;
         net_seq_ = n.seq;
-        if (n.action == "remove" || net_.busy.empty() || (n.action == "read" && n.name != net_.old))
-            return; // the window was closed meanwhile
+        if (n.action == "remove" || net_.busy.empty() || n.request != net_asked_)
+            return; // the window was closed meanwhile, or it asked something else since
         keep_remember();
         net_.busy.clear();
         if (!n.ok)
@@ -4428,7 +4437,7 @@ class FilesPage final : public Page
             {
                 const FsBookmark &b = bookmarks_[i];
                 ui::ListItem item;
-                item.title = b.label;
+                item.title = i18n::as_is(b.label);
                 item.subtitle = b.path + " \xC2\xB7 Lesezeichen";
                 item.tag = kBookmarkTag + static_cast<int>(i);
                 out.push_back(item);
@@ -4464,7 +4473,7 @@ class FilesPage final : public Page
             const bool folder = e.type == "dir" || e.type == "dirlink";
             // the game of a folder or image named after a title ID next to the name: "PPSA01325"
             // alone says nothing
-            item.title = e.title.empty() ? e.name : e.name + " \xC2\xB7 " + e.title;
+            item.title = i18n::as_is(e.title.empty() ? e.name : e.name + " \xC2\xB7 " + e.title);
             std::string sub = std::string(folder ? "Ordner · " : "") + play_date(e.mtime, tz_) +
                               ", " + play_clock(e.mtime, tz_) + " Uhr";
             if (e.type == "dirlink")
@@ -4616,7 +4625,7 @@ class FilesPage final : public Page
                                                       : "Datei";
             rows.push_back({"Art", kind});
             if (!e->title.empty())
-                rows.push_back({"Spiel", e->title});
+                rows.push_back({"Spiel", i18n::as_is(e->title)});
             const std::string full = path_of(*e);
             if (!e->full.empty())
                 rows.push_back({"Liegt in", fs_parent_of(e->full)});
@@ -4784,7 +4793,7 @@ class FilesPage final : public Page
                     from, to == std::string::npos ? std::string::npos : to - from);
                 // a share stands beside the console's folders: "Orte > NAS"
                 if (!part.empty() && !(from == 1 && is_net_path(folder_.path)))
-                    parts.push_back(part);
+                    parts.push_back(i18n::as_is(part));
                 if (to == std::string::npos)
                     break;
                 from = to + 1;
@@ -5075,9 +5084,10 @@ class FilesPage final : public Page
     int net_focus_ = kNetServer; // the row the window opens on
     std::size_t net_from_ = 0;   // the first share shown
     std::uint64_t net_seq_ = 0;
-    std::string net_path_;   // the place its menu was opened for
-    std::string net_remove_; // ... and the connection the question is about
-    std::string net_open_;   // saved: opened with the next input
+    std::size_t net_asked_ = 0; // std::hash of the request the window waits for
+    std::string net_path_;      // the place its menu was opened for
+    std::string net_remove_;    // ... and the connection the question is about
+    std::string net_open_;      // saved: opened with the next input
 
     // Stufe 2 (20.12.2026)
     MenuMode menu_mode_ = kMenuPlain;

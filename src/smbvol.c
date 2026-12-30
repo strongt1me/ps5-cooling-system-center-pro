@@ -29,9 +29,6 @@
 #include "ftpvol.h"
 #include "ps5tm.h"
 
-#ifndef PS5TM_SMB_FILE
-#define PS5TM_SMB_FILE     PS5TM_DATA_DIR "/files-network.json"
-#endif
 #ifndef PS5TM_SMB_CONNECT_S
 #define PS5TM_SMB_CONNECT_S 12           /* the address and the login */
 #endif

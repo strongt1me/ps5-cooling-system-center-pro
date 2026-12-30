@@ -10,6 +10,6 @@ if [ ! -f "$OUT/cJSON.o" ] || [ src/third_party/cJSON.c -nt "$OUT/cJSON.o" ]; th
   gcc -std=gnu11 -O1 -w -Isrc/third_party -c -o "$OUT/cJSON.o" src/third_party/cJSON.c
 fi
 gcc -std=gnu11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -Isrc -Isrc/third_party \
-  -DPS5TM_DATA_DIR=\"$OUT/data\" -o "$OUT/test" test/paystore/test.c src/sha256.c "$OUT/cJSON.o" -lpthread -lm
+  -DPS5TM_DATA_DIR=\"$OUT/data\" -o "$OUT/test" test/paystore/test.c src/payprofiles.c src/sha256.c "$OUT/cJSON.o" -lpthread -lm
 mkdir -p "$OUT/data"
 timeout 60 "$OUT/test" "$OUT/data"

@@ -336,6 +336,7 @@ class HttpSource final : public Source
     std::string language_loaded_ = "de";
     std::int64_t language_retry_us_ = 0; // after a failed download: not before this time
     std::int64_t system_retry_us_ = 0;   // after a failed /api/v1/system: not before this time
+    std::int64_t system_read_us_ = 0;    // when /api/v1/system was read last
     bool console_tz_known_ = false;      // the console named its own time zone
     int console_tz_min_ = 0;             // its clock minus UTC (locale.local_offset_min)
     std::atomic<bool> retry_{false};
@@ -350,6 +351,7 @@ class HttpSource final : public Source
     bool send_payload();      // the embedded ELF to the loader; false when the loader is not there
     bool replace_older_app(); // an older app runs and is idle: send ours; true when it was sent
     int status_failures_ = 0;
+    int save_plan_answers_ = 0; // how many looks at a ZIP were answered (SaveImportPlan::answer)
     bool reported_silence_ = false;
 };
 

@@ -268,6 +268,18 @@ main(int argc, char **argv) {
     char t[PATH_MAX];
     snprintf(t, sizeof(t), "%s/ampr_zstd-000.pak.ps5cc-teil", out);
     CHECK(!exists(t));                                          /* nothing left behind */
+    /* the power went: the rest is there, and zsp_remove_parts takes it before the room for the next try is looked at (review 30.12.2026) */
+    FILE *f = fopen(t, "w");
+    CHECK(f != NULL);
+    if(f) { fputs("rest", f); fclose(f); }
+    char g[PATH_MAX];
+    snprintf(g, sizeof(g), "%s/ampr_assets-000.pak.ps5cc-teil", out);
+    f = fopen(g, "w");
+    CHECK(f != NULL);
+    if(f) { fputs("rest", f); fclose(f); }
+    zsp_remove_parts(out);
+    CHECK(!exists(t) && exists(g));
+    unlink(g);
   }
 
   /* remove the originals, then the set */

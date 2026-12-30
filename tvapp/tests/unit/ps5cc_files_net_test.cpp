@@ -64,6 +64,7 @@ struct Rig
         FsNet &n = data.fs_net;
         n = FsNet{};
         n.seq = ++seq;
+        n.request = request_of(posted());
         n.action = action;
         n.ok = ok;
         n.code = ok ? "" : "smb_login";
@@ -77,6 +78,13 @@ struct Rig
         if (action == "shares")
             n.shares = {"a", "b", "c", "d", "e", "f"};
         tell();
+    }
+    // As the console's side marks its answer: by the body of the request.
+    static std::size_t request_of(const std::string &call)
+    {
+        const std::string head = "files_post|network|";
+        return std::hash<std::string>{}(call.size() > head.size() ? call.substr(head.size())
+                                                                  : call);
     }
     void run(float seconds)
     {
@@ -223,6 +231,36 @@ TEST(FilesNet, ClosedWindowIgnoresTheAnswer)
     EXPECT_FALSE(rig.page->modal());
 }
 
+// Given up while the shares are looked for, and the window opened once more: the late answer
+// belongs to the first one (review 30.12.2026). It came before the connection was read and emptied
+// the form.
+TEST(FilesNet, ALateAnswerIsNotTakenForTheNextWindow)
+{
+    Rig rig;
+    rig.choose(0);
+    rig.answer("read");
+    rig.down(6);
+    rig.press(Action::confirm);
+    const std::string shares = rig.posted();
+    ASSERT_NE(shares.find("\"action\":\"shares\""), std::string::npos);
+    rig.press(Action::back);
+    ASSERT_FALSE(rig.page->modal());
+    rig.choose(0);
+    ASSERT_EQ(rig.posted(), kRead);
+    rig.data.fs_net = FsNet{};
+    rig.data.fs_net.seq = ++rig.seq;
+    rig.data.fs_net.request = Rig::request_of(shares);
+    rig.data.fs_net.action = "shares";
+    rig.data.fs_net.ok = true;
+    rig.data.fs_net.shares = {"a", "b"};
+    rig.tell();
+    rig.answer("read"); // its own answer still counts: the form is filled and can be saved
+    rig.down(7);
+    rig.press(Action::confirm);
+    EXPECT_NE(rig.posted().find("\"action\":\"save\""), std::string::npos) << rig.posted();
+    EXPECT_NE(rig.posted().find("\"server\":\"10.0.0.2\""), std::string::npos) << rig.posted();
+}
+
 // Refused: the window stays, with the keyboard for the password one press away.
 TEST(FilesNet, RefusedStaysOpen)
 {
@@ -279,6 +317,7 @@ TEST(FilesNet, FtpServer)
     EXPECT_NE(rig.posted().find("\"share\":\"\""), std::string::npos); // a share is no folder
     rig.data.fs_net = FsNet{};
     rig.data.fs_net.seq = ++rig.seq;
+    rig.data.fs_net.request = Rig::request_of(rig.posted());
     rig.data.fs_net.action = "save";
     rig.data.fs_net.ok = true;
     rig.data.fs_net.path = "/ftp/NAS";

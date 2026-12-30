@@ -136,7 +136,20 @@ out_mirror(const char *line, size_t len, int *err) {
 
 
 static uint64_t        g_seq;     /* entries ever written (g_lock); the file writer counts against it */
-static pthread_cond_t  g_file_wake = PTHREAD_COND_INITIALIZER;
+/* The worker waits on the monotonic clock: with the wall clock, a console whose time was set back by an hour wrote nothing to the file for that hour
+   (review 30.12.2026; as in drivegate.c). */
+static pthread_cond_t  g_file_wake;
+static pthread_once_t  g_file_wake_once  = PTHREAD_ONCE_INIT;
+static clockid_t       g_file_wake_clock = CLOCK_REALTIME;
+
+static void
+file_wake_init(void) {
+  pthread_condattr_t a;
+  pthread_condattr_init(&a);
+  if(pthread_condattr_setclock(&a, CLOCK_MONOTONIC) == 0) g_file_wake_clock = CLOCK_MONOTONIC;
+  pthread_cond_init(&g_file_wake, &a);
+  pthread_condattr_destroy(&a);
+}
 
 static void
 ring_add(const ps5tm_log_entry_t *e) {
@@ -148,7 +161,10 @@ ring_add(const ps5tm_log_entry_t *e) {
   pthread_mutex_unlock(&g_lock);
   /* A warning or an error goes to the file at once, not with the next batch: it is the line most likely to be
      followed by a crash. No mutex around the signal; a wake-up lost that way costs at most one batch interval. */
-  if(e->level[0] == 'W' || e->level[0] == 'E') pthread_cond_signal(&g_file_wake);
+  if(e->level[0] == 'W' || e->level[0] == 'E') {
+    pthread_once(&g_file_wake_once, file_wake_init);
+    pthread_cond_signal(&g_file_wake);
+  }
 }
 
 
@@ -343,8 +359,8 @@ applog_open(void) {
 }
 
 /* The console's clock as the pages show it: local time once the registry has told the offset, UTC (with a Z) until then. */
-static void
-applog_stamp(uint64_t ms, char *out, size_t n) {
+void
+ps5tm_log_stamp(uint64_t ms, char *out, size_t n) {
   ps5tm_regstats_t rs;
   ps5tm_regstats_get(&rs);
   time_t secs = (time_t)(ms / 1000) + (rs.local_offset_valid ? (time_t)rs.local_offset_min * 60 : 0);
@@ -400,7 +416,7 @@ applog_drain(void) {
     o += (size_t)snprintf(buf + o, 256, "… %llu Einträge kamen zu schnell und fehlen hier (im Kernel-Log stehen sie).\n",
                           (unsigned long long)lost);
   for(unsigned i = 0; i < n; i++) {
-    applog_stamp(g_file_batch[i].timestamp_ms, stamp, sizeof(stamp));
+    ps5tm_log_stamp(g_file_batch[i].timestamp_ms, stamp, sizeof(stamp));
     o += (size_t)snprintf(buf + o, 512, "%s  %-5s  %-28s  %s\n", stamp, g_file_batch[i].level, g_file_batch[i].code,
                           g_file_batch[i].message);
   }
@@ -435,7 +451,7 @@ applog_worker(void *arg) {
   if(g_file_fd >= 0) {
     char head[400], stamp[32];
     int  k = 0;
-    applog_stamp(ps5tm_now_ms(), stamp, sizeof(stamp));
+    ps5tm_log_stamp(ps5tm_now_ms(), stamp, sizeof(stamp));
     if(!ended)
       k += snprintf(head + k, sizeof(head) - (size_t)k,
                     "\n(Die vorige Ausführung hat keine Endzeile hinterlassen: Konsole ausgeschaltet oder neu gestartet, "
@@ -446,11 +462,13 @@ applog_worker(void *arg) {
   }
   pthread_mutex_unlock(&g_file_lock);
 
+  pthread_once(&g_file_wake_once, file_wake_init);
   for(;;) {
     pthread_mutex_lock(&g_lock);
-    if(g_seq == g_file_next) {
+    /* after the end line nothing is taken from the ring any more: waited for then too, else this loop turned without a pause until the end */
+    if(g_seq == g_file_next || g_file_ended) {
       struct timespec until;
-      clock_gettime(CLOCK_REALTIME, &until);
+      clock_gettime(g_file_wake_clock, &until);
       until.tv_sec  += APPLOG_BATCH_MS / 1000;
       until.tv_nsec += (APPLOG_BATCH_MS % 1000) * 1000000L;
       if(until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
@@ -479,7 +497,7 @@ ps5tm_log_file_end(const char *why) {
     applog_drain();
     if(g_file_fd >= 0) {
       char line[256], stamp[32];
-      applog_stamp(ps5tm_now_ms(), stamp, sizeof(stamp));
+      ps5tm_log_stamp(ps5tm_now_ms(), stamp, sizeof(stamp));
       int k = snprintf(line, sizeof(line), "===== %s  " PS5TM_APP_NAME " " PS5TM_VERSION APPLOG_END_MARK "%s =====\n",
                        stamp, why ? why : "ohne Angabe");
       if(k > (int)sizeof(line) - 1) k = (int)sizeof(line) - 1;
@@ -497,7 +515,7 @@ ps5tm_log_file_resume(void) {
   pthread_mutex_lock(&g_file_lock);
   if(g_file_ended && g_file_fd >= 0) {
     char line[200], stamp[32];
-    applog_stamp(ps5tm_now_ms(), stamp, sizeof(stamp));
+    ps5tm_log_stamp(ps5tm_now_ms(), stamp, sizeof(stamp));
     int k = snprintf(line, sizeof(line), "===== %s  " PS5TM_APP_NAME " " PS5TM_VERSION " läuft weiter =====\n", stamp);
     if(k > (int)sizeof(line) - 1) k = (int)sizeof(line) - 1;
     applog_write(g_file_fd, line, (size_t)k);

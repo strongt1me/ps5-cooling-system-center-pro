@@ -59,6 +59,9 @@ int ps5tm_thread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*s
 #define PS5TM_DATA_DIR    "/data/PS5-Cooling-Center"
 #endif
 #define PS5TM_CONFIG_PATH PS5TM_DATA_DIR "/config.json"
+#ifndef PS5TM_SMB_FILE
+#define PS5TM_SMB_FILE    PS5TM_DATA_DIR "/files-network.json"       /* the network connections with their passwords (smbvol.c); filemgr.c gives it to nobody */
+#endif
 
 /* Earlier homes of the settings file, newest first. They are read once, in
    order, so an existing install keeps its configuration across a rename
@@ -320,8 +323,8 @@ typedef struct {
 
   /* Night mode: inside the window from night_start_min to night_end_min (minutes since midnight of the local time;
      the window may cross midnight, equal values mean "never") the target is night_target_c, a quieter one, unless a
-     per-title rule is in force. Local time = the wall clock + night_tz_offset_min (minutes east of UTC): the console
-     has no time zone of its own, so the page that saves the schedule supplies its offset. */
+     per-title rule is in force. Local time = the wall clock + the console's own offset (regstats.c, daylight saving included); when the console
+     does not name one, + night_tz_offset_min (minutes east of UTC), which the page that saves the schedule supplies. */
   unsigned        night_enabled;
   unsigned        night_start_min;     /* 0..1439 */
   unsigned        night_end_min;       /* 0..1439 */
@@ -458,6 +461,7 @@ unsigned ps5tm_log_snapshot(ps5tm_log_entry_t *out, unsigned max);
 #define PS5TM_APPLOG_PATH     PS5TM_DATA_DIR "/app.log"
 #define PS5TM_APPLOG_OLD_PATH PS5TM_DATA_DIR "/app.old.log"
 void ps5tm_log_file_start(void);
+void ps5tm_log_stamp(uint64_t ms, char *out, size_t n);   /* "2026-12-30 19:10:00" on the console's clock; UTC, with a Z, while its zone is not known */
 void ps5tm_log_file_flush(void);                    /* write what is pending now (before something that may end the run) */
 void ps5tm_log_file_end(const char *why);           /* pending lines, then the run's end line; nothing more after it */
 void ps5tm_log_file_resume(void);                   /* after an end line whose ending did not happen */
@@ -1401,6 +1405,7 @@ int           ps5tm_gameconvert_cancel(int expect_qid);
    the action returns an HTTP status with the reason in err when it is not 200. */
 struct cJSON *ps5tm_convqueue_status(void);
 int           ps5tm_convqueue_action(const struct cJSON *body, char *err, size_t err_len);
+int           ps5tm_convqueue_pending(void);                            /* 1 while the queue runs and still has an entry to convert */
 /* Asked by a job of the queue that failed, at its end (gameconvert.c): 1 when the queue starts this entry again by itself (Dump Forge did not answer
    before anything was sent to it). Then the try is no result: no line in the history, and "Original danach" forgets the choice without a word. The
    answer binds the queue: its runner follows it. */
@@ -1910,6 +1915,7 @@ int   ps5tm_loader_inject_mem(const unsigned char *data, unsigned long len, cons
 /* Payload profiles (payprofiles.c): named sequences of payload files with pauses; one can run at app start. */
 char *ps5tm_payprof_get_json(void);
 int   ps5tm_payprof_save(const char *json, char **out, char *err, size_t en);
+int   ps5tm_payprof_rename(const char *from, const char *to);          /* a payload file has another name now: the profiles follow */
 int   ps5tm_payprof_run(const char *id, int from_startup, char *err, size_t en);
 void  ps5tm_payprof_stop(void);
 char *ps5tm_payprof_status_json(void);
@@ -2146,6 +2152,7 @@ typedef enum {
   PS5TM_JOB_GAMEMOVE,
   PS5TM_JOB_EMU,
   PS5TM_JOB_PS4OLD,
+  PS5TM_JOB_UPDATE,              /* the app is being replaced by its new version (selfupdate.c): holds back the start of a job, and nothing else */
   PS5TM_JOB_COUNT
 } ps5tm_job_t;
 #define PS5TM_JOBS_READERS 1     /* also count the jobs that only read a drive (the package search): for ejecting a drive */
@@ -2382,6 +2389,7 @@ struct cJSON *ps5tm_pkginst_job_json(void);
 struct cJSON *ps5tm_pkgqueue_json(void);
 int  ps5tm_pkgqueue_add(const char *const *ids, unsigned n, unsigned *added, unsigned *ignored, char *err, size_t err_len);   /* HTTP status */
 int  ps5tm_pkgqueue_start(char *err, size_t err_len);              /* HTTP status: 200 running, 409 not now */
+int  ps5tm_pkgqueue_pending(void);                                 /* 1 while it runs and still has a package to install */
 void ps5tm_pkgqueue_pause(void);                                   /* after the package that runs */
 int  ps5tm_pkgqueue_cancel(void);                                  /* stops the package that runs and halts the queue; 1 when one ran */
 int  ps5tm_pkgqueue_remove(const char *id);                        /* HTTP status: 200, 404 no such entry, 409 it is running */

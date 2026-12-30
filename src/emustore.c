@@ -834,6 +834,7 @@ typedef struct {
   uint64_t       want;                  /* the whole size */
   ps5tm_sha256_t sha;
   int            bad, full;
+  int            err;                   /* why writing failed */
 } dl_t;
 
 static int
@@ -841,7 +842,7 @@ dl_head(void *ctx, const upd_res_t *res) {
   dl_t *d = ctx;
   if(res->status == 206 && res->range_start == (int64_t)d->have) return 0;
   if(res->status == 200) {                                   /* the whole file again */
-    if(d->have && (ftruncate(d->fd, 0) != 0 || lseek(d->fd, 0, SEEK_SET) != 0)) { d->full = 1; return 1; }
+    if(d->have && (ftruncate(d->fd, 0) != 0 || lseek(d->fd, 0, SEEK_SET) != 0)) { d->full = 1; d->err = errno; return 1; }
     d->have = 0;
     ps5tm_sha256_init(&d->sha);
     return 0;
@@ -862,7 +863,7 @@ dl_body(void *ctx, const void *data, size_t n) {
   while(left) {
     ssize_t w = write(d->fd, p, left);
     if(w < 0 && errno == EINTR) continue;
-    if(w <= 0) { d->full = 1; return 1; }
+    if(w <= 0) { d->full = 1; d->err = w < 0 ? errno : ENOSPC; return 1; }
     p += w;
     left -= (size_t)w;
   }
@@ -985,17 +986,26 @@ download(const emucat_detail_t *d, const char *zip) {
   r.abort = &g_abort;
   upd_res_t res;
   int rc = upd_http(&r, &res);
-  int synced = fsync(dl.fd) == 0;
+  if(!dl.full && fsync(dl.fd) != 0) { dl.full = 1; dl.err = errno; }
   close(dl.fd);
 
   if(g_abort) {
     if(!g_shutdown) { unlink(part); unlink(side); }       /* the app ends: the part stays, the next try goes on */
     return 1;
   }
-  if(dl.full || !synced) { unlink(part); job_fail("Auf dem Laufwerk ist nicht genug Platz."); return -1; }
+  if(dl.full && (dl.err == ENOSPC || dl.err == EDQUOT)) { unlink(part); job_fail("Auf dem Laufwerk ist nicht genug Platz."); return -1; }
+  if(dl.full) {                                              /* pulled out, or an error of the drive: what is there stays, the next try reads it back and goes on (review 30.12.2026) */
+    job_fail("Auf dem Laufwerk lässt sich nichts schreiben (%s).", strerror(dl.err));
+    return -1;
+  }
   if(dl.bad) { unlink(part); job_fail("Der Server hat eine unpassende Antwort geschickt (%d).", res.status); return -1; }
   if(rc != 0 || dl.have != d->size) {
-    job_fail("Der Download brach ab (%s%s%d). Ein neuer Versuch macht weiter, wo er stand.", res.step[0] ? res.step : "http", res.status ? " " : "", res.status);
+    char code[48];
+    upd_http_why(&res, code, sizeof code);
+    if(upd_http_clock(&res)) job_fail(UPD_CLOCK_TEXT);
+    else if(res.status == 404 || res.status == 410) job_fail("Diese Datei gibt es beim Anbieter nicht mehr (HTTP %d). Bitte die Liste neu laden.", res.status);
+    else if(res.status == 403 || res.status == 429) job_fail("Der Anbieter begrenzt gerade die Downloads (HTTP %d). Bitte später noch einmal.", res.status);
+    else job_fail("Der Download brach ab (%s). Ein neuer Versuch macht weiter, wo er stand.", code);
     return -1;
   }
   uint8_t dg[32];
@@ -1433,6 +1443,17 @@ action_load(const emucat_entry_t *e, char *msg, size_t n) {
   pthread_mutex_unlock(&g_lock);
   pthread_mutex_unlock(&g_sweep_lock);
 
+  /* a job that claimed its place in the same instant: each sees the other now, and both stand down (as gamecopy.c does; review 30.12.2026) */
+  if(ps5tm_jobs_busy_except(PS5TM_JOB_EMU, PS5TM_JOBS_NO_SMP, why, sizeof why)) {
+    pthread_mutex_lock(&g_lock);
+    g_job.running = 0;
+    g_job.state = EJ_IDLE;
+    pthread_mutex_unlock(&g_lock);
+    ps5tm_drive_leave(a->gate);
+    free(a);
+    return say(msg, n, 409, "%s. Bitte danach noch einmal.", why);
+  }
+
   if(spawn(load_thread, a) != 0) {
     pthread_mutex_lock(&g_lock);
     g_job.running = 0;
@@ -1542,6 +1563,11 @@ action_delete(const emucat_entry_t *e, char *msg, size_t n) {
   if(!removing_begin(e->title_id)) {                  /* no download into the folder and no other work on it while it goes */
     ps5tm_drive_leave(gate);
     return say(msg, n, 409, "Es wird gerade ein Emulator gelöscht. Bitte danach noch einmal.");
+  }
+  if(ps5tm_jobs_busy_except(PS5TM_JOB_EMU, PS5TM_JOBS_NO_SMP, why, sizeof why)) {   /* a job that claimed its place in the same instant, as in action_load */
+    removing_end();
+    ps5tm_drive_leave(gate);
+    return say(msg, n, 409, "%s. Bitte danach noch einmal.", why);
   }
   char mark[360];
   snprintf(mark, sizeof mark, "%s/sce_sys/param.json", dir);   /* first: ShadowMountPlus must not take the half deleted rest for a game */

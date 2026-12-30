@@ -393,7 +393,10 @@ fetch_catalog(void) {
     ps_item_t *items = NULL;
     int n = 0;
     char err[200] = "";
-    if(rc != 0) snprintf(err, sizeof err, "Die Liste von %s ließ sich nicht laden (%s%s%d).", g_srcs[s].name, res.step[0] ? res.step : "http", res.status ? " " : "", res.status);
+    char code[48];
+    upd_http_why(&res, code, sizeof code);
+    if(rc != 0 && upd_http_clock(&res)) snprintf(err, sizeof err, UPD_CLOCK_TEXT);
+    else if(rc != 0) snprintf(err, sizeof err, "Die Liste von %s ließ sich nicht laden (%s).", g_srcs[s].name, code);
     else if(parse_catalog(buf, s, &items, &n) != 0) snprintf(err, sizeof err, "Die Liste von %s ist kein gültiges JSON.", g_srcs[s].name);
     else if(n == 0) snprintf(err, sizeof err, "Die Liste von %s enthält keinen brauchbaren Eintrag.", g_srcs[s].name);
     if(!err[0]) {
@@ -610,8 +613,10 @@ install_thread(void *arg) {
   else if(d.too_big) fail = "Die Datei ist größer als 128 MB.";
   else if(d.write_failed || !ok_fs) fail = "Die Datei ließ sich nicht schreiben.";
   else if(rc != 0 || d.bad_status) {
-    snprintf(why, sizeof why, "Der Download scheiterte (%s%s%d).", res.step[0] ? res.step : "http", res.status ? " " : "", res.status);
-    fail = why;
+    char code[48];
+    upd_http_why(&res, code, sizeof code);
+    snprintf(why, sizeof why, "Der Download scheiterte (%s).", code);
+    fail = upd_http_clock(&res) ? UPD_CLOCK_TEXT : why;
   } else if(strcmp(hex, it->checksum)) fail = "Die Prüfsumme der Datei passt nicht zur Liste. Die Datei wurde verworfen.";
   if(!fail && !strcasecmp(it->filename + strlen(it->filename) - 4, ".elf")) {
     unsigned char h[4] = { 0 };
@@ -627,13 +632,32 @@ install_thread(void *arg) {
     return NULL;
   }
 
-  /* the file gets its name; an older file of this payload under another name goes (only one the store put there) */
+  /* An older file of this payload under another name goes, but only while it is what the store put there: one the person replaced by hand since stays, as
+     when deleting (review 30.12.2026). Looked at before the locks: up to 128 MB are read. */
+  char stale[96], want[65];
+  int  follow = 0;                                   /* the profiles go on with the new name */
+  pthread_mutex_lock(&g_index_lock);
+  cJSON *before = index_load();
+  const cJSON *was = cJSON_GetObjectItem(before, it->id);
+  snprintf(stale, sizeof stale, "%s", idx_str(was, "filename"));
+  snprintf(want, sizeof want, "%s", idx_str(was, "checksum"));
+  cJSON_Delete(before);
+  pthread_mutex_unlock(&g_index_lock);
+  if(!stale[0] || !strcmp(stale, it->filename) || !filename_ok(stale)) stale[0] = 0;
+  else {
+    char op[512], oh[65] = "";
+    snprintf(op, sizeof op, PS_PAY_DIR "/%s", stale);
+    if(!file_exists(stale)) follow = 1;
+    else if(want[0] && (file_sha256(op, oh) != 0 || strcasecmp(oh, want))) {
+      PS5TM_INFO("paystore_kept", "Payload-Download %s: %s wurde seit dem Laden geändert und bleibt liegen.", it->name, stale);
+      stale[0] = 0;
+    } else follow = 1;
+  }
+
+  /* the file gets its name */
   pthread_mutex_lock(&g_lock);
   pthread_mutex_lock(&g_index_lock);
   cJSON *idx = index_load();
-  const cJSON *old = cJSON_GetObjectItem(idx, it->id);
-  char oldname[96];
-  snprintf(oldname, sizeof oldname, "%s", idx_str(old, "filename"));
   if(rename(tmp, dst) != 0) {
     int e = errno;
     pthread_mutex_unlock(&g_index_lock);
@@ -644,9 +668,9 @@ install_thread(void *arg) {
     free(it);
     return NULL;
   }
-  if(oldname[0] && strcmp(oldname, it->filename) && filename_ok(oldname)) {
+  if(stale[0]) {
     char op[512];
-    snprintf(op, sizeof op, PS_PAY_DIR "/%s", oldname);
+    snprintf(op, sizeof op, PS_PAY_DIR "/%s", stale);
     unlink(op);
   }
   cJSON_DeleteItemFromObject(idx, it->id);
@@ -666,6 +690,11 @@ install_thread(void *arg) {
   snprintf(g_job.error, sizeof g_job.error, "%s", saved ? "" : "Geladen, aber die Liste der geladenen Payloads ließ sich nicht speichern.");
   pthread_mutex_unlock(&g_lock);
   PS5TM_INFO("paystore_installed", "Payload geladen: %s %s (%s).", it->name, it->version, it->filename);
+  if(follow) {
+    const int n = ps5tm_payprof_rename(stale, it->filename);
+    if(n > 0) PS5TM_INFO("payprof_renamed", "Payload-Profile: %s heißt jetzt %s (%d Einträge angepasst).", stale, it->filename, n);
+    else if(n < 0) PS5TM_WARN("payprof_renamed", "Payload-Profile: %s heißt jetzt %s, die Profile ließen sich nicht anpassen.", stale, it->filename);
+  }
   free(it);
   return NULL;
 }
@@ -1044,11 +1073,14 @@ ps5tm_paystore_action(const cJSON *b, char *msg, size_t mn) {
     cJSON *idx = index_load();
     const cJSON *e = cJSON_GetObjectItem(idx, it.id);
     int ours = e && !strcmp(idx_str(e, "filename"), it.filename);
+    char known[65];
+    snprintf(known, sizeof known, "%s", ours ? idx_str(e, "checksum") : "");
     cJSON_Delete(idx);
-    if(!ours && file_exists(it.filename) && !force) {
+    /* ours, but replaced by hand since: not the store's any more either (review 30.12.2026) */
+    if(!(ours && !known[0]) && file_exists(it.filename) && !force) {
       char p[512], hex[65] = "";
       snprintf(p, sizeof p, PS_PAY_DIR "/%s", it.filename);
-      if(file_sha256(p, hex) != 0 || strcmp(hex, it.checksum)) {
+      if(file_sha256(p, hex) != 0 || (strcasecmp(hex, it.checksum) && strcasecmp(hex, known))) {
         snprintf(msg, mn, "Im Payload-Ordner liegt schon eine andere Datei namens %s. Noch einmal klicken ersetzt sie.", it.filename);
         return PS5TM_PAYSTORE_EXISTS;
       }

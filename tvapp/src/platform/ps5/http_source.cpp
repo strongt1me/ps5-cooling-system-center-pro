@@ -1434,6 +1434,8 @@ void HttpSource::run()
     std::int64_t last_playtime = 0, last_save_job = 0, last_curve = 0, last_long = 0;
     bool curve_open = false, long_open = false;
     bool playtime_open = false, saves_open = false, backups_open = false, backup_deleting = false;
+    std::string saves_game;
+    std::int64_t saves_again = 0, saves_again_late = 0;
     std::int64_t last_backups = 0;
     std::int64_t last_fs_job = 0, last_fs_search = 0, last_fs_largest = 0;
     bool files_open_ = false;
@@ -1864,11 +1866,31 @@ void HttpSource::run()
         if (page == Watch::saves)
         {
             bool job = false;
+            std::string game;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
                 job = data_.saves.job.active;
+                game = data_.status.game_id;
             }
+            // The list says itself whether a game runs. A game that starts or ends while the page
+            // is open: read again after 4 s, and after 25 s for the automatic backup, which begins
+            // 20 s after the game (as the browser; before, "Ein Spiel läuft" stayed until the page
+            // was left).
             if (!saves_open)
+                saves_again = saves_again_late = 0;
+            else if (game != saves_game)
+            {
+                saves_again = now + 4000000;
+                saves_again_late = now + 25000000;
+            }
+            saves_game = game;
+            const bool again = saves_again != 0 && now >= saves_again;
+            const bool late = saves_again_late != 0 && now >= saves_again_late;
+            if (again)
+                saves_again = 0;
+            if (late)
+                saves_again_late = 0;
+            if (!saves_open || again || (late && !job))
                 poll_saves();
             else if (now - last_save_job >= (job ? 1000000 : 5000000))
             {
@@ -2610,6 +2632,7 @@ void HttpSource::handle(const Request &request)
                 cJSON_Delete(root);
             }
             std::lock_guard<std::mutex> lock(mutex_);
+            plan.answer = ++save_plan_answers_;
             data_.saves.plan = std::move(plan);
             ++data_.serial;
             break;
@@ -3586,7 +3609,10 @@ void HttpSource::poll_config()
 // off the frame.
 void HttpSource::poll_language()
 {
-    if (!console_language_read_ && sys::monotonic_us() >= system_retry_us_)
+    // again every ten minutes: the clocks may have changed (daylight saving) or the person set
+    // another zone (review 30.12.2026)
+    const std::int64_t at = sys::monotonic_us();
+    if ((!console_language_read_ || at - system_read_us_ >= 600000000) && at >= system_retry_us_)
     {
         int status = 0;
         std::string body;
@@ -3597,6 +3623,7 @@ void HttpSource::poll_language()
         else
         {
             console_language_read_ = true;
+            system_read_us_ = at;
             std::string app_version;
             if (cJSON *root = cJSON_Parse(body.c_str()))
             {
@@ -4890,8 +4917,6 @@ void HttpSource::poll_saves()
     std::sort(s.backups.begin(), s.backups.end(),
               [](const SaveBackup &a, const SaveBackup &c) { return a.created > c.created; });
     s.auto_series = auto_series(s.backups);
-    if (s.backups.size() > 40)
-        s.backups.resize(40);
     const cJSON *z = nullptr;
     cJSON_ArrayForEach(z, cJSON_GetObjectItemCaseSensitive(root, "zips"))
     {
@@ -4909,7 +4934,9 @@ void HttpSource::poll_saves()
         s.automatic = read_save_auto(a);
     cJSON_Delete(root);
     std::lock_guard<std::mutex> lock(mutex_);
-    s.plan = data_.saves.plan;
+    // a look that failed (a slow drive, no answer) is not kept: the next ✕ asks again
+    if (data_.saves.plan.error.empty())
+        s.plan = data_.saves.plan;
     data_.saves = std::move(s);
     ++data_.serial;
 }
@@ -5448,6 +5475,7 @@ void HttpSource::ask_network(const std::string &json)
     int status = 0;
     std::string body;
     FsNet n;
+    n.request = std::hash<std::string>{}(json);
     if (cJSON *req = cJSON_Parse(json.c_str()))
     {
         n.action = str(req, "action");

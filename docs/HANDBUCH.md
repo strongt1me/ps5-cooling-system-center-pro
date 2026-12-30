@@ -131,8 +131,9 @@ an der **gemessenen** Drehzahl.
 ### Nachtmodus
 
 Zwischen zwei Uhrzeiten (zum Beispiel 23:00–07:00, auch über Mitternacht) gilt statt der Zieltemperatur das **Nachtziel**
-(50–91 °C, meist wärmer und leiser). Eine Spielregel geht vor; gleiche Uhrzeiten bedeuten „nie“. Die Konsole kennt keine
-Zeitzone: Die Seite schickt beim Speichern den Zeitversatz des Geräts mit und zieht ihn bei Sommer-/Winterzeit still nach.
+(50–91 °C, meist wärmer und leiser). Eine Spielregel geht vor; gleiche Uhrzeiten bedeuten „nie“. Es gilt die Zeitzone,
+die an der Konsole eingestellt ist, samt Sommerzeit. Kennt die App sie nicht, nimmt sie den Zeitversatz des Geräts, das zuletzt
+gespeichert hat; nur dann zieht die Seite ihn bei Sommer-/Winterzeit still nach.
 Protokoll `night_mode_on`/`night_mode_off`; im Status `control.night_active` und `control.effective_target_c`.
 
 ### Lüfterkurve, Obergrenze, Regelaufzeichnung
@@ -793,10 +794,10 @@ die Liste der losen Dateien, die Rechte 0777, die Reparatur beim Prüfen und die
 Der Reiter **KrakenMount** spielt (F)PKG-Spiele, Spielordner (roh, zstd, LZ4) und Abbilder (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`) direkt von der Platte oder vom USB-Laufwerk, ohne sie zu installieren, ab 0.5.0 auch PS4-Spiele (siehe
 [PS4-Spiele mit Kraken Mount](#ps4-spiele-mit-kraken-mount)). Dafür bringt die App **Kraken Mount** von quer3q mit
-(GPL-3.0-or-later, Version 0.6.4; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
+(GPL-3.0-or-later, Version 0.6.5; ein eigenes Programm), startet es und zeigt seine Spiele. Die Vollbild-App hat dieselbe Seite
 unter Spiele → KrakenMount.
 
-Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.6.4: AMPR EMU NG 0.5.4). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
+Kraken Mount bringt AMPR EMU NG für seine Spiele mit (0.6.5: AMPR EMU NG 0.5.4). Vor jedem Start legt die App ihr neuestes AMPR EMU NG (zurzeit 0.5.4)
 nach `/data/krakenmount/ampr/`, auch ohne Internet; eine dort von Hand abgelegte `libSceAmpr.sprx` bleibt.
 
 **Neben ShadowMountPlus:** Drei Fälle.
@@ -938,6 +939,9 @@ Spiel die Art `ps4pkg`; der Reiter KrakenMount zeigt „PS4-PKG“.
   Aufwachen wieder: In dieser Zeit zeigt die App „ruht (Ruhemodus)“ und startet es nicht ein zweites Mal; „Einschalten“ und „Ausschalten“ bitten um einige
   Sekunden Geduld. Bleibt es dabei, beende Kraken Mount auf der Seite „Payloads“ und schalte es danach wieder ein. Ein Aufruf des Installers der Konsole, der nie zurückkommt, blockiert Kraken Mount nicht mehr bis zum Neustart. Seine Seite gibt es auch auf
   Polnisch.
+- **Neu in 0.6.5:** Während die Konsole im Ruhemodus ist, schreibt Kraken Mount nichts mehr auf das interne Laufwerk; vorher konnte sie dabei abstürzen, vor allem mit
+  eingeschaltetem „Debug“. Ein unterbrochener Suchlauf oder Cache-Bau läuft nach dem Aufwachen noch einmal. Auf der eigenen Seite von Kraken Mount lassen sich
+  installierte Spiele mit „Hide“ ausblenden und unter „Hidden“ wieder zeigen: Sie bleiben installiert, verschwinden aber vom Startbildschirm aller Benutzer.
 - **NTFS (ab 0.6.0):** Kraken Mount liest und beschreibt NTFS-USB-Laufwerke auch selbst. In der Fassung der App ist das ausgeschaltet (wie der
   Reiter „Fan“), weil zwei Treiber auf einem Stick sein Dateisystem beschädigen können; NTFS-Sticks öffnet nur der Dateimanager der App
   ([NTFS-Laufwerke](#ntfs-laufwerke)).
@@ -1103,8 +1107,8 @@ ersten Zurückspielen daraus zieht die App sie in den neuen Ordner um (ohne Kopi
 - **Läuft ein Spiel** (auch pausiert), wird weder gesichert noch zurückgespielt; „Prüfen“ geht trotzdem. Es läuft immer nur ein
   Vorgang, auch nicht neben Kopieren, Konvertieren oder Verschieben.
 - **Prüfen** liest jede Datei einer Sicherung neu und vergleicht sie mit der Liste.
-- Die Seite zeigt je Art die 100 neuesten Sicherungen (automatische und übrige getrennt, zusammen höchstens 200; bis
-  06.12.2026: 40 insgesamt); unfertige werden gezählt, aber nicht gezeigt. Die App löscht keine Sicherung
+- Die Seite zeigt je Art die 100 neuesten Sicherungen (automatische, die Stände vor dem Zurückspielen, Einspielen oder Löschen und
+  von Hand angelegte, zusammen höchstens 300; bis 06.12.2026: 40 insgesamt); unfertige werden gezählt, aber nicht gezeigt. Die App löscht keine Sicherung
   (außer älteren automatischen, wenn „Behalten je Spiel“ es verlangt, siehe unten): Das geht am PC, per FTP oder im
   Dateimanager.
 
@@ -1168,8 +1172,8 @@ die Sicherung ohne sie, und das Protokoll sagt es). Sie trägt die Marke
   demselben Laufwerk die ältesten vollständigen automatischen Sicherungen dieses Spiels, bis nur noch so viele da sind. Von Hand
   angelegte Sicherungen und die Stände vor dem Zurückspielen oder Löschen bleiben immer. Es zählen nur automatische Sicherungen
   dieser Konsole (Modell und Seriennummer im Manifest) und derselben Benutzer; die einer anderen Konsole oder eines anderen Kontos
-  auf demselben Laufwerk bleiben unberührt. Die Liste zeigt je Art bis zu 100 Sicherungen (automatische verdrängen keine von
-  Hand angelegten). Senkt man den Wert, löscht die App nichts sofort; beide Oberflächen nennen vorher, wie viele ältere
+  auf demselben Laufwerk bleiben unberührt. Die Liste zeigt je Art bis zu 100 Sicherungen (weder automatische noch die
+  Stände vor einer Änderung verdrängen von Hand angelegte). Senkt man den Wert, löscht die App nichts sofort; beide Oberflächen nennen vorher, wie viele ältere
   automatische Sicherungen bei der nächsten Sicherung welches Spiels wegfallen (Browser: Text der Karte; Vollbild-App: Auswahl
   „Je Spiel“ und der Text daneben). Gezählt wird wie beim Löschen: nur Sicherungen dieser Konsole auf dem Ziel, die genau dieses
   Spiel enthalten; die neue Sicherung zählt mit.
@@ -1516,12 +1520,16 @@ Orten Dreieck-Taste → **Netzwerk verbinden …** (`GET`/`POST /api/v1/files/ne
 - **FTP-Server:** Art „FTP“, Adresse mit Port, wenn es nicht 21 ist (`192.168.1.20:2121`). Statt der Freigabe der **Startordner** (leer: der
   oberste Ordner), Ort `/ftp/<Name>`. Ohne Benutzer: „anonymous“. Kennwort und Dateien gehen unverschlüsselt durchs Netz, nur im Heimnetz
   benutzen. Der Server muss den passiven Modus können (der übliche). FTPS (verschlüsselt) geht nicht. Server ohne `MLSD` listet die App über
-  `LIST`; deren Uhrzeiten sind dann die des Servers.
+  `LIST`; deren Uhrzeiten sind dann die des Servers. Zeilen, die die App dabei nicht versteht, zählt sie: Die Seite sagt, dass nicht
+  alles angezeigt wird, und ein solcher Ordner wird nicht als vollständig kopiert gemeldet. Manche Server ohne `MLSD` verschweigen
+  Namen, die mit einem Punkt beginnen.
 - **WebDAV-Server:** Art „WebDAV“, für NAS und eigene Cloud-Server, Adresse mit `http://` (`http://192.168.1.20:5005`), Ort `/dav/<Name>`.
   Ein Ordner in der Adresse wird zum Startordner. Anmeldung Basic oder Digest (MD5); bietet der Server beides, nimmt die App Digest.
   Kennwort (Basic) und Dateien gehen unverschlüsselt durchs Netz, nur im Heimnetz benutzen. `https://` geht nicht.
 - **Kennwort:** nur mit **Kennwort auf der Konsole merken** gespeichert, dann unverschlüsselt in `files-network.json` im Datenordner der App;
-  sonst nur im Arbeitsspeicher, bis die App neu startet. Am besten einen eigenen Benutzer nehmen, der nur lesen darf.
+  sonst nur im Arbeitsspeicher, bis die App neu startet. Der Dateimanager gibt diese Datei nicht heraus: Ansehen, Herunterladen,
+  Kopieren, Umbenennen und Verschieben lehnt er ab, und beim Kopieren ihres Ordners lässt er sie weg und sagt es. Per FTP bleibt sie
+  lesbar. Am besten einen eigenen Benutzer nehmen, der nur lesen darf.
 - **Geht:** Ordner öffnen, ansehen, suchen, herunterladen, Größe berechnen, auf die Konsole kopieren.
 - **Geht nicht:** Ändern auf der Freigabe oder dem Server (`smb_read_only`). Payloads, Pakete, Archive und Abbilder zuerst auf die Konsole kopieren
   (`smb_copy_first`). Spiele starten nicht von einer Freigabe.
@@ -2008,9 +2016,11 @@ Konsole mitbenutzen. Der Server weist deshalb ab, was erkennbar von einer fremde
 - Der `Host` muss eine IP-Adresse, `localhost` oder ein Name mit einer Heimnetz-Endung sein, die es im öffentlichen DNS nicht
   gibt (`.local`, `.lan`, `.home`, `.home.arpa`, `.internal`, `.localdomain`, `.intranet`) – Schutz vor DNS-Rebinding. Namen
   ohne Punkt und `.fritz.box` gelten nicht; dann die IP-Adresse der Konsole nehmen (sonst Fehler 403 mit Hinweis).
-- Fragt der Browser im Namen einer fremden Seite an (`Sec-Fetch-Site` `cross-site` oder `same-site`), wird jede API-Anfrage
-  abgelehnt; bei allem außer Lesen muss ein mitgeschickter `Origin` dieselbe Adresse nennen. Werkzeuge ohne `Origin` (curl,
-  Skripte, die Kacheln) funktionieren normal.
+- Bei allem außer Lesen muss ein mitgeschickter `Origin` dieselbe Adresse nennen; Browser schicken ihn dabei immer mit. Werkzeuge
+  ohne `Origin` (curl, Skripte, die Kacheln) funktionieren normal.
+- Nennt der Browser selbst eine fremde Seite (`Sec-Fetch-Site` `cross-site` oder `same-site`), wird jede API-Anfrage abgelehnt, auch
+  das Lesen. Das tun Browser nur bei `https://` und `localhost`, nicht bei der IP-Adresse der Konsole. Dort kann eine fremde Seite eine
+  Leseanfrage auslösen, die Antwort aber nicht sehen; ändern lässt sich so nichts.
 - Höchstens 24 gleichzeitige Verbindungen (ein Browser braucht etwa sechs); wer Kopfzeilen nicht in 15 s bzw. den Inhalt nicht
   in 20 s schickt, wird getrennt. Die Seite kommt mit einer Content-Security-Policy (kein Skript von außen, kein Einbetten).
 

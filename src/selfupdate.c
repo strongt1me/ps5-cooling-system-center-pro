@@ -249,6 +249,17 @@ set_job(int state, const char *fmt, ...) {
   pthread_mutex_unlock(&g_mu);
 }
 
+/* 1 and what it is while the app still has something to finish before it may be replaced: a job, or the next entry of the queue of conversions
+   or of packages (between two of them no job runs: review 30.12.2026). */
+static int
+work_left(char *why, size_t n) {
+  if(ps5tm_jobs_busy_except(-1, PS5TM_JOBS_NO_SMP, why, n)) return 1;
+  const int conv = ps5tm_convqueue_pending();
+  if(!conv && !ps5tm_pkgqueue_pending()) return 0;
+  if(n) snprintf(why, n, conv ? "Die Konvertier-Warteschlange läuft noch" : "Die Paket-Warteschlange läuft noch");
+  return 1;
+}
+
 /* ------------------------------------------------------------------ what is kept between runs */
 
 /* {"de": [...], "en": [...]}: "what is new" of the latest release (g_mu held) */
@@ -469,6 +480,7 @@ static void
 api_why(char *why, size_t wn, const upd_res_t *res) {
   if(res->status == 403 || res->status == 429) snprintf(why, wn, "GitHub begrenzt gerade die Anfragen von dieser Adresse (HTTP %d). Bitte später noch einmal.", res->status);
   else if(res->status) snprintf(why, wn, "GitHub antwortete nicht wie erwartet (%s %d).", res->step[0] ? res->step : "http", res->status);
+  else if(upd_http_clock(res)) snprintf(why, wn, UPD_CLOCK_TEXT);
   else snprintf(why, wn, "GitHub ist nicht erreichbar (%s).", res->step[0] ? res->step : "network");
 }
 
@@ -630,7 +642,12 @@ download(const su_asset_t *a, const char *dir, int64_t *prog, volatile int *abor
   if(abort_flag && *abort_flag) snprintf(why, wn, "Abgebrochen.");
   else if(d->too_big) snprintf(why, wn, "%s ist größer als erwartet.", a->name);
   else if(d->write_failed || !ok_fs) snprintf(why, wn, "%s ließ sich nicht schreiben (Speicher voll?).", a->name);
-  else if(rc != 0 || d->bad_status) snprintf(why, wn, "Der Download von %s scheiterte (%s %d).", a->name, res.step[0] ? res.step : "http", res.status);
+  else if(rc != 0 && upd_http_clock(&res)) snprintf(why, wn, UPD_CLOCK_TEXT);
+  else if(rc != 0 || d->bad_status) {
+    char code[48];
+    upd_http_why(&res, code, sizeof code);
+    snprintf(why, wn, "Der Download von %s scheiterte (%s).", a->name, code);
+  }
   else if(strcmp(hex, a->sha)) snprintf(why, wn, "Die Prüfsumme von %s passt nicht zu GitHub. Die Datei wurde verworfen.", a->name);
   else if(rename(tmp, dst) != 0) snprintf(why, wn, "%s ließ sich nicht ablegen: %s", a->name, strerror(errno));
   else fail = 0;
@@ -904,7 +921,7 @@ install_thread(void *arg) {
   }
 
   set_job(SU_INSTALLING, NULL);
-  int waiting_tiles = 0;
+  int waiting_tiles = 0, new_tiles = 0;
   for(int i = 0; i < nwant; i++) {
     if(want[i].kind == 0) continue;
     const char *tile = k_tiles[want[i].kind - 1];
@@ -914,12 +931,17 @@ install_thread(void *arg) {
     int r = apply_tile(tile, 0);
     if(r < 0) { set_job(SU_FAILED, "Die Kachel %s ließ sich nicht ganz ersetzen. Der Rest folgt beim nächsten Start der App.", tile); goto out; }
     if(r == 0) waiting_tiles++;
+    else new_tiles++;
   }
 
   /* the new copy ends this one: only when no job of the app runs (up to 30 minutes) */
   for(int i = 0; ; i++) {
     char busy[160] = "";
-    if(!ps5tm_jobs_busy_except(-1, PS5TM_JOBS_NO_SMP, busy, sizeof busy)) break;
+    if(!work_left(busy, sizeof busy)) {
+      /* from here on no job starts any more (jobreg.c); one that began in this very moment is seen by the second look */
+      set_job(SU_RESTARTING, "Die App startet neu.");
+      if(!work_left(busy, sizeof busy)) break;
+    }
     if(g_abort) { set_job(SU_CANCELLED, "Abgebrochen. Die neue Version liegt bereit; „Jetzt aktualisieren“ startet sie."); goto out; }
     if(i >= 360) { set_job(SU_FAILED, "%s. Die neue Version liegt bereit; „Jetzt aktualisieren“ startet sie, wenn der Auftrag fertig ist.", busy); goto out; }
     set_job(SU_WAITING, "%s. Die App startet neu, sobald der Auftrag fertig ist.", busy);
@@ -958,7 +980,10 @@ install_thread(void *arg) {
   int rc = ps5tm_loader_inject_mem(data, (unsigned long)st.st_size, &lwhy);
   free(data);
   if(rc != 0) {
-    set_job(SU_FAILED, "%s Die Kacheln sind schon neu: Eine Kachel öffnen startet die neue Version.", lwhy ? lwhy : "Der Start der neuen Version scheiterte.");
+    if(!lwhy) lwhy = "Der Start der neuen Version scheiterte.";
+    /* only when it is so: with no tile on the console, or one that still waits, opening a tile starts the old version (review 30.12.2026) */
+    if(new_tiles && !waiting_tiles) set_job(SU_FAILED, "%s Die Kacheln sind schon neu: Eine Kachel öffnen startet die neue Version.", lwhy);
+    else set_job(SU_FAILED, "%s Bitte noch einmal „Jetzt aktualisieren“.", lwhy);
     goto out;
   }
   if(!kept) unlink(elf);                               /* a kept one is for the new version, which deletes it when it is done */
@@ -984,9 +1009,9 @@ job_running_locked(void) {
 }
 
 int
-ps5tm_selfupdate_busy(void) {
+ps5tm_selfupdate_restarting(void) {
   pthread_mutex_lock(&g_mu);
-  int r = job_running_locked();
+  int r = g.state == SU_RESTARTING;
   pthread_mutex_unlock(&g_mu);
   return r;
 }
@@ -1509,7 +1534,7 @@ ps5tm_selfupdate_json(void) {
   int on = g_config.update_check != 0;
   ps5tm_config_unlock();
   char busy[160] = "";
-  ps5tm_jobs_busy_except(-1, PS5TM_JOBS_NO_SMP, busy, sizeof busy);
+  work_left(busy, sizeof busy);
   int64_t now = (int64_t)(ps5tm_now_ms() / 1000);
   pthread_mutex_lock(&g_mu);
   /* Searching switched off: a version found earlier (it is kept in the file and outlives a restart) is not shown either – "Jetzt
@@ -1693,7 +1718,7 @@ ps5tm_selfupdate_action(const cJSON *b, char *msg, size_t mn) {
   }
   if(!strcmp(a, "install")) {
     char busy[160] = "";
-    if(ps5tm_jobs_busy_except(-1, PS5TM_JOBS_NO_SMP, busy, sizeof busy)) { snprintf(msg, mn, "%s. Bitte danach noch einmal auf „Jetzt aktualisieren“ drücken.", busy); return 409; }
+    if(work_left(busy, sizeof busy)) { snprintf(msg, mn, "%s. Bitte danach noch einmal auf „Jetzt aktualisieren“ drücken.", busy); return 409; }
     cj_req_t *dec = req_from(b);                       /* "copies": [ids] the older copies to replace; missing: the new version asks */
     if(dec) dec->from_update = 1;
     pthread_mutex_lock(&g_mu);

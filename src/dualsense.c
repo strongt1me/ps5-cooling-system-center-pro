@@ -795,7 +795,8 @@ ps5tm_pad_refresh(void) {
       fresh.last_press_ms   = last.last_press_ms;
     } else {
       uint64_t carried = last.last_press_ms;
-      if(prev_presses >= 0 && presses != prev_presses)
+      /* more than before: a press. Fewer only says that old lines have left the kernel log (review 30.12.2026) */
+      if(prev_presses >= 0 && presses > prev_presses)
         carried = ps5tm_now_ms();
       prev_presses = presses;
 

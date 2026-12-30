@@ -202,6 +202,8 @@ main(int argc, char **argv) {
     CHECK(net(SAVE ",\"share\":\"Spiele\",\"name\":\"S\"}", g_srv) == 200, "saving, anonymous");
     reading("/ftp/S");
     CHECK(list("path=/ftp/S/boese") == 200 && has("gut.txt") && !has("passwd") && !has("a/b"), "names that are none");
+    if(m[0] == 'u') CHECK(has("\"truncated\":true"), "a line that says nothing to the app is counted as left out");
+    if(m[0] == 'u') CHECK(list("path=/ftp/S") == 200 && has("\"truncated\":false"), "the sum above the list is no such line");
     unlisted("/ftp/S");
     CHECK(list("path=/ftp/S/fehlt/tiefer") == 404, "a folder in one that is not there");
     ps5tm_smbses_t *s = NULL;

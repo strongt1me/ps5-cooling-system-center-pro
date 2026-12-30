@@ -2644,7 +2644,8 @@ ps5tm_library_cover(const char *title_id, char *path, size_t path_len) {
 #define PROBE_MAX_TITLES 40
 
 static pthread_mutex_t g_probe_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t  g_probe_cv   = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t  g_probe_cv;                             /* made in ps5tm_library_probe_start; waits on the monotonic clock (as in log.c) */
+static clockid_t       g_probe_clock = CLOCK_REALTIME;
 static int             g_probe_started;
 static int             g_probe_want;
 
@@ -3169,7 +3170,7 @@ probe_thread(void *arg) {
   uint64_t wait_ms = PROBE_FIRST_MS;
   for(;;) {
     struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
+    clock_gettime(g_probe_clock, &ts);
     uint64_t ns = (uint64_t)ts.tv_nsec + (wait_ms % 1000) * 1000000ull;
     ts.tv_sec += (time_t)(wait_ms / 1000 + ns / 1000000000ull);
     ts.tv_nsec = (long)(ns % 1000000000ull);
@@ -3191,6 +3192,15 @@ void
 ps5tm_library_probe_start(void) {
   pthread_mutex_lock(&g_probe_lock);
   if(!g_probe_started) {
+    static int made;
+    if(!made) {
+      pthread_condattr_t ca;
+      pthread_condattr_init(&ca);
+      if(pthread_condattr_setclock(&ca, CLOCK_MONOTONIC) == 0) g_probe_clock = CLOCK_MONOTONIC;
+      pthread_cond_init(&g_probe_cv, &ca);
+      pthread_condattr_destroy(&ca);
+      made = 1;
+    }
     probe_load();
     pthread_t th;
     pthread_attr_t attr;

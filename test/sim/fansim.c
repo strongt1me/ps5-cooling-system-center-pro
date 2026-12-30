@@ -273,6 +273,30 @@ static pthread_t g_fan_thread;
 
 uint64_t ps5tm_mono_ms(void) { return g_vms; }
 uint64_t ps5tm_now_ms(void)  { return 1790000000000ull + g_vms; }
+static int g_zone_known, g_zone_min;
+void ps5tm_regstats_get(ps5tm_regstats_t *o) { memset(o, 0, sizeof(*o)); o->local_offset_valid = g_zone_known; o->local_offset_min = g_zone_min; }
+
+/* The night window follows the console's own clock, daylight saving included; the offset a page left counts only without one (review 30.12.2026).
+   Every run checks it: it costs nothing. */
+static void
+night_check(void) {
+  ps5tm_config_t c;
+  memset(&c, 0, sizeof(c));
+  c.night_enabled = 1;
+  c.night_start_min = 23 * 60;
+  c.night_end_min = 7 * 60;
+  c.night_tz_offset_min = 60;                                                    /* left there in winter */
+  const uint64_t day = 1790035200000ull;                                         /* midnight UTC */
+  const uint64_t t2130 = day + (21 * 60 + 30) * 60000ull, t0530 = day + (5 * 60 + 30) * 60000ull;
+  int bad = 0;
+  g_zone_known = 0;
+  bad += night_window_active(&c, t2130) != 0 || night_window_active(&c, t0530) != 1;   /* 22:30 and 06:30 by the page's offset */
+  g_zone_known = 1;
+  g_zone_min = 120;                                                              /* summer: 23:30 and 07:30 */
+  bad += night_window_active(&c, t2130) != 1 || night_window_active(&c, t0530) != 0;
+  g_zone_known = 0;
+  if(bad) { printf("FAIL night window: %d\n", bad); exit(1); }
+}
 
 static void advance(void);
 
@@ -580,6 +604,7 @@ main(int argc, char **argv) {
     for(unsigned i = 0; i < sizeof(SCEN) / sizeof(SCEN[0]); i++) printf("%s\n", SCEN[i].name);
     return 0;
   }
+  night_check();
   int found = 0, seed = 12345, safety_by_hand = 0;
   for(unsigned i = 0; i < sizeof(SCEN) / sizeof(SCEN[0]); i++)
     if(!strcmp(SCEN[i].name, argv[1])) { S = SCEN[i]; found = 1; }

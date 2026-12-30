@@ -78,6 +78,7 @@
 #include "sha256.h"
 #include "vercmp.h"
 #include "ps5tm.h"
+#include "syncdir.h"
 #include "third_party/cJSON.h"
 #include "third_party/libdeflate/libdeflate.h"
 #include "zstdpack.h"
@@ -2195,6 +2196,8 @@ cv_run(void *arg) {
     }
     goto cleanup;
   }
+
+  ps5tm_sync_dir_of(a.target);                  /* its name too, before anything is done with the original (origafter.c) */
 
   /* The checksum file, next to the result. The result is in place and checked
      by now; a failure to write this file does not undo it, and is only said. */

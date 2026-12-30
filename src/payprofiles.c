@@ -265,6 +265,34 @@ ps5tm_payprof_save(const char *json, char **out, char *err, size_t en) {
   return 200;
 }
 
+/* A payload of the store got a file of another name with its update (paystore.c): the profiles go on with the new one. Without this every profile that
+   sends it, the one at the start of the app too, only reported "nicht gestartet" from then on (review 30.12.2026). How many entries changed; -1 when the
+   file could not be written (nothing changed then). */
+int
+ps5tm_payprof_rename(const char *from, const char *to) {
+  if(!from || !to || !item_ok(from) || !item_ok(to) || from[0] == '!' || to[0] == '!' || !strcmp(from, to)) return 0;
+  pp_set_t *s = malloc(sizeof(*s));
+  if(!s) return -1;
+  int n = 0;
+  pthread_mutex_lock(&g_lock);
+  load_locked();
+  *s = g_set;
+  for(int i = 0; i < s->n; i++)
+    for(int k = 0; k < s->p[i].n; k++)
+      if(!strcmp(s->p[i].items[k], from)) { snprintf(s->p[i].items[k], PP_ITEM_MAX, "%s", to); n++; }
+  if(n) {
+    cJSON *doc = doc_json(s);
+    char *txt = cJSON_PrintUnformatted(doc);
+    cJSON_Delete(doc);
+    if(txt && write_file(txt) == 0) g_set = *s;
+    else n = -1;
+    free(txt);
+  }
+  pthread_mutex_unlock(&g_lock);
+  free(s);
+  return n;
+}
+
 
 /* ------------------------------------------------------------ running */
 

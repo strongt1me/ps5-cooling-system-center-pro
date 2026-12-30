@@ -244,7 +244,43 @@ main(void) {
     CHECK(symlink(DD_ROOT "/aside/outside2", AR "/" DJ_ASIDE_PREFIX "PPSA00005-app0") == 0, "aside: the second link could not be made");
     put(AR "/PPSA00005-app0/eboot.bin", "neu", 0);
     put(AR "/PPSA00005-app0" DJ_INFO_SUFFIX, "{\"state\":\"done\"}", 0);
+    /* the power went while a dump laid aside was being removed (its successor was finished and has gone since): its rest is not brought back */
+    put(AR "/" DJ_ASIDE_PREFIX "PPSA00006-app0/rest.bin", "rest", 0);
+    put(AR "/" DJ_ASIDE_PREFIX "PPSA00006-app0" DJ_INFO_SUFFIX, "{\"state\":\"aborted\"}", 0);
     aside_recover(AR);
+    CHECK(!exists(AR "/PPSA00006-app0") && !exists(AR "/" DJ_ASIDE_PREFIX "PPSA00006-app0") && !exists(AR "/" DJ_ASIDE_PREFIX "PPSA00006-app0" DJ_INFO_SUFFIX),
+          "aside: the rest of a half removed dump came back as a dump");
+    /* a removal that breaks off leaves an info file that no longer says "done" (review 30.12.2026); the other fields stay */
+    if(geteuid() != 0) {
+      put(AR "/PPSA00007-app0/zu/datei.bin", "bleibt", 0);
+      put(AR "/PPSA00007-app0" DJ_INFO_SUFFIX, "{\"state\":\"done\",\"title\":\"Probe\"}", 0);
+      CHECK(chmod(AR "/PPSA00007-app0/zu", 0555) == 0, "going: chmod failed");
+      CHECK(remove_dump_folder(AR, "PPSA00007-app0") != 0, "going: the removal should have failed");
+      char ws[16];
+      info_state(AR, "PPSA00007-app0", ws, sizeof(ws));
+      CHECK(!strcmp(ws, "aborted"), "going: the half removed dump still says \"%s\"", ws);
+      char *ib = read_small(AR "/PPSA00007-app0" DJ_INFO_SUFFIX, 4096);
+      CHECK(ib && strstr(ib, "Probe"), "going: the info file lost its other fields");
+      free(ib);
+      CHECK(chmod(AR "/PPSA00007-app0/zu", 0755) == 0 && remove_dump_folder(AR, "PPSA00007-app0") == 0 && !exists(AR "/PPSA00007-app0" DJ_INFO_SUFFIX),
+            "going: the rest could not be removed afterwards");
+    }
+    /* an info file left alone under the hidden name (its folder was deleted by hand) does not become that of the next dump laid aside, which would
+       then be deleted as a rest (second look 30.12.2026); the same for the checksum file, and on the way back */
+    put(AR "/PPSA00008-app0/eboot.bin", "ganz", 0);
+    put(AR "/PPSA00008-app0" DJ_INFO_SUFFIX, "{\"state\":\"done\"}", 0);
+    put(AR "/" DJ_ASIDE_PREFIX "PPSA00008-app0" DJ_INFO_SUFFIX, "{\"state\":\"aborted\"}", 0);
+    put(AR "/" DJ_ASIDE_PREFIX "PPSA00008-app0" PS5TM_SUMS_EXT, "fremd", 0);
+    CHECK(rename_dump(AR, "PPSA00008-app0", DJ_ASIDE_PREFIX "PPSA00008-app0") == 0, "stale: the dump could not be laid aside");
+    {
+      char ws[16] = "";
+      info_state(AR, DJ_ASIDE_PREFIX "PPSA00008-app0", ws, sizeof(ws));
+      CHECK(!strcmp(ws, "done"), "stale: the dump laid aside says \"%s\"", ws);
+    }
+    CHECK(!exists(AR "/" DJ_ASIDE_PREFIX "PPSA00008-app0" PS5TM_SUMS_EXT), "stale: a checksum file that belongs to nothing stayed with the dump");
+    aside_recover(AR);
+    CHECK(exists(AR "/PPSA00008-app0/eboot.bin") && exists(AR "/PPSA00008-app0" DJ_INFO_SUFFIX), "stale: a whole dump was deleted as a rest");
+    CHECK(rename_dump(AR, "PPSA00003-app0", "PPSA00008-app0") == EEXIST && exists(AR "/PPSA00003-app0/eboot.bin"), "stale: a dump was put over another");
     char *got = read_small(AR "/PPSA00003-app0/eboot.bin", 64);
     CHECK(got && !strcmp(got, "alt"), "aside: the old dump is not back (\"%s\")", got ? got : "(nichts)");
     free(got);

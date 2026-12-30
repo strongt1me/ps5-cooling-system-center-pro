@@ -63,7 +63,7 @@ nachgebaut ist sie bitgleich. 14.30 fehlt weiter. v0.50 und v0.52 liegen als Sic
 
 Jedes Programm trägt den Startcode **seines** SDK, auch die eingebauten. Dump Forge baut dieses Projekt selbst, ebenfalls mit v0.52 und diesem Startcode
 (`tools/build-dumpforge-own.sh`; bis 23.12.2026 mit v0.43, dessen Startcode bei 13.60 endet). Kraken Mount ist die Veröffentlichung
-von quer3q: v0.6.2 bis v0.6.4 kennen 1.00 bis 14.42 (v0.6.1 endete bei 14.22). Der Bau prüft beide gegen `FW_NEED`.
+von quer3q: v0.6.2 bis v0.6.5 kennen 1.00 bis 14.42 (v0.6.1 endete bei 14.22). Der Bau prüft beide gegen `FW_NEED`.
 
 Darum prüft der Bau selbst (`tools/check_sdk_firmware.py`, in `Makefile`):
 

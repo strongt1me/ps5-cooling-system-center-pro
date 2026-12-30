@@ -65,6 +65,7 @@ class HistoryPage final : public Page
         peak_soc_ = h.peak_soc;
         peak_fan_ = h.peak_fan;
         peak_at_ = h.peak_cpu_at_ms;
+        newest_ = h.t_ms.empty() ? 0 : h.t_ms.back();
         // the chart starts its drawing again on new series: only when the readings changed
         const std::string key = std::to_string(h.t_ms.size()) + ":" +
                                 (h.t_ms.empty() ? std::string() : std::to_string(h.t_ms.back())) +
@@ -167,8 +168,14 @@ class HistoryPage final : public Page
             second += " · " + std::to_string(shown_.gaps) + " Lücken (Ruhemodus oder aus)";
         if (shown_.step_min > 1)
             second += " · je " + std::to_string(shown_.step_min) + " Minuten der höchste Wert";
+        // the peaks reach back further than the chart: a day that is not the newest one is named
         if (peak_at_ > 0 && peak_cpu_ >= 0)
-            second += " · Prozessor am heißesten um " + play_clock(peak_at_ / 1000, tz_) + " Uhr";
+            second +=
+                " · Prozessor am heißesten " +
+                (newest_ > 0 && play_day(peak_at_ / 1000, tz_) != play_day(newest_ / 1000, tz_)
+                     ? "am " + play_date(peak_at_ / 1000, tz_) + " "
+                     : std::string()) +
+                "um " + play_clock(peak_at_ / 1000, tz_) + " Uhr";
         ui::text(list, fonts.regular, ui::fit_label(paint, second, 21.0f, width), left,
                  kTop + 84.0f, 21.0f, kMuted);
         if (shown_.readings == 0)
@@ -210,7 +217,7 @@ class HistoryPage final : public Page
     bool started_ = false;
     int tz_ = 0;
     int peak_cpu_ = -1, peak_soc_ = -1, peak_fan_ = -1;
-    std::int64_t peak_at_ = 0;
+    std::int64_t peak_at_ = 0, newest_ = 0;
 };
 
 } // namespace

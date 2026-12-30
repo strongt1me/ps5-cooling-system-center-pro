@@ -454,9 +454,9 @@ query_doh(const char *name, const char *ip, const char *host, upd_dns_answer_t *
   size_t blen = 0;
   upd_res_t res;
   if(upd_http_fetch(&r, 8192, &body, &blen, &res) != 0) {
-    char code[24];
+    char code[40];
     if(res.status) snprintf(code, sizeof code, "http %d", res.status);
-    else snprintf(code, sizeof code, "%s", !strcmp(res.step, "tls") ? "certificate rejected" : res.step);
+    else snprintf(code, sizeof code, "%s", !strcmp(res.step, "tls") ? "certificate rejected" : upd_http_clock(&res) ? "certificate not valid on this date" : res.step);
     trail_add(trail, trail_sz, "%s: %s", label, code);
   } else if(!finish((const uint8_t *)body, blen, id, q, (size_t)qlen, out, label, trail, trail_sz, NULL)) {
     snprintf(out->source, sizeof out->source, "%.39s", label);   /* "doh " + a name: only shown, may be cut */

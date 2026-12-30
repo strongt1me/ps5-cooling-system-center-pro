@@ -535,8 +535,9 @@ ps5tm_fsign_write(const char *src, const char *dst, const int *cancel, fsign_pro
     if(werr) { say(err, en, "Schreiben schlug fehl: %s", strerror(werr)); goto out; }
   }
 
-  /* read back: the file against the plan and the ELF */
+  /* read back: the file against the plan and the ELF; from the drive, not from what the kernel still has of it in memory (review 30.12.2026) */
   vf = open(dst, O_RDONLY);
+  if(vf >= 0) (void)posix_fadvise(vf, 0, 0, POSIX_FADV_DONTNEED);          /* as ps5tm_drop_cache (checkfile.c), which this file is also built without */
   if(vf < 0 || fstat(vf, &vs) != 0 || (uint64_t)vs.st_size != p.size) { say(err, en, "Die signierte Datei ist unvollständig."); goto out; }
   for(uint64_t done = 0; done < p.head_len; ) {
     size_t c = p.head_len - done > FS_BUF ? FS_BUF : (size_t)(p.head_len - done);

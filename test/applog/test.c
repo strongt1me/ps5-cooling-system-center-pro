@@ -82,6 +82,17 @@ main(void) {
   CHECK(lines >= 4, "lines with a time: %d", lines);
   CHECK(utc == 0, "%d of %d lines still in UTC", utc, lines);
 
+  /* 3. after the end line the writer waits like before: with a new entry in the ring it turned without a pause until the process was gone
+     (review 30.12.2026) */
+  ps5tm_log_file_end("Test");
+  PS5TM_INFO("after_end", "Zeile nach dem Ende");
+  struct timespec c0, c1;
+  clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &c0);
+  usleep(700000);
+  clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &c1);
+  const long used = (c1.tv_sec - c0.tv_sec) * 1000 + (c1.tv_nsec - c0.tv_nsec) / 1000000;
+  CHECK(used < 200, "the writer used %ld ms of 700 ms after the end line", used);
+
   fprintf(stderr, "applog: %d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
 }

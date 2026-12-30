@@ -52,6 +52,7 @@
 #include "ntfsvol.h"
 #include "smbvol.h"
 #include "ps5tm.h"
+#include "syncdir.h"
 #include "third_party/cJSON.h"
 #include "third_party/ntfsb/ntfs.h"
 
@@ -89,6 +90,7 @@ typedef struct {
   /* folders (test 13.12.2026: 200,000 empty folders showed "0 von 0 Dateien" for ten minutes): counted by the job's own count, gone in a delete */
   uint64_t folders_total, folders_done;
   unsigned items, items_done, skipped;
+  unsigned secrets;                       /* of skipped: the saved passwords (fm_secret) */
   uint64_t started_ms, finished_ms;
   /* speed (04.11.2026): a sample of the bytes done every second or more, smoothed; rate_ms/rate_bytes are the last sample */
   double   rate_bps;
@@ -439,6 +441,7 @@ fat32_too_big(const char *dir, uint64_t total) {
 #endif
 }
 #define FM_FAT32_WORDS   "Die Datei ist zu groß für dieses Laufwerk (FAT32 nimmt höchstens 4 GB je Datei; exFAT kann mehr)."
+#define FM_NESTED        "In „%.200s“ liegt noch einmal ein Ordner mit demselben Namen; beim Ersetzen gingen Dateien verloren. Benenne ihn vorher um oder wähle „Beide behalten“."
 #define FM_DIR_WORDS     "Im Ziel ist das ein Ordner und lässt sich nicht durch eine Datei ersetzen."
 
 /* A name that is taken, for the upload and the question before it: 409 "exists", and whether a folder has the name. The page then does not
@@ -712,6 +715,13 @@ download_head(int fd, const char *nm, long long size) {
   return ps5tm_http_write_all(fd, head, (size_t)n);
 }
 
+/* The network connections' passwords (HANDBUCH: kept as they are, for the console itself) lie in one file of the app's folder. Every device in the
+   network can use this page, so the file manager neither shows nor hands out nor carries off that one file (review 30.12.2026). */
+#define FM_SECRET_MOVE "Darin liegen die gespeicherten Kennwörter der Netzwerk-Verbindungen. Die App braucht sie an dieser Stelle; umbenennen und verschieben geht nicht."
+#define FM_SECRET "Diese Datei enthält die gespeicherten Kennwörter der Netzwerk-Verbindungen. Der Dateimanager gibt sie nicht heraus."
+static int fm_secret(const struct stat *st);
+static int fm_secret_dir(const struct stat *st);
+
 static void
 handle_download(int fd, const ps5tm_request_t *req) {
   char p[FM_PATH], real[FM_PATH + 64];
@@ -729,6 +739,7 @@ handle_download(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 404, "not_a_file", "Das ist keine Datei, die sich herunterladen lässt.");
     return;
   }
+  if(fm_secret(&st)) { close(in); ps5tm_http_send_error(fd, 403, "secret", FM_SECRET); return; }
   char *buf = malloc(256 * 1024);
   if(!buf) { close(in); ps5tm_http_send_error(fd, 500, "alloc_failed", "Kein Speicher."); return; }
   if(download_head(fd, base_name(p), (long long)st.st_size) != 0) { free(buf); close(in); return; }
@@ -919,6 +930,7 @@ handle_rename(int fd, const ps5tm_request_t *req) {
     return;
   }
   if(!strcmp(rs, rt)) { ps5tm_http_send_json(fd, 200, "{\"ok\":true}"); return; }
+  if(fm_secret(&st) || fm_secret_dir(&st)) { ps5tm_http_send_error(fd, 403, "secret", FM_SECRET_MOVE); return; }
   {
     char uerr[500];                                 /* a change inside the image that broke off goes back first: its .undo would stay under the old name */
     if(ps5tm_image_settle(rs, uerr, sizeof(uerr)) != 0) {
@@ -2276,6 +2288,7 @@ handle_view(int fd, const ps5tm_request_t *req) {
     ps5tm_http_send_error(fd, 404, "not_a_file", "Das ist keine Datei, die sich ansehen lässt.");
     return;
   }
+  if(fm_secret(&st)) { close(in); ps5tm_http_send_error(fd, 403, "secret", FM_SECRET); return; }
   const char *img = image_type(base_name(p));
   size_t send_n;
   if(img) {
@@ -2477,6 +2490,73 @@ keep_future_time(const char *path, int64_t mtime) {
   return utimes(path, tv) == 0;
 }
 
+/* Two looks at one and the same file or folder? The console hangs folders in at a second place (nullfs: /data/homebrew, the games below
+   /system_ex/app); an entry seen through such a place keeps its inode and all its times but has another device number. Taken for two entries, a move
+   with "Ersetzen" from one place to the other wrote every file over itself and then deleted "the original": the only one (review 30.12.2026). Two
+   entries of different drives that are alike down to the nanosecond of their last change count as one as well: they are left where they are. */
+static int
+same_entry(const struct stat *x, const struct stat *y) {
+  if(x->st_ino != y->st_ino) return 0;
+  if(x->st_dev == y->st_dev) return 1;
+  /* the top folder of a FAT drive has no times and the same number on every drive: two sticks are not one */
+  if(S_ISDIR(x->st_mode) && x->st_ctim.tv_sec < 2 * 86400 + 315532800) return 0;
+  return x->st_mode == y->st_mode && x->st_size == y->st_size && x->st_mtim.tv_sec == y->st_mtim.tv_sec && x->st_mtim.tv_nsec == y->st_mtim.tv_nsec &&
+         x->st_ctim.tv_sec == y->st_ctim.tv_sec && x->st_ctim.tv_nsec == y->st_ctim.tv_nsec;
+}
+
+/* The file with the saved passwords, or the one being written for it, by whatever path it was reached */
+static int
+fm_secret(const struct stat *st) {
+  static const char *const k_file[] = { PS5TM_SMB_FILE, PS5TM_SMB_FILE ".tmp" };
+  struct stat s;
+  if(!S_ISREG(st->st_mode)) return 0;
+  for(unsigned i = 0; i < sizeof(k_file) / sizeof(*k_file); i++)
+    if(lstat(k_file[i], &s) == 0 && same_entry(&s, st)) return 1;
+  return 0;
+}
+
+/* A folder that holds it: a rename would take it along to where nobody looks after it */
+static int
+fm_secret_dir(const struct stat *st) {
+  char p[] = PS5TM_SMB_FILE;
+  struct stat s;
+  if(!S_ISDIR(st->st_mode) || lstat(p, &s) != 0) return 0;
+  for(char *c = strrchr(p, '/'); c && c != p; c = strrchr(p, '/')) {
+    *c = 0;
+    if(lstat(p, &s) == 0 && same_entry(&s, st)) return 1;
+  }
+  return 0;
+}
+
+/* Left out of a copy, and said so at its end */
+static void
+secret_skipped(void) {
+  pthread_mutex_lock(&g_lock);
+  g_job.skipped++;
+  g_job.secrets++;
+  g_job.files_done++;
+  pthread_mutex_unlock(&g_lock);
+}
+
+static void
+secret_note(char *note, size_t n, unsigned secrets) {
+  const size_t l = strlen(note);
+  if(secrets) snprintf(note + l, n - l, "%sDie gespeicherten Kennwörter der Netzwerk-Verbindungen wurden nicht mitkopiert.", l ? " " : "");
+}
+
+/* "Ersetzen" of a folder by one that lies inside it (/data/A replaced by /data/A/A): 1 when the source holds the way to itself once more
+   (/data/A/A/A). The copy would then write into the very folder it is still reading, and a file of it would be gone at both places
+   (review 30.12.2026). rs, rt: the real paths; ts: the lstat of the folder in the target. */
+static int
+nested_again(const char *rs, const char *rt, const struct stat *ts) {
+  const size_t n = strlen(rt);
+  char p[FM_PATH * 2 + 128];
+  struct stat st;
+  if(strlen(rs) <= n || rs[n] != '/' || snprintf(p, sizeof(p), "%.*s", (int)n, rs) >= (int)sizeof(p)) return 0;
+  if(stat(p, &st) != 0 || !same_entry(&st, ts)) return 0;             /* rs does not lie in rt (the same length says nothing yet) */
+  return snprintf(p, sizeof(p), "%s%s", rs, rs + n) < (int)sizeof(p) && lstat(p, &st) == 0;
+}
+
 /* After a move: is the source (size, time) still the file its copy (size, time) was made from? A copy dated ahead of the clock carries its source's
    time (keep_future_time): only that very time counts then (two seconds of slack for FAT's coarse times), and a source written to meanwhile, which
    gets the time of the clock, differs. Else the copy has the time it was written at, and a source that is not newer is the one copied. */
@@ -2556,6 +2636,7 @@ copy_tree(const char *rs, const char *rt, const char *vs, dev_t dev, int depth) 
   if(depth > FM_DEPTH) return ELOOP;
   struct stat st;
   if(lstat(rs, &st) != 0) return errno;
+  if(fm_secret(&st)) { secret_skipped(); return 0; }
   if(S_ISREG(st.st_mode)) return copy_file(rs, rt, vs);
   if(!S_ISDIR(st.st_mode) || st.st_dev != dev) {     /* links, devices, other drives inside: left out, and said so */
     pthread_mutex_lock(&g_lock);
@@ -2733,7 +2814,7 @@ delete_copied(char *s, size_t sl, char *d, size_t dl, int depth, unsigned *kept)
         if(errno == ENOTEMPTY || errno == EEXIST) (*kept)++;
         else rc = errno ? errno : EIO;
       }
-    } else if(S_ISREG(dst.st_mode) && S_ISREG(sst.st_mode) &&
+    } else if(S_ISREG(dst.st_mode) && S_ISREG(sst.st_mode) && !same_entry(&sst, &dst) &&
               same_as_copied((uint64_t)sst.st_size, (int64_t)sst.st_mtime, (uint64_t)dst.st_size, (int64_t)dst.st_mtime)) {
       if(unlink(s) != 0) rc = errno ? errno : EIO;
     } else (*kept)++;
@@ -2750,7 +2831,7 @@ move_cleanup(const char *rs, const char *rt, unsigned *kept) {
   if(lstat(rs, &ss) != 0) return errno == ENOENT ? 0 : (errno ? errno : EIO);
   if(lstat(rt, &ts) != 0) return errno ? errno : EIO;
   if(!S_ISDIR(ss.st_mode)) {
-    if(S_ISREG(ss.st_mode) && S_ISREG(ts.st_mode) && same_as_copied((uint64_t)ss.st_size, (int64_t)ss.st_mtime, (uint64_t)ts.st_size, (int64_t)ts.st_mtime))
+    if(S_ISREG(ss.st_mode) && S_ISREG(ts.st_mode) && !same_entry(&ss, &ts) && same_as_copied((uint64_t)ss.st_size, (int64_t)ss.st_mtime, (uint64_t)ts.st_size, (int64_t)ts.st_mtime))
       return unlink(rs) == 0 ? 0 : (errno ? errno : EIO);
     (*kept)++;
     return 0;
@@ -2814,7 +2895,7 @@ own_selection(const fm_args_t *a, unsigned i, const struct stat *ts) {
       if(!strcmp(bk, base)) return 1;
       if(!names_alike(bk, base) || join(a->dest, bk, t, sizeof(t)) != 0 || real_path(t, r, sizeof(r)) != 0) continue;
     } else if(!names_alike(base_name(a->src[k]), base) || fmn_away_path(a->src[k]) || real_path(a->src[k], r, sizeof(r)) != 0) continue;
-    if(lstat(r, &st) == 0 && st.st_dev == ts->st_dev && st.st_ino == ts->st_ino) return 1;
+    if(lstat(r, &st) == 0 && same_entry(&st, ts)) return 1;
   }
   return 0;
 }
@@ -2881,7 +2962,7 @@ run_copy(fm_args_t *a, int move) {
     int replacing = 0;
     int merged = 0;                             /* a folder that went into one that was there: what is done of it stays in the target */
     if(lstat(rt, &ts) == 0) {
-      if(a->conflict == FM_C_SKIP || (a->conflict == FM_C_REPLACE && ts.st_dev == ss.st_dev && ts.st_ino == ss.st_ino)) {
+      if(a->conflict == FM_C_SKIP || (a->conflict == FM_C_REPLACE && same_entry(&ts, &ss))) {
         conflict_skipped++;                     /* left out, or already the very same entry */
         pthread_mutex_lock(&g_lock);
         g_job.items_done++;
@@ -2949,6 +3030,7 @@ run_copy(fm_args_t *a, int move) {
         return;
       } else if(move) {
         job_current(a->src[i]);
+        ps5tm_sync_dir_of(rt);                          /* its name on the drive before the original goes (review 30.12.2026) */
         int drc = move_cleanup(rs, rt, &move_kept);
         if(drc) {
           snprintf(err, sizeof(err), "%.250s wurde kopiert, aber das Original ließ sich nicht ganz löschen: %s. Es liegt "
@@ -2984,15 +3066,19 @@ run_copy(fm_args_t *a, int move) {
   }
   char note[800] = "";
   pthread_mutex_lock(&g_lock);
-  unsigned skipped = g_job.skipped;
+  const unsigned secrets = g_job.secrets, skipped = g_job.skipped - secrets;
   uint64_t done = g_job.bytes_done;
   pthread_mutex_unlock(&g_lock);
   g_replace = 0;
-  if(skipped)
+  if(skipped == 1)
+    snprintf(note, sizeof(note), "Ein Eintrag wurde ausgelassen (eine Verknüpfung, eine Gerätedatei oder ein anderes Laufwerk darin).");
+  else if(skipped)
     snprintf(note, sizeof(note), "%u Einträge wurden ausgelassen (Verknüpfungen, Gerätedateien oder ein anderes Laufwerk darin).", skipped);
+  secret_note(note, sizeof(note), secrets);
   if(conflict_skipped) {
     size_t nl = strlen(note);
-    snprintf(note + nl, sizeof(note) - nl, "%s%u Einträge gab es im Ziel schon; sie blieben unverändert.", nl ? " " : "", conflict_skipped);
+    if(conflict_skipped == 1) snprintf(note + nl, sizeof(note) - nl, "%sEinen Eintrag gab es im Ziel schon; er blieb unverändert.", nl ? " " : "");
+    else snprintf(note + nl, sizeof(note) - nl, "%s%u Einträge gab es im Ziel schon; sie blieben unverändert.", nl ? " " : "", conflict_skipped);
   }
   twins_note(note, sizeof(note), twins);
   if(move_kept) {
@@ -3297,7 +3383,7 @@ dest_inside(const char *rd, const struct stat *src) {
   if(snprintf(p, sizeof(p), "%s", rd) >= (int)sizeof(p)) return 0;
   for(;;) {
     struct stat st;
-    if(stat(p, &st) == 0 && st.st_dev == src->st_dev && st.st_ino == src->st_ino) return 1;
+    if(stat(p, &st) == 0 && same_entry(&st, src)) return 1;
     char *s = strrchr(p, '/');
     if(!s || s == p) return 0;
     *s = 0;
@@ -3344,6 +3430,7 @@ handle_copy(int fd, const ps5tm_request_t *req, int move) {
       http = 404; snprintf(err, sizeof(err), "%.300s gibt es nicht (mehr).", a->src[i]); break;
     }
     if(S_ISLNK(ss.st_mode)) { http = 400; snprintf(err, sizeof(err), "%.300s ist eine Verknüpfung; die wird nicht kopiert.", a->src[i]); break; }
+    if(fm_secret(&ss) || (move && fm_secret_dir(&ss))) { http = 403; snprintf(err, sizeof(err), "%s", move ? FM_SECRET_MOVE : FM_SECRET); break; }
     if(move && !writable(a->src[i])) {
       http = 403; snprintf(err, sizeof(err), "%.300s darf nicht verschoben werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).", a->src[i]); break;
     }
@@ -3359,12 +3446,17 @@ handle_copy(int fd, const ps5tm_request_t *req, int move) {
       if(a->conflict == FM_C_NONE) { cJSON_AddItemToArray(conflicts, cJSON_CreateString(base_name(a->src[i]))); continue; }
       if(a->conflict == FM_C_SKIP) continue;
       if(a->conflict == FM_C_REPLACE) {
-        if(ts.st_dev == ss.st_dev && ts.st_ino == ss.st_ino) continue;       /* the very same entry */
+        if(same_entry(&ts, &ss)) continue;                                   /* the very same entry */
         if(S_ISDIR(ss.st_mode) != S_ISDIR(ts.st_mode) || S_ISLNK(ts.st_mode)) {
           http = 409;
           snprintf(err, sizeof(err), "„%.200s“ ist im Ziel %s und lässt sich nicht durch %s ersetzen. Wähle „Beide behalten“ oder „Überspringen“.",
                    base_name(a->src[i]), S_ISDIR(ts.st_mode) ? "ein Ordner" : "eine Datei oder Verknüpfung",
                    S_ISDIR(ss.st_mode) ? "einen Ordner" : "eine Datei");
+          break;
+        }
+        if(S_ISDIR(ss.st_mode) && nested_again(rs, rt, &ts)) {
+          http = 409;
+          snprintf(err, sizeof(err), FM_NESTED, base_name(a->src[i]));
           break;
         }
         merging = S_ISDIR(ss.st_mode);

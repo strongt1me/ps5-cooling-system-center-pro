@@ -512,6 +512,7 @@ TEST(SavesPage, AnAnswerFromAnEarlierVisitOpensNoMenu)
     SaveImportPlan plan;
     plan.key = zip.mount + "|" + zip.name;
     plan.ready = true;
+    plan.answer = 1;
     plan.importable = false;
     plan.why = "foreign";
     rig.data.saves.plan = plan;
@@ -535,6 +536,45 @@ TEST(SavesPage, AnAnswerFromAnEarlierVisitOpensNoMenu)
     rig.press(Action::confirm);
     EXPECT_TRUE(rig.page->modal());
     EXPECT_EQ(rig.spy.count("saves_post"), 2);
+}
+
+// A look at a ZIP that failed (a slow drive, no answer) is asked for again with the next press, and
+// the old refusal does not open the menu meanwhile (review 30.12.2026: it stayed "unreadable").
+TEST(SavesPage, AZipThatCouldNotBeReadIsLookedAtAgain)
+{
+    Rig rig(make_saves_page());
+    rig.spy.hold = {"saves_post"};
+    rig.data.saves.plan = SaveImportPlan();
+    rig.data.saves.job = SaveJob();
+    rig.open();
+    for (int i = 0; i < 3; ++i)
+        rig.nav(Direction::down, 0.1f);
+    rig.press(Action::confirm);
+    ASSERT_TRUE(rig.down_to("Ansehen und einspielen"));
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.count("saves_post"), 1);
+    const SaveZip zip = rig.data.saves.zips.front();
+    SaveImportPlan plan;
+    plan.key = zip.mount + "|" + zip.name;
+    plan.ready = true;
+    plan.answer = 1;
+    plan.error = "Die App hat nicht rechtzeitig geantwortet.";
+    rig.data.saves.plan = plan;
+    rig.tell();
+    rig.idle();
+    ASSERT_TRUE(rig.page->modal());
+    rig.press(Action::back);
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.count("saves_post"), 2);
+    rig.idle();
+    EXPECT_FALSE(rig.page->modal()); // still the old answer
+    plan.answer = 2;
+    plan.error.clear();
+    plan.why = "foreign";
+    rig.data.saves.plan = plan;
+    rig.tell();
+    rig.idle();
+    EXPECT_TRUE(rig.page->modal());
 }
 
 // The automatic backup after a game ends (07.12.2026): its row on the start opens its menu (since
@@ -806,7 +846,7 @@ TEST(KrakenPage, ARestingKrakenMountIsNotStartedAgain)
         rig.spy.hold = {"kraken_post"};
         KrakenState k;
         k.loaded = true;
-        k.embedded_version = "0.6.4";
+        k.embedded_version = "0.6.5";
         k.starting = starting;
         k.resting = resting;
         rig.data.kraken = k;
@@ -835,21 +875,21 @@ TEST(KrakenPage, SaysWhatKrakenMountDoesWhileItDoesNotAnswer)
     { return text.find(part) != std::string::npos; };
     KrakenState k;
     k.loaded = true;
-    k.embedded_version = "0.6.4";
+    k.embedded_version = "0.6.5";
 
-    EXPECT_EQ(kraken_status_line(k), "Kraken Mount · ausgeschaltet · eingebaut: 0.6.4");
+    EXPECT_EQ(kraken_status_line(k), "Kraken Mount · ausgeschaltet · eingebaut: 0.6.5");
     EXPECT_EQ(kraken_pause_note(k), "");
     EXPECT_EQ(kraken_empty_list(k), "Kraken Mount ist ausgeschaltet");
     EXPECT_EQ(kraken_empty_log(k), "Kraken Mount läuft nicht: kein Protokoll.");
 
     k.starting = true;
-    EXPECT_EQ(kraken_status_line(k), "Kraken Mount · startet gleich … · eingebaut: 0.6.4");
+    EXPECT_EQ(kraken_status_line(k), "Kraken Mount · startet gleich … · eingebaut: 0.6.5");
     EXPECT_EQ(kraken_pause_note(k), "Kraken Mount startet. Das dauert einige Sekunden.");
     EXPECT_EQ(kraken_empty_list(k), "Kraken Mount startet …");
     EXPECT_EQ(kraken_empty_log(k), "Das Protokoll ist leer.");
 
     k.resting = true;
-    EXPECT_EQ(kraken_status_line(k), "Kraken Mount · ruht (Ruhemodus) · eingebaut: 0.6.4");
+    EXPECT_EQ(kraken_status_line(k), "Kraken Mount · ruht (Ruhemodus) · eingebaut: 0.6.5");
     EXPECT_TRUE(has(kraken_pause_note(k), "Kraken Mount ruht: "));
     EXPECT_TRUE(has(kraken_pause_note(k), "Seite „Payloads“ beenden"));
     EXPECT_FALSE(has(kraken_pause_note(k), "startet"));
@@ -858,7 +898,7 @@ TEST(KrakenPage, SaysWhatKrakenMountDoesWhileItDoesNotAnswer)
 
     k.resting = k.starting = false;
     k.running = true;
-    k.version = "0.6.4";
+    k.version = "0.6.5";
     EXPECT_EQ(kraken_pause_note(k), "");
     EXPECT_EQ(kraken_empty_list(k), "Keine Spiele gefunden");
     EXPECT_FALSE(has(kraken_status_line(k), "ausgeschaltet"));
@@ -1015,6 +1055,68 @@ TEST(PayloadsPage, TheFocusStaysOnTheProfileThatRuns)
         rig.press(Action::confirm);
         EXPECT_EQ(rig.spy.last("run_payload_profile"), "run_payload_profile|" + id);
     }
+}
+
+// "Anhalten" in the menu of a profile that ends while the menu is open starts nothing (review
+// 30.12.2026).
+TEST(PayloadsPage, StopInTheMenuNeverStarts)
+{
+    Rig rig(make_payloads_page());
+    rig.spy.hold = {"run_payload_profile", "stop_payload_profile"};
+    ASSERT_FALSE(rig.data.payload_profiles.empty());
+    const std::string id = rig.data.payload_profiles[0].id;
+    rig.data.profile_run = {};
+    rig.open();
+    for (int i = 0; i < 3; ++i)
+        rig.press(Action::jump_next);
+    rig.press(Action::confirm);
+    ASSERT_EQ(rig.spy.last("run_payload_profile"), "run_payload_profile|" + id);
+    rig.data.profile_run.running = true;
+    rig.data.profile_run.id = id;
+    rig.data.profile_run.name = "x";
+    rig.data.profile_run.step = 1;
+    rig.data.profile_run.total = 3;
+    rig.tell();
+    rig.spy.calls.clear();
+    rig.press(Action::north);
+    ASSERT_TRUE(rig.page->modal());
+    rig.data.profile_run.running = false;
+    rig.tell();
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.count("run_payload_profile"), 0);
+    EXPECT_EQ(rig.spy.count("stop_payload_profile"), 0);
+    // opened again the item says "Ausführen", and does it
+    rig.press(Action::north);
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.count("run_payload_profile"), 1);
+}
+
+// The same for the profile of the start: chosen elsewhere while the menu was open, "Beim Start der
+// App ausführen" took it away again (second look 30.12.2026).
+TEST(PayloadsPage, TheStartProfileInTheMenuIsNotTurnedRound)
+{
+    Rig rig(make_payloads_page());
+    rig.spy.hold = {"save_payload_profiles"};
+    ASSERT_FALSE(rig.data.payload_profiles.empty());
+    rig.data.profile_run = {};
+    rig.data.profile_startup.clear();
+    rig.open();
+    for (int i = 0; i < 3; ++i)
+        rig.press(Action::jump_next);
+    rig.press(Action::north);
+    ASSERT_TRUE(rig.page->modal());
+    rig.data.profile_startup = rig.data.payload_profiles[0].id;
+    rig.tell();
+    rig.nav(Direction::down, 0.1f);
+    rig.nav(Direction::down, 0.1f);
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.count("save_payload_profiles"), 0);
+    // opened again the item says what it does now
+    rig.press(Action::north);
+    rig.nav(Direction::down, 0.1f);
+    rig.nav(Direction::down, 0.1f);
+    rig.press(Action::confirm);
+    EXPECT_EQ(rig.spy.count("save_payload_profiles"), 1);
 }
 
 // The menu of a running disc game offers its add-ons alone, as the browser's "Nur DLC"; without a

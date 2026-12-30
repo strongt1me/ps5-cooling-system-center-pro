@@ -119,7 +119,11 @@ full(void) {
   CHECK(list("path=/dav/NAS/verboten") == 502 && has("erlaubt diesem Benutzer"), "access denied");
   CHECK(list("path=/dav/NAS") == 200, "and the connection goes on");
   CHECK(list("path=/dav/NAS/riesig") == 502 && has("zu viele Eintr"), "a folder with too many entries");
-  CHECK(list("path=/dav/NAS/boese") == 200 && has("gut.txt") && !has("passwd") && !has("a/b") && !has("zeile") && !has("null") && has("\"total\":1,"), "names that are none are left out");
+  CHECK(list("path=/dav/NAS/boese") == 200 && has("gut.txt") && !has("passwd") && !has("a/b") && !has("zeile") && !has("null") && has("\"entries\":[{\"name\":\"gut.txt\"") && !strstr(strstr(g_body, "gut.txt") + 1, "\"name\":"),
+        "names that are none are left out: %.600s", g_body);
+  CHECK(has("\"total\":9,") && has("\"truncated\":true"), "and it says that there is more than it shows (not counting what is from other folders): %.600s", g_body);
+  CHECK(list("path=/dav/NAS/teils") == 200 && has("da.txt") && !has("nicht.txt") && has("\"truncated\":true"), "an entry the server refuses is counted as left out: %.300s", g_body);
+  CHECK(list("path=/dav/NAS/weg") == 200 && has("da.txt") && !has("nicht.txt") && has("\"truncated\":false"), "one that is gone since is not: %.300s", g_body);
   CHECK(list("path=/dav/NAS/doctype") == 200 && !has("boom"), "entities of the server's own are not replaced");
   CHECK(list("path=/dav/NAS/halb") == 502 && has("abgebrochen"), "half an answer is no folder");
   CHECK(list("path=/dav/NAS/fort") == 502 && has("kein WebDAV"), "a redirect to another server is not followed");

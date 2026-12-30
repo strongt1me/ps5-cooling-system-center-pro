@@ -10,6 +10,7 @@
 #include "emustore.h"
 #include "ps4m.h"
 #include "ps5tm.h"
+#include "selfupdate.h"
 
 typedef struct {
   int         (*busy)(void);
@@ -40,6 +41,7 @@ static const job_t k_jobs[PS5TM_JOB_COUNT] = {
   [PS5TM_JOB_GAMEMOVE]    = { ps5tm_gamemove_busy,    "ShadowMountPlus verschiebt oder entpackt gerade ein Spiel für die App", 0 },
   [PS5TM_JOB_EMU]         = { ps5tm_emustore_busy,    "Es wird ein Emulator geladen", 0 },
   [PS5TM_JOB_PS4OLD]      = { ps5tm_ps4old_busy,      "Alte PS4Mount-Spiele werden an Kraken Mount übergeben", 0 },
+  [PS5TM_JOB_UPDATE]      = { ps5tm_selfupdate_restarting, "Die App startet gerade neu (Aktualisierung)", 0 },
 };
 
 int
@@ -47,6 +49,9 @@ ps5tm_jobs_busy_except(int self, int flags, char *why, size_t n) {
   for(int i = 0; i < PS5TM_JOB_COUNT; i++) {
     if(i == self || !k_jobs[i].busy) continue;
     if(k_jobs[i].reads_only && !(flags & PS5TM_JOBS_READERS)) continue;
+    /* the restart of an update holds back a job that wants to start. Not those who only ask (-1): the end of this copy waits for running jobs and must
+       not wait for its own replacement. Nor the eject, which stays as it is. */
+    if(i == PS5TM_JOB_UPDATE && (self < 0 || self == PS5TM_JOB_USBEJECT)) continue;
     if(i == PS5TM_JOB_GAMEMOVE && (flags & PS5TM_JOBS_NO_SMP)) {
       if(ps5tm_gamemove_busy_local()) {            /* ShadowMountPlus is not asked, but what the app itself holds still counts */
         if(why && n) snprintf(why, n, "%s", k_jobs[i].what);

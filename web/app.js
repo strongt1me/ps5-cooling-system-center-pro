@@ -3180,6 +3180,7 @@
      Die Seite schickt das ganze Dokument; payprofiles.c prüft es noch einmal.
      Idee: ps5-payload-manager (itsPLK), hier neu gebaut. */
   let plProf = { startup: "", profiles: [] };
+  let plProfErr = "";           /* die Profile ließen sich nicht laden: der Grund */
   let plInternal = [];
   let plEdit = null;            /* { id, name, items[], isNew } */
   let plRunTimer = 0;
@@ -3197,10 +3198,21 @@
     return files.length > 3 ? `${names} → … (${files.length} Payloads)` : names;
   };
 
-  const plProfSave = async (doc) => {
-    const r = await api("/api/v1/payload-profiles", { method: "POST", body: JSON.stringify(doc) });
-    plProf = { startup: r.startup || "", profiles: Array.isArray(r.profiles) ? r.profiles : [] };
-    plRenderProfiles();
+  const plProfTake = (d) => { plProf = { startup: d.startup || "", profiles: Array.isArray(d.profiles) ? d.profiles : [] }; plProfErr = ""; };
+  /* Gespeichert wird immer das ganze Dokument. Deshalb zuerst der Stand der Konsole und darin nur die eine Änderung: Aus dem Stand dieser Seite
+     gespeichert, waren alle Profile weg, wenn sie sich vorher nicht laden ließen, und was ein anderes Gerät inzwischen geändert hatte (Prüfung
+     30.12.2026). Lässt sich der Stand nicht lesen, wird nichts gespeichert. change bekommt { startup, profiles } und gibt das neue zurück.
+     Eins nach dem anderen: Zwei gleichzeitige Änderungen gingen sonst beide vom selben Stand aus, und die zweite löschte die erste. */
+  let plProfChain = Promise.resolve();
+  const plProfSave = (change) => {
+    const p = plProfChain.then(async () => {
+      plProfTake(await api("/api/v1/payload-profiles"));
+      plRenderProfiles();                                 /* auch wenn die Konsole die Änderung gleich ablehnt: Die Liste zeigt ihren Stand */
+      plProfTake(await api("/api/v1/payload-profiles", { method: "POST", body: JSON.stringify(change(plProf)) }));
+      plRenderProfiles();
+    });
+    plProfChain = p.catch(() => {});
+    return p;
   };
 
   const plRenderProfiles = () => {
@@ -3225,7 +3237,8 @@
           <button class="btn pl-act pl-ib${isStart ? " on" : ""}" data-pp-startup="${esc(p.id)}" title="${isStart ? "Das Startprofil wird beim Start der App nicht mehr ausgeführt." : "Dieses Profil führt die App nach jedem Start von selbst aus."}">${PL_SVG.star}<span class="pl-sr">${isStart ? "Startprofil aufheben" : "Als Startprofil"}</span></button>
         </div>
       </div>`;
-    }).join("") : `<p class="muted">Noch kein Profil. „Neues Profil“ legt eines an; dort lassen sich auch Payloads vom PC importieren.</p>`;
+    }).join("") : plProfErr ? `<p class="cp-err">${esc(`Die Profile ließen sich nicht laden: ${plProfErr}`)}</p>`
+      : `<p class="muted">Noch kein Profil. „Neues Profil“ legt eines an; dort lassen sich auch Payloads vom PC importieren.</p>`;
   };
 
   let plRunState = null;
@@ -3258,8 +3271,8 @@
 
   const loadProfiles = async () => {
     let d;
-    try { d = await api("/api/v1/payload-profiles"); } catch { return; }
-    plProf = { startup: d.startup || "", profiles: Array.isArray(d.profiles) ? d.profiles : [] };
+    try { d = await api("/api/v1/payload-profiles"); } catch (e) { plProfErr = e.message; if (!plProf.profiles.length) plRenderProfiles(); return; }
+    plProfTake(d);
     plRenderProfiles();
     plPollRun();
   };
@@ -3411,8 +3424,6 @@
     });
   };
 
-  const plDoc = (list) => ({ startup: plProf.startup, profiles: list });
-
   const plNewProfile = () => {
     plEdit = { id: plNewId(), name: "", items: [], isNew: true };
     plRenderEdit();
@@ -3442,7 +3453,8 @@
           if (p) { plEdit = { id: p.id, name: p.name, items: p.items.slice(), isNew: false }; plRenderEdit(); }
         } else if (d.ppStartup !== undefined) {
           const off = plProf.startup === d.ppStartup;
-          await plProfSave({ startup: off ? "" : d.ppStartup, profiles: plProf.profiles });
+          /* aufgehoben wird nur dieses: Hat ein anderes Gerät inzwischen ein anderes gewählt, bleibt das */
+          await plProfSave((now) => ({ startup: !off ? d.ppStartup : now.startup === d.ppStartup ? "" : now.startup, profiles: now.profiles }));
           toast(off ? "Kein Startprofil mehr." : "Startprofil gesetzt: Es läuft nach jedem Start der App.");
         } else if (plEdit) {
           plEditSync();
@@ -3466,23 +3478,23 @@
           } else if (b.hasAttribute("data-pp-save")) {
             const name = plEdit.name.trim();
             if (!name) { toast("Das Profil braucht einen Namen.", "error"); return; }
-            const entry = { id: plEdit.id, name, items: plEdit.items };
-            const list = plEdit.isNew ? plProf.profiles.concat([entry])
-              : plProf.profiles.map((x) => (x.id === entry.id ? entry : x));
-            await plProfSave(plDoc(list));
+            const mine = plEdit, entry = { id: plEdit.id, name, items: plEdit.items.slice() };
+            b.disabled = true;
+            /* ein inzwischen an einem anderen Gerät gelöschtes kommt mit dem Speichern wieder */
+            try {
+              await plProfSave((now) => ({ startup: now.startup, profiles: now.profiles.some((x) => x.id === entry.id)
+                ? now.profiles.map((x) => (x.id === entry.id ? entry : x)) : now.profiles.concat([entry]) }));
+            } finally { b.disabled = false; }
             toast(`Profil „${name}“ gespeichert.`);
-            plEdit = null;
-            plRenderEdit();
+            if (plEdit === mine) { plEdit = null; plRenderEdit(); }        /* nicht ein anderes, das inzwischen geöffnet wurde */
           } else if (b.hasAttribute("data-pp-remove")) {
             plEditSync();
+            const mine = plEdit, id = plEdit.id;
             if (!(await askDelete({ title: "Profil löschen?", items: [{ name: plEdit.name.trim() || plEdit.id,
                                                                          info: `${plEdit.items.length} ${plEdit.items.length === 1 ? "Eintrag" : "Einträge"}` }] }))) return;
-            const id = plEdit.id;
-            const startup = plProf.startup === id ? "" : plProf.startup;
-            await plProfSave({ startup, profiles: plProf.profiles.filter((x) => x.id !== id) });
+            await plProfSave((now) => ({ startup: now.startup === id ? "" : now.startup, profiles: now.profiles.filter((x) => x.id !== id) }));
             toast("Profil gelöscht.");
-            plEdit = null;
-            plRenderEdit();
+            if (plEdit === mine) { plEdit = null; plRenderEdit(); }
           }
         }
       } catch (err) { toast(err.message, "error"); }
@@ -3499,7 +3511,9 @@
     });
     /* „Neues Profil“, „Profile sichern“ und „Profile laden“ stehen seit 09.10.2026 in der Kachel oben (außerhalb dieses Abschnitts) */
     const expBtn = $("#pl-prof-export");
-    if (expBtn) expBtn.addEventListener("click", () => {
+    if (expBtn) expBtn.addEventListener("click", async () => {
+      try { plProfTake(await api("/api/v1/payload-profiles")); plRenderProfiles(); }
+      catch (err) { toast(`Die Profile ließen sich nicht laden: ${err.message}`, "error"); return; }
       const blob = new Blob([JSON.stringify(plProf, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -3514,14 +3528,16 @@
       try {
         const doc = JSON.parse(await t.files[0].text());
         const profiles = Array.isArray(doc.profiles) ? doc.profiles : [];
-        const known = new Set(plProf.profiles.map((p) => p.id));
-        const merged = plProf.profiles.slice();
-        profiles.forEach((p) => {
-          const q = { id: known.has(p.id) ? plNewId() : p.id, name: p.name, items: p.items };
-          known.add(q.id);
-          merged.push(q);
+        await plProfSave((now) => {
+          const known = new Set(now.profiles.map((p) => p.id));
+          const merged = now.profiles.slice();
+          profiles.forEach((p) => {
+            const q = { id: known.has(p.id) ? plNewId() : p.id, name: p.name, items: p.items };
+            known.add(q.id);
+            merged.push(q);
+          });
+          return { startup: now.startup, profiles: merged };
         });
-        await plProfSave({ startup: plProf.startup, profiles: merged });
         toast(`${plCount(profiles.length, "Profil", "Profile")} geladen.`);
       } catch (err) { toast(`Die Datei ließ sich nicht laden: ${err.message}`, "error"); }
       t.value = "";
@@ -11838,12 +11854,12 @@
       </div>`;
     document.body.appendChild(o);
     o.addEventListener("click", (e) => {
-      if (e.target === o) { fmClose(); return; }
+      if (e.target === o) { if (!fmEditChanged()) fmClose(); return; }     /* ein Klick daneben wirft keinen getippten Text weg */
       const pre = e.target.closest("[data-fm-preset]");
       if (pre) { fmPermSet(pre.dataset.fmPreset); return; }
       const b = e.target.closest("[data-fmd]");
       if (!b || b.disabled) return;
-      if (b.dataset.fmd === "close") fmClose();
+      if (b.dataset.fmd === "close") fmCloseAsked();
       else if (b.dataset.fmd === "name") fmNameOk();
       else if (b.dataset.fmd === "perm") fmPermOk();
       else if (b.dataset.fmd === "perm-undo") fmPermUndo(b);
@@ -11886,10 +11902,28 @@
   /* The shared window for a new content: what still wrote into it stops ("Größte Dateien" asks every 0.7 s and drew over the window
      opened meanwhile, Prüfung 22.12.2026). fmShell alone only hands the window out. */
   const fmTake = () => { fmLgClose(); return fmShell(); };
+  /* Der Texteditor: getippter Text, der noch nicht gespeichert ist, geht nicht ohne Frage verloren (Prüfung 30.12.2026; die Vollbild-App fragt so). */
+  const fmEditChanged = () => { const ta = $("#fm-edit-ta"); return !!ta && fm.editText !== undefined && ta.value !== fm.editText; };
+  const fmCloseAsked = async () => {
+    const own = fm.viewSeq;
+    if (fm.saving) await fm.saving;                    /* erst das Speichern, das noch läuft: „Verwerfen“ nähme es nicht mehr zurück */
+    if (own !== fm.viewSeq) return;
+    if (fmEditChanged()) {
+      const mine = fm.viewSeq;
+      if (!(await askYesNo({ title: "Änderungen verwerfen?", paras: ["Der geänderte Text ist noch nicht gespeichert."], yes: "Verwerfen", no: "Weiter bearbeiten", danger: true }))) {
+        const ta = $("#fm-edit-ta");
+        if (ta) ta.focus();
+        return;
+      }
+      if (mine !== fm.viewSeq) return;
+    }
+    fmClose();
+  };
   const fmClose = () => {
     const o = $("#fm-overlay");
     if (o) { o.hidden = true; o.querySelector(".cp-dialog").classList.remove("fm-view"); $("#fm-dlg-title").removeAttribute("data-no-i18n"); }
     fm.viewSeq++;                                     /* eine noch laufende Vorschau darf nichts mehr einsetzen */
+    fm.editText = undefined;
     fm.pick = null;
     if (fm.ask) { const r = fm.ask; fm.ask = null; r(null); }   /* das Fenster „Namen schon vorhanden“ wurde geschlossen */
     fmBmEdit = null;
@@ -11904,9 +11938,16 @@
   /* Kopieren und Verschieben starten. Gibt es im Ziel schon Namen, fragt ein Fenster (wie im Prospero Manager):
      Ersetzen, Beide behalten oder Überspringen. Ersetzen legt eine Datei neben die alte und tauscht sie erst am Ende
      aus; ein Ordner wird zusammengeführt. true, wenn der Auftrag läuft. */
-  const fmAskConflict = (names, ntfs, onDir) => new Promise((resolve) => {
+  const fmAskConflict = async (names, ntfs, onDir) => {
+    while (fmEditChanged()) await new Promise((r) => setTimeout(r, 400));   /* nie über einen Text, der noch nicht gespeichert ist */
+    return fmAskNames(names, ntfs, onDir);
+  };
+  /* Schließt das Fenster dieser Frage, nicht eines, das inzwischen geöffnet wurde (zweite Durchsicht 30.12.2026) */
+  const fmAskClose = () => { if (fm.askSeq === fm.viewSeq) fmClose(); };
+  const fmAskNames = (names, ntfs, onDir) => new Promise((resolve) => {
     if (fm.ask) { const r = fm.ask; fm.ask = null; r(null); }   /* eine Frage, die noch offen stand, gilt als abgebrochen */
     const o = fmTake();
+    fm.askSeq = ++fm.viewSeq;
     o.querySelector(".cp-dialog").classList.remove("fm-view");
     txt("#fm-dlg-title", "Namen schon vorhanden");
     const shown = names.slice(0, 6).map((n) => `<li><code>${esc(n)}</code></li>`).join("");
@@ -12002,24 +12043,27 @@
   /* Zielordner-Auswahl Dialog */
   const fmPickDest = async (title, srcPath, move, onStarted) => {
     const srcs = Array.isArray(srcPath) ? srcPath : [srcPath];       /* ein Eintrag oder die ganze Auswahl */
-    fm.pick = { path: fmIsNet(fm.path) ? "/data" : fm.path };        /* auf eine Freigabe oder einen Server lässt sich nichts legen */
+    const pick = fm.pick = { path: fmIsNet(fm.path) ? "/data" : fm.path };        /* auf eine Freigabe oder einen Server lässt sich nichts legen */
     if (!fm.places || !fm.places.length) await fmLoadPlaces();
+    if (fm.pick !== pick) return;                    /* geschlossen oder ein anderes Fenster geöffnet, während die Orte kamen */
+    let asked = 0;
     const o = fmTake();
     o.querySelector(".cp-dialog").classList.add("fm-view");
     txt("#fm-dlg-title", title);
     const render = async () => {
-      const pp = fm.pick ? fm.pick.path : fm.path;
+      const pp = pick.path, turn = ++asked;
       $("#fm-dlg-body").innerHTML = `<p class="muted" style="padding:4px 0 8px">wird geladen …</p>`;
       o.hidden = false;
       let d;
       try { d = await api(`/api/v1/files/list?path=${encodeURIComponent(pp)}`); }
       catch (er) {
+        if (fm.pick !== pick || turn !== asked) return;      /* die Antwort gehört zu einem Fenster, das es nicht mehr gibt (Prüfung 30.12.2026) */
         $("#fm-dlg-body").innerHTML = `<p class="cp-err">${esc(er.message)}</p>
           <div class="cp-actions"><button type="button" class="btn" data-fmd="close">Abbrechen</button></div>`;
         return;
       }
-      if (!fm.pick) return;
-      fm.pick.path = d.path;
+      if (fm.pick !== pick || turn !== asked) return;
+      pick.path = d.path;
       /* ein NTFS-Stick liegt nicht unter „/“ der Konsole: seine Leiste beginnt bei ihm, wie die des Dateimanagers (Prüfung 23.11.2026) */
       const ntfsPick = fmIsNtfs(d.path);
       const parts = d.path === "/" ? ["/"] : ntfsPick ? d.path.slice(1).split("/") : ["", ...d.path.slice(1).split("/")];
@@ -12061,8 +12105,8 @@
         if (!box) continue;
         box.addEventListener("click", (ev) => {
           const row = ev.target.closest("[data-fmpicknav]");
-          if (!row || !fm.pick) return;
-          fm.pick.path = row.dataset.fmpicknav;
+          if (!row || fm.pick !== pick) return;
+          pick.path = row.dataset.fmpicknav;
           render();
         });
       }
@@ -12244,6 +12288,7 @@
           <button type="button" class="btn primary" id="fm-edit-save">Speichern</button>
         </div>`;
       $("#fm-edit-ta").value = text;
+      fm.editText = $("#fm-edit-ta").value;                  /* wie das Feld ihn führt: Zeilenenden sind dort immer LF */
       $("#fm-edit-ta").focus();
       $("#fm-edit-save").addEventListener("click", async () => {
         const btn = $("#fm-edit-save");
@@ -12252,7 +12297,10 @@
         err.hidden = true;
         try {
           const val = $("#fm-edit-ta").value;                  /* the textarea gives LF; a file with CRLF gets its CRLF back */
-          await fmSaveEdit(full, eolCrlf ? val.replace(/\n/g, "\r\n") : val);
+          const job = fmSaveEdit(full, eolCrlf ? val.replace(/\n/g, "\r\n") : val);
+          const done = fm.saving = job.then(() => {}, () => {}).then(() => { if (fm.saving === done) fm.saving = null; });
+          await job;
+          if (mine === fm.viewSeq) fm.editText = val;
           txt("#fm-edit-note", "Gespeichert ✓");
           btn.textContent = "Gespeichert";
           setTimeout(() => { if (btn) { btn.disabled = false; btn.textContent = "Speichern"; } }, 2000);
@@ -12295,13 +12343,14 @@
     const v = $("#fm-name").value.trim();
     const err = $("#fm-name-err");
     if (!v || v === "." || v === ".." || /[\/\\]/.test(v)) { err.textContent = "Bitte einen Namen ohne / und \\ eingeben."; err.hidden = false; return; }
+    const mine = fm.viewSeq, after = fmNameAfter;       /* geschlossen, während die Konsole arbeitete: das Fenster von jetzt ist ein anderes */
     try {
       const r = await fmNameAct(v);
-      const after = fmNameAfter;
-      fmClose();
+      const own = mine === fm.viewSeq;
+      if (own) fmClose();
       const loading = fmLoad(fm.want || fm.path, true);
-      if (after) { await loading; after(r); }
-    } catch (e) { err.textContent = e.message; err.hidden = false; }
+      if (after && own) { await loading; if (!fmEditChanged()) after(r); }
+    } catch (e) { if (mine === fm.viewSeq) { err.textContent = e.message; err.hidden = false; } else toast(e.message, "error"); }
   };
   /* ── Wofür eine Datei da ist (21.12.2026, Auswahl aus BFpilot; src/fm_open.inc) ──
      Payload starten oder zu den Payloads legen, ein Paket ansehen und installieren, ein NTFS-Abbild öffnen. */
@@ -12399,6 +12448,7 @@
     if (img) img.addEventListener("error", () => img.remove(), { once: true });
   };
   const fmPkgInstall = async (id, btn) => {
+    const mine = fm.viewSeq;
     if (btn) btn.disabled = true;
     try {
       /* Warten dort schon andere Pakete, die der Nutzer nicht gestartet hat, bleibt die Warteschlange stehen: gestartet würden sie sonst mit. */
@@ -12411,6 +12461,7 @@
         if (!d.running) await api("/api/v1/packages/queue/start", { method: "POST", body: "{}" });
         toast("Das Paket wird installiert.");
       }
+      if (mine !== fm.viewSeq) return;                 /* inzwischen ist ein anderes Fenster offen: das bleibt, und die Seite auch */
       fmClose();
       const tab = document.querySelector('.tab[data-page="games"]');
       if (tab) tab.click();
@@ -12419,7 +12470,7 @@
     } catch (e) {
       toast(e.message, "error");
       if (btn) btn.disabled = false;
-      else fmClose();
+      else if (mine === fm.viewSeq) fmClose();
     }
   };
 
@@ -12503,10 +12554,11 @@
       const taken = e.data && Array.isArray(e.data.conflicts) ? e.data.conflicts : [];
       if (!(e.status === 409 && e.code === "exists" && taken.length)) { err.textContent = e.message; err.hidden = false; btn.disabled = false; return; }
       const choice = await fmAskConflict(taken, fmIsNtfs(dest));
-      if (!choice) { fmClose(); return; }
-      try { await send(choice); } catch (e2) { toast(e2.message, "error"); fmClose(); return; }
+      if (!choice) { fmAskClose(); return; }
+      try { await send(choice); } catch (e2) { toast(e2.message, "error"); fmAskClose(); return; }
+      fmAskClose();
     }
-    fmClose();
+    if (t.seq === fm.viewSeq) fmClose();
     fm.jobSeenAgo = Infinity;
     fmFollow();
   };
@@ -12901,7 +12953,7 @@
     fm.pasting = true;
     fmRenderBars();
     let started = false;
-    try { started = await fmTransfer(c.move, c.paths, fm.path); } finally { fmClose(); fm.pasting = false; fmRenderBars(); }
+    try { started = await fmTransfer(c.move, c.paths, fm.path); } finally { fmAskClose(); fm.pasting = false; fmRenderBars(); }
     if (!started) return;
     c.pasted = true;                                   /* vergessen erst, wenn der Auftrag fertig ist (fmFollow) */
     fmRenderBars();
@@ -13013,7 +13065,7 @@
       if (job.cancel) return "stop";
       fmUpRender();
       const choice = await fmAskConflict(part.map((it) => it.f.name), fmIsNtfs(part[0].dir), !!part[0].onDir);
-      fmClose();                                      /* das Fenster hat seine Aufgabe getan, mit oder ohne Wahl */
+      fmAskClose();                                   /* das Fenster hat seine Aufgabe getan, mit oder ohne Wahl */
       if (!choice) return "stop";
       /* „Überspringen“ sendet nichts mehr: Vorher ging die ganze Datei mit conflict=skip an die Konsole, nur damit sie sie verwirft, und
          über 64 MiB brach das mit „Die Verbindung brach ab“ (Prüfung 04.12.2026). */
@@ -14584,7 +14636,7 @@
     if (!p) { host.innerHTML = ""; return; }
     if (!p.importable) {
       host.innerHTML = `<div class="sv-im-card"><p class="cp-err">${esc(p.why)}</p>
-        <div class="cp-actions"><button type="button" class="btn" data-sv-imdrop>Verwerfen</button></div></div>`;
+        <div class="cp-actions"><button type="button" class="btn" data-sv-imdrop${svActive() ? " disabled" : ""}>Verwerfen</button></div></div>`;
       return;
     }
     const users = p.users || [];
@@ -14608,7 +14660,7 @@
         <span class="cp-choice-text"><b>${esc(u.name)}</b><span class="muted">${u.has_slot ? "hat diesen Spielstand schon: er wird ersetzt" : u.has_title ? "hat schon Spielstände dieses Titels" : "noch kein Spielstand dieses Titels"}</span></span></label>`).join("")}</div>
       ${needBackup && drive ? `<p class="muted">Der jetzige Stand wird vorher auf ${esc(drive.label)} gesichert.</p>` : ""}
       <div class="cp-actions"><p class="muted sv-hint">${esc(why)}</p>
-        <button type="button" class="btn" data-sv-imdrop>Verwerfen</button>
+        <button type="button" class="btn" data-sv-imdrop${svActive() ? " disabled" : ""}>Verwerfen</button>
         <button type="button" class="btn primary" id="sv-im-go"${why ? " disabled" : ""}>Einspielen</button></div></div>`;
   };
 
@@ -14660,12 +14712,14 @@
     const body = svIm.names.length > 1 ? { names: svIm.names, user: svIm.user } : { name: p.name, user: svIm.user };
     if (sel && sel.has_title && drive) body.mount = drive.mount;
     $("#sv-im-go").disabled = true;
+    svIm.sent = svIm.names;                     /* die Karte dieses Auftrags (svImUsed) */
     try {
       svStarted(await api("/api/v1/saves/import", { method: "POST", body: JSON.stringify(body) }));
     } catch (e) { toast(e.message, "error"); svImRender(); }
   };
 
   const svImDrop = async () => {
+    if (svActive()) return;                     /* der Auftrag liest diese Dateien vielleicht gerade */
     const names = svIm.names.length ? svIm.names : svIm.name ? [svIm.name] : [];
     svIm.plan = null;
     svIm.name = "";
@@ -14794,6 +14848,19 @@
     svRenderJob();
   };
 
+  /* Der Auftrag lief eben noch und ist zu Ende (j): Die hochgeladene Datei ist verbraucht, die Karte geht. Bei mehreren ZIP-Dateien auch nach einem
+     Teilerfolg (die fertigen sind gelöscht), dann neu wählen. Auch von loadSaves gerufen: Nach einem Reiterwechsel sieht nur das den Auftrag enden, und
+     „Einspielen“ blieb für eine Datei stehen, die es nicht mehr gab (Prüfrunde 30.12.2026). */
+  const svImUsed = async (j) => {
+    if (!j || j.active || j.kind !== "import") return;
+    if (svIm.sent !== svIm.names || !svIm.names.length) return;       /* inzwischen wurde eine andere ZIP-Datei gewählt: ihre Karte bleibt */
+    if (j.state !== "done" && !((j.state === "failed" || j.state === "cancelled") && svIm.names.length > 1)) return;
+    const left = j.state === "done" ? [] : svIm.names.slice();        /* was der Auftrag nicht verbraucht hat, bleibt sonst für immer im Eingang liegen */
+    svIm.plan = null; svIm.name = ""; svIm.names = [];
+    svImRender();
+    for (const name of left) { try { await api("/api/v1/saves/import/discard", { method: "POST", body: JSON.stringify({ name }) }); } catch { /* schon verbraucht (404) */ } }
+  };
+
   const loadSaves = async () => {
     const seq = sv.loadSeq = (sv.loadSeq || 0) + 1;       /* eine ältere, langsamere Antwort überschreibt keine neuere */
     try {
@@ -14803,9 +14870,11 @@
       if (!d || !Array.isArray(d.users) || !Array.isArray(d.drives) || !Array.isArray(d.backups))
         throw new Error("unerwartete Antwort der Konsole");
       sv.data = d;
+      const was = svActive();
       if (d.job) sv.job = d.job;
       sv.error = "";
       svSyncSelection();
+      if (was) svImUsed(sv.job);
     } catch (e) {
       if (seq !== sv.loadSeq) return;
       sv.error = e.message || "nicht verfügbar";
@@ -14826,13 +14895,7 @@
       const was = svActive();
       sv.job = j;
       svRenderJob();
-      /* die hochgeladene Datei ist verbraucht; bei mehreren ZIP-Dateien auch nach einem Teilerfolg (die fertigen sind gelöscht), dann neu wählen */
-      if (was && !j.active && j.kind === "import" && (j.state === "done" || ((j.state === "failed" || j.state === "cancelled") && svIm.names.length > 1))) {
-        const left = j.state === "done" ? [] : svIm.names.slice();      /* was der Auftrag nicht verbraucht hat, bleibt sonst für immer im Eingang liegen */
-        svIm.plan = null; svIm.name = ""; svIm.names = [];
-        svImRender();
-        for (const name of left) { try { await api("/api/v1/saves/import/discard", { method: "POST", body: JSON.stringify({ name }) }); } catch { /* schon verbraucht (404) */ } }
-      }
+      if (was) await svImUsed(j);
       if (was && !j.active) await loadSaves();
       svSync();
     } catch { /* die nächste Runde versucht es wieder */ }
@@ -14854,6 +14917,7 @@
     sv.job = j;
     sv.dismissed = "";
     if (sv.data) { svRenderStart(); svRenderTransferStart(); }
+    svImRender();                               /* „Verwerfen“ und „Einspielen“ sind gesperrt, solange er läuft */
     svRenderJob();
     svSync();
     /* Wer weiter unten in der Liste geklickt hat, soll den Fortschritt sehen. */
@@ -15275,6 +15339,7 @@
     return out;
   };
 
+  let dmSettingsChain = Promise.resolve(true), dmSettingsOpen = 0;      /* Änderungen der Einstellungen, die noch nicht beantwortet sind */
   const dmRender = () => {
     const d = dm.data;
     if (!d) { txt("#dm-sub", dm.err || "wird gelesen …"); return; }
@@ -15285,6 +15350,9 @@
     $("#dm-job").hidden = !showJob;
     if (showJob) setHtml($("#dm-job"), dmJobHtml(j));
     setHtml($("#dm-title"), dmTitleHtml(d));
+    /* Solange eine Änderung auf dem Weg zur Konsole ist, bleiben die Felder, wie sie gestellt sind: Die Antwort auf die erste setzte sonst die
+       zweite, eben gestellte zurück (Prüfung 30.12.2026). dmSettings zeichnet am Ende noch einmal. */
+    if (dmSettingsOpen) { dgRender(); dqRender(); return; }
     const sel = $("#dm-target");
     if (document.activeElement !== sel) {
       sel.innerHTML = `<option value="">— Ziel wählen —</option>` + (d.targets || []).map((x) =>
@@ -15356,22 +15424,24 @@
     const c = $("#dm-card");
     if (c) c.scrollIntoView({ behavior: "smooth", block: "start" });
   };
-  const dmSettingsRun = () => dmPost({ action: "settings", target: $("#dm-target").value, subdir: $("#dm-subdir").value.trim(),
+  const dmSettingsBody = () => ({ action: "settings", target: $("#dm-target").value, subdir: $("#dm-subdir").value.trim(),
     folder_titles: $("#dm-titles").checked, dump_dlc: $("#dm-dlc").checked, verify: $("#dm-verify").checked,
     ps4_split: Number($("#dm-split").value), decrypt: $("#dm-decrypt").checked,
     fself: $("#dm-decrypt").checked && $("#dm-fself").checked,
     backport: $("#dm-decrypt").checked && $("#dm-bp").checked,
     ps4_backport_level: Math.min(6, Math.max(1, Math.round(Number($("#dm-bp4").value)) || 4)),
-    ps5_backport_level: Math.min(10, Math.max(1, Math.round(Number($("#dm-bp5").value)) || 1)) }, true,
+    ps5_backport_level: Math.min(10, Math.max(1, Math.round(Number($("#dm-bp5").value)) || 1)) });
+  const dmSettingsRun = (body) => dmPost(body, true,
     (m) => { if (/Ordner/.test(m)) dm.subdirErr = m; }).then((ok) => {
     if (ok) { dm.subdirErr = ""; dm.subdirTyped = false; dmRender(); }
     return ok;
   });
-  /* The settings go one after the other, each with the values of the moment it is sent (16.11.2026): two at once (the change event of the field and the click on
+  /* The settings go one after the other, each with the values of the moment it was made (16.11.2026, 30.12.2026): two at once (the change event of the field and the click on
      "Dump starten") wrote the same temporary file in the app, and a start after a change of the drive could reach the app before the change. Every start waits for them. */
-  let dmSettingsChain = Promise.resolve(true);
   const dmSettings = () => {
-    const p = dmSettingsChain.then(() => dmSettingsRun());
+    const body = dmSettingsBody();
+    dmSettingsOpen++;
+    const p = dmSettingsChain.then(() => dmSettingsRun(body)).finally(() => { dmSettingsOpen--; dmRender(); });
     dmSettingsChain = p.catch(() => true);
     return p;
   };
@@ -18230,8 +18300,8 @@
 
   /* ── Nachtmodus und Lüfter-Selbsttest (fan.c, 17.10.2026) ─────────────────────────────────────────────── */
 
-  /* Nachtmodus: zwischen zwei Uhrzeiten gilt das Nachtziel (control.night_active im Status). Die Uhrzeit ist die des Geräts,
-     auf dem die Seite offen ist; die Konsole kennt keine Zeitzone und bekommt den Versatz beim Speichern mit. */
+  /* Nachtmodus: zwischen zwei Uhrzeiten gilt das Nachtziel (control.night_active im Status). Es zählt die Uhr der Konsole
+     (ihre Zeitzone samt Sommerzeit). Nur wenn sie keine nennt, gilt der Versatz dieses Geräts, der beim Speichern mitgeht. */
   const minToHHMM = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
   const hhmmToMin = (v) => {
     const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || ""));
@@ -18252,7 +18322,8 @@
       $("#night-to").value = minToHHMM(Number.isFinite(c.night_end_min) ? c.night_end_min : 420);
       $("#night-target").value = Number.isFinite(c.night_target_c) ? c.night_target_c : 75;
     }
-    /* Sommer-/Winterzeit: stimmt der gespeicherte Versatz nicht mehr mit diesem Gerät überein, wird er still nachgezogen. */
+    /* Sommer-/Winterzeit: stimmt der gespeicherte Versatz (Ersatz für eine Konsole ohne eigene Angabe) nicht mehr mit diesem Gerät überein, wird er
+       still nachgezogen. */
     if (c.night_enabled && !nightTzSent && Number.isFinite(c.night_tz_offset_min) && c.night_tz_offset_min !== localTzOffsetMin()) {
       nightTzSent = true;
       api("/api/v1/config", { method: "PUT", body: JSON.stringify({ night_tz_offset_min: localTzOffsetMin() }) })

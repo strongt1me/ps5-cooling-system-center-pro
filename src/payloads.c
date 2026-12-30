@@ -934,7 +934,8 @@ start_impl(const char *source, const char *mount, const char *dir, const char *n
                log_name(name, shown, sizeof(shown)), bad,
                (unsigned long long)sent, (unsigned long long)size);
     return fail(r, 503, "loader_failed",
-                bad == 3 ? "Die Datei hat sich beim Senden verändert."
+                bad == 1 ? "Die Datei ließ sich nicht lesen. Ist das Laufwerk noch angeschlossen?"
+                : bad == 3 ? "Die Datei hat sich beim Senden verändert."
                          : "Das Senden an den Payload-Lader ist abgebrochen.");
   }
 

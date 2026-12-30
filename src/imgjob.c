@@ -49,6 +49,7 @@
 #include "zerofill.h"
 #include "zstdpack.h"
 #include "ps5tm.h"
+#include "syncdir.h"
 #include "third_party/cJSON.h"
 #include "third_party/libdeflate/libdeflate.h"
 
@@ -948,6 +949,7 @@ unpack_run(void *arg) {
     finish(IJ_FAILED, m);
     goto out;
   }
+  ps5tm_sync_game_names(dest);                  /* before the image may be deleted (review 30.12.2026) */
   PS5TM_INFO("img_unpack_done", "Abbild von %s entpackt: %u Dateien nach %s.", g_job.name, g_job.files_done, dest);
   finish(IJ_DONE, NULL);
 out:

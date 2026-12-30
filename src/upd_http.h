@@ -10,6 +10,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 
 /* SONY: the download servers; PUBLIC: DNS over HTTPS and the patch history sites; WEB: GitHub (the payload store) */
 typedef enum { UPD_TRUST_SONY = 0, UPD_TRUST_PUBLIC = 1, UPD_TRUST_WEB = 2 } upd_trust_t;
@@ -20,10 +22,24 @@ typedef struct {
   int64_t  range_start;         /* from Content-Range, -1 none */
   int64_t  range_total;         /* the whole size from Content-Range, -1 none */
   uint64_t body_bytes;          /* body bytes handed to on_body */
-  char     step[24];            /* "" ok, else dns, connect, tls, timeout, network, redirect, http_status, too_big, aborted, bad_reply, host */
+  char     step[24];            /* "" ok, else dns, connect, tls, clock (the certificate is not valid on the console's date), timeout, network, redirect, http_status, too_big, aborted, bad_reply, host */
   char     final_host[256];     /* the host of the last hop */
   char     ip[16];              /* the address that answered */
 } upd_res_t;
+
+/* What a person reads for the step "clock": a console whose date is wrong reaches no server at all, and "(tls)" told nobody why (review 30.12.2026) */
+#define UPD_CLOCK_TEXT "Die sichere Verbindung kam nicht zustande: Das Zertifikat des Servers gilt am Datum der Konsole nicht. Bitte Datum und Uhrzeit der Konsole prüfen."
+static inline int
+upd_http_clock(const upd_res_t *res) {
+  return !strcmp(res->step, "clock");
+}
+
+/* "dns", "http_status 503": for the brackets of a message */
+static inline void
+upd_http_why(const upd_res_t *res, char *out, size_t n) {
+  if(res->status) snprintf(out, n, "%s %d", res->step[0] ? res->step : "http", res->status);
+  else snprintf(out, n, "%s", res->step[0] ? res->step : "http");
+}
 
 typedef struct {
   const char  *method;          /* "GET" (default) or "POST" */

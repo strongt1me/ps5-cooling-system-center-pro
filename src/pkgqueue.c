@@ -335,6 +335,18 @@ runner_main(void *arg) {
   }
 }
 
+/* 1 while the queue runs and a package is under way or waits for its turn: between two of them no installation runs, and the list is only in memory (an
+   update of the app that looked in that moment restarted it with the rest of the list lost; as ps5tm_convqueue_pending, review 30.12.2026). */
+int
+ps5tm_pkgqueue_pending(void) {
+  int r = 0;
+  pthread_mutex_lock(&g_lock);
+  if(g_q.running && !g_q.halted)
+    for(unsigned i = 0; i < g_q.n && !r; i++) r = g_q.it[i].state == PQ_RUN || (g_q.it[i].state == PQ_WAIT && !g_q.pause_req);
+  pthread_mutex_unlock(&g_lock);
+  return r;
+}
+
 int
 ps5tm_pkgqueue_start(char *err, size_t err_len) {
   err[0] = 0;

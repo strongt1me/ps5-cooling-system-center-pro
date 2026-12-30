@@ -111,7 +111,12 @@ fetch_url(const char *url, size_t max, char **buf, size_t *len, char *why, size_
     if(!res.status && (!strcmp(res.step, "dns") || !strcmp(res.step, "connect")))
       snprintf(why, why_len, "Keine Internetverbindung: GitHub ist nicht erreichbar. Bitte die Netzwerkverbindung der PS5 prüfen.");
     else if(res.status == 403 || res.status == 429) snprintf(why, why_len, "%s ließ sich nicht laden: GitHub begrenzt gerade die Anfragen von dieser Adresse (HTTP %d). Bitte später noch einmal.", what, res.status);
-    else snprintf(why, why_len, "%s ließ sich nicht laden (%s%s%d).", what, res.step[0] ? res.step : "http", res.status ? " " : "", res.status);
+    else if(upd_http_clock(&res)) snprintf(why, why_len, UPD_CLOCK_TEXT);
+    else {
+      char code[48];
+      upd_http_why(&res, code, sizeof code);
+      snprintf(why, why_len, "%s ließ sich nicht laden (%s).", what, code);
+    }
     free(*buf);
     *buf = NULL;
     return -1;

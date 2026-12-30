@@ -2853,6 +2853,13 @@ handle_jobs_cards(int fd) {
 
 /* ------------------------------------------------------------------ system */
 
+/* How many seconds ago the wall clock showed `then`; 0 when it was set back since (without this the page read an age of billions of years). */
+static double
+wall_age_s(uint64_t then) {
+  const uint64_t now = ps5tm_now_ms();
+  return now > then ? (double)((now - then) / 1000) : 0;
+}
+
 static void
 handle_system(int fd) {
   ps5tm_sysinfo_t info;
@@ -2957,7 +2964,7 @@ handle_system(int fd) {
       cJSON_AddNumberToObject(c, "press_device_id", pad.press_device_id);
       cJSON_AddNumberToObject(c, "press_age_s",
         pad.last_press_ms
-          ? (double)((ps5tm_now_ms() - pad.last_press_ms) / 1000) : -1);
+          ? wall_age_s(pad.last_press_ms) : -1);
     }
 
     /* Read out of the kernel log, so it is a last-known figure, not a live
@@ -2970,7 +2977,7 @@ handle_system(int fd) {
       cJSON_AddBoolToObject  (c, "charging", pad.charging);
       cJSON_AddNumberToObject(c, "age_s",
         pad.battery_seen_ms
-          ? (double)((ps5tm_now_ms() - pad.battery_seen_ms) / 1000) : -1);
+          ? wall_age_s(pad.battery_seen_ms) : -1);
     }
 
     if(pad.battery_valid && !pad.from_log) {
@@ -3076,7 +3083,7 @@ handle_system(int fd) {
       if(st.idle_sec >= 0 && st.idle_seen_ms && ps5tm_mono_ms() - st.idle_seen_ms < 300000u)
         cJSON_AddNumberToObject(pw, "idle_s", st.idle_sec);
       cJSON_AddNumberToObject(pw, "age_s",
-        st.seen_ms ? (double)((ps5tm_now_ms() - st.seen_ms) / 1000) : -1);
+        st.seen_ms ? wall_age_s(st.seen_ms) : -1);
     }
   }
 
@@ -4187,11 +4194,8 @@ handle_logs_export(int fd) {
   unsigned n = ps5tm_log_snapshot(entries, PS5TM_LOG_CAPACITY);
   size_t   o = 0;
   for(unsigned i = 0; i < n && o + EXPORT_LINE_MAX < cap; i++) {
-    time_t    secs = (time_t)(entries[i].timestamp_ms / 1000);
-    struct tm tmv;
-    char      stamp[32] = "0000-00-00T00:00:00";
-    if(gmtime_r(&secs, &tmv)) strftime(stamp, sizeof(stamp),
-                                       "%Y-%m-%dT%H:%M:%S", &tmv);
+    char stamp[32];
+    ps5tm_log_stamp(entries[i].timestamp_ms, stamp, sizeof(stamp));      /* the console's clock, as in app.log; UTC is marked with a Z */
     o += (size_t)snprintf(body + o, cap - o, "%s  %-5s  %-28s  %s\n",
                           stamp, entries[i].level, entries[i].code,
                           entries[i].message);

@@ -707,6 +707,7 @@ struct SaveImportPlan
 {
     std::string key; // "<drive>|<file name>" of the ZIP it answers
     bool ready = false;
+    int answer = 0; // the how many-th answer this is: a second look at the same ZIP is told apart
     std::string error; // the ZIP could not be read at all
     bool importable = false;
     std::string why; // when not
@@ -1095,6 +1096,7 @@ struct FsArchive
 struct FsNet
 {
     std::uint64_t seq = 0;
+    std::size_t request = 0; // std::hash of the body it answers: a window takes only its own answer
     std::string action;
     bool ok = false;
     std::string code; // "smb_login": the user or the password

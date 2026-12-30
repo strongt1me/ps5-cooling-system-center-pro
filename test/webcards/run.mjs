@@ -1,6 +1,7 @@
 // Host test (21.12.2026): messages of the browser interface that hide themselves after 5 s, the bar while the console reads a package in, the
 // Kraken Mount page while it rests, is switched off and runs (28.12.2026), and what the page sends for a profile picture (30.12.2026).
-// Needs Python 3, Node 22+ and Edge or Chromium (BROWSER=path):  node test/webcards/run.mjs [--shots <folder>]
+// Then (30.12.2026): payload profiles, the text editor, the choice of a target and the dump settings, where typed or changed things got lost.
+// Needs Python 3, Node 22+ and Edge or Chromium (BROWSER=path):  node test/webcards/run.mjs [--shots <folder>] [--part 1|2]
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const at = process.argv.indexOf("--shots"), shots = at > 0 ? process.argv[at + 1] : "";
+const pt = process.argv.indexOf("--part"), part = pt > 0 ? Number(process.argv[pt + 1]) : 0;       /* the two halves can run side by side */
 const port = 9000 + Math.floor(Math.random() * 400), dbg = port + 500;
 const browser = process.env.BROWSER || ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/chromium", "/usr/bin/google-chrome"].find(existsSync);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -50,6 +52,7 @@ try {
   const text = (s) => ev(`(document.querySelector(${JSON.stringify(s)}) || {}).innerText || ""`);
   const FM = (more) => `{ "/api/v1/files/job": () => { window.born ??= Date.now(); return { ok: true, state: "done", active: false, kind: "delete", dest: "", from: "/data", current: "", error: "", note: "", percent: 100, bytes_total: 512000, bytes_done: 512000, files_total: 1, files_done: 1, folders_total: 0, folders_done: 0, items: 1, items_done: 1, skipped: 0, rate_bps: 0, eta_s: 0, elapsed_s: 1, finished_ago_s: Math.floor((Date.now() - born) / 1000), ...${more} }; } }`;
 
+  if (part !== 2) {
   /* a finished delete goes by itself, and stays away when the page is opened again */
   const files = async (more) => { await open([TAB("files")], FM(more)); return until(shown("#fm-job"), 20000); };
   is("the finished message is shown", (await files("{}")) >= 0);
@@ -85,7 +88,7 @@ try {
   is("no backups: names the tab of the saved data", /ganze Spiele/.test(t) && /Reiter „Spielstände“/.test(t), t);
 
   /* Kraken Mount: only the built-in one (no download, 27.12.2026), and a copy that rests is neither "off" nor "starting" (0.6.4, 28.12.2026) */
-  const KR = (more) => `{ "/api/v1/kraken": { ok: true, embedded_version: "0.6.4", start_version: "0.6.4", autostart: true, running: false, stopping: false, ...${more} } }`;
+  const KR = (more) => `{ "/api/v1/kraken": { ok: true, embedded_version: "0.6.5", start_version: "0.6.5", autostart: true, running: false, stopping: false, ...${more} } }`;
   const kraken = async (mock) => { await open([TAB("games"), "#gm-tab-fpkg"], mock); return until(`/eingebaut|läuft/.test((document.querySelector("#fp-sub") || {}).textContent || "")`, 20000); };
   const pane = () => text("#gm-pane-fpkg");
   /* what the page says about the state now (the text above it names "ausgeschaltet" and "startet" for every state) */
@@ -96,7 +99,7 @@ try {
   };
   is("resting: the page is there", (await kraken(KR("{ starting: true, resting: true }"))) >= 0);
   t = await text("#fp-sub"); await shot("kraken-ruht");
-  is("resting: the line says so", /^ruht \(Ruhemodus\) · eingebaut: 0\.6\.4$/.test(t.trim()), t);
+  is("resting: the line says so", /^ruht \(Ruhemodus\) · eingebaut: 0\.6\.5$/.test(t.trim()), t);
   t = await text("#fp-note");
   is("resting: the note says what it does and the way out", /Kraken Mount ruht/.test(t) && /zehn Sekunden nach dem Aufwachen/.test(t) && /Seite „Payloads“ beenden/.test(t), t);
   is("resting: neither off nor starting", !/ausgeschaltet|startet/.test(await said()), await said());
@@ -107,18 +110,18 @@ try {
   await noLoad("resting");
   is("starting: the page is there", (await kraken(KR("{ starting: true, resting: false }"))) >= 0);
   t = await text("#fp-sub");
-  is("starting: the line says so", /^startet gleich … · eingebaut: 0\.6\.4$/.test(t.trim()), t);
+  is("starting: the line says so", /^startet gleich … · eingebaut: 0\.6\.5$/.test(t.trim()), t);
   is("starting: the note", /Kraken Mount startet\. Das dauert einige Sekunden\./.test(await text("#fp-note")));
   is("starting: not switched off", !/ausgeschaltet/.test(await said()), await said());
   is("off: the page is there", (await kraken(KR("{ autostart: false, starting: false, resting: false }"))) >= 0);
   t = await text("#fp-sub"); await shot("kraken-aus");
-  is("off: the line says so", /^ausgeschaltet · eingebaut: 0\.6\.4$/.test(t.trim()), t);
+  is("off: the line says so", /^ausgeschaltet · eingebaut: 0\.6\.5$/.test(t.trim()), t);
   is("off: the switch is off", !(await ev(`document.querySelector("#fp-on").checked`)));
   is("off: the note and the folders", /Kraken Mount ist ausgeschaltet\. Einschalten/.test(await text("#fp-note")) && /trägt beim ersten Start den Ordner Kraken-Games ein/.test(await text("#fp-roots")));
   await noLoad("off");
   is("running: the page is there", (await kraken("{}")) >= 0);          /* the answer of the demo: it runs */
   t = await text("#fp-sub"); await shot("kraken-laeuft");
-  is("running: the line says so", /^läuft · Version 0\.6\.4 · \d+ Spiele? auf den Laufwerken$/.test(t.trim()), t);
+  is("running: the line says so", /^läuft · Version 0\.6\.5 · \d+ Spiele? auf den Laufwerken$/.test(t.trim()), t);
   is("running: the switch is on", await ev(`document.querySelector("#fp-on").checked`));
   is("running: the buttons can be pressed", (await ev(`["#fp-scan", "#fp-rebuild-all", "#fp-open"].map((s) => getComputedStyle(document.querySelector(s)).opacity).join()`)) === "1,1,1");
   await noLoad("running");
@@ -135,6 +138,87 @@ try {
   is("picture: eleven files", names.split(",").length === 11 && /online\.json/.test(names), names);
   const own = JSON.parse(await ev(`new TextDecoder().decode((window.sent || {})["online.json"] || new Uint8Array([123, 125]))`));
   is("picture: no tick of a verified profile", own.isOfficiallyVerified === "false", JSON.stringify(own.isOfficiallyVerified));
+  }
+  if (part !== 1) {
+
+  /* payload profiles: the page could not read them, or another device changed them since: a save changes only its own entry (review 30.12.2026) */
+  const PROF = `"/api/v1/payload-profiles/status": { ok: true, running: false, results: [] },
+    "/api/v1/payload-profiles": (u, o) => {
+      if (o && o.method === "POST") { window.store = JSON.parse(o.body); return { ok: true, ...window.store }; }
+      if (window.broken) throw new Error("weg");
+      return { ok: true, ...window.store };
+    }`;
+  await open([TAB("payloads")], `{ ${PROF} }); Object.assign(window, { broken: true, store: { startup: "a", profiles: [{ id: "a", name: "Alt", items: ["x.elf"] }] } }`);
+  is("profiles: says that they could not be read", (await until(`/ließen sich nicht laden/.test((document.querySelector("#pl-prof-list") || {}).innerText || "")`, 20000)) >= 0, await text("#pl-prof-list"));
+  const neu = async (name) => { await ev(`document.querySelector("#pl-prof-new").click(); document.querySelector("#pl-ed-name").value = ${JSON.stringify(name)}; document.querySelector("[data-pp-save]").click(); 0`); await sleep(700); };
+  const kept = () => ev("window.store.startup + ':' + window.store.profiles.map((p) => p.name).join()");
+  await neu("Neu");
+  is("profiles: nothing is saved while they cannot be read", (await kept()) === "a:Alt", await kept());
+  await ev(`window.broken = false; document.querySelector("[data-pp-save]").click(); 0`); await sleep(700);
+  is("profiles: then the old one stays beside the new one", (await kept()) === "a:Alt,Neu", await kept());
+  await ev(`window.store.profiles.push({ id: "b", name: "Handy", items: [] }); 0`);
+  await neu("Drei");
+  is("profiles: one that another device added stays", (await kept()) === "a:Alt,Neu,Handy,Drei", await kept());
+  /* two saves right after each other: the second waits for the first, whose profile stays (second look 30.12.2026) */
+  await ev(`{ const f = window.fetch; window.fetch = (u, o) => /payload-profiles$/.test(String(u)) ? new Promise((r) => setTimeout(r, 250)).then(() => f(u, o)) : f(u, o); }
+    document.querySelector("#pl-prof-new").click(); document.querySelector("#pl-ed-name").value = "Vier"; document.querySelector("[data-pp-save]").click();
+    setTimeout(() => document.querySelector('[data-pp-startup="b"]').click(), 50); 0`); await sleep(1800);
+  is("profiles: two saves at once both stay", (await kept()) === "b:Alt,Neu,Handy,Drei,Vier", await kept());
+  /* another device chose another start profile: taking this one away leaves that alone */
+  await ev(`window.store.startup = "a"; document.querySelector('[data-pp-startup="b"]').click(); 0`); await sleep(1200);
+  is("profiles: the start profile of another device stays", (await kept()).startsWith("a:"), await kept());
+
+  /* the text editor: typed text is not lost by a click beside the window, and "close" asks */
+  await open([TAB("files")], `{ "/api/v1/files/list": (u) => ({ ok: true, path: new URL(u, location.href).searchParams.get("path") || "/data", parent: "", writable: true, truncated: false, entries: [{ name: "notiz.txt", type: "file", size: 11, mtime: 1790000000, writable: true }, { name: "ordner", type: "dir", mtime: 1790000000, writable: true }] }),
+    "/api/v1/files/view": { ok: true }, "/api/v1/files/write": (u, o) => { window.written = o.body; return { ok: true }; } }`);
+  const edit = async () => { await until(`!!document.querySelector("[data-fm-menu]")`); await ev(`[...document.querySelectorAll("[data-fm-menu]")].find((b) => { b.click(); return document.querySelector('[data-fmma="edit"]'); }); document.querySelector('[data-fmma="edit"]').click(); 0`); return until(`!!document.querySelector("#fm-edit-ta")`); };
+  const open2 = shown("#fm-edit-ta"), ask = `/verwerfen/.test((document.querySelector("#ad-title") || {}).innerText || "") && !!document.querySelector('#ad-body [data-ad="yes"]') && document.querySelector('#ad-body [data-ad="yes"]').offsetParent !== null`;
+  is("editor: opens", (await edit()) >= 0);
+  const CLOSE = `document.querySelector('#fm-dlg-body [data-fmd="close"]').click(); 0`;
+  await ev(`document.querySelector("#fm-edit-ta").value += " neu"; document.querySelector("#fm-overlay").click(); 0`); await sleep(200);
+  is("editor: a click beside it keeps it open", await ev(open2));
+  await ev(CLOSE); await sleep(300); await shot("editor-frage");
+  is("editor: close asks", await ev(ask), await text("#ad-title"));
+  await ev(`document.querySelector('#ad-body [data-ad="no"]').click(); 0`); await sleep(200);
+  is("editor: go on editing", await ev(`${open2} && / neu$/.test(document.querySelector("#fm-edit-ta").value)`));
+  await ev(`document.querySelector("#fm-edit-save").click(); 0`); await sleep(500);
+  is("editor: saved", / neu$/.test(await ev("window.written")));
+  await ev(CLOSE); await sleep(300);
+  is("editor: saved text closes without a question", !(await ev(open2)));
+  is("editor: opens again", (await edit()) >= 0);
+  await ev(`document.querySelector("#fm-overlay").click(); 0`); await sleep(200);
+  is("editor: unchanged, a click beside it closes", !(await ev(open2)));
+  await edit(); await ev(`document.querySelector("#fm-edit-ta").value = "x"; ${CLOSE}`); await sleep(300);
+  await ev(`document.querySelector('#ad-body [data-ad="yes"]').click(); 0`); await sleep(200);
+  is("editor: discarded", !(await ev(open2)));
+  /* closed while the save is still on its way: no question, it waits for the answer (second look 30.12.2026) */
+  await edit();
+  await ev(`{ const f = window.fetch; window.fetch = (u, o) => /files\\/write/.test(String(u)) ? new Promise((r) => setTimeout(r, 700)).then(() => f(u, o)) : f(u, o); }
+    window.written = ""; document.querySelector("#fm-edit-ta").value = "spaet"; document.querySelector("#fm-edit-save").click(); ${CLOSE}`); await sleep(250);
+  is("editor: no question while it saves", !(await ev(ask)) && await ev(open2));
+  await sleep(1000);
+  is("editor: saved, then closed", !(await ev(open2)) && !(await ev(ask)), String(await ev("window.written")));
+
+  /* the choice of a target: an answer that comes after the window was closed does not write into the next one */
+  await ev(`window.slow = window.MOCK["/api/v1/files/list"]; { const f = window.fetch; window.fetch = (u, o) => /files\\/list/.test(String(u)) && window.late ? new Promise((r) => setTimeout(r, 900)).then(() => f(u, o)) : f(u, o); } window.late = true;
+    [...document.querySelectorAll("[data-fm-menu]")][0].click(); document.querySelector('[data-fmma="copy"]').click(); 0`); await sleep(250);
+  await ev(`document.querySelector("#fm-overlay .cp-x").click(); window.late = false; 0`);
+  await edit(); await sleep(1200);
+  is("target: a late answer leaves the editor alone", await ev(open2), await text("#fm-dlg-body"));
+
+  /* the dump settings: two changes right after each other both arrive, the first answer does not put the second back */
+  await open([TAB("games"), "#gm-tab-disc"], `{ "/api/v1/dump": null }`);
+  is("dump settings: there", (await until(shown("#dm-card"), 20000)) >= 0);
+  await ev(`(async () => { const d = await (await window.fetch("/api/v1/dump")).json(); d.settings = { ...d.settings, folder_titles: false, dump_dlc: false, decrypt: false }; window.set = d.settings; window.sentAll = [];
+    const f = window.fetch; window.fetch = (u, o) => !/api\\/v1\\/dump(\\?|$)/.test(String(u)) ? f(u, o) : new Promise((r) => setTimeout(r, 250)).then(() => {
+      if (o && o.method === "POST") { const b = JSON.parse(o.body); window.sentAll.push(b); Object.assign(window.set, b); }
+      return new Response(JSON.stringify(o && o.method === "POST" ? { ok: true } : { ...d, settings: { ...window.set } }), { headers: { "Content-Type": "application/json" } }); }); })()`);
+  const tick = (s, on) => `{ const c = document.querySelector("${s}"); c.checked = ${on}; c.dispatchEvent(new Event("change", { bubbles: true })); }`;
+  await ev(`${tick("#dm-titles", false)} 0`); await sleep(900);
+  await ev(`window.sentAll = []; ${tick("#dm-titles", true)} setTimeout(() => { ${tick("#dm-dlc", true)} }, 300); 0`); await sleep(2200);
+  const t = await ev(`JSON.stringify([window.sentAll.length, window.set.folder_titles, window.set.dump_dlc, document.querySelector("#dm-titles").checked, document.querySelector("#dm-dlc").checked])`);
+  is("dump settings: both changes arrive and stay", t === "[2,true,true,true,true]", t);
+  }
 } catch (e) { bad++; console.log("FAIL", e.stack || e); }
 finally { br.kill(); srv.kill(); }
 console.log(`webcards: ${good} ok, ${bad} failed`);

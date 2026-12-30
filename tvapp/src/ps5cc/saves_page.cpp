@@ -219,7 +219,8 @@ class SavesPage final : public Page
         }
         // the answer to "look at this ZIP" has come: the menu opens in the next frame (it needs the
         // feedback)
-        if (!wait_key_.empty() && saves_.plan.ready && saves_.plan.key == wait_key_)
+        if (!wait_key_.empty() && saves_.plan.ready && saves_.plan.key == wait_key_ &&
+            saves_.plan.answer != wait_answer_)
         {
             wait_key_.clear();
             open_zip_menu_pending_ = true;
@@ -1361,12 +1362,15 @@ class SavesPage final : public Page
     {
         feedback.play(audio::Cue::select);
         menu_zip_ = z;
-        if (zip_planned(z))
+        // a look that failed is not an answer: looked again (a drive that was slow stayed
+        // "unreadable" until the app was closed; review 30.12.2026)
+        if (zip_planned(z) && saves_.plan.error.empty())
         {
             open_zip_menu(feedback);
             return;
         }
         wait_key_ = zip_key(z);
+        wait_answer_ = saves_.plan.answer;
         source().saves_post("import/plan", "{\"name\":" + json_text(z.name) +
                                                ",\"from\":" + json_text(z.mount) + "}");
         rebuild();
@@ -2065,6 +2069,7 @@ class SavesPage final : public Page
     SaveBackup menu_backup_;
     SaveZip menu_zip_;
     std::string wait_key_; // the ZIP whose plan was asked for and has not come yet
+    int wait_answer_ = 0;  // the answer that was there when it was asked for
     bool open_zip_menu_pending_ = false;
     std::vector<std::string> auto_drives_; // the drives the open target menu lists
     std::vector<int> auto_keeps_;          // the counts the open "keep" menu lists

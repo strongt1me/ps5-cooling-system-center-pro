@@ -717,8 +717,10 @@ serve_connection(void *arg) {
                                               refused = "Origin";
     else if(!strncmp(req.path, "/api/", 5)) {
       /* Fetch metadata (review of 21.11.2026): a request that a page of another site starts - an <img>, a form - is refused for the API, reads
-         too: some reads have effects (the file manager's reads hold an eject back, a refresh fetches the payload lists). Browsers that do not
-         send the header (the console's own WebKit) are unaffected; the Host and Origin checks above stay as they were. */
+         too: some reads have effects (the file manager's reads hold an eject back, a refresh fetches the payload lists). Browsers send the header
+         only to https and to localhost, not to http://192.168.x.x: over the network the page is opened with, such a read gets through, unseen by the
+         page that started it, and does no more than the two things named (review 30.12.2026). Whatever changes something is a POST or DELETE, and
+         for those the Origin check above holds with every browser. */
       char sfs[32];
       int sl = header_value(headers, "Sec-Fetch-Site", sfs, sizeof(sfs));
       if(sl < 0 || (sl > 0 && strcasecmp(sfs, "same-origin") && strcasecmp(sfs, "none"))) refused = "Sec-Fetch-Site";

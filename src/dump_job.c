@@ -60,6 +60,7 @@
 #include "ioerr.h"
 #include "iopolicy.h"
 #include "ps5tm.h"
+#include "syncdir.h"
 #include "dumpdir.h"
 #include "progressnote.h"
 #include "third_party/cJSON.h"
@@ -121,6 +122,7 @@ typedef struct {
   char     current[192];
   char     error[640];
   char     note[240];
+  int      old_lost;          /* a finished dump had to go before this one is whole: a stop does not bring it back */
   char     log[200];
   uint64_t started_ms, finished_ms, window_ms, window_bytes;
   double   rate;
@@ -239,6 +241,7 @@ write_atomic(const char *path, const char *data, size_t n) {
   const int synced = fsync(fd) == 0;                       /* closed in every case (review 16.12.2026) */
   if(close(fd) != 0 || !synced) { unlink(tmp); return -1; }
   if(rename(tmp, path) != 0) { unlink(tmp); return -1; }
+  ps5tm_sync_dir_of(path);                                 /* what an info file says decides which of two dumps is deleted (aside_recover) */
   return 0;
 }
 
@@ -669,6 +672,25 @@ remove_tree(char *path, size_t len, int depth) {
   return err;
 }
 
+/* The info file of a dump that is about to be removed says "aborted" from now on: a power cut in the middle of the removal left half a dump that
+   was still called finished, and the next look brought it back as one (review 30.12.2026). Only the state changes. A drive too full for the new
+   file keeps the old one: the removal is what makes room. */
+static void
+info_mark_going(const char *dest, const char *folder) {
+  char path[640];
+  info_path(dest, folder, path, sizeof(path));
+  char *b = read_small(path, 8192);
+  cJSON *j = b ? cJSON_Parse(b) : NULL;
+  free(b);
+  if(!cJSON_IsObject(j)) { cJSON_Delete(j); return; }
+  cJSON_DeleteItemFromObject(j, "state");
+  cJSON_AddStringToObject(j, "state", "aborted");
+  char *t = cJSON_Print(j);
+  cJSON_Delete(j);
+  if(t) (void)write_atomic(path, t, strlen(t));
+  free(t);
+}
+
 /* Removes one dump folder of ours (named for the title), its info file and its checksum file. 0, or the error that left part of the folder: the
    info file then stays, so that the list still shows the rest as a dump of the title (and it can be deleted again). */
 static int
@@ -680,6 +702,7 @@ remove_dump_folder(const char *dest, const char *folder) {
   if(!folder || !folder[0] || !strcmp(folder, ".") || !strcmp(folder, "..") || strchr(folder, '/')) return EINVAL;
   if(snprintf(path, sizeof(path), "%s/%s", dest, folder) >= (int)sizeof(path)) return ENAMETOOLONG;
   if(lstat(path, &st) == 0 && !S_ISDIR(st.st_mode)) return ENOTDIR;
+  info_mark_going(dest, folder);
   const int rc = remove_tree(path, strlen(path), 0);
   if(rc) return rc;
   info_path(dest, folder, path, sizeof(path));
@@ -689,8 +712,16 @@ remove_dump_folder(const char *dest, const char *folder) {
   return 0;
 }
 
+/* a file that belongs to a dump follows it to its new name. The folder's new name was free, so a file that still waits there belongs to nothing any
+   more: left where it was, its "aborted" would stand for this dump, which would then be deleted as a rest (review 30.12.2026). */
+static void
+rename_beside(const char *a, const char *b) {
+  if(unlink(b) != 0 && errno != ENOENT) PS5TM_WARN("dump_rename", "Dump: %s ließ sich nicht entfernen: %s", b, ps5tm_io_strerror(errno));
+  (void)rename(a, b);
+}
+
 /* Moves a dump (its folder, info file and checksum file) to another name in the same place: the folder first, and nothing when that fails. Never
-   over anything that is there (EEXIST). 0 or an errno. */
+   over a folder that is there (EEXIST). 0 or an errno. */
 static int
 rename_dump(const char *dest, const char *from, const char *to) {
   char a[PATH_MAX], b[PATH_MAX];
@@ -700,10 +731,9 @@ rename_dump(const char *dest, const char *from, const char *to) {
   if(rename(a, b) != 0) return errno ? errno : EIO;
   info_path(dest, from, a, sizeof(a));
   info_path(dest, to, b, sizeof(b));
-  if(lstat(b, &st) != 0) (void)rename(a, b);
-  if(snprintf(a, sizeof(a), "%s/%s" PS5TM_SUMS_EXT, dest, from) < (int)sizeof(a) && snprintf(b, sizeof(b), "%s/%s" PS5TM_SUMS_EXT, dest, to) < (int)sizeof(b) &&
-     lstat(b, &st) != 0)
-    (void)rename(a, b);
+  rename_beside(a, b);
+  if(snprintf(a, sizeof(a), "%s/%s" PS5TM_SUMS_EXT, dest, from) < (int)sizeof(a) && snprintf(b, sizeof(b), "%s/%s" PS5TM_SUMS_EXT, dest, to) < (int)sizeof(b))
+    rename_beside(a, b);
   return 0;
 }
 
@@ -753,6 +783,14 @@ aside_recover(const char *dest) {
     if(snprintf(op, sizeof(op), "%s/%s", dest, orig) >= (int)sizeof(op)) continue;
     struct stat ost;
     if(lstat(op, &ost) == 0 && !S_ISDIR(ost.st_mode)) continue;   /* a file or a link of that name: neither is touched */
+    /* only a finished dump is ever laid aside: one that says something else was being removed when the power went, and is no whole dump any more */
+    info_state(dest, names[i], st, sizeof(st));
+    if(st[0] && strcmp(st, "done")) {
+      const int rr = remove_dump_folder(dest, names[i]);
+      dlog("Ein früher beiseitegelegter Dump (%s) wurde schon entfernt, als die App endete: Sein Rest wird gelöscht%s.", orig, rr ? " (nicht ganz)" : "");
+      continue;
+    }
+    st[0] = 0;
     if(info_present(dest, orig)) info_state(dest, orig, st, sizeof(st));
     if(is_dir(op) && !strcmp(st, "done")) {
       const int rr = remove_dump_folder(dest, names[i]);
@@ -2004,7 +2042,18 @@ dump_run(void *arg) {
         dlog("Der vorhandene Dump %s/%s bleibt beiseite (%s), bis der neue fertig ist.", a.dest, old_dump[i], aside);
         continue;
       }
-      dlog("Der vorhandene Dump %s ließ sich nicht beiseitelegen (%s); er wird entfernt.", old_dump[i], errno_text(ar));
+      /* there is room for both, so the finished one is not given up for a try that may fail (review 30.12.2026: it was removed here) */
+      if(ar == EEXIST)
+        job_fail("Der vorhandene Dump %s bleibt, wie er ist: Im selben Ordner liegt noch %s von einem früheren Ersetzen. Bitte dort nachsehen, ihn umbenennen oder löschen und noch einmal dumpen.",
+                 old_dump[i], aside);
+      else job_fail("Der vorhandene Dump %s ließ sich nicht beiseitelegen: %s. Er bleibt, wie er ist.", old_dump[i], errno_text(ar));
+      goto out;
+    }
+    if(!old_unfinished[i]) {
+      job_note("Der alte Dump musste vorher gelöscht werden: Der Platz reicht nicht für beide.");
+      pthread_mutex_lock(&g_lock);
+      g_job.old_lost = 1;
+      pthread_mutex_unlock(&g_lock);
     }
     job_state(DJ_MEASURING, "Alten Dump entfernen");
     dlog("Entferne den vorhandenen Dump %s/%s (%s)", a.dest, old_dump[i], old_unfinished[i] ? "unfertig" : "fertig, ersetzen");
@@ -2717,7 +2766,11 @@ ps5tm_dump_action(const cJSON *b, char *msg, size_t n) {
   }
   if(!strcmp(act, "cancel")) {
     if(!cancel_if_busy()) { snprintf(msg, n, "Es läuft kein Dump."); return 409; }
-    snprintf(msg, n, "Der Dump wird gestoppt. Was bis dahin geschrieben wurde, bleibt unfertig im Ziel; ersetzte er einen fertigen Dump, kommt dieser zurück, solange der neue noch nicht fertig war.");
+    pthread_mutex_lock(&g_lock);
+    const int lost = g_job.old_lost;
+    pthread_mutex_unlock(&g_lock);
+    snprintf(msg, n, "%s", lost ? "Der Dump wird gestoppt. Was bis dahin geschrieben wurde, bleibt unfertig im Ziel. Der alte Dump ist schon gelöscht, weil der Platz nicht für beide reichte."
+                                : "Der Dump wird gestoppt. Was bis dahin geschrieben wurde, bleibt unfertig im Ziel; ersetzte er einen fertigen Dump, kommt dieser zurück, solange der neue noch nicht fertig war.");
     return 200;
   }
   if(!strcmp(act, "settings")) {

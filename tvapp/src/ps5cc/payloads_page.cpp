@@ -384,11 +384,13 @@ class PayloadsPage final : public Page
             }
             menu_profile_ = prof->id;
             const bool runs = run_.running && run_.id == prof->id;
+            menu_stops_ = runs;
             std::vector<ui::MenuItem> items;
             items.push_back(menu_item(runs ? "Anhalten" : "Ausführen", kMenuRun));
             items.push_back(menu_item("Bearbeiten …", kMenuEdit));
-            items.push_back(menu_item(startup_ == prof->id ? "Nicht mehr beim Start ausführen"
-                                                           : "Beim Start der App ausführen",
+            menu_starts_ = startup_ == prof->id;
+            items.push_back(menu_item(menu_starts_ ? "Nicht mehr beim Start ausführen"
+                                                   : "Beim Start der App ausführen",
                                       kMenuStartup));
             ui::MenuItem line;
             line.separator = true;
@@ -1435,8 +1437,14 @@ class PayloadsPage final : public Page
             return;
         if (tag == kMenuRun)
         {
-            if (run_.running && run_.id == it->id)
-                source().stop_payload_profile();
+            // what the item said when the menu opened: "Anhalten" of one that has ended since
+            // started it once more (review 30.12.2026)
+            const bool runs = run_.running && run_.id == it->id;
+            if (menu_stops_)
+            {
+                if (runs)
+                    source().stop_payload_profile();
+            }
             else if (!run_.running)
                 source().run_payload_profile(it->id);
             else
@@ -1446,9 +1454,12 @@ class PayloadsPage final : public Page
             open_editor(*it);
         else if (tag == kMenuStartup)
         {
-            // at once; the whole document goes, as the web page sends it
-            const std::string startup = startup_ == it->id ? std::string() : it->id;
-            send_profiles(profiles_, startup);
+            // at once; the whole document goes, as the web page sends it. What the item said when
+            // the menu opened counts, as for "Anhalten": set or taken away elsewhere since, it is
+            // not turned round once more
+            if (menu_starts_ != (startup_ == it->id))
+                return;
+            send_profiles(profiles_, menu_starts_ ? std::string() : it->id);
             rebuild(false);
         }
         else if (tag == kMenuDelete)
@@ -1572,6 +1583,8 @@ class PayloadsPage final : public Page
     int edit_index_ = -1;                 // the entry the △ menu is about
     std::vector<std::string> menu_files_; // the files of the menu "Payload hinzufügen", by name
     std::string menu_profile_;
+    bool menu_stops_ = false;  // its first item is "Anhalten"
+    bool menu_starts_ = false; // it offers to take the profile of the start away
     ui::Menu menu_;
     DeleteAsk ask_;              // asked before a file or a profile is deleted
     PayloadFile delete_file_;    // what the question is about (a file) ...

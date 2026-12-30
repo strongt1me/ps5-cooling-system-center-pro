@@ -25,6 +25,7 @@ STUB(ps5tm_dumplib_busy, PS5TM_JOB_DUMPLIB)
 STUB(ps5tm_dupimg_busy, PS5TM_JOB_DUPIMG)
 STUB(ps5tm_emustore_busy, PS5TM_JOB_EMU)
 STUB(ps5tm_ps4old_busy, PS5TM_JOB_PS4OLD)
+STUB(ps5tm_selfupdate_restarting, PS5TM_JOB_UPDATE)
 static int g_move_local;
 int ps5tm_gamemove_busy_local(void) { return g_move_local; }
 int ps5tm_gamemove_busy(void) { g_asked_move++; return g_move_local || g_busy[PS5TM_JOB_GAMEMOVE]; }
@@ -37,6 +38,7 @@ main(void) {
   char why[200];
   CHECK(!ps5tm_jobs_busy_except(-1, PS5TM_JOBS_READERS, why, sizeof(why)));
   for(int j = 0; j < PS5TM_JOB_COUNT; j++) {
+    if(j == PS5TM_JOB_UPDATE) continue;                      /* its own rule: below */
     memset(g_busy, 0, sizeof(g_busy));
     g_busy[j] = 1;
     why[0] = 0;
@@ -59,6 +61,15 @@ main(void) {
   CHECK(ps5tm_jobs_busy_except(PS5TM_JOB_USBEJECT, PS5TM_JOBS_READERS, why, sizeof(why)) == 1 && strstr(why, "Dateimanager") != NULL);
   CHECK(ps5tm_jobs_busy_except(PS5TM_JOB_FILEMGR, 0, NULL, 0) == 0);
   CHECK(ps5tm_jobs_busy_except(PS5TM_JOB_GAMECONVERT, 0, NULL, 0) == 0);
+  /* the app is being replaced by an update (30.12.2026): no job starts any more; who only asks (the end of the app, the page) and the eject do not see it */
+  memset(g_busy, 0, sizeof(g_busy));
+  g_busy[PS5TM_JOB_UPDATE] = 1;
+  for(int k = 0; k < PS5TM_JOB_COUNT; k++) {
+    why[0] = 0;
+    const int left = k == PS5TM_JOB_UPDATE || k == PS5TM_JOB_USBEJECT;
+    CHECK(ps5tm_jobs_busy_except(k, PS5TM_JOBS_READERS, why, sizeof(why)) == !left && (left || strstr(why, "Aktualisierung")));
+  }
+  CHECK(ps5tm_jobs_busy_except(-1, PS5TM_JOBS_READERS, NULL, 0) == 0);
   /* no call to ShadowMountPlus when asked not to */
   memset(g_busy, 0, sizeof(g_busy));
   g_asked_move = 0;

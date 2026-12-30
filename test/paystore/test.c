@@ -62,12 +62,20 @@ upd_http_fetch(const upd_req_t *req, size_t max, char **out, size_t *len, upd_re
   return 0;
 }
 
+static const char *g_file;                       /* what a download of a payload brings; NULL: no network */
 int
 upd_http(const upd_req_t *req, upd_res_t *res) {
-  (void)req;
   memset(res, 0, sizeof *res);
-  return -1;
+  if(!g_file) return -1;
+  res->status = 200;
+  res->content_length = (int64_t)strlen(g_file);
+  if(req->on_head && req->on_head(req->ctx, res)) return -1;
+  return req->on_body(req->ctx, g_file, strlen(g_file)) ? -1 : 0;
 }
+int ps5tm_payload_start_step(const char *name, ps5tm_payload_result_t *r) { (void)name; memset(r, 0, sizeof *r); return 200; }
+uint64_t ps5tm_mono_ms(void) { return 1; }
+void ps5tm_notify(const char *fmt, ...) { (void)fmt; }
+void ps5tm_notify_plain(const char *fmt, ...) { (void)fmt; }
 
 int
 upd_url_split(const char *url, char *host, size_t hn, int *https, int *port, char *path, size_t pn) {
@@ -139,6 +147,70 @@ static const char *
 str(const cJSON *o, const char *k) {
   const cJSON *v = o ? cJSON_GetObjectItem(o, k) : NULL;
   return cJSON_IsString(v) ? v->valuestring : "";
+}
+
+static void
+put_file(const char *name, const char *text) {
+  char p[600];
+  snprintf(p, sizeof p, PS_PAY_DIR "/%s", name);
+  FILE *f = fopen(p, "w");
+  if(f) { fputs(text, f); fclose(f); }
+}
+
+/* one payload of the store, loaded as the page asks for it (the thread's work, in this one) */
+static void
+load(const char *filename, const char *body) {
+  ps_item_t *it = calloc(1, sizeof *it);
+  ps5tm_sha256_t s;
+  uint8_t d[32];
+  char hex[65];
+  ps5tm_sha256_init(&s);
+  ps5tm_sha256_update(&s, body, strlen(body));
+  ps5tm_sha256_final(&s, d);
+  ps5tm_sha256_hex(d, hex);
+  snprintf(it->id, sizeof it->id, "tool");
+  snprintf(it->name, sizeof it->name, "Tool");
+  snprintf(it->filename, sizeof it->filename, "%s", filename);
+  snprintf(it->version, sizeof it->version, "%s", filename);
+  snprintf(it->checksum, sizeof it->checksum, "%s", hex);
+  snprintf(it->url, sizeof it->url, "%s", GH "tool.elf");
+  g_file = body;
+  install_thread(it);
+  g_file = NULL;
+}
+
+static int
+in_profile(const char *name) {
+  char *t = ps5tm_payprof_get_json();
+  const int r = t && strstr(t, name) != NULL;
+  free(t);
+  return r;
+}
+
+/* An update whose file has another name (review 30.12.2026): the profile that sends it, the one at the start of the app too, goes on with the new name.
+   A file the person replaced by hand is neither deleted nor overwritten without a question. */
+static void
+renamed_file(void) {
+  char *out = NULL, err[300] = "";
+  mkdir(PS_PAY_DIR, 0777);
+  load("tool_v1.elf", "\x7f" "ELF one");
+  CHECK(file_exists("tool_v1.elf") && g_job.state == PJ_DONE, "loaded: %s", g_job.error);
+  CHECK(ps5tm_payprof_save("{\"startup\":\"a\",\"profiles\":[{\"id\":\"a\",\"name\":\"Start\",\"items\":[\"tool_v1.elf\",\"!500\",\"other.elf\"]}]}", &out, err,
+                           sizeof err) == 200, "profile: %s", err);
+  free(out);
+  load("tool_v2.elf", "\x7f" "ELF two");
+  CHECK(file_exists("tool_v2.elf") && !file_exists("tool_v1.elf"), "the old file goes");
+  CHECK(in_profile("tool_v2.elf") && !in_profile("tool_v1.elf") && in_profile("other.elf") && in_profile("!500"), "the profile follows");
+  /* kept in the file as well: read again after a restart */
+  FILE *f = fopen(PS5TM_DATA_DIR "/payload-profiles.json", "r");
+  char b[600] = "";
+  if(f) { size_t n = fread(b, 1, sizeof b - 1, f); b[n] = 0; fclose(f); }
+  CHECK(strstr(b, "tool_v2.elf") && strstr(b, "\"startup\":\"a\""), "saved: %s", b);
+  /* replaced by hand, then the next version: the hand-made one stays, and the profile with it */
+  put_file("tool_v2.elf", "mine");
+  load("tool_v3.elf", "\x7f" "ELF three");
+  CHECK(file_exists("tool_v2.elf") && file_exists("tool_v3.elf"), "a file replaced by hand stays");
+  CHECK(in_profile("tool_v2.elf"), "and its profile keeps it");
 }
 
 static int
@@ -320,6 +392,8 @@ main(int argc, char **argv) {
     cJSON_Delete(o);
   } else free(list);
   restart();
+
+  renamed_file();
 
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

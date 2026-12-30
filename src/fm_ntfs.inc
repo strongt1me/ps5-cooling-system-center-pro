@@ -89,7 +89,15 @@ typedef struct {
   uint64_t id;                           /* inode */
   dev_t    dev;
   uint32_t attrs;                        /* ntfs: NTFS_FA_* */
+  int64_t  mns, cns;                     /* console: the times of the last change of the file and of its entry, in nanoseconds (fmn_same) */
 } fmn_st_t;
+
+/* As same_entry (filemgr.c), for two entries of the console. */
+static int
+fmn_same(const fmn_st_t *x, const fmn_st_t *y) {
+  if(x->id != y->id) return 0;
+  return x->dev == y->dev || (x->type == y->type && x->size == y->size && x->cns && x->mns == y->mns && x->cns == y->cns);
+}
 
 static struct ntfs_vol *nh(const fmn_node_t *n) { return ps5tm_ntfs_handle(n->vol); }
 
@@ -166,6 +174,8 @@ fmn_stat(fmn_node_t *n, fmn_st_t *st) {
     st->mtime = (int64_t)s.st_mtime;
     st->id = (uint64_t)s.st_ino;
     st->dev = s.st_dev;
+    st->mns = (int64_t)s.st_mtim.tv_sec * 1000000000 + s.st_mtim.tv_nsec;
+    st->cns = (int64_t)s.st_ctim.tv_sec * 1000000000 + s.st_ctim.tv_nsec;
     return 0;
   }
   uint64_t ino;
@@ -289,6 +299,13 @@ fmn_ntfs_split(fmn_node_t *n, uint64_t *parent, const char **name) {
   return rc ? -rc : 0;
 }
 
+/* The saved passwords (filemgr.c), only ever on the console itself */
+static int
+fmn_secret(const fmn_node_t *n) {
+  struct stat st;
+  return !n->smb && !n->ntfs && lstat(n->p, &st) == 0 && fm_secret(&st);
+}
+
 typedef struct { int fd; ntfs_file_t *nf; uint64_t size; ps5tm_ntfsvol_t *rvol; ps5tm_smbfile_t *sf; } fmn_rf_t;
 
 static int
@@ -323,6 +340,11 @@ fmn_ropen(fmn_node_t *n, fmn_rf_t *f) {
     close(f->fd);
     f->fd = -1;
     return EAGAIN;
+  }
+  if(fm_secret(&st)) {                           /* a download of the folder as TAR, a copy of the file alone to another drive */
+    close(f->fd);
+    f->fd = -1;
+    return EPERM;
   }
   f->size = (uint64_t)st.st_size;
   return 0;
@@ -1021,6 +1043,7 @@ fmn_copy(fmn_node_t *s, fmn_node_t *t, char *vs, size_t vl, dev_t dev, int depth
   fmn_st_t st;
   int rc = fmn_stat(s, &st);
   if(rc) return rc;
+  if(st.type == 'f' && fmn_secret(s)) { secret_skipped(); return 0; }
   if(st.type == 'f') return fmn_copy_file(s, t, vs, &st);
   if(st.type != 'd' || (!s->ntfs && st.dev != dev)) {
     pthread_mutex_lock(&g_lock);
@@ -1122,7 +1145,7 @@ fmn_delete_copied(fmn_node_t *s, fmn_node_t *t, int depth, unsigned *kept, unsig
   if(rc) return rc == ENOENT ? 0 : rc;
   if(fmn_stat(t, &ts) != 0) { (*kept)++; return 0; }
   if(ss.type == 'f') {
-    if(ts.type == 'f' && same_as_copied(ss.size, ss.mtime, ts.size, ts.mtime)) {
+    if(ts.type == 'f' && !(!fmn_away(s) && !fmn_away(t) && fmn_same(&ss, &ts)) && same_as_copied(ss.size, ss.mtime, ts.size, ts.mtime)) {
       if(!s->ntfs) return fmn_remove(s, 'f');
       if(ps5tm_ntfs_delete_begin(s->vol)) { (*read_kept)++; return 0; }   /* read meanwhile: the original stays */
       rc = fmn_remove(s, 'f');
@@ -1196,7 +1219,7 @@ fmn_own_selection(const fm_args_t *a, unsigned i, const char *name, fmn_node_t *
         fmn_unmake(&s);
       }
     }
-    if(same && st.dev == ts->dev && st.id == ts->id) return 1;
+    if(same && fmn_same(&st, ts)) return 1;
   }
   return 0;
 }
@@ -1246,7 +1269,7 @@ fmn_run_copy(fm_args_t *a, int move) {
         twin = fmn_own_selection(a, i, name, &t, &ts);
         (void)fmn_push(&t, name);                 /* it fitted a moment ago */
       }
-      if(a->conflict == FM_C_SKIP || (a->conflict == FM_C_REPLACE && !fmn_away(&s) && !t.ntfs && ts.dev == ss.dev && ts.id == ss.id)) skip = 1;
+      if(a->conflict == FM_C_SKIP || (a->conflict == FM_C_REPLACE && !fmn_away(&s) && !t.ntfs && fmn_same(&ts, &ss))) skip = 1;
       else if(a->conflict == FM_C_KEEP || twin) {
         fmn_pop(&t, tw);
         if(fmn_free_name(&t, name, ss.type == 'd', name, sizeof(name)) != 0 || fmn_push(&t, name) != 0) {
@@ -1357,14 +1380,20 @@ fmn_run_copy(fm_args_t *a, int move) {
   }
   char note[800] = "";
   pthread_mutex_lock(&g_lock);
-  unsigned skipped = g_job.skipped;
+  const unsigned secrets = g_job.secrets, skipped = g_job.skipped - secrets;
   uint64_t done = g_job.bytes_done;
   pthread_mutex_unlock(&g_lock);
-  if(skipped) snprintf(note, sizeof(note), "%u Einträge wurden ausgelassen (Verknüpfungen, Gerätedateien, zu lange Namen oder ein anderes "
-                       "Laufwerk darin).", skipped);
+  if(skipped == 1)
+    snprintf(note, sizeof(note), "Ein Eintrag wurde ausgelassen (eine Verknüpfung, eine Gerätedatei, ein zu langer Name, ein für die App nicht lesbarer Eintrag "
+             "oder ein anderes Laufwerk darin).");
+  else if(skipped)
+    snprintf(note, sizeof(note), "%u Einträge wurden ausgelassen (Verknüpfungen, Gerätedateien, zu lange Namen, für die App nicht lesbare Einträge oder ein "
+             "anderes Laufwerk darin).", skipped);
+  secret_note(note, sizeof(note), secrets);
   if(conflict_skipped) {
     size_t nl = strlen(note);
-    snprintf(note + nl, sizeof(note) - nl, "%s%u Einträge gab es im Ziel schon; sie blieben unverändert.", nl ? " " : "", conflict_skipped);
+    if(conflict_skipped == 1) snprintf(note + nl, sizeof(note) - nl, "%sEinen Eintrag gab es im Ziel schon; er blieb unverändert.", nl ? " " : "");
+    else snprintf(note + nl, sizeof(note) - nl, "%s%u Einträge gab es im Ziel schon; sie blieben unverändert.", nl ? " " : "", conflict_skipped);
   }
   twins_note(note, sizeof(note), twins);
   if(move_kept) {
@@ -1487,6 +1516,11 @@ fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64
       http = 403;
       snprintf(err, en, "%.300s darf nicht verschoben werden (geschützt sind nur „/“, /dev, /proc und Verknüpfungen).", a->src[i]);
     }
+    struct stat cs;                                /* the saved passwords, as in handle_copy (review 30.12.2026) */
+    if(!http && !s.ntfs && !s.smb && lstat(s.p, &cs) == 0 && (fm_secret(&cs) || (move && fm_secret_dir(&cs)))) {
+      http = 403;
+      snprintf(err, en, "%s", move ? FM_SECRET_MOVE : FM_SECRET);
+    }
     if(!http && ((!strncmp(a->dest, a->src[i], sl) && (a->dest[sl] == 0 || a->dest[sl] == '/')) ||
                  (s.ntfs && t.ntfs && s.vol == t.vol && ss.type == 'd' && fmn_ntfs_inside(&t, ss.id)))) {
       http = 400;
@@ -1516,6 +1550,9 @@ fmn_copy_check(fm_args_t *a, int move, cJSON *conflicts, uint64_t *bytes, uint64
           http = 409;
           snprintf(err, en, "„%.200s“ ist im Ziel %s und lässt sich nicht durch %s ersetzen. Wähle „Beide behalten“ oder „Überspringen“.", name,
                    ts.type == 'd' ? "ein Ordner" : "eine Datei oder Verknüpfung", ss.type == 'd' ? "einen Ordner" : "eine Datei");
+        } else if(a->conflict == FM_C_REPLACE && ss.type == 'd' && !fmn_away(&s)) {
+          struct stat tst;
+          if(lstat(t.p, &tst) == 0 && nested_again(s.p, t.p, &tst)) { http = 409; snprintf(err, en, FM_NESTED, name); }
         }
       }
       fmn_pop(&t, tw);

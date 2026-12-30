@@ -1169,8 +1169,19 @@ class DiscPage final : public Page
         if (dump_dirty_)
         {
             dump_dirty_ = false;
-            const std::string subdir =
-                subdir_pending_.empty() ? dump_.settings.subdir : subdir_pending_;
+            // A second change right after the first goes out before the app's answer to that one is
+            // read: it sends the new folder again, not the old one, which would undo it.
+            const bool on_its_way = !subdir_sent_.empty() && clock_ - subdir_sent_at_ < 3.0f &&
+                                    dump_.settings.subdir == subdir_was_;
+            const std::string subdir = !subdir_pending_.empty() ? subdir_pending_
+                                       : on_its_way             ? subdir_sent_
+                                                                : dump_.settings.subdir;
+            if (!subdir_pending_.empty())
+            {
+                subdir_sent_ = subdir_pending_;
+                subdir_was_ = dump_.settings.subdir;
+                subdir_sent_at_ = clock_;
+            }
             subdir_pending_.clear();
             const int t = form_.choice_index(kSetTarget);
             // "" is the choice "— Ziel wählen —": the target stays as it is
@@ -1585,6 +1596,9 @@ class DiscPage final : public Page
     ui::Keyboard keys_; // the folder name
     std::string name_;
     std::string subdir_pending_; // the folder name typed and not yet sent
+    std::string subdir_sent_;    // the one sent last, and what the app had before it
+    std::string subdir_was_;
+    float subdir_sent_at_ = 0.0f;
     std::vector<std::string>
         set_targets_; // the mounts behind the choices of the row "Ziel"; "" = none chosen
     bool naming_ = false;

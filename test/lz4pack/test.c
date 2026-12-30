@@ -164,6 +164,34 @@ main(int argc, char **argv) {
   pack_ends(root, &packs, &dirty);
   CHECK(packs > 0 && dirty == 0);
 
+  {
+    /* what a packing leaves when the power goes: its temporary files go, the finished set and the game's own files stay (review 30.12.2026) */
+    static const char *const names[] = { "ampr_assets-007.pak" LZP_PART_SUFFIX, "ampr_assets.index" LZP_PART_SUFFIX, "ampr_assets.index.crc" LZP_PART_SUFFIX,
+                                         "movie.bin" LZP_PART_SUFFIX, "ampr_zstd-000.pak" LZP_PART_SUFFIX };
+    char p[PATH_MAX + 64];
+    struct stat fs;
+    for(size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+      snprintf(p, sizeof(p), "%s/%s", root, names[i]);
+      FILE *f = fopen(p, "w");
+      CHECK(f != NULL);
+      if(f) { fputs("rest", f); fclose(f); }
+    }
+    snprintf(p, sizeof(p), "%s/ampr_assets-008.pak" LZP_PART_SUFFIX, root);
+    CHECK(mkdir(p, 0777) == 0);                                 /* a folder of that name: none of ours */
+    lzp_remove_parts(root);
+    for(size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+      snprintf(p, sizeof(p), "%s/%s", root, names[i]);
+      CHECK((stat(p, &fs) == 0) == (i >= 3));
+      if(i >= 3) unlink(p);
+    }
+    snprintf(p, sizeof(p), "%s/ampr_assets-008.pak" LZP_PART_SUFFIX, root);
+    CHECK(rmdir(p) == 0);
+    int packs2 = 0, dirty2 = 0;
+    pack_ends(root, &packs2, &dirty2);
+    CHECK(packs2 == packs && dirty2 == 0);
+    CHECK(lzp_verify(root, root, &vs, NULL, err, sizeof(err)) == 0);
+  }
+
   lzp_list_t pk;
   CHECK(lzp_list(root, &pk, err, sizeof(err)) == 0);
   int packed[NF], goes[NF], n_goes = 0;

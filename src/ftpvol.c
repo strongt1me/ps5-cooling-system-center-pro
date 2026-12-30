@@ -61,6 +61,7 @@ struct ps5tm_ftp {
   char                   *dir;
   fc_ent_t               *ent;
   size_t                  n, cap;
+  unsigned                unread;        /* its lines that say something the app cannot read: counted as left out (LIST has no fixed form) */
   uint64_t                listed_ms;
 };
 
@@ -526,6 +527,7 @@ fc_list(ps5tm_ftp_t *c, const char *path) {
   }
   if(err == ENOENT) err = fc_empty(c, r) ? 0 : PS5TM_SMB_E_DENIED;
   if(err) return err;
+  c->unread = 0;
   char *b = NULL;
   size_t n = 0, cap = 0;
   int whole = 0;
@@ -557,6 +559,7 @@ fc_list(ps5tm_ftp_t *c, const char *path) {
     int self = 0;
     const char *name = mlsd ? fc_facts(l, &st, &self) : fc_list_line(l, &st);
     if(name && !self) err = fc_add(c, name, &st);
+    else if(!name && !mlsd && l[strspn(l, " \t")] && strncasecmp(l, "total ", 6)) c->unread++;       /* "total 12" is the sum above the list */
     l = next;
   }
   free(b);
@@ -627,6 +630,16 @@ ps5tm_ftp_list(ps5tm_ftp_t *c, const char *path, int (*cb)(void *ctx, const char
   if(c->bad) return PS5TM_SMB_E_LOST;
   int rc = fc_list(c, path);
   for(size_t i = 0; !rc && i < c->n; i++) rc = cb(ctx, c->ent[i].name, &c->ent[i].st);
+  /* a name longer than any the app takes: the callers count such an entry as one that was left out, and say so (review 30.12.2026) */
+  if(!rc && c->unread) {
+    char odd[400];
+    ps5tm_smbstat_t st;
+    memset(odd, '?', sizeof(odd) - 1);
+    odd[sizeof(odd) - 1] = 0;
+    memset(&st, 0, sizeof(st));
+    st.type = 'o';
+    for(unsigned i = 0; !rc && i < c->unread; i++) rc = cb(ctx, odd, &st);
+  }
   return rc;
 }
 
