@@ -14316,7 +14316,8 @@
     host.innerHTML = d.users.map((u) => `<div class="sv-user">
       <label class="sv-user-head"><input type="checkbox" data-sv-user="${esc(u.uid)}">
         <span class="sv-avatar" aria-hidden="true">${esc((u.name || "?").trim().charAt(0).toUpperCase())}${u.emulator ? "" : `<img src="/api/v1/saves/avatar?uid=${esc(u.uid)}" alt="" loading="lazy">`}</span>
-        <span class="sv-user-name"><b>${esc(u.name)}</b><span class="muted">${u.emulator ? "Emulator" : "Benutzer"}</span></span>
+        <span class="sv-user-who"><span class="sv-user-name"><b>${esc(u.name)}</b><span class="muted${u.emulator ? "" : " sv-user-kind"}">${u.emulator ? "Emulator" : "Benutzer"}</span></span>
+        ${u.emulator ? "" : `<span class="sv-user-name sv-user-uid" title="/user/home/${esc(u.uid)}"><b>${esc(u.uid)}</b><span class="muted">Benutzer-ID</span></span>`}</span>
         <span class="muted sv-user-sum">${esc(String(u.titles.length))} Titel · ${esc(bytes(u.bytes))}</span></label>
       ${SV_GROUPS.map(([plat, kind, label]) => {
         const list = u.titles.filter((t) => t.platform === plat && (t.kind === "app" ? "app" : "game") === kind);
@@ -14558,7 +14559,7 @@
     users.forEach(({ u, list }) => list.forEach((t) => keys.add(`${u.uid}/${t.id}`)));
     [...sv.xsel].forEach((k) => { if (!keys.has(k)) sv.xsel.delete(k); });
     $("#sv-tr-titles").innerHTML = users.length ? `<label class="sv-tr-all"><input type="checkbox" data-sv-xall${sv.xsel.size && sv.xsel.size === keys.size ? " checked" : ""}> Alle auswählen</label>`
-      + users.map(({ u, list }) => `${d.users.length > 1 ? `<h4 class="sv-group">${esc(u.name)}</h4>` : ""}
+      + users.map(({ u, list }) => `<h4 class="sv-group">${esc(u.name)} <span class="muted" title="/user/home/${esc(u.uid)}">Benutzer-ID</span> <span class="sv-uid">${esc(u.uid)}</span></h4>
       <div class="sv-bk">${list.map((t) => { const k = `${u.uid}/${t.id}`; return `<label class="sv-tr-row sv-bk-pick"><input type="checkbox" data-sv-xpick="${esc(k)}"${sv.xsel.has(k) ? " checked" : ""}>
         <span class="sv-t-name"><b>${esc(svName(t))}</b><small>${esc(t.id)} · ${esc(t.platform)}${t.slots.length > 1 ? ` · ${esc(String(t.slots.length))} Spielstände` : ""}</small></span>
         <span class="sv-t-size">${esc(bytes(t.bytes))}</span></label>`; }).join("")}</div>`).join("")

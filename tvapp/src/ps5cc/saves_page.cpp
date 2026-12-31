@@ -1840,6 +1840,8 @@ class SavesPage final : public Page
             std::string head = u.name;
             for (char &c : head)
                 c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 32 : c);
+            if (!u.emulator)
+                head += " · ID " + u.uid; // the user's folder below /user/home
             bool headed = false;
             for (const SaveTitle &t : u.titles)
             {
@@ -1991,13 +1993,18 @@ class SavesPage final : public Page
         else if (const SaveTitle *t = focused_title())
         {
             rows.push_back({"Titel-ID", t->id});
+            // as the folder is spelled (the list's headers are all capitals); it takes the place of
+            // "Installiert", which the list says where it is not
+            if (!t->emulator)
+                rows.push_back({"Benutzer-ID", t->uid});
             rows.push_back({"Plattform", t->emulator ? std::string("Emulator") : t->platform});
             rows.push_back({"Größe", t->emulator ? format_bytes(t->bytes) + " · " +
                                                        std::to_string(t->files) + " Dateien"
                                                  : format_bytes(t->bytes)});
             rows.push_back(
                 {"Geändert", play_date(t->mtime, tz_) + ", " + play_clock(t->mtime, tz_) + " Uhr"});
-            rows.push_back({"Installiert", t->installed ? "ja" : "nein"});
+            if (t->emulator)
+                rows.push_back({"Installiert", t->installed ? "ja" : "nein"});
         }
         else if (const SaveBackup *b = focused_backup())
         {

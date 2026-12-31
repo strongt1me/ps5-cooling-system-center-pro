@@ -11,6 +11,13 @@
 - **Garlic SaveMgr v2.0.16** (earthonion) abgeglichen (bisher v2.0.12): Der Anstoß kam von dort. Die Stelle der zweiten ID ist an echten Spielständen nachgelesen und liegt vier Byte weiter hinten, als Garlic SaveMgr sie sucht. Das neue Kennzeichen in seinen ZIP-Dateien stört das Einlesen in der App nicht. Nicht übernommen: Garlic SaveMgr bietet seit v2.0.16 an, eine `chives.json` zu berichtigen, die eine andere Titel-ID nennt als der Spielstand; die App lehnt eine solche Datei weiter mit dem Grund ab.
 - **Tests:** `test/savesfo`, `test/savedb` und `test/saveimport` prüfen Lesen, Eintragen und das Zu-Ende-Führen (42 Prüfungen mehr).
 
+### Spielstände: die Benutzer-ID steht beim Benutzer, 31.12.2026
+
+- **Wunsch von peppi01:** Unter „Jetzt sichern“ und „Andere Konsole“ steht bei jedem Benutzer seine Benutzer-ID. So heißt sein Ordner unter `/user/home/`; wer von Hand sichert, kennt damit den Pfad.
+- **Browser:** Sie steht neben dem Namen, auf dem Handy darunter. Bei „Andere Konsole“ steht der Benutzer jetzt auch dann über seinen Spielen, wenn es nur einen gibt.
+- **Vollbild-App:** Sie steht in der Überschrift des Benutzers und in genauer Schreibweise rechts bei den Einzelheiten. Dort ersetzt sie die Zeile „Installiert“; dass ein Spiel nicht installiert ist, steht weiter in der Liste.
+- **Tests:** `test/webcards` prüft die Anzeige am PC und in Handybreite.
+
 ### Weitere Änderungen
 
 - **Profilbild ohne Häkchen:** Wer in der App ein Profilbild übernahm, konnte danach am Fernseher neben dem Namen das Häkchen eines offiziell geprüften Profils sehen. Die Vorlage der Datei `online.json` setzte dieses Kennzeichen; Browser und Vollbild-App schreiben es jetzt als „nein“. Ein schon vorhandenes Häkchen geht laut ps5upload weg, wenn das Bild noch einmal übernommen und die PS5 neu gestartet wird. An einer Slim steht das Kennzeichen danach auch nach dem Neustart auf „nein“; die Anzeige am Fernseher ist nicht eigens geprüft. Aufgefallen durch die Änderungsliste von ps5upload 14.0.17 (phantomptr).

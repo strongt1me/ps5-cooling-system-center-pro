@@ -220,6 +220,30 @@ try {
   await ev(`window.sentAll = []; ${tick("#dm-titles", true)} setTimeout(() => { ${tick("#dm-dlc", true)} }, 300); 0`); await sleep(2200);
   const t = await ev(`JSON.stringify([window.sentAll.length, window.set.folder_titles, window.set.dump_dlc, document.querySelector("#dm-titles").checked, document.querySelector("#dm-dlc").checked])`);
   is("dump settings: both changes arrive and stay", t === "[2,true,true,true,true]", t);
+
+  /* the user's id beside the name in "Jetzt sichern" and "Andere Konsole": in full, in its own letters, inside the card at every width; the emulator has none (31.12.2026) */
+  await ev(`(async () => { const d = await (await window.fetch("/api/v1/saves")).json(), u = d.users[0]; d.game_running = false;
+    d.users = [{ ...u, uid: "1a2b3c4d", name: "Mira", titles: u.titles.slice(0, 2) }, { ...u, uid: "1f00e2a7", name: "EinLangerName_16", titles: u.titles.slice(2, 3) },
+      { ...u, uid: "00000000", name: "ProsperoEden", emulator: true, titles: [{ ...u.titles[3], emulator: true }] }];
+    d.users.forEach((x) => x.titles.forEach((y) => { if (!x.emulator) y.slots = [{ slot: "SAVE0", bytes: 1, mtime: 1 }]; }));
+    window.MOCK["/api/v1/saves"] = d; document.querySelector('[data-tab="games"]')?.click(); document.querySelector("#gm-tab-time")?.click(); document.querySelector("#gm-tab-saves").click(); })()`);
+  await until(`[...document.querySelectorAll("#sv-users .sv-user-uid b")].some((b) => b.textContent === "1a2b3c4d")`);
+  for (const w of [1500, 700, 360]) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: false });
+    await ev(`document.querySelector('[data-sv-go="backup"]')?.click()`); await sleep(500);
+    const a = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll("#sv-users .sv-user-head")].map((h) => { const b = h.querySelector(".sv-user-uid b"), n = h.querySelector(".sv-user-name b"), q = (e) => e.getBoundingClientRect();
+      return { id: b ? b.textContent : "", shown: !b || q(b).width > 40, inside: !b || (q(b).right <= q(h).right && q(b).left >= q(h).left && q(b).height < 30), under: !b || q(b).top >= q(n).bottom - 2, wide: h.scrollWidth - h.clientWidth,
+        upper: b ? getComputedStyle(b).textTransform : "none" }; }))`));
+    is(`saves: the id of both users at ${w} px, none at the emulator`, a.map((x) => x.id).join() === "1a2b3c4d,1f00e2a7,", JSON.stringify(a));
+    is(`saves: it is on one line inside the card at ${w} px`, a.every((x) => x.shown && x.inside && x.wide <= 0 && x.upper === "none"), JSON.stringify(a));
+    is(`saves: ${w > 720 ? "beside" : "under"} the name at ${w} px`, a.slice(0, 2).every((x) => x.under === (w <= 720)), JSON.stringify(a));
+    await ev(`document.querySelector("#sv-users").scrollIntoView({ block: "center" })`); await shot(`saves-uid-${w}`);
+  }
+  await cdp("Emulation.clearDeviceMetricsOverride");
+  await ev(`document.querySelector('[data-sv-go="other"]').click()`); await sleep(500);
+  const g = await ev(`[...document.querySelectorAll("#sv-tr-titles h4")].map((h) => h.textContent.replace(/\\s+/g, " ").trim()).join("|")`);
+  is("saves: the id also where a save is read out for another console", g === "Mira Benutzer-ID 1a2b3c4d|EinLangerName_16 Benutzer-ID 1f00e2a7", g);
+  await shot("saves-uid-other");
   }
 } catch (e) { bad++; console.log("FAIL", e.stack || e); }
 finally { br.kill(); srv.kill(); }

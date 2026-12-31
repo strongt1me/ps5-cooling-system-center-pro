@@ -1094,6 +1094,10 @@ Spielstand-Datenbank der gewählten Benutzer (`savedata.db`, `game_setting.dat`)
 steht je Benutzer (bis 16) getrennt nach PS5- und PS4-Spielen, mit Name, Größe und Datum; dazu, falls vorhanden, die
 Spielstände des Emulators ProsperoEden (unten).
 
+**Benutzer-ID (seit 31.12.2026).** Bei jedem Benutzer steht seine Benutzer-ID, der Name seines Ordners auf der Konsole:
+`/user/home/<Benutzer-ID>/savedata_prospero` (PS5) und `…/savedata` (PS4). Die Vollbild-App zeigt sie in der Überschrift und in
+genauer Schreibweise rechts bei den Einzelheiten.
+
 **Sichern** (Feld „Jetzt sichern“). Titel wählen (alle vorgewählt), Ziel wählen (vorgewählt ein Stick oder eine Platte, sonst die interne SSD) und
 „Spielstände sichern“. Die Sicherung liegt in `PS5-Sicherung/Spielstände/<Datum_Uhrzeit>` (UTC im Namen, Ortszeit in der
 Anzeige), mit denselben strengen Rechten wie auf der Konsole. Auf dem Ziel müssen 64 MB mehr frei bleiben, als sie braucht.
