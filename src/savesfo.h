@@ -38,4 +38,9 @@ int savesfo_set_raw(uint8_t *buf, size_t len, const char *key, size_t off, const
  * word of PARAMS). 0 when done; -1 when there is no ACCOUNT_ID of 8 bytes; -2 when there is no place for the user id. Nothing is changed unless all is found. */
 int savesfo_patch_owner(uint8_t *buf, size_t len, uint64_t account_id, int has_uid, uint32_t uid);
 
+/* The other title a save names. PARAMS holds two title ids of 16 bytes, at 0x2C and 0x3C (read from real saves of a console, 31.12.2026): one is the save's own
+ * TITLE_ID, the other the game's (a game can use the saves of another title); in nearly every save both are the same. 1 and the other id in out when exactly one of
+ * them is TITLE_ID and the other is a sound title id (PPSA or CUSA and five digits); else 0 and out is "". */
+int savesfo_other_title(const uint8_t *buf, size_t len, char *out, size_t out_cap);
+
 #endif

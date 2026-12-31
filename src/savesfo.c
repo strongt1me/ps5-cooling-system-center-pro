@@ -127,3 +127,29 @@ savesfo_patch_owner(uint8_t *buf, size_t len, uint64_t account_id, int has_uid, 
   (void)place;
   return 0;
 }
+
+/* A title id as PARAMS holds it: 16 bytes, PPSA or CUSA and five digits, then zeros. */
+static int
+params_id_ok(const uint8_t *p) {
+  if(memcmp(p, "PPSA", 4) && memcmp(p, "CUSA", 4)) return 0;
+  for(int i = 4; i < 9; i++) if(p[i] < '0' || p[i] > '9') return 0;
+  for(int i = 9; i < 16; i++) if(p[i]) return 0;
+  return 1;
+}
+
+int
+savesfo_other_title(const uint8_t *buf, size_t len, char *out, size_t out_cap) {
+  if(!out || !out_cap) return 0;
+  out[0] = '\0';
+  size_t off, used;
+  char own[16];
+  if(out_cap < 10 || savesfo_get_str(buf, len, "TITLE_ID", own, sizeof(own)) != 9) return 0;
+  if(savesfo_find(buf, len, "PARAMS", &off, &used, NULL) != 0 || used < 0x4C) return 0;
+  const uint8_t *first = buf + off + 0x2C, *second = buf + off + 0x3C;
+  if(!params_id_ok(first) || !params_id_ok(second)) return 0;
+  const int a = !memcmp(first, own, 9), b = !memcmp(second, own, 9);
+  if(a == b) return 0;                                         /* both are the save's own title, or none is: nothing to tell */
+  memcpy(out, a ? second : first, 9);
+  out[9] = '\0';
+  return 1;
+}

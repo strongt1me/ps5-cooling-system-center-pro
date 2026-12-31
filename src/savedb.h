@@ -26,9 +26,11 @@ typedef struct {
   uint64_t free_blocks;
   uint64_t size_kib;               /* the image in KiB */
   uint64_t system_blocks;
+  char     game_title_id[16];      /* the title of the game that uses the save, when it is another than title_id; "" when it is the same or not known */
 } savedb_row_t;
 
 /* The slot's row: UPDATEd when there is one (only the fields that describe the save and its owner), else INSERTed. *inserted tells which. 0 or -1 (err says why).
+   An empty game_title_id leaves what an existing row has, and is title_id in a new one.
    The database is made with the console's schema when the file does not exist; a file with another schema is refused, untouched. */
 int savedb_upsert(const char *db_path, const savedb_row_t *row, int *inserted, char *err, size_t err_len);
 

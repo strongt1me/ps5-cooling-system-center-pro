@@ -883,6 +883,7 @@ journal_write(const char *path, const jr_t *j, const char *phase) {
   jr_hex(o, "free_blocks", j->row.free_blocks);
   jr_hex(o, "size_kib", j->row.size_kib);
   jr_hex(o, "system_blocks", j->row.system_blocks);
+  cJSON_AddStringToObject(o, "game_title_id", j->row.game_title_id);
   char *txt = cJSON_PrintUnformatted(o);
   cJSON_Delete(o);
   if(!txt) return ENOMEM;
@@ -945,6 +946,7 @@ journal_read(const char *path, jr_t *j, char *phase, size_t phase_len) {
   j->row.free_blocks = jr_hex_get(o, "free_blocks");
   j->row.size_kib = jr_hex_get(o, "size_kib");
   j->row.system_blocks = jr_hex_get(o, "system_blocks");
+  jr_str_get(o, "game_title_id", j->row.game_title_id, sizeof(j->row.game_title_id));     /* not in a record of an older version: stays empty */
   cJSON_Delete(o);
   /* a record is only believed when it names what this code makes: an image "sdimg_<slot>" of that slot, its picture, the save database; no way out of those names */
   const char *base = strrchr(j->fin, '/');
@@ -1339,6 +1341,7 @@ saveimport_run(const saveimport_args_t *a, const saveimport_hooks_t *h, saveimpo
   row.free_blocks = free_blocks;
   row.size_kib = info.image_size / 1024;
   row.system_blocks = 0;
+  (void)savesfo_other_title(sfo, sfo_len, row.game_title_id, sizeof(row.game_title_id));     /* of the param.sfo that was written into the image */
   char dir[PATH_MAX], fin[PATH_MAX], neu[PATH_MAX], alt[PATH_MAX];
   char idir[PATH_MAX], ifin[PATH_MAX], ineu[PATH_MAX], ialt[PATH_MAX];
   char dbp[PATH_MAX], dbb[PATH_MAX];

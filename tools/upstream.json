@@ -49,9 +49,9 @@
      "where": "src/third_party/lz4/ (lz4.c, lz4.h, lz4hc.c, lz4hc.h; seit 25.12.2026 1.12.0 (10.11. 1.11.1, 08.11. 1.11.0), die APR-EMU hat ihren eigenen Entpacker 1.10.0)", "how": "Nur mit Absprache: die APR-EMU liest LZ4-Daten (Blockformat gleich). Archiv der Veröffentlichung laden und SHA-256 mit der .sha256 vergleichen (v1.11.1 hatte keine Anhänge: die vier Dateien per `gh api repos/lz4/lz4/contents/lib/<datei>?ref=<tag>` holen und `git hash-object` mit dem `sha` der Antwort vergleichen), die vier Dateien tauschen, README.PS5TM nachziehen und sh test/lz4cross/run.sh <Ordner der anderen Fassung> laufen lassen (beide Richtungen)"},
     {"id": "cjson", "repo": "DaveGamble/cJSON", "current": "v1.7.19", "prereleases": false,
      "where": "src/third_party/cJSON.c/.h", "how": "Dateien tauschen"},
-    {"id": "ps5upload", "repo": "phantomptr/ps5upload", "current": "v14.0.19", "prereleases": false, "watch": true,
+    {"id": "ps5upload", "repo": "phantomptr/ps5upload", "current": "v14.0.21", "prereleases": false, "watch": true,
      "where": "nur Wissen (Starten über eine Meldung, caller-pid-Prüfung); wird nicht ausgeliefert", "how": "Nur lesen, bei sicherheits- oder startrelevanten Änderungen melden"},
-    {"id": "garlic-savemgr", "repo": "earthonion/garlic-savemgr", "current": "v2.0.12", "prereleases": false, "watch": true,
+    {"id": "garlic-savemgr", "repo": "earthonion/garlic-savemgr", "current": "v2.0.16", "prereleases": false, "watch": true,
      "where": "Vorbild für das Übertragen von Spielständen (src/chives.c, saveimport.c, savexport.c, savemnt.c); GPL-3.0 seit 22.12.2026, wird nicht ausgeliefert",
      "how": "gh api compare lesen: Format der ZIP-Dateien und der chives.json (Felder, Obergrenze), Namen neben den Dateien eines Spielstands, Rechte und Besitzer, Blockzahlen im param.sfo; test/chives und test/saveimport nachziehen"}
   ]

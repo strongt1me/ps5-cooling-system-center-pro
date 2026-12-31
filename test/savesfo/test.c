@@ -159,6 +159,50 @@ main(void) {
   CHECK(savesfo_set_raw(copy, len, "NICHT_DA", 0, four, 4) == -1);
   CHECK(savesfo_set_raw(copy, len, "TITLE_ID", 8, four, 2) == 0 && savesfo_set_raw(copy, len, "TITLE_ID", 9, four, 2) == -1);   /* ten bytes in use */
 
+  /* the other title a save names: two ids of 16 bytes in PARAMS, at 0x2C and 0x3C */
+  {
+    static const struct { const char *own, *first, *second, *want; } c[] = {
+      { "PPSA01234", "PPSA01234", "PPSA01234", "" },            /* nearly every save */
+      { "PPSA01234", "PPSA01234", "PPSA05678", "PPSA05678" },
+      { "PPSA01234", "PPSA05678", "PPSA01234", "PPSA05678" },   /* the other way round: the one that is not TITLE_ID */
+      { "CUSA01234", "CUSA01234", "CUSA05678", "CUSA05678" },
+      { "PPSA01234", "PPSA05678", "PPSA05679", "" },            /* none is the save's own */
+      { "PPSA01234", "PPSA05678", "PPSA05678", "" },
+      { "PPSA01234", "PPSA01234", "", "" },
+      { "PPSA01234", "", "PPSA05678", "" },
+      { "PPSA01234", "PPSA01234", "PPSA0567", "" },
+      { "PPSA01234", "PPSA01234", "PPSA05678X", "" },
+      { "PPSA01234", "PPSA01234", "NPXS05678", "" },
+      { "PPSA01234", "PPSA01234", "PPSA0567'", "" },
+      { "PPSA01234", "PPSA01234", "ppsa05678", "" },
+    };
+    for(unsigned i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+      uint8_t pa[1024];
+      memset(pa, 0, sizeof(pa));
+      memcpy(pa + 0x2C, c[i].first, strlen(c[i].first));
+      memcpy(pa + 0x3C, c[i].second, strlen(c[i].second));
+      ent_t e[] = { { "PARAMS", 0x0004, pa, 1024, 1024 }, { "TITLE_ID", 0x0204, c[i].own, 10, 12 } };
+      const size_t l = build(copy, e, 2);
+      char o[16] = "xxx";
+      const int rc = savesfo_other_title(copy, l, o, sizeof(o));
+      if(rc != (c[i].want[0] != 0) || strcmp(o, c[i].want)) printf("  case %u: %d '%s'\n", i, rc, o);
+      CHECK(rc == (c[i].want[0] != 0) && !strcmp(o, c[i].want));
+      if(i == 1) {                                                /* the room for the answer, bytes behind the id, a record too short for the second one, no TITLE_ID */
+        char tiny[9];
+        CHECK(savesfo_other_title(copy, l, tiny, sizeof(tiny)) == 0 && !tiny[0]);
+        pa[0x3C + 12] = 1;
+        CHECK(savesfo_other_title(copy, build(copy, e, 2), o, sizeof(o)) == 0 && !o[0]);
+        pa[0x3C + 12] = 0;
+        e[0].used = 0x4B;
+        CHECK(savesfo_other_title(copy, build(copy, e, 2), o, sizeof(o)) == 0 && !o[0]);
+        e[0].used = 0x4C;
+        CHECK(savesfo_other_title(copy, build(copy, e, 2), o, sizeof(o)) == 1 && !strcmp(o, "PPSA05678"));
+        CHECK(savesfo_other_title(copy, build(copy, e, 1), o, sizeof(o)) == 0 && !o[0]);
+        CHECK(savesfo_other_title(copy, 10, o, sizeof(o)) == 0 && !o[0]);
+      }
+    }
+  }
+
   printf("%d checks, %d failed\n", g_n, g_fail);
   return g_fail ? 1 : 0;
 }

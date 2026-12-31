@@ -98,7 +98,8 @@ savedb_upsert(const char *db_path, const savedb_row_t *row, int *inserted, char 
   sqlite3_stmt *stmt = NULL;
   rc = sqlite3_prepare_v2(db,
         "UPDATE savedata SET main_title=?1, sub_title=?2, detail=?3, mtime=?4, account_id=?5, user_id=?6, user_param=?7, is_broken=0, faked_owner=0, "
-        "blocks=?8, free_blocks=?9, size_kib=?10, system_blocks=?11 WHERE title_id=?12 AND dir_name=?13", -1, &stmt, NULL);
+        "blocks=?8, free_blocks=?9, size_kib=?10, system_blocks=?11, game_title_id=coalesce(nullif(?14,''),game_title_id) WHERE title_id=?12 AND dir_name=?13", -1, &stmt,
+        NULL);
   if(rc == SQLITE_OK) {
     sqlite3_bind_text(stmt, 1, row->main_title, -1, SQLITE_STATIC);
     sqlite3_bind_text(stmt, 2, row->sub_title, -1, SQLITE_STATIC);
@@ -113,6 +114,7 @@ savedb_upsert(const char *db_path, const savedb_row_t *row, int *inserted, char 
     sqlite3_bind_int64(stmt, 11, (sqlite3_int64)row->system_blocks);
     sqlite3_bind_text(stmt, 12, row->title_id, -1, SQLITE_STATIC);
     sqlite3_bind_text(stmt, 13, row->dir_name, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 14, row->game_title_id, -1, SQLITE_STATIC);
     rc = sqlite3_step(stmt);
   }
   const int changed = rc == SQLITE_DONE ? sqlite3_changes(db) : 0;
@@ -128,7 +130,7 @@ savedb_upsert(const char *db_path, const savedb_row_t *row, int *inserted, char 
     rc = sqlite3_prepare_v2(db,
           "INSERT INTO savedata (title_id, dir_name, main_title, sub_title, detail, tmp_dir_name, is_broken, user_param, blocks, free_blocks, size_kib, mtime, "
           "fake_broken, account_id, user_id, faked_owner, cloud_icon_url, cloud_revision, game_title_id, system_blocks, convert_performance, account_id_in_usb_path) "
-          "VALUES (?1,?2,?3,?4,?5,'',0,?6,?7,?8,?9,?10,0,?11,?12,0,'',0,?1,?13,0,'0000000000000000')", -1, &stmt, NULL);
+          "VALUES (?1,?2,?3,?4,?5,'',0,?6,?7,?8,?9,?10,0,?11,?12,0,'',0,coalesce(nullif(?14,''),?1),?13,0,'0000000000000000')", -1, &stmt, NULL);
     if(rc == SQLITE_OK) {
       sqlite3_bind_text(stmt, 1, row->title_id, -1, SQLITE_STATIC);
       sqlite3_bind_text(stmt, 2, row->dir_name, -1, SQLITE_STATIC);
@@ -143,6 +145,7 @@ savedb_upsert(const char *db_path, const savedb_row_t *row, int *inserted, char 
       sqlite3_bind_int64(stmt, 11, (sqlite3_int64)row->account_id);
       sqlite3_bind_int64(stmt, 12, (sqlite3_int64)row->user_id);
       sqlite3_bind_int64(stmt, 13, (sqlite3_int64)row->system_blocks);
+      sqlite3_bind_text(stmt, 14, row->game_title_id, -1, SQLITE_STATIC);
       rc = sqlite3_step(stmt);
     }
     if(stmt) sqlite3_finalize(stmt);

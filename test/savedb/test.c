@@ -143,6 +143,23 @@ main(int argc, char **argv) {
   CHECK(savedb_upsert(DB, &r, &ins, err, sizeof(err)) == 0 && ins == 0 && scalar(DB, "select count(*) from savedata") == 4);
   CHECK(scalar(DB, "select blocks from savedata where dir_name='SaveData'") == 96);
 
+  /* --- a save that another title's game uses: its id goes into the row; without one a new row takes the save's own title and an existing row keeps what it has */
+  {
+    char g[500];
+    snprintf(g, sizeof(g), "%s/other-title.db", DIR_);
+    sql(g, REAL_SCHEMA);
+    r = row("PPSA06328", "SaveData");
+    snprintf(r.game_title_id, sizeof(r.game_title_id), "PPSA07777");
+    CHECK(savedb_upsert(g, &r, &ins, err, sizeof(err)) == 0 && ins == 1);
+    CHECK(text_is(g, "select title_id from savedata where dir_name='SaveData'", "PPSA06328") && text_is(g, "select game_title_id from savedata where dir_name='SaveData'", "PPSA07777"));
+    r.game_title_id[0] = 0;
+    CHECK(savedb_upsert(g, &r, &ins, err, sizeof(err)) == 0 && ins == 0 && text_is(g, "select game_title_id from savedata where dir_name='SaveData'", "PPSA07777"));
+    r = row("PPSA01325", "sce_sdmemory");
+    snprintf(r.game_title_id, sizeof(r.game_title_id), "PPSA07777");
+    CHECK(savedb_upsert(g, &r, &ins, err, sizeof(err)) == 0 && ins == 0 && text_is(g, "select game_title_id from savedata where id=1", "PPSA07777"));
+    CHECK(text_is(g, "select game_title_id from savedata where id=6", "PPSA08395") && scalar(g, "select count(*) from savedata") == 3 && savedb_check(g, err, sizeof(err)) == 0);
+  }
+
   /* --- backup */
   char bk[500];
   snprintf(bk, sizeof(bk), "%s/backup.db", DIR_);

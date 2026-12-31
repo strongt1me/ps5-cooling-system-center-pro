@@ -93,6 +93,8 @@ slurp(const char *p, uint8_t *buf, size_t cap) {
 /* a PSF with the fields of a PS5 save (the layout of the savexport test) */
 typedef struct { const char *key; unsigned fmt; const void *val; unsigned used, cap; } ent_t;
 
+static const char *g_id1, *g_id2;                               /* the two title ids of PARAMS (0x2C, 0x3C); NULL: zeros, as in the other tests */
+
 static size_t
 sfo_build(uint8_t *out, const char *title, const char *slot, uint64_t blocks, uint64_t sysblocks, const char *format, uint64_t account, uint32_t uid) {
   uint8_t aid[8], bl[8], sb[8], params[1024], listp[4];
@@ -102,6 +104,8 @@ sfo_build(uint8_t *out, const char *title, const char *slot, uint64_t blocks, ui
   memset(params, 0, sizeof(params));
   put(params + 4, uid, 4);
   for(int i = 8; i < 40; i++) params[i] = (uint8_t)(i * 3);
+  if(g_id1) memcpy(params + 0x2C, g_id1, strlen(g_id1));
+  if(g_id2) memcpy(params + 0x3C, g_id2, strlen(g_id2));
   put(listp, 5, 4);
   ent_t e[] = {
     { "ACCOUNT_ID", 0x0004, aid, 8, 8 },
@@ -331,14 +335,44 @@ make_db(void) {
 static char STORED[600];
 
 /* a record of an exchange as an earlier run that was cut off would have left it */
+static int
+text_is(const char *path, const char *q, const char *want) {
+  sqlite3 *db = NULL;
+  sqlite3_stmt *st = NULL;
+  int ok = 0;
+  if(sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK && sqlite3_prepare_v2(db, q, -1, &st, NULL) == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW) {
+    const char *t = (const char *)sqlite3_column_text(st, 0);
+    ok = t && !strcmp(t, want);
+  }
+  if(st) sqlite3_finalize(st);
+  sqlite3_close(db);
+  return ok;
+}
+
+/* The record of the exchange as it is when the database is opened for the row (SQLite calls this for every connection). */
+static char g_seen[8192];
+
+static int
+snoop(sqlite3 *db, char **e, const void *api) {
+  (void)db; (void)e; (void)api;
+  uint8_t b[sizeof(g_seen)];
+  const size_t n = slurp(JOURNAL, b, sizeof(b) - 1);
+  b[n] = 0;
+  if(n && strstr((char *)b, "\"db\"")) memcpy(g_seen, b, n + 1);
+  return SQLITE_OK;
+}
+
+static const char *g_jr_game;                                   /* the game's title in a record; NULL: a record of a version that did not know it */
+
 static void
 write_journal(const char *phase, const char *title, const char *slot, int replaced, int ps4, int bin_replaced, int icon_existed, const char *fin, const char *ifin, const char *dbp) {
   char js[4096];
   snprintf(js, sizeof(js),
            "{\"v\":1,\"phase\":\"%s\",\"fin\":\"%s\",\"ifin\":\"%s\",\"dbp\":\"%s\",\"ps4\":%d,\"replaced\":%d,\"bin_replaced\":%d,\"icon_existed\":%d,"
            "\"title_id\":\"%s\",\"dir_name\":\"%s\",\"main_title\":\"Mein Spiel\",\"sub_title\":\"Unter\",\"detail\":\"Details\",\"mtime\":\"2026-11-19T12:00:00.00Z\","
-           "\"account_id\":\"1122334455667788\",\"user_id\":\"18161531\",\"user_param\":\"5\",\"blocks\":\"30\",\"free_blocks\":\"10\",\"size_kib\":\"c00\",\"system_blocks\":\"0\"}",
-           phase, fin, ifin, dbp, ps4, replaced, bin_replaced, icon_existed, title, slot);
+           "\"account_id\":\"1122334455667788\",\"user_id\":\"18161531\",\"user_param\":\"5\",\"blocks\":\"30\",\"free_blocks\":\"10\",\"size_kib\":\"c00\",\"system_blocks\":\"0\"%s%s%s}",
+           phase, fin, ifin, dbp, ps4, replaced, bin_replaced, icon_existed, title, slot,
+           g_jr_game ? ",\"game_title_id\":\"" : "", g_jr_game ? g_jr_game : "", g_jr_game ? "\"" : "");
   wfile(JOURNAL, js, strlen(js));
 }
 
@@ -577,6 +611,44 @@ main(int argc, char **argv) {
   CHECK(scalar(DBP, "select user_id from savedata where id=9") == 1);                              /* the other title's row is as it was */
   CHECK(res.db_backup[0] && exists(res.db_backup) && scalar(res.db_backup, "select blocks from savedata where id=7") == 10);   /* the copy holds the state before */
   CHECK(count_dir(DBBK) == 1);
+
+  /* ---- a save that the game of another title uses: PARAMS names both, the row of the database too (as the console keeps them) */
+  {
+    static const struct { const char *id1, *id2, *want; int existing; } gt[] = {
+      { "PPSA01234", "PPSA01234", "PPSA01234", 0 },
+      { "PPSA01234", "PPSA07777", "PPSA07777", 0 },
+      { "PPSA07777", "PPSA01234", "PPSA07777", 0 },
+      { "PPSA01234", "kaputt", "PPSA01234", 0 },
+      { NULL, NULL, "PPSA01234", 0 },
+      { "PPSA01234", "PPSA07777", "PPSA07777", 1 },               /* the slot has its row: it gets the other title */
+      { "PPSA01234", "PPSA01234", "PPSA05555", 1 },               /* ... and keeps what it had where the save names none */
+    };
+    for(unsigned i = 0; i < sizeof(gt) / sizeof(gt[0]); i++) {
+      reset();
+      g_id1 = gt[i].id1; g_id2 = gt[i].id2;
+      make_zip(ZIP, &sp);
+      if(gt[i].existing) {
+        make_db();
+        sqlite3 *db = NULL;
+        CHECK(sqlite3_open(DBP, &db) == SQLITE_OK && sqlite3_exec(db, "UPDATE savedata SET game_title_id='PPSA05555' WHERE id=7", NULL, NULL, NULL) == SQLITE_OK);
+        sqlite3_close(db);
+        wfile(IMG, "OLD IMAGE", 9);
+      }
+      a = args();
+      memset(&pr, 0, sizeof(pr));
+      g_seen[0] = 0;
+      sqlite3_auto_extension((void (*)(void))snoop);
+      rc = saveimport_run(&a, hooks(&pr), &res, err, sizeof(err));
+      sqlite3_reset_auto_extension();
+      const int ok = rc == 0 && res.db_inserted == !gt[i].existing && text_is(DBP, "select game_title_id from savedata where dir_name='SAVE0'", gt[i].want) &&
+                     text_is(DBP, "select title_id from savedata where dir_name='SAVE0'", "PPSA01234");
+      if(!ok) printf("  case %u: rc=%d %s\n", i, rc, err);
+      CHECK(ok);
+      /* the record of the exchange holds it as well: a run cut off here writes the same row at the next start */
+      CHECK(strstr(g_seen, "game_title_id") && !strstr(g_seen, "PPSA07777") == !!strcmp(gt[i].want, "PPSA07777") && !exists(JOURNAL));
+    }
+    g_id1 = g_id2 = NULL;
+  }
 
   /* ---- the database reads but cannot take the row (another shape): everything goes back as it was */
   reset();
@@ -1377,6 +1449,14 @@ main(int argc, char **argv) {
     wfile(IMG, "NEW IMAGE", 9);
     write_journal("db", "PPSA01234", "SAVE0", 0, 0, 0, 0, IMG, ICONP, DBP);
     CHECK(saveimport_recover(JOURNAL, err, sizeof(err)) == 1 && scalar(DBP, "select count(*) from savedata") == 1 && scalar(DBP, "select blocks from savedata") == 48 && fsize(IMG) == 9);
+    CHECK(text_is(DBP, "select game_title_id from savedata", "PPSA01234"));                 /* a record of an older version names no other title */
+    char img1[700];
+    snprintf(img1, sizeof(img1), "%s/sdimg_SAVE1", IMGDIR);
+    wfile(img1, "NEW IMAGE", 9);
+    g_jr_game = "PPSA07777";
+    write_journal("db", "PPSA01234", "SAVE1", 0, 0, 0, 0, img1, ICONP, DBP);
+    g_jr_game = NULL;
+    CHECK(saveimport_recover(JOURNAL, err, sizeof(err)) == 1 && text_is(DBP, "select game_title_id from savedata where dir_name='SAVE1'", "PPSA07777"));
   }
   /* ... the database is held by another writer: it is told, the record stays, the files stay, and the next try (the lock gone) finishes it */
   reset();

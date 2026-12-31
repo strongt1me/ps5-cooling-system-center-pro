@@ -4,6 +4,15 @@
 
 ## Unveröffentlicht
 
+### Spielstände übertragen: die zweite Titel-ID, 31.12.2026
+
+- **Spielstand eines anderen Titels:** Ein Spiel kann den Spielstand eines anderen Titels benutzen. Die Konsole führt dafür in ihrer Spielstand-Datenbank zwei Titel-IDs. Die App trug beim Einspielen eines neuen Spielstands zweimal die des Spielstands ein. Jetzt liest sie die zweite aus der `param.sfo` des Spielstands und trägt sie ein, auch wenn ein unterbrochenes Einspielen beim nächsten Start zu Ende geführt wird. Nennt der Spielstand keine zweite, bleibt alles wie bisher; ein vorhandener Eintrag behält dann seine Angabe.
+- **Wie oft das vorkommt:** selten. Auf der Testkonsole hatte keiner von 45 Spielständen zwei verschiedene IDs; mit einem solchen Spielstand ist es deshalb nur am PC geprüft.
+- **Garlic SaveMgr v2.0.16** (earthonion) abgeglichen (bisher v2.0.12): Der Anstoß kam von dort. Die Stelle der zweiten ID ist an echten Spielständen nachgelesen und liegt vier Byte weiter hinten, als Garlic SaveMgr sie sucht. Das neue Kennzeichen in seinen ZIP-Dateien stört das Einlesen in der App nicht. Nicht übernommen: Garlic SaveMgr bietet seit v2.0.16 an, eine `chives.json` zu berichtigen, die eine andere Titel-ID nennt als der Spielstand; die App lehnt eine solche Datei weiter mit dem Grund ab.
+- **Tests:** `test/savesfo`, `test/savedb` und `test/saveimport` prüfen Lesen, Eintragen und das Zu-Ende-Führen (42 Prüfungen mehr).
+
+### Weitere Änderungen
+
 - **Profilbild ohne Häkchen:** Wer in der App ein Profilbild übernahm, konnte danach am Fernseher neben dem Namen das Häkchen eines offiziell geprüften Profils sehen. Die Vorlage der Datei `online.json` setzte dieses Kennzeichen; Browser und Vollbild-App schreiben es jetzt als „nein“. Ein schon vorhandenes Häkchen geht laut ps5upload weg, wenn das Bild noch einmal übernommen und die PS5 neu gestartet wird. An einer Slim steht das Kennzeichen danach auch nach dem Neustart auf „nein“; die Anzeige am Fernseher ist nicht eigens geprüft. Aufgefallen durch die Änderungsliste von ps5upload 14.0.17 (phantomptr).
 - **Tests:** `test/webcards` übernimmt ein Bild und prüft die elf gesendeten Dateien (5 Prüfungen mehr), der Test der Vollbild-App prüft das Kennzeichen.
 
