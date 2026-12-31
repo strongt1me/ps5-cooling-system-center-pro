@@ -243,8 +243,8 @@ try {
   }
   await cdp("Emulation.clearDeviceMetricsOverride");
   await ev(`document.querySelector('[data-sv-go="other"]').click()`); await sleep(500);
-  const g = await ev(`[...document.querySelectorAll("#sv-tr-titles h4")].map((h) => h.textContent.replace(/\\s+/g, " ").trim()).join("|")`);
-  is("saves: the id also where a save is read out for another console", g === "Mira Benutzer-ID 1a2b3c4d|EinLangerName_16 Benutzer-ID 1f00e2a7", g);
+  const g = await ev(`[...document.querySelectorAll("#sv-tr-titles .sv-user-head")].map((h) => [...h.querySelectorAll("b")].map((x) => x.textContent).join(" ") + (h.querySelector(".sv-avatar") ? "" : " ohne Bild")).join("|")`);
+  is("saves: the id also where a save is read out for another console", g === "Mira 1a2b3c4d|EinLangerName_16 1f00e2a7", g);
   await shot("saves-uid-other");
   /* choosing the user for a ZIP file: the id with each of them (Wunsch des Users 31.12.2026) */
   await ev(`(() => { const M = window.MOCK, i = "/api/v1/saves/import/"; M[i + "inbox"] = { ok: true, path: "/data/x" }; M["/api/v1/files/upload/ready"] = { ok: true }; M["/api/v1/files/upload"] = { ok: true };
@@ -263,10 +263,13 @@ try {
     document.querySelector("#gm-tab-time").click(); document.querySelector("#gm-tab-saves").click(); })()`);
   await until(`document.querySelectorAll("#sv-backups .sv-bk").length === 2`);
   await ev(`document.querySelector('[data-sv-go="restore"]')?.click()`); await sleep(400);
-  const rows = await ev(`[...document.querySelectorAll("#sv-backups .sv-bk")].map((b) => [...b.querySelector(".sv-bk-titles").children].map((x) => x.tagName === "H4" ? "[" + x.textContent.replace(/\\s+/g, " ").trim() + "]" : x.querySelector("b").textContent).join(" ")).join(" / ")`);
-  is("saves: the games of a backup under their user with the id", rows === "[Mira Benutzer-ID 1a2b3c4d] Eins Drei [EinLangerName_16 Benutzer-ID 1f00e2a7] Zwei [ProsperoEden Emulator] Emu / [Gast Benutzer-ID 0a0b0c0d] Vier", rows);
+  const rows = await ev(`[...document.querySelectorAll("#sv-backups .sv-bk")].map((b) => [...b.querySelector(".sv-bk-titles").children].map((x) => x.classList.contains("sv-user-head") ? "[" + [...x.querySelectorAll("b")].map((y) => y.textContent).join(" ") + "]" : x.querySelector("b").textContent).join(" ")).join(" / ")`);
+  is("saves: the games of a backup under their user with the id", rows === "[Mira 1a2b3c4d] Eins Drei [EinLangerName_16 1f00e2a7] Zwei [ProsperoEden] Emu / [Gast 0a0b0c0d] Vier", rows);
   await ev(`document.querySelector('#sv-backups [data-key="1a2b3c4d/Drei"]').click()`);
   const some = await ev(`(() => { const a = document.querySelector("#sv-backups [data-sv-rall]"), g = document.querySelector("#sv-backups [data-sv-rgo]"); return [a.indeterminate, g.disabled].join(); })()`);
+  const pics = await ev(`(async () => { const h = [...document.querySelectorAll("#sv-backups .sv-user-head")]; h[0].scrollIntoView(); for (let i = 0; i < 40 && !(h[0].querySelector("img") || {}).naturalWidth; i++) await new Promise((r) => setTimeout(r, 100));
+    return h.map((x) => (x.querySelector(".sv-avatar img") ? "Bild" : x.querySelector(".sv-avatar").textContent)).join() + " " + !!h[0].querySelector("img").naturalWidth; })()`);
+  is("saves: the user's picture as in Jetzt sichern, the initial for the emulator and for another console", pics === "Bild,Bild,P,G true", pics);
   is("saves: one tick is some, not all, and the button works", some === "true,false", some);
   await ev(`document.querySelector("#sv-backups").scrollIntoView()`); await shot("saves-uid-restore");
   await cdp("Emulation.setDeviceMetricsOverride", { width: 360, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(300);

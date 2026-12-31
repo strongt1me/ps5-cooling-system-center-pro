@@ -1443,8 +1443,10 @@ html.ps5 .cp-x { min-width: 44px; min-height: 44px; margin: -11px -14px -11px 0;
 .sv-bk-main small { display: block; margin-top: 2px; color: var(--ink-muted); font-size: 12px; }
 .sv-bk-main .badge { margin-left: 6px; vertical-align: 1px; }
 .sv-bk-titles { border-top: 1px solid var(--hairline); }
-.sv-bk-titles .sv-group { margin: 0; padding: 10px 14px 6px; }
-.sv-bk-row + .sv-group { border-top: 1px solid var(--hairline); }
+.sv-bk .sv-user-head { cursor: default; padding: 10px 14px; }
+.sv-bk-titles .sv-user-head { border-radius: 0; }
+.sv-bk .sv-avatar, .cp-choice .sv-avatar { width: 44px; height: 44px; font-size: 19px; }
+.cp-choice .sv-avatar { margin: 0 4px 0 2px; }
 .sv-bk-row { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--hairline); }
 .sv-bk-row:first-child { border-top: 0; }
 .sv-bk-row .btn { padding: 7px 12px; font-size: 12.5px; }

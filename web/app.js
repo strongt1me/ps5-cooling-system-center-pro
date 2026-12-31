@@ -14307,6 +14307,16 @@
     });
   };
 
+  /* A user of the saves: picture (or the initial), name, the id = the name of the folder below /user/home (Wunsch von peppi01 31.12.2026), and what the
+     list under it holds. ProsperoEden is no user of the console: no picture, no id; of a user of another console (away) this one has no picture. */
+  const svAvatar = (u) => `<span class="sv-avatar" aria-hidden="true">${esc((u.name || "?").trim().charAt(0).toUpperCase())}${u.emulator || u.away ? "" : `<img src="/api/v1/saves/avatar?uid=${esc(u.uid)}" alt="" loading="lazy">`}</span>`;
+  const svUserHead = (u, list) => `${svAvatar(u)}
+        <span class="sv-user-who"><span class="sv-user-name"><b>${esc(u.name)}</b><span class="muted${u.emulator ? "" : " sv-user-kind"}">${u.emulator ? "Emulator" : "Benutzer"}</span></span>
+        ${u.emulator ? "" : `<span class="sv-user-name sv-user-uid" title="/user/home/${esc(u.uid)}"><b>${esc(u.uid)}</b><span class="muted">Benutzer-ID</span></span>`}</span>
+        <span class="muted sv-user-sum">${esc(String(list.length))} Titel · ${esc(bytes(list.reduce((n, t) => n + (t.bytes || 0), 0)))}</span>`;
+  /* No inline handler (the page's CSP forbids it): a user without a picture keeps the initial. */
+  const svAvatarsReady = (host) => host.querySelectorAll(".sv-avatar img").forEach((im) => im.addEventListener("error", () => im.remove(), { once: true }));
+
   const svRenderUsers = () => {
     const d = sv.data, host = $("#sv-users");
     if (!d.users.length) {
@@ -14315,10 +14325,7 @@
     }
     host.innerHTML = d.users.map((u) => `<div class="sv-user">
       <label class="sv-user-head"><input type="checkbox" data-sv-user="${esc(u.uid)}">
-        <span class="sv-avatar" aria-hidden="true">${esc((u.name || "?").trim().charAt(0).toUpperCase())}${u.emulator ? "" : `<img src="/api/v1/saves/avatar?uid=${esc(u.uid)}" alt="" loading="lazy">`}</span>
-        <span class="sv-user-who"><span class="sv-user-name"><b>${esc(u.name)}</b><span class="muted${u.emulator ? "" : " sv-user-kind"}">${u.emulator ? "Emulator" : "Benutzer"}</span></span>
-        ${u.emulator ? "" : `<span class="sv-user-name sv-user-uid" title="/user/home/${esc(u.uid)}"><b>${esc(u.uid)}</b><span class="muted">Benutzer-ID</span></span>`}</span>
-        <span class="muted sv-user-sum">${esc(String(u.titles.length))} Titel · ${esc(bytes(u.bytes))}</span></label>
+        ${svUserHead(u, u.titles)}</label>
       ${SV_GROUPS.map(([plat, kind, label]) => {
         const list = u.titles.filter((t) => t.platform === plat && (t.kind === "app" ? "app" : "game") === kind);
         if (!list.length) return "";
@@ -14339,8 +14346,7 @@
           <button type="button" class="btn ghost sv-del" data-sv-delete="${esc(k)}" data-name="${esc(svName(t))}" aria-label="${esc(svName(t))} löschen">Löschen</button></div>`;
           }).join("");
       }).join("")}</div>`).join("");
-    /* No inline handler (the page's CSP forbids it): a user without a picture keeps the initial. */
-    host.querySelectorAll(".sv-avatar img").forEach((im) => im.addEventListener("error", () => im.remove(), { once: true }));
+    svAvatarsReady(host);
     svUserBoxes();
   };
 
@@ -14453,13 +14459,14 @@
 
   /* The heading of a backup: one sentence with its date, so that the dictionary has it as one entry */
   const svBkHead = (b) => (b.kind === "undo" ? `Stand vom ${svWhen(b.created)}` : `Sicherung vom ${svWhen(b.created)}`);
-  /* a user's name and id, the name of the folder below /user/home, over the games of that user (Wunsch von peppi01 31.12.2026) */
-  const svUserLine = (u) => `<h4 class="sv-group">${esc(u.name)} <span class="muted" title="/user/home/${esc(u.uid)}">Benutzer-ID</span> <span class="sv-uid">${esc(u.uid)}</span></h4>`;
-  /* the games of a backup, user after user; the first of each carries the line with the user. ProsperoEden is no user of the console: its line says "Emulator" and no id. */
+  /* the games of a backup, user after user; the first of each carries the user's line, drawn as in "Jetzt sichern" (Wunsch des Users 31.12.2026) */
   const svByUser = (b) => {
     const uids = [...new Set(b.titles.map((t) => t.uid))];
-    return uids.flatMap((uid) => b.titles.filter((t) => t.uid === uid).map((t, i) => ({ t, head: i ? "" : t.platform === "ProsperoEden" ? `<h4 class="sv-group">ProsperoEden <span class="muted">Emulator</span></h4>`
-      : svUserLine(b.users.find((x) => x.uid === uid) || { uid, name: "" }) })));
+    return uids.flatMap((uid) => {
+      const list = b.titles.filter((t) => t.uid === uid), u = b.users.find((x) => x.uid === uid) || { uid, name: "" };
+      const head = `<div class="sv-user-head">${svUserHead({ ...u, emulator: list[0].platform === "ProsperoEden", away: !b.this_console }, list)}</div>`;
+      return list.map((t, i) => ({ t, head: i ? "" : head }));
+    });
   };
 
   const svRenderBackups = () => {
@@ -14511,6 +14518,7 @@
         }).join("")}</div>
       </div>`;
     }).join("") : `<p class="pt-empty">Noch keine Sicherung. Unter „Jetzt sichern“ in der Übersicht legst du die erste an.</p>`;
+    svAvatarsReady($("#sv-backups"));
     [...sv.rsel.keys()].forEach((path) => svRenderRestorePick(path));   /* "some, not all" is a state the markup cannot carry */
   };
 
@@ -14567,11 +14575,11 @@
     users.forEach(({ u, list }) => list.forEach((t) => keys.add(`${u.uid}/${t.id}`)));
     [...sv.xsel].forEach((k) => { if (!keys.has(k)) sv.xsel.delete(k); });
     $("#sv-tr-titles").innerHTML = users.length ? `<label class="sv-tr-all"><input type="checkbox" data-sv-xall${sv.xsel.size && sv.xsel.size === keys.size ? " checked" : ""}> Alle auswählen</label>`
-      + users.map(({ u, list }) => `${svUserLine(u)}
-      <div class="sv-bk">${list.map((t) => { const k = `${u.uid}/${t.id}`; return `<label class="sv-tr-row sv-bk-pick"><input type="checkbox" data-sv-xpick="${esc(k)}"${sv.xsel.has(k) ? " checked" : ""}>
+      + users.map(({ u, list }) => `<div class="sv-bk"><div class="sv-user-head">${svUserHead(u, list)}</div>${list.map((t) => { const k = `${u.uid}/${t.id}`; return `<label class="sv-tr-row sv-bk-pick"><input type="checkbox" data-sv-xpick="${esc(k)}"${sv.xsel.has(k) ? " checked" : ""}>
         <span class="sv-t-name"><b>${esc(svName(t))}</b><small>${esc(t.id)} · ${esc(t.platform)}${t.slots.length > 1 ? ` · ${esc(String(t.slots.length))} Spielstände` : ""}</small></span>
         <span class="sv-t-size">${esc(bytes(t.bytes))}</span></label>`; }).join("")}</div>`).join("")
       : `<p class="pt-empty">Kein Spielstand zum Auslesen gefunden.</p>`;
+    svAvatarsReady($("#sv-tr-titles"));
     svRenderTransferStart();
   };
 
@@ -14666,11 +14674,12 @@
       ${svIm.names.length > 1 ? `<p class="muted">${esc(String(svIm.names.length))} ZIP-Dateien: Alle Spielstände dieses Titels werden nacheinander eingespielt.</p>` : ""}
       <p class="cp-step">Für welchen Benutzer?</p>
       <div class="cp-list">${users.map((u) => `<label class="cp-choice"><input type="radio" name="sv-im-user" value="${esc(u.uid)}"${u.uid === svIm.user ? " checked" : ""}>
-        <span class="cp-choice-text"><b>${esc(u.name)}</b><span class="muted" title="/user/home/${esc(u.uid)}"><span>Benutzer-ID</span> <span class="sv-uid">${esc(u.uid)}</span></span><span class="muted">${u.has_slot ? "hat diesen Spielstand schon: er wird ersetzt" : u.has_title ? "hat schon Spielstände dieses Titels" : "noch kein Spielstand dieses Titels"}</span></span></label>`).join("")}</div>
+        ${svAvatar(u)}<span class="cp-choice-text"><b>${esc(u.name)}</b><span class="muted" title="/user/home/${esc(u.uid)}"><span>Benutzer-ID</span> <span class="sv-uid">${esc(u.uid)}</span></span><span class="muted">${u.has_slot ? "hat diesen Spielstand schon: er wird ersetzt" : u.has_title ? "hat schon Spielstände dieses Titels" : "noch kein Spielstand dieses Titels"}</span></span></label>`).join("")}</div>
       ${needBackup && drive ? `<p class="muted">Der jetzige Stand wird vorher auf ${esc(drive.label)} gesichert.</p>` : ""}
       <div class="cp-actions"><p class="muted sv-hint">${esc(why)}</p>
         <button type="button" class="btn" data-sv-imdrop${svActive() ? " disabled" : ""}>Verwerfen</button>
         <button type="button" class="btn primary" id="sv-im-go"${why ? " disabled" : ""}>Einspielen</button></div></div>`;
+    svAvatarsReady(host);
   };
 
   /* one or several ZIP files (the slots of one title): all are uploaded, the first is shown, the import puts them in one after the other */
