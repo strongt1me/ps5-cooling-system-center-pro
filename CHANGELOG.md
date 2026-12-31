@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.17.8 – 31.12.2026
 
 ### Spielstände übertragen: die zweite Titel-ID, 31.12.2026
 
@@ -13,8 +13,10 @@
 
 ### Spielstände: die Benutzer-ID steht beim Benutzer, 31.12.2026
 
-- **Wunsch von peppi01:** Unter „Jetzt sichern“ und „Andere Konsole“ steht bei jedem Benutzer seine Benutzer-ID. So heißt sein Ordner unter `/user/home/`; wer von Hand sichert, kennt damit den Pfad.
-- **Browser:** Sie steht neben dem Namen, auf dem Handy darunter. Bei „Andere Konsole“ steht der Benutzer jetzt auch dann über seinen Spielen, wenn es nur einen gibt.
+- **Wunsch von peppi01:** Unter „Jetzt sichern“, „Zurückspielen“ und „Andere Konsole“ steht bei jedem Benutzer seine Benutzer-ID. So heißt sein Ordner unter `/user/home/`; wer von Hand sichert, kennt damit den Pfad.
+- **Zurückspielen:** Die Spiele jeder Sicherung stehen im Browser unter ihrem Benutzer, mit Bild, Name und ID wie bei „Jetzt sichern“ (bei einer Sicherung von einer anderen Konsole mit dem Anfangsbuchstaben statt des Bildes); in der Vollbild-App stehen Name und ID in der Zeile des Spiels und die ID rechts bei den Einzelheiten (statt der Plattform, die in der Zeile steht).
+- **Einspielen einer ZIP-Datei:** Bei der Auswahl des Benutzers steht seine ID, im Browser mit seinem Bild unter dem Namen, in der Vollbild-App rechts im Menü.
+- **Browser:** Sie steht neben dem Namen, auf dem Handy darunter. Bei „Andere Konsole“ steht der Benutzer mit seinem Bild jetzt auch dann über seinen Spielen, wenn es nur einen gibt.
 - **Vollbild-App:** Sie steht in der Überschrift des Benutzers und in genauer Schreibweise rechts bei den Einzelheiten. Dort ersetzt sie die Zeile „Installiert“; dass ein Spiel nicht installiert ist, steht weiter in der Liste.
 - **Tests:** `test/webcards` prüft die Anzeige am PC und in Handybreite.
 

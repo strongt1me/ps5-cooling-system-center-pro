@@ -1,43 +1,51 @@
-# PS5 Cooling & System Center – Pro v2.17.7
+# PS5 Cooling & System Center – Pro v2.17.8
 
 ## Highlights
-- **Dump Forge 0.7.3 und Kraken Mount 0.6.4** sind eingebaut, und die App nutzt nur noch diese eingebauten Fassungen.
-- **Der Konvertier-Auftrag zeigt, was Dump Forge** zum Ergebnis zu sagen hat, im Browser und in der Vollbild-App.
-- **Das exFAT-Abbild ist jetzt das empfohlene Format**, wenn du einen Spielordner konvertierst.
+- **Die Benutzer-ID steht bei den Spielständen beim Benutzer:** So heißt sein Ordner auf der Konsole; wer von Hand sichert, kennt damit den Pfad. Eine Idee von peppi01.
+- **Kraken Mount 0.6.5** ist eingebaut: Während die Konsole einschläft, schreibt es nichts mehr auf das Laufwerk. Vorher konnte sie dabei abstürzen.
+- **Das ganze Programm wurde durchgesehen:** viele Korrekturen beim Konvertieren, Dumpen, im Dateimanager, bei Payloads, Updates und Spielständen.
 
 ## Neu
-- **Hinweise von Dump Forge:** Wird ein Paket oder ein gepacktes Abbild anders als erwartet, obwohl der Auftrag weiterläuft und gut endet, steht das jetzt beim Auftrag. Beispiele sind eine PlayGo-Aufteilung, die nicht übernommen werden konnte, oder ein Bild im falschen Format. In der Vollbild-App zeigt die Karte „Konvertieren“ unter Aufträge, wie viele Hinweise es gibt, und die Quadrat-Taste öffnet sie nach dem Ende des Auftrags. Auch die Warteschlange und das Protokoll nennen sie.
-- **PS5-Pakete behalten die eigene PlayGo-Aufteilung des Spiels** (Abschnitte, Szenarien, Sprachen), wenn deren Dateien in Ordnung sind. Das behebt bei einzelnen Spielen einen schwarzen Bildschirm oder gesperrte Menüpunkte; das Paket dafür neu bauen.
-- **„Das ist das ganze Spiel“:** Ein PS4-Spiel, das mit installiertem Update gedumpt wurde, gibt sich als Update aus, und „PS4-PKG (mit Trophäen)“ war dann ausgegraut. Für so eine Quelle gibt es jetzt diesen Schalter, und mit ihm lässt sich das Paket bauen. Aus einem Update allein entsteht weiter kein spielbares Paket.
-- **Kraken Mount erkennt PS4-Spiele, deren Titel-ID nicht mit CUSA beginnt.** Ein Aufruf des Installers der Konsole, der nie zurückkommt, blockiert es nicht mehr bis zum Neustart.
+- **Benutzer-ID:** Unter „Spielstände“ zeigen „Jetzt sichern“, „Zurückspielen“ und „Andere Konsole“ bei jedem Benutzer seine Benutzer-ID, auch bei der Auswahl des Benutzers für eine ZIP-Datei, im Browser und in der Vollbild-App. Im Browser zeigen „Zurückspielen“ und „Andere Konsole“ jetzt auch das Bild des Benutzers. Die Spielstände liegen in `/user/home/<Benutzer-ID>`; das Handbuch erklärt den Pfad in allen sieben Sprachen.
+- **Spielstände von einer anderen Konsole einspielen:** Einzelne Spiele benutzen den Spielstand eines anderen Titels. Die App liest jetzt die eigene Titel-ID des Spiels aus dem Spielstand und trägt sie in die Spielstand-Datenbank der Konsole ein.
+- **Sicherungen vor dem Zurückspielen** haben eine eigene Liste mit bis zu 100 Einträgen und verdrängen keine von Hand angelegten mehr. Die Vollbild-App zeigt alle.
+- **Kraken Mount:** Ein Suchlauf oder Cache-Bau, den der Ruhemodus unterbrochen hat, läuft nach dem Aufwachen noch einmal.
 
 ## Änderungen
-- **Dump Forge und Kraken Mount lassen sich in der App nicht mehr von GitHub laden.** Neue Fassungen prüfen wir, sie kommen dann mit einem Update der App. Dateien, die du in die alten Ordner gelegt hast, bleiben liegen und werden nicht mehr benutzt. Die Suche nach einer neuen Version der App und das Laden einer neueren AMPR EMU NG gehen wie bisher.
-- **Empfohlenes Format:** Das exFAT-Abbild steht in der Liste oben und ist vorgewählt, denn die Konsole spielt daraus, ohne etwas zu entpacken. ffpfsc spart Platz, wird aber beim Spielen laufend entpackt.
+- **Texteditor im Browser:** Schließen mit ungespeicherten Änderungen fragt nach.
+- **Von Hand ersetzte Payloads:** Die App fragt, bevor ein Update sie überschreibt.
+- **Update der App:** Es wartet jetzt auch auf die Warteschlangen zum Konvertieren und für Pakete.
+- **Nachtmodus:** Er richtet sich nach der Zeitzone der Konsole, samt Sommerzeit.
 
 ## Fehlerbehebungen
-- **PS5-Paket bauen:** Der Fortschrittsbalken zeigte oft schon 100 %, wenn noch ein Viertel des Spiels fehlte, und die Restzeit fehlte. Größe, Prozent und Restzeit stimmen jetzt von Anfang bis Ende.
-- **Kraken Mount und Ruhemodus:** Geht die Konsole in den Ruhemodus, schließt Kraken Mount kurz seine Seite. Die App hielt das für „ausgeschaltet“. Jetzt zeigt sie, dass Kraken Mount ruht, und startet keine zweite Kopie.
-- **Dump Forge antwortet nicht:** Die App beginnt dann keinen Auftrag mehr damit. Die Konvertier-Warteschlange versucht es bis zu zehnmal, statt den Eintrag sofort aufzugeben.
-- **ZIP-Dateien von Spielständen und Garlic SaveMgr 2.0.12:** Garlic SaveMgr lehnte ZIP-Dateien von Spielständen mit sehr vielen Dateien ab, und Spielstände aus seinen neueren ZIP-Dateien bekamen zu enge Rechte. Beides geht jetzt.
+- **Profilbild:** Nach dem Übernehmen eines Bildes konnte neben dem Namen das Häkchen eines offiziell geprüften Profils stehen. Zum Entfernen das Bild noch einmal übernehmen und die PS5 neu starten.
+- **Dumpen:** Ein halb gelöschter alter Dump konnte als fertiger in der Liste stehen, wenn die App im falschen Moment endete. Und die Meldung nach dem Stoppen sagte, der alte Dump bleibe, obwohl er schon gelöscht war.
+- **Original nach dem Konvertieren oder Verschieben:** Es wird erst gelöscht, wenn das Ergebnis sicher auf dem Laufwerk steht, auch bei einem Stromausfall in diesem Moment.
+- **Packen (LZ4 und zstd):** Reste eines abgebrochenen Laufs zählen nicht mehr als belegter Platz.
+- **Spiel oder Sicherung löschen:** Bricht es ab, bleibt kein halbes Spiel zurück, das noch wie ein ganzes aussieht.
+- **Dateimanager:** Beim Verschieben und Ersetzen über zwei Wege zum selben Ordner (zum Beispiel `/data` und `/user/data`) konnten beide Dateien verloren gehen; die App erkennt sie jetzt als dieselbe. Gespeicherte Kennwörter der Netzwerk-Verbindungen gibt sie nicht mehr heraus.
+- **FTP- und WebDAV-Server:** Einträge, die die App nicht lesen kann, werden gezählt und genannt, statt still zu fehlen.
+- **Payload-Profile** folgen nach einem Payload-Update dem neuen Dateinamen; vorher meldeten sie „nicht gestartet“.
+- **Falsches Datum an der Konsole:** Scheitert eine sichere Verbindung daran, sagt die App das jetzt.
+- **Nach dem Ruhemodus** stehen im Protokoll keine unmöglichen CPU-Werte mehr.
 
 ## Hinweise
-- **Aktualisieren:** „Jetzt aktualisieren“ in der App genügt (ab v2.8.0). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden.
-- **An einer PS5 Slim mit echten Spielen ausprobiert (Firmware 12.00):** PS5-Pakete wurden gebaut und mit Kraken Mount gestartet, die Hinweise von Dump Forge und der Fortschrittsbalken beim Bauen geprüft, ein PS4-Paket mit Trophäen gebaut, PS5- und PS4-Spielstände aus ZIP-Dateien zurückgespielt, und nach dem Ruhemodus hatte Kraken Mount alle Spiele wieder bereit.
-- **Noch nicht an einer Konsole ausprobiert:** ein Paket, das die eigene PlayGo-Aufteilung eines Spiels behält, und das Paket eines PS4-Spiels, das mit seinem Update gedumpt wurde.
+- **Aktualisieren:** „Jetzt aktualisieren“ in der App genügt (ab v2.8.0). Sonst die neue ELF an Port 9021 senden und die Kacheln FAKE86921 und FAKE86922 aus diesem Release neu kopieren (die Vollbild-App muss dafür geschlossen sein), danach eine offene Webseite einmal neu laden. Läuft Kraken Mount, es einmal aus- und wieder einschalten, damit die neue Fassung startet.
+- **An einer PS5 Slim ausprobiert (Firmware 12.00):** Die App und Kraken Mount 0.6.5 laufen dort, auch nach dem Ruhemodus, und die Vollbild-App wurde durchgesehen.
+- **Noch nicht an einer Konsole ausprobiert:** das Einspielen eines Spielstands, der zu einem anderen Titel gehört (nur am PC geprüft, es gab keinen solchen Spielstand), und wie die Benutzer-ID und das entfernte Häkchen am Fernseher aussehen.
 
 ## Downloads
 | Datei | Wofür |
 |---|---|
-| `PS5_Cooling_System_Center_v2.17.7.elf` | Das Hauptprogramm (an Port 9021 senden) |
+| `PS5_Cooling_System_Center_v2.17.8.elf` | Das Hauptprogramm (an Port 9021 senden) |
 | `FAKE86921.zip` | Vollbild-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `FAKE86922.zip` | Browser-Kachel: den Ordner nach `/data/homebrew/` kopieren |
 | `LIESMICH.txt` | Anleitung |
 | `payload-manager.json` | Liste für den Payload Manager von itsPLK: `https://github.com/strongt1me/ps5-cooling-system-center-pro/releases/latest/download/payload-manager.json` als Quelle eintragen, dann lädt er die App von GitHub (mit SHA-256-Prüfung) |
 
 ## Danke
-An alle, deren Arbeit in der App steckt oder sie möglich macht – die ganze Liste steht in der App unter „Credits“ bzw. Profil → Danke. Für diese Fassung besonders [quer3q](https://github.com/quer3q) für Dump Forge und Kraken Mount und [earthonion](https://github.com/earthonion) für Garlic SaveMgr.
+An alle, deren Arbeit in der App steckt oder sie möglich macht – die ganze Liste steht in der App unter „Credits“ bzw. Profil → Danke. Für diese Fassung besonders peppi01 für die Idee mit der Benutzer-ID, [quer3q](https://github.com/quer3q) für Kraken Mount, [earthonion](https://github.com/earthonion) für Garlic SaveMgr und [phantomptr](https://github.com/phantomptr) für ps5upload, deren Änderungslisten zu zwei der Korrekturen geführt haben.
 
 Und den Testern, die Fehler melden, ihre Protokolle schicken und Testfassungen ausprobieren.
 
-**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.17.6...v2.17.7
+**Full Changelog**: https://github.com/strongt1me/ps5-cooling-system-center-pro/compare/v2.17.7...v2.17.8
