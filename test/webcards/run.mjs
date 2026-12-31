@@ -246,6 +246,34 @@ try {
   const g = await ev(`[...document.querySelectorAll("#sv-tr-titles h4")].map((h) => h.textContent.replace(/\\s+/g, " ").trim()).join("|")`);
   is("saves: the id also where a save is read out for another console", g === "Mira Benutzer-ID 1a2b3c4d|EinLangerName_16 Benutzer-ID 1f00e2a7", g);
   await shot("saves-uid-other");
+  /* choosing the user for a ZIP file: the id with each of them (Wunsch des Users 31.12.2026) */
+  await ev(`(() => { const M = window.MOCK, i = "/api/v1/saves/import/"; M[i + "inbox"] = { ok: true, path: "/data/x" }; M["/api/v1/files/upload/ready"] = { ok: true }; M["/api/v1/files/upload"] = { ok: true };
+    M[i + "plan"] = { ok: true, importable: true, name: "a.zip", title_id: "PPSA90007", title_name: "Spiel 7", platform: "PS5", slot: "SAVE0", files: 3, bytes: 9000, image_bytes: 9000, free_bytes: 9e9,
+      users: [{ uid: "1a2b3c4d", name: "Mira", has_slot: true, has_title: true }, { uid: "1f00e2a7", name: "EinLangerName_16" }] };
+    const f = document.querySelector("#sv-im-file"), t = new DataTransfer(); t.items.add(new File(["x"], "a.zip")); f.files = t.files; f.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await until(`document.querySelectorAll('input[name="sv-im-user"]').length === 2`);
+  const im = await ev(`[...document.querySelectorAll('input[name="sv-im-user"]')].map((x) => x.closest("label").querySelector(".cp-choice-text").children).map((c) => c[0].textContent + ":" + c[1].textContent.replace(/\\s+/g, " ").trim()).join("|")`);
+  is("saves: the id where the user of a ZIP file is chosen", im === "Mira:Benutzer-ID 1a2b3c4d|EinLangerName_16:Benutzer-ID 1f00e2a7", im);
+  await ev(`document.querySelector('input[name="sv-im-user"]').scrollIntoView({ block: "center" })`); await shot("saves-uid-import");
+  /* "Zurückspielen": the games of a backup under their user, the emulator without an id, every box still there and ticked one by one */
+  await ev(`(() => { const d = window.MOCK["/api/v1/saves"], T = (uid, id, platform = "PS5") => ({ uid, id, name: id, platform, bytes: 5e6 });
+    d.backups = [{ ...d.backups[0], path: "/mnt/usb1/PS5-Sicherung/A", kind: "backup", this_console: true, users: [{ uid: "1a2b3c4d", name: "Mira" }, { uid: "1f00e2a7", name: "EinLangerName_16" }, { uid: "00000000", name: "ProsperoEden" }],
+        titles: [T("1a2b3c4d", "Eins"), T("1f00e2a7", "Zwei"), T("1a2b3c4d", "Drei", "PS4"), T("00000000", "Emu", "ProsperoEden")] },
+      { ...d.backups[0], path: "/mnt/usb1/PS5-Sicherung/B", kind: "backup", this_console: false, users: [{ uid: "0a0b0c0d", name: "Gast" }], titles: [T("0a0b0c0d", "Vier")] }];
+    document.querySelector("#gm-tab-time").click(); document.querySelector("#gm-tab-saves").click(); })()`);
+  await until(`document.querySelectorAll("#sv-backups .sv-bk").length === 2`);
+  await ev(`document.querySelector('[data-sv-go="restore"]')?.click()`); await sleep(400);
+  const rows = await ev(`[...document.querySelectorAll("#sv-backups .sv-bk")].map((b) => [...b.querySelector(".sv-bk-titles").children].map((x) => x.tagName === "H4" ? "[" + x.textContent.replace(/\\s+/g, " ").trim() + "]" : x.querySelector("b").textContent).join(" ")).join(" / ")`);
+  is("saves: the games of a backup under their user with the id", rows === "[Mira Benutzer-ID 1a2b3c4d] Eins Drei [EinLangerName_16 Benutzer-ID 1f00e2a7] Zwei [ProsperoEden Emulator] Emu / [Gast Benutzer-ID 0a0b0c0d] Vier", rows);
+  await ev(`document.querySelector('#sv-backups [data-key="1a2b3c4d/Drei"]').click()`);
+  const some = await ev(`(() => { const a = document.querySelector("#sv-backups [data-sv-rall]"), g = document.querySelector("#sv-backups [data-sv-rgo]"); return [a.indeterminate, g.disabled].join(); })()`);
+  is("saves: one tick is some, not all, and the button works", some === "true,false", some);
+  await ev(`document.querySelector("#sv-backups").scrollIntoView()`); await shot("saves-uid-restore");
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 360, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(300);
+  const wide = await ev(`Math.max(...[...document.querySelectorAll("#sv-backups .sv-bk")].map((b) => b.scrollWidth - b.clientWidth))`);
+  is("saves: a backup is not wider than a phone", wide <= 0, wide);
+  await ev(`document.querySelector("#sv-backups").scrollIntoView()`); await shot("saves-uid-restore-360");
+  await cdp("Emulation.clearDeviceMetricsOverride");
   }
 } catch (e) { bad++; console.log("FAIL", e.stack || e); }
 finally { br.kill(); srv.kill(); }

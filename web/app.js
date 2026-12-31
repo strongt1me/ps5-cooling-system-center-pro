@@ -14453,6 +14453,15 @@
 
   /* The heading of a backup: one sentence with its date, so that the dictionary has it as one entry */
   const svBkHead = (b) => (b.kind === "undo" ? `Stand vom ${svWhen(b.created)}` : `Sicherung vom ${svWhen(b.created)}`);
+  /* a user's name and id, the name of the folder below /user/home, over the games of that user (Wunsch von peppi01 31.12.2026) */
+  const svUserLine = (u) => `<h4 class="sv-group">${esc(u.name)} <span class="muted" title="/user/home/${esc(u.uid)}">Benutzer-ID</span> <span class="sv-uid">${esc(u.uid)}</span></h4>`;
+  /* the games of a backup, user after user; the first of each carries the line with the user. ProsperoEden is no user of the console: its line says "Emulator" and no id. */
+  const svByUser = (b) => {
+    const uids = [...new Set(b.titles.map((t) => t.uid))];
+    return uids.flatMap((uid) => b.titles.filter((t) => t.uid === uid).map((t, i) => ({ t, head: i ? "" : t.platform === "ProsperoEden" ? `<h4 class="sv-group">ProsperoEden <span class="muted">Emulator</span></h4>`
+      : svUserLine(b.users.find((x) => x.uid === uid) || { uid, name: "" }) })));
+  };
+
   const svRenderBackups = () => {
     const list = Array.isArray(sv.data.backups) ? sv.data.backups : [];
     txt("#sv-bk-sub", list.length ? `${list.length} ${list.length === 1 ? "Sicherung" : "Sicherungen"}, die neueste zuerst` : "");
@@ -14492,14 +14501,13 @@
               aria-label="Ausgewählte Spiele aus ${b.kind === "undo" ? "dem Stand vor dem Zurückspielen" : "der Sicherung"} vom ${esc(svWhenSec(b.created))} zurückspielen">${picked.size > 1 ? `${picked.size} zurückspielen` : "Zurückspielen"}</button>` : ""}
           </div>
         </div>
-        <div class="sv-bk-titles">${b.titles.map((t) => {
-          const u = b.users.find((x) => x.uid === t.uid);
+        <div class="sv-bk-titles">${svByUser(b).map(({ t, head }) => {
           const key = `${t.uid}/${t.id}`;
-          const info = `<span class="sv-t-name"><b>${esc(svName(t))}</b><small>${esc(t.id)} · ${esc(t.platform)}${u && b.users.length > 1 ? " · " + esc(u.name) : ""}</small></span>
+          const info = `<span class="sv-t-name"><b>${esc(svName(t))}</b><small>${esc(t.id)} · ${esc(t.platform)}</small></span>
             <span class="sv-t-size">${esc(bytes(t.bytes))}</span>`;
-          return b.this_console
+          return head + (b.this_console
             ? `<label class="sv-bk-row sv-bk-pick"><input type="checkbox" data-sv-rpick="${esc(b.path)}" data-key="${esc(key)}"${picked.has(key) ? " checked" : ""}>${info}</label>`
-            : `<div class="sv-bk-row">${info}</div>`;
+            : `<div class="sv-bk-row">${info}</div>`);
         }).join("")}</div>
       </div>`;
     }).join("") : `<p class="pt-empty">Noch keine Sicherung. Unter „Jetzt sichern“ in der Übersicht legst du die erste an.</p>`;
@@ -14559,7 +14567,7 @@
     users.forEach(({ u, list }) => list.forEach((t) => keys.add(`${u.uid}/${t.id}`)));
     [...sv.xsel].forEach((k) => { if (!keys.has(k)) sv.xsel.delete(k); });
     $("#sv-tr-titles").innerHTML = users.length ? `<label class="sv-tr-all"><input type="checkbox" data-sv-xall${sv.xsel.size && sv.xsel.size === keys.size ? " checked" : ""}> Alle auswählen</label>`
-      + users.map(({ u, list }) => `<h4 class="sv-group">${esc(u.name)} <span class="muted" title="/user/home/${esc(u.uid)}">Benutzer-ID</span> <span class="sv-uid">${esc(u.uid)}</span></h4>
+      + users.map(({ u, list }) => `${svUserLine(u)}
       <div class="sv-bk">${list.map((t) => { const k = `${u.uid}/${t.id}`; return `<label class="sv-tr-row sv-bk-pick"><input type="checkbox" data-sv-xpick="${esc(k)}"${sv.xsel.has(k) ? " checked" : ""}>
         <span class="sv-t-name"><b>${esc(svName(t))}</b><small>${esc(t.id)} · ${esc(t.platform)}${t.slots.length > 1 ? ` · ${esc(String(t.slots.length))} Spielstände` : ""}</small></span>
         <span class="sv-t-size">${esc(bytes(t.bytes))}</span></label>`; }).join("")}</div>`).join("")
@@ -14658,7 +14666,7 @@
       ${svIm.names.length > 1 ? `<p class="muted">${esc(String(svIm.names.length))} ZIP-Dateien: Alle Spielstände dieses Titels werden nacheinander eingespielt.</p>` : ""}
       <p class="cp-step">Für welchen Benutzer?</p>
       <div class="cp-list">${users.map((u) => `<label class="cp-choice"><input type="radio" name="sv-im-user" value="${esc(u.uid)}"${u.uid === svIm.user ? " checked" : ""}>
-        <span class="cp-choice-text"><b>${esc(u.name)}</b><span class="muted">${u.has_slot ? "hat diesen Spielstand schon: er wird ersetzt" : u.has_title ? "hat schon Spielstände dieses Titels" : "noch kein Spielstand dieses Titels"}</span></span></label>`).join("")}</div>
+        <span class="cp-choice-text"><b>${esc(u.name)}</b><span class="muted" title="/user/home/${esc(u.uid)}"><span>Benutzer-ID</span> <span class="sv-uid">${esc(u.uid)}</span></span><span class="muted">${u.has_slot ? "hat diesen Spielstand schon: er wird ersetzt" : u.has_title ? "hat schon Spielstände dieses Titels" : "noch kein Spielstand dieses Titels"}</span></span></label>`).join("")}</div>
       ${needBackup && drive ? `<p class="muted">Der jetzige Stand wird vorher auf ${esc(drive.label)} gesichert.</p>` : ""}
       <div class="cp-actions"><p class="muted sv-hint">${esc(why)}</p>
         <button type="button" class="btn" data-sv-imdrop${svActive() ? " disabled" : ""}>Verwerfen</button>

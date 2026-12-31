@@ -110,6 +110,9 @@ enum MenuTag
     kAutoKeepVal = 2600, // + index into auto_keeps_
 };
 
+constexpr float kMenuW = 620.0f;
+constexpr float kZipMenuW = 860.0f; // the users of a ZIP carry their id at the end of the row
+
 std::string json_text(const std::string &s)
 {
     std::string out = "\"";
@@ -150,7 +153,7 @@ class SavesPage final : public Page
         info_.set_bounds({kRightX + 30.0f, kTop + 110.0f, kRightW - 60.0f, 260.0f});
 
         menu_.style.theme = solid_theme(theme);
-        menu_.style.width = 620.0f;
+        menu_.style.width = kMenuW;
         menu_.style.scrim = 0.35f;
         menu_.set_bounds({kMargin, 40.0f, 1824.0f - kMargin, 920.0f});
         ask_.init(theme);
@@ -624,6 +627,18 @@ class SavesPage final : public Page
         return out;
     }
 
+    // Whose save it is, behind a game of a backup: " · Mira · ID 1a2b3c4d" (31.12.2026). The id is
+    // the user's folder below /user/home; ProsperoEden is no user of the console and has none.
+    std::string user_part(const SaveTitle &t) const
+    {
+        if (t.platform == "ProsperoEden")
+            return "";
+        for (const SaveUser &u : saves_.users)
+            if (u.uid == t.uid)
+                return " · " + u.name + " · ID " + t.uid;
+        return " · ID " + t.uid; // the user has no save on the console any more
+    }
+
     std::string backup_heading(const SaveBackup &b) const
     {
         return play_date(b.created, tz_) + ", " + play_clock(b.created, tz_) + " Uhr";
@@ -884,6 +899,7 @@ class SavesPage final : public Page
         items.push_back(item("Ziel: " + auto_target_label() + " …", kAutoTarget));
         items.push_back(item("Je Spiel: " + auto_keep_text(a.keep) + " …", kAutoKeep));
         menu_.set_items(items);
+        menu_.style.width = kMenuW;
         menu_.open({kRightX, kTop + 10.0f, kRightW, 80.0f}, feedback);
     }
 
@@ -916,6 +932,7 @@ class SavesPage final : public Page
             items.push_back(item(label, kAutoDrive + static_cast<int>(i)));
         }
         menu_.set_items(items);
+        menu_.style.width = kMenuW;
         menu_.open({kRightX, kTop + 10.0f, kRightW, 80.0f}, feedback);
         menu_.set_focus(chosen);
     }
@@ -950,6 +967,7 @@ class SavesPage final : public Page
                 kAutoKeepVal + static_cast<int>(i)));
         }
         menu_.set_items(items);
+        menu_.style.width = kMenuW;
         menu_.open({kRightX, kTop + 10.0f, kRightW, 80.0f}, feedback);
         menu_.set_focus(chosen);
     }
@@ -1332,6 +1350,7 @@ class SavesPage final : public Page
                                               : "Löschen (ohne Sicherung)",
                                  kDelete, busy, true));
         menu_.set_items(items);
+        menu_.style.width = kMenuW;
         menu_.open({kRightX, kTop + 10.0f, kRightW, 80.0f}, feedback);
     }
 
@@ -1354,6 +1373,7 @@ class SavesPage final : public Page
         }
         items.push_back(item("Sicherung prüfen", kVerify, saves_.job.active));
         menu_.set_items(items);
+        menu_.style.width = kMenuW;
         menu_.open({kRightX, kTop + 10.0f, kRightW, 80.0f}, feedback);
     }
 
@@ -1397,6 +1417,7 @@ class SavesPage final : public Page
             items.push_back(
                 item("Für " + u.name + " alle " + std::to_string(same) + " Spielstände einspielen",
                      kZipUserAll + static_cast<int>(i), busy || (u.has_title && d == nullptr)));
+            items.back().shortcut = "ID " + u.uid;
         }
         for (std::size_t i = 0; can_import && i < p.users.size() && i < 16; ++i)
         {
@@ -1407,9 +1428,11 @@ class SavesPage final : public Page
                                                     : " (neu)"),
                                  kZipUser + static_cast<int>(i),
                                  busy || (u.has_title && d == nullptr)));
+            items.back().shortcut = "ID " + u.uid;
         }
         items.push_back(item("ZIP-Datei löschen", kZipDelete, saves_.job.active));
         menu_.set_items(items);
+        menu_.style.width = kZipMenuW;
         menu_.open({kRightX, kTop + 10.0f, kRightW, 80.0f}, feedback);
     }
 
@@ -1445,6 +1468,7 @@ class SavesPage final : public Page
             items.push_back(item(job_title(saves_.job) + " abbrechen", kCancel, false, true));
         items.push_back(item("Neu laden", kReload));
         menu_.set_items(items);
+        menu_.style.width = kMenuW;
         menu_.open({kRightX, kTop + 10.0f, kRightW, 80.0f}, feedback);
     }
 
@@ -1465,6 +1489,7 @@ class SavesPage final : public Page
                                  kDrive + static_cast<int>(i)));
         }
         menu_.set_items(items);
+        menu_.style.width = kMenuW;
         menu_.open({kRightX, kTop + 10.0f, kRightW, 80.0f}, feedback);
         menu_.set_focus(chosen);
     }
@@ -1812,7 +1837,7 @@ class SavesPage final : public Page
                     const SaveTitle &t = b.titles[k];
                     ui::ListItem gi;
                     gi.title = "   " + (t.name.empty() ? name_of(t.id) : t.name);
-                    gi.subtitle = "   " + t.id + " · " + t.platform;
+                    gi.subtitle = "   " + t.id + " · " + t.platform + user_part(t);
                     gi.value = format_bytes(t.bytes);
                     gi.badge = restore_picked(b, t) ? "AUSGEWÄHLT" : "";
                     gi.tag = kGameTag + static_cast<int>(i) * kGameStride + static_cast<int>(k);
@@ -1984,7 +2009,11 @@ class SavesPage final : public Page
         {
             const SaveBackup &gb = saves_.backups[static_cast<std::size_t>(game_backup())];
             rows.push_back({"Titel-ID", g->id});
-            rows.push_back({"Plattform", g->platform});
+            // five rows fit; the platform is in the list as well
+            if (g->platform == "ProsperoEden")
+                rows.push_back({"Plattform", g->platform});
+            else
+                rows.push_back({"Benutzer-ID", g->uid});
             rows.push_back({"Größe", format_bytes(g->bytes)});
             rows.push_back({"Sicherung", play_date(gb.created, tz_) + ", " +
                                              play_clock(gb.created, tz_) + " Uhr"});
