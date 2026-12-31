@@ -28,7 +28,9 @@ const STUB = () => {
 };
 try {
   let ws;
-  for (let i = 0; i < 60 && !ws; i++) { await sleep(250); try { const l = await (await fetch(`http://127.0.0.1:${dbg}/json`)).json(); ws = l.find((t) => t.type === "page").webSocketDebuggerUrl; await fetch(`http://127.0.0.1:${port}/`); } catch { ws = null; } }
+  // up to a minute: the first browser start on a cold machine took over 15 s (31.12.2026)
+  for (let i = 0; i < 240 && !ws; i++) { await sleep(250); try { const l = await (await fetch(`http://127.0.0.1:${dbg}/json`)).json(); ws = l.find((t) => t.type === "page").webSocketDebuggerUrl; await fetch(`http://127.0.0.1:${port}/`); } catch { ws = null; } }
+  if (!ws) throw new Error("the browser did not start within a minute");
   const sock = new WebSocket(ws); await new Promise((r) => { sock.onopen = r; });
   let id = 0; const wait = new Map();
   sock.onmessage = (m) => { const d = JSON.parse(m.data); if (wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } };

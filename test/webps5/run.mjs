@@ -20,7 +20,9 @@ const is = (name, ok, more = "") => { if (ok) good++; else { bad++; console.log(
 try {
   for (let i = 0; i < 50; i++) { try { await fetch(`http://127.0.0.1:${port}/api/v1/status`); break; } catch { await sleep(200); } }
   let ws;
-  for (let i = 0; i < 60 && !ws; i++) { await sleep(250); try { ws = (await (await fetch(`http://127.0.0.1:${dbg}/json`)).json()).find((t) => t.type === "page").webSocketDebuggerUrl; } catch { ws = null; } }
+  // up to a minute: the first browser start on a cold machine took over 15 s (31.12.2026)
+  for (let i = 0; i < 240 && !ws; i++) { await sleep(250); try { ws = (await (await fetch(`http://127.0.0.1:${dbg}/json`)).json()).find((t) => t.type === "page").webSocketDebuggerUrl; } catch { ws = null; } }
+  if (!ws) throw new Error("the browser did not start within a minute");
   const sock = new WebSocket(ws); await new Promise((r) => { sock.onopen = r; });
   let id = 0, choosers = 0, saves = 0; const wait = new Map(), errors = [];
   sock.onmessage = (m) => {
