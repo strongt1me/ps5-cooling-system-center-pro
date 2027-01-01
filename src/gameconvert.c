@@ -173,7 +173,7 @@ typedef struct {
   char overlay[256];          /* the folder of our own files among them, removed when the job is over */
   int  ndlc;                  /* format FPKG: the DLC that get a package of their own after the game's (Dump Forge 0.6.1), 0 = none */
   char dlc[PS5TM_CVDLC_MAX][PS5TM_DLC_ID_LEN + 1];
-  unsigned char dlc_lic[PS5TM_CVDLC_MAX];   /* 1: a licence alone of a game with an icon, Dump Forge 0.6.1: built from a helper folder (dlc_helper_make) */
+  unsigned char dlc_lic[PS5TM_CVDLC_MAX];   /* 1: a DLC without data that this Dump Forge does not build well from the game: from a helper folder (dlc_helper_make) */
   unsigned plan_skip_special; /* links or special files the plan found in the folder (0 = none, or no plan at hand): the original stays */
 } cv_args_t;
 
@@ -880,11 +880,33 @@ dlc_game_file(const char *source, int folder, const char *name, char *buf, size_
   return got > 0 && (size_t)got <= max ? got : -1;
 }
 
+typedef struct { const char *want; char name[64]; } dlc_root_name_t;
+
 static int
-dlc_helper_ini_cb(const char *name, int is_dir, void *ctx) {
-  if(is_dir || strcasecmp(name, "dlc_emu.ini") != 0) return 0;
-  snprintf((char *)ctx, 64, "%s", name);
+dlc_root_name_cb(const char *name, int is_dir, void *ctx) {
+  dlc_root_name_t *x = ctx;
+  if(is_dir || strcasecmp(name, x->want) != 0) return 0;
+  snprintf(x->name, sizeof(x->name), "%s", name);
   return 1;
+}
+
+/* A file in the root of the game (a folder or an image) by its name in any case, as Dump Forge finds it, read as dlc_game_file does. */
+static long
+dlc_root_file(const char *source, int folder, const char *want, char *buf, size_t max) {
+  dlc_root_name_t x = { want, "" };
+  if(folder) {
+    DIR *d = opendir(source);
+    if(d) {
+      struct dirent *de;
+      while((de = readdir(d)) != NULL)
+        if(!strcasecmp(de->d_name, want)) { snprintf(x.name, sizeof(x.name), "%s", de->d_name); break; }
+      closedir(d);
+    }
+  } else {
+    imgr_t *r = imgr_open(source, NULL, 0);
+    if(r) { imgr_list(r, "/", dlc_root_name_cb, &x); imgr_close(r); }
+  }
+  return x.name[0] ? dlc_game_file(source, folder, x.name, buf, max) : -1;
 }
 
 static int
@@ -900,68 +922,88 @@ dlc_helper_write(const char *path, const char *data, size_t n) {
   return close(fd) == 0 ? 0 : -1;
 }
 
+#define DLC_HELPER_DATA "licence"                             /* the folder of the one small file every DLC with a licence key gets as its data */
+
 static void
 dlc_helper_remove(const char *dir) {
+  static const char *const k_files[] = { "sce_sys/param.json", DLC_HELPER_DATA "/licence.txt", "dlc_emu.ini" };
+  static const char *const k_dirs[] = { "sce_sys", DLC_HELPER_DATA };
   char p[PATH_MAX];
-  snprintf(p, sizeof(p), "%s/sce_sys/param.json", dir);
-  unlink(p);
-  snprintf(p, sizeof(p), "%s/sce_sys", dir);
-  rmdir(p);
-  snprintf(p, sizeof(p), "%s/dlc_emu.ini", dir);
-  unlink(p);
+  for(size_t i = 0; i < sizeof(k_files) / sizeof(k_files[0]); i++) if(snprintf(p, sizeof(p), "%s/%s", dir, k_files[i]) < (int)sizeof(p)) unlink(p);
+  for(size_t i = 0; i < sizeof(k_dirs) / sizeof(k_dirs[0]); i++) if(snprintf(p, sizeof(p), "%s/%s", dir, k_dirs[i]) < (int)sizeof(p)) rmdir(p);
   rmdir(dir);
 }
 
-/* The helper folder for the licences alone of a game with an icon (Dump Forge 0.6.1): only the game's dlc_emu.ini and sce_sys/param.json,
-   copied from the game (a folder or an image) to the console's storage. That version reads sce_sys/icon0.* by name from whatever its DLC
-   package lies over; from the game, the package then held the game's icon and its own verification refused it ("unexpected:
-   sce_sys/icon0.dds", live test on the Slim, 30.11.2026). Here there is nothing to read but the list and the game's param.json (for the
-   DLC's name), as with the fix of quer3q/ps5-dump-forge#86. 0 with the folder in dir, else -1 with the reason in err. */
+/* The helper folder for DLC without data: a dlc_emu.ini of the app's own with the n chosen ones, the game's sce_sys/param.json (for the DLC's name) and
+   one small file, on the console's storage. Two reasons for it:
+   - Dump Forge 0.6.1 reads sce_sys/icon0.* by name from whatever its DLC package lies over; from the game, the package then held the game's icon and its
+     own verification refused it ("unexpected: sce_sys/icon0.dds", live test on the Slim, 30.11.2026; fixed by quer3q/ps5-dump-forge#86);
+   - 0.7.4 builds a licence key without data as a package without an image, and the console does not install it (0x80B2116C, 01.01.2027,
+     quer3q/ps5-dump-forge#142): with the small file as its data the package has an image (ps5tm_dlc_helper_section).
+   A DLC the game lists with data that the dump does not have gets its hint here, Dump Forge does not see that any more.
+   0 with the folder in dir, else -1 with the reason in err. */
 static int
-dlc_helper_make(const char *source, int folder, const char *title_id, char *dir, size_t dn, char *err, size_t en) {
-  char ini_name[64] = "dlc_emu.ini";
-  if(folder) {
-    DIR *d = opendir(source);
-    if(d) {
-      struct dirent *de;
-      while((de = readdir(d)) != NULL)
-        if(!strcasecmp(de->d_name, "dlc_emu.ini")) { snprintf(ini_name, sizeof(ini_name), "%s", de->d_name); break; }
-      closedir(d);
-    }
-  } else {
-    imgr_t *r = imgr_open(source, NULL, 0);
-    if(r) { imgr_list(r, "/", dlc_helper_ini_cb, ini_name); imgr_close(r); }
-  }
-  char *ini = malloc(PS5TM_DLC_INI_MAX + 1), *param = malloc(DLC_PARAM_MAX + 1);
-  if(!ini || !param) { free(ini); free(param); snprintf(err, en, "Kein Speicher."); return -1; }
-  const long ni = dlc_game_file(source, folder, ini_name, ini, PS5TM_DLC_INI_MAX);
-  const long np = dlc_game_file(source, folder, "sce_sys/param.json", param, DLC_PARAM_MAX);
+dlc_helper_make(const char *source, int folder, const char *title_id, const char *const *ids, int n, char *dir, size_t dn, char *err, size_t en) {
+  static const char k_note[] = "This DLC is a licence key only. This file is here so that the package has an image; the console does not install one without.\n";
+  const size_t own_max = (size_t)n * 400 + 1;                /* a section: a name of 95, an id of 36, a key of 71 and the words around them */
+  char *ini = malloc(PS5TM_DLC_INI_MAX + 1), *param = malloc(DLC_PARAM_MAX + 1), *txt = malloc(PS5TM_DLC_INI_MAX + 1), *own = malloc(own_max);
+  ps5tm_dlc_t *e = malloc(sizeof(*e) * PS5TM_DLC_MAX);
   int rc = -1;
-  if(ni <= 0) snprintf(err, en, "Die dlc_emu.ini des Spiels ließ sich nicht lesen.");
-  else if(np <= 0) snprintf(err, en, "Die sce_sys/param.json des Spiels ließ sich nicht lesen.");
-  else if(snprintf(dir, dn, DLC_HELPER_DIR "/%s", title_id) >= (int)dn) snprintf(err, en, "Ein Pfad ist zu lang.");
-  else {
-    mkdir(PS5TM_DATA_DIR, 0755);
-    mkdir(DLC_HELPER_DIR, 0755);
-    dlc_helper_remove(dir);                                  /* what an earlier run left (the app's own folder) */
-    char p[PATH_MAX];
-    snprintf(p, sizeof(p), "%s/sce_sys", dir);
-    /* a folder an earlier run could not empty (something else in it) is used as it is: Dump Forge reads only the two files (audit 30.11.2026 abends) */
-    if((mkdir(dir, 0755) != 0 && errno != EEXIST) || (mkdir(p, 0755) != 0 && errno != EEXIST)) snprintf(err, en, "Der Hilfsordner ließ sich nicht anlegen: %s", ps5tm_io_strerror(errno));
-    else {
-      char q[PATH_MAX];
-      snprintf(p, sizeof(p), "%s/dlc_emu.ini", dir);
-      snprintf(q, sizeof(q), "%s/sce_sys/param.json", dir);
-      if(dlc_helper_write(p, ini, (size_t)ni) != 0 || dlc_helper_write(q, param, (size_t)np) != 0) {
-        snprintf(err, en, "Der Hilfsordner ließ sich nicht schreiben: %s", ps5tm_io_strerror(errno));
-        dlc_helper_remove(dir);
-      } else {
-        rc = 0;
+  if(!ini || !param || !txt || !own || !e) { snprintf(err, en, "Kein Speicher."); goto out; }
+  const long ni = dlc_root_file(source, folder, "dlc_emu.ini", ini, PS5TM_DLC_INI_MAX);
+  const long np = dlc_game_file(source, folder, "sce_sys/param.json", param, DLC_PARAM_MAX);
+  const long nt = dlc_root_file(source, folder, "entitlements.txt", txt, PS5TM_DLC_INI_MAX);
+  if(ni <= 0) { snprintf(err, en, "Die dlc_emu.ini des Spiels ließ sich nicht lesen."); goto out; }
+  if(np <= 0) { snprintf(err, en, "Die sce_sys/param.json des Spiels ließ sich nicht lesen."); goto out; }
+  if(snprintf(dir, dn, DLC_HELPER_DIR "/%s", title_id) >= (int)dn) { snprintf(err, en, "Ein Pfad ist zu lang."); goto out; }
+  const int ne = ps5tm_dlc_parse(ini, (size_t)ni, e, PS5TM_DLC_MAX);
+  ps5tm_dfhints_t *hints = cv_hints_begin();
+  size_t no = 0;
+  int over = 0;
+  for(int i = 0; i < n; i++) {
+    for(int k = 0; k < ne; k++) {
+      if(strcmp(e[k].content_id, ids[i]) != 0) continue;
+      char tk[72] = "";
+      const char *key = e[k].has_key ? e[k].key : nt > 0 && ps5tm_dlc_txt_key(txt, (size_t)nt, ids[i], tk, sizeof(tk)) ? tk : NULL;
+      const int w = ps5tm_dlc_helper_section(own + no, own_max - no, &e[k], key, DLC_HELPER_DATA);
+      if(w > 0) no += (size_t)w;
+      if(!strcmp(e[k].section, "PSAC") && strcasecmp(e[k].status, "NO_EXTRA_DATA") != 0) {
+        char line[160];
+        snprintf(line, sizeof(line), "warning: dlc: %s: a licence only: no data", ids[i]);
+        ps5tm_dfhints_line(hints, line, &over);
       }
+      break;
     }
   }
+  if(hints) hints->more += over;
+  cv_hints_take(title_id, hints);
+  free(hints);
+  mkdir(PS5TM_DATA_DIR, 0755);
+  mkdir(DLC_HELPER_DIR, 0755);
+  dlc_helper_remove(dir);                                    /* what an earlier run left (the app's own folder) */
+  char p[PATH_MAX], q[PATH_MAX], r[PATH_MAX];
+  snprintf(p, sizeof(p), "%s/sce_sys", dir);
+  snprintf(q, sizeof(q), "%s/" DLC_HELPER_DATA, dir);
+  /* a folder an earlier run could not empty (something else in it) is used as it is: Dump Forge reads only what the list names (audit 30.11.2026 abends) */
+  if((mkdir(dir, 0755) != 0 && errno != EEXIST) || (mkdir(p, 0755) != 0 && errno != EEXIST) || (mkdir(q, 0755) != 0 && errno != EEXIST)) {
+    snprintf(err, en, "Der Hilfsordner ließ sich nicht anlegen: %s", ps5tm_io_strerror(errno));
+    goto out;
+  }
+  snprintf(p, sizeof(p), "%s/dlc_emu.ini", dir);
+  snprintf(q, sizeof(q), "%s/sce_sys/param.json", dir);
+  snprintf(r, sizeof(r), "%s/" DLC_HELPER_DATA "/licence.txt", dir);
+  if(dlc_helper_write(p, own, no) != 0 || dlc_helper_write(q, param, (size_t)np) != 0 || dlc_helper_write(r, k_note, sizeof(k_note) - 1) != 0) {
+    snprintf(err, en, "Der Hilfsordner ließ sich nicht schreiben: %s", ps5tm_io_strerror(errno));
+    dlc_helper_remove(dir);
+    goto out;
+  }
+  rc = 0;
+out:
   free(ini);
   free(param);
+  free(txt);
+  free(own);
+  free(e);
   return rc;
 }
 
@@ -1021,7 +1063,7 @@ dlc_df_job(const cv_args_t *a, const char *source, const char *const *ids, int n
 }
 
 /* The DLC packages after the game's package (30.11.2026): one more job of the same Dump Forge, "dlc" with the chosen content ids, into the folder
-   of the game's package; the licences alone of a game with an icon (Dump Forge 0.6.1) in a second job from a helper folder (dlc_helper_make).
+   of the game's package; those without data that it does not build well from the game (dlc_df_way) in a second job from a helper folder (dlc_helper_make).
    The game's package is finished whatever happens here; how the DLC went stands in the job (dlc_*). A cancel now ends the DLC jobs only.
    Returns 1 when Dump Forge must be ended for good afterwards. */
 static int
@@ -1052,12 +1094,12 @@ cv_run_dlc(const cv_args_t *a) {
   char helper[PATH_MAX] = "";
   if(nl > 0 && !force && !cancel_sent && !__atomic_load_n(&g_cancel, __ATOMIC_ACQUIRE) && final != 3) {
     char herr[300] = "";
-    if(dlc_helper_make(a->source, a->folder, a->title_id, helper, sizeof(helper), herr, sizeof(herr)) != 0) {
+    if(dlc_helper_make(a->source, a->folder, a->title_id, ids_lic, nl, helper, sizeof(helper), herr, sizeof(herr)) != 0) {
       helper[0] = 0;
       if(!err[0]) snprintf(err, sizeof(err), "%s", herr);
       PS5TM_WARN("game_convert_dlc_helper", "DLC-Pakete von %s: %s", a->title_id, herr);
     } else {
-      PS5TM_INFO("game_convert_dlc_helper", "DLC-Pakete von %s: %d DLC nur mit Lizenz aus dem Hilfsordner %s (Dump Forge 0.6.1 liest sonst das Symbolbild des Spiels mit ein).",
+      PS5TM_INFO("game_convert_dlc_helper", "DLC-Pakete von %s: %d DLC ohne Daten aus dem Hilfsordner %s.",
                  a->title_id, nl, helper);
       int final2 = -1, cancel2 = 0;
       ps5tm_dumpforge_job_t jb2;
@@ -2785,16 +2827,19 @@ dlc_list_run(const char *source, int folder, cv_dlc_t *out, int max, int look) {
   return n;
 }
 
-/* A DLC that is a licence alone (no data looked at, or none there) of a game with an icon, while the Dump Forge in use is 0.6.1 or older:
-   that version cannot build it (see dlc_list_run). Needs look. df_old: dlc_df_old(), asked once per list. */
+/* Which DLC without data the Dump Forge in use does not build well from the game, so that the helper folder is used (dlc_helper_make), asked once per list:
+   1 = up to 0.6.1, those of a game with an icon; 2 = 0.7.4, all of them (a licence key without data gives a package the console refuses); 0 = none.
+   One that does not answer now: 2, the helper folder works with every version. A new version: look whether quer3q/ps5-dump-forge#142 is fixed in it. */
 static int
-dlc_df_old(void) {
-  return ps5tm_dumpforge_older_than("0.6.2", 1, NULL, 0) != 0;      /* one that does not answer now counts as old: the way for old ones works with both */
+dlc_df_way(void) {
+  const int old = ps5tm_dumpforge_older_than("0.6.2", 1, NULL, 0);
+  if(old) return old > 0 ? 1 : 2;
+  return !ps5tm_dumpforge_older_than("0.7.4", 1, NULL, 0) && ps5tm_dumpforge_older_than("0.7.5", 1, NULL, 0) ? 2 : 0;
 }
 
 static int
-dlc_licence_blocked(const cv_dlc_t *d, int df_old) {
-  return !d->data && d->icon && df_old;
+dlc_needs_helper(const cv_dlc_t *d, int way) {
+  return !d->data && (way == 2 || (way == 1 && d->icon));
 }
 
 typedef struct { const char *source; int folder; cv_dlc_t *out; int max, look, n; } dlc_job_t;
@@ -2845,7 +2890,7 @@ typedef struct {
   int      ndlc;                                /* the DLC that can get a package of their own (format FPKG), with the bytes of their data */
   char     dlc_id[PS5TM_DLC_MAX][PS5TM_DLC_ID_LEN + 1];
   uint64_t dlc_bytes[PS5TM_DLC_MAX];
-  unsigned char dlc_blocked[PS5TM_DLC_MAX];     /* a licence alone Dump Forge 0.6.1 cannot build (dlc_licence_blocked) */
+  unsigned char dlc_blocked[PS5TM_DLC_MAX];     /* one that goes through the helper folder (dlc_needs_helper) */
   uint64_t at_ms;
 } plan_cache_t;
 static pthread_mutex_t g_pc_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -2992,7 +3037,7 @@ plan_body(const char *title_id, char *err, size_t err_len) {
     }
   }
 
-  const int df_old = ndlc ? dlc_df_old() : 0;          /* asked once: the cache and the page say the same (review 30.11.2026) */
+  const int df_way = ndlc ? dlc_df_way() : 0;          /* asked once: the cache and the page say the same (review 30.11.2026) */
   char stem[200];
   stem_of(source, folder, stem, sizeof(stem));
   ps5tm_gamestate_t gs;
@@ -3049,7 +3094,7 @@ plan_body(const char *title_id, char *err, size_t err_len) {
     for(int i = 0; i < ndlc; i++) {
       snprintf(pcs->dlc_id[i], sizeof(pcs->dlc_id[i]), "%s", dlc[i].e.content_id);
       pcs->dlc_bytes[i] = dlc[i].bytes;
-      pcs->dlc_blocked[i] = (unsigned char)dlc_licence_blocked(&dlc[i], df_old);
+      pcs->dlc_blocked[i] = (unsigned char)dlc_needs_helper(&dlc[i], df_way);
     }
     snprintf(pcs->exfat_why, sizeof(pcs->exfat_why), "%s", exfat_why);
     pcs->skip_special = skip_special;
@@ -3082,9 +3127,9 @@ plan_body(const char *title_id, char *err, size_t err_len) {
       cJSON_AddStringToObject(o, "section", dlc[i].e.section);
       cJSON_AddBoolToObject(o, "data", dlc[i].data);
       cJSON_AddNumberToObject(o, "bytes", (double)dlc[i].bytes);
-      /* a licence alone that Dump Forge 0.6.1 cannot build from the game is built from a helper folder (cv_run_dlc): nothing is blocked any more;
+      /* one without data that Dump Forge does not build well from the game is built from a helper folder (cv_run_dlc): nothing is blocked any more;
          "helper" says it, for the page's information */
-      if(dlc_licence_blocked(&dlc[i], df_old)) cJSON_AddBoolToObject(o, "helper", 1);
+      if(dlc_needs_helper(&dlc[i], df_way)) cJSON_AddBoolToObject(o, "helper", 1);
       cJSON_AddItemToArray(da, o);
     }
   }
@@ -3847,11 +3892,11 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
     }
     cv_dlc_t *have = calloc(PS5TM_DLC_MAX, sizeof(*have));
     if(!have) { snprintf(err, err_len, "Kein Speicher."); return 500; }
-    /* the DLC folders are looked into only when a licence alone can be refused (Dump Forge 0.6.1 or older), and then only for a first file:
+    /* the DLC folders are looked into only when a DLC without data takes another way (dlc_df_way), and then only for a first file:
        the start runs on a connection thread with the drive gate held (review 30.11.2026) */
-    const int df_old = dlc_df_old();
+    const int df_way = dlc_df_way();
     int gate = ps5tm_drive_enter(source);
-    const int nh = gate == 0 ? -1 : dlc_list(source, is_dir(source), have, PS5TM_DLC_MAX, df_old ? 2 : 0);
+    const int nh = gate == 0 ? -1 : dlc_list(source, is_dir(source), have, PS5TM_DLC_MAX, df_way ? 2 : 0);
     ps5tm_drive_leave(gate);
     int unknown = nh < 0 ? 0 : -1;
     for(int i = 0; i < dlc->n && unknown < 0; i++) {
@@ -3859,7 +3904,7 @@ ps5tm_gameconvert_start(const char *title_id, const char *op, int ampr_index, co
       for(int m = 0; m < nh; m++)
         if(!strcmp(have[m].e.content_id, dlc->id[i])) {
           found = 1;
-          if(i < PS5TM_CVDLC_MAX && dlc_licence_blocked(&have[m], df_old)) dlc_lic[i] = 1;   /* built from a helper folder (cv_run_dlc) */
+          if(i < PS5TM_CVDLC_MAX && dlc_needs_helper(&have[m], df_way)) dlc_lic[i] = 1;   /* built from a helper folder (cv_run_dlc) */
         }
       if(!found) unknown = i;
     }

@@ -546,13 +546,14 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
   (`sce_sys/icon0.png` oder `.dds`) baut Dump Forge 0.6.1 aus dem Spielordner nicht: Es packt das Symbolbild mit ein und verwirft das
   Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 01.01.2027 die Fassung 0.7.4 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
   oder älter läuft, baut die App ein solches DLC in einem zweiten Auftrag aus einem Hilfsordner
-  `/data/PS5-Cooling-Center/dlc-licence/<Titel-ID>/`, der nur die `dlc_emu.ini` und `sce_sys/param.json` des Spiels enthält (aus dem
-  Ordner oder dem Abbild kopiert), und entfernt ihn danach; am PC mit der CLI von 0.6.1 geprüft: aus dem Spielordner „unexpected:
+  `/data/PS5-Cooling-Center/dlc-licence/<Titel-ID>/`, mit der Liste der DLC und der `sce_sys/param.json` des Spiels (aus dem
+  Ordner oder dem Abbild gelesen), und entfernt ihn danach; am PC mit der CLI von 0.6.1 geprüft: aus dem Spielordner „unexpected:
   sce_sys/icon0.png“, aus dem Hilfsordner ein Paket mit `param.json` und Lizenzschlüssel.
-  Hat ein DLC einen Lizenzschlüssel (aus `entitlements.txt` oder `entitlement_key.dat` des Spiels) und keine Daten, schreibt Dump Forge seit 0.7.4
-  ein Paket ohne Abbild (Inhaltstyp 0x22). Frühere enthielten ein leeres Abbild, das die Konsole einhängte; ein Spiel stürzte daran ab
-  (quer3q/ps5-dump-forge#142). Solche Pakete neu bauen. Das Paket braucht `sce_sys/icon0.png` des Spiels; fehlt die Datei, baut Dump Forge dieses DLC
-  nicht und die App sagt es.
+  Hat ein DLC einen Lizenzschlüssel (`entitlement_key` in der `dlc_emu.ini` oder eine Zeile in `entitlements.txt`) und keine Daten, schreibt
+  Dump Forge 0.7.4 von sich aus ein Paket ohne Abbild (Inhaltstyp 0x22), und das nimmt die Konsole nicht an: `0x80B2116C` (an der Slim am 01.01.2027,
+  quer3q/ps5-dump-forge#142). Solange Dump Forge 0.7.4 arbeitet, baut die App deshalb jedes DLC ohne Daten aus dem Hilfsordner: mit einer eigenen
+  `dlc_emu.ini` der gewählten DLC und, wenn das DLC einen Schlüssel hat, einer kleinen Textdatei (`licence/licence.txt`) als Daten. Das Paket hat dann
+  ein Abbild wie jedes andere DLC-Paket. Pakete von Dump Forge bis 0.7.3 hatten ein leeres Abbild, und ein Spiel stürzte daran ab: neu bauen.
 - **PS4-PKG ab 0.7.4:** Das Paket behält alle PlayGo-Abschnitte des Spiels (aus `playgo-chunk.dat`). Vorher hatte es nur einen, und ein Spiel, das auf
   die übrigen wartet, blieb bei 99 % stehen (quer3q/ps5-dump-forge#139): das Paket dafür neu bauen.
 

@@ -42,6 +42,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
+#include "dlclist.h"
 #include "pkginst.h"
 #include "pkginst_ipc.h"
 #include "ps5tm.h"
@@ -297,6 +298,7 @@ describe_native(int code, char *out, size_t n) {
   case 0x80B21164u: t = "Die Inhalts-ID des Pakets ist der Konsole unbekannt"; break;
   case 0x80B21167u: t = "Die Inhalts-ID des Pakets passt nicht zum installierten Spiel"; break;
   case 0x80B2116Au: t = "Dafür muss das Spiel schon vollständig installiert sein"; break;
+  case 0x80B2116Cu: t = "Die Konsole nimmt dieses Paket nicht an. Das ist von DLC-Paketen bekannt, die nur einen Lizenzschlüssel und kein Abbild enthalten (Dump Forge 0.7.4): bitte mit dieser App neu bauen"; break;
   case 0x80B2116Eu: t = "Die Version des Pakets passt nicht zum installierten Stand"; break;
   case 0x80B21170u: t = "Dieses Update-Paket ist fehlerhaft oder passt nicht zum installierten Spiel"; break;
   case 0x80B2116Fu: t = "Die Konsole ist noch mit einer anderen Installation beschäftigt"; break;
@@ -514,18 +516,12 @@ installed_state(const char *title_id, char *ver, size_t ver_len) {
   return 1;
 }
 
-/* A DLC: listed in the app database, or its folder is there. */
+/* A DLC: its package lies where the console keeps it (its own drive, an extended-storage drive), or it is listed in the app database. */
 static int
 dlc_installed(const char *title_id, const char *content_id) {
-  int l = ps5tm_library_content_listed(content_id);
-  if(l == 1) return 1;
-  for(const char *c = title_id; *c; c++) if(!isalnum((unsigned char)*c) && *c != '_' && *c != '-') return l;
-  for(const char *c = content_id; *c; c++) if(!isalnum((unsigned char)*c) && *c != '_' && *c != '-') return l;
-  char path[240];
-  snprintf(path, sizeof(path), "/user/addcont/%s/%s", title_id, content_id);
-  struct stat st;
-  if(stat(path, &st) == 0 && S_ISDIR(st.st_mode)) return 1;
-  return l < 0 ? -1 : 0;
+  static const char *const roots[] = { "/user", "/mnt/ext1/user", "/mnt/ext0/user", NULL };
+  if(ps5tm_dlc_on_console(roots, title_id, content_id)) return 1;
+  return ps5tm_library_content_listed(content_id);           /* 1, 0, -1 when that cannot be told */
 }
 
 /* Has the package's content arrived? 1 yes, 0 not yet, -1 cannot be told. */
@@ -692,7 +688,7 @@ evaluate(const char *id, eval_t *e) {
   if(!strcmp(p->kind, "dlc")) {
     e->content_there = content_present(p);
     if(e->content_there == 1) {
-      snprintf(e->block, sizeof(e->block), "Dieser Zusatzinhalt ist schon installiert.");
+      snprintf(e->block, sizeof(e->block), "Dieser Zusatzinhalt ist schon installiert. Die App überschreibt nichts; zum Neuinstallieren erst an der Konsole löschen.");
       e->http = 409;
       return;
     }

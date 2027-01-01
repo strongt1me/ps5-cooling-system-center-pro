@@ -16,7 +16,7 @@ int main(void) {
     0x80A30001,0x80A30002,0x80A30003,0x80A30004,0x80A30006,0x80A30007,0x80A30008,0x80A30009,0x80A3000A,
     0x80A3000B,0x80A3000C,0x80A3000D,0x80A3000E,0x80A3000F,0x80A30010,0x80A30011,0x80A30012,0x80A30013,
     0x80A30014,0x80A30015,0x80A30016,0x80A30017,0x80A30018,0x80A30019,0x80A30021,0x80A30022,0x80A3002D,
-    0x80A3002E,0x80B21104,0x80B21121,0x80B21164,0x80B21167,0x80B2116A,0x80B2116E,0x80B2116F,0x80B21170,0x80B2100D,0x80B2100E };
+    0x80A3002E,0x80B21104,0x80B21121,0x80B21164,0x80B21167,0x80B2116A,0x80B2116C,0x80B2116E,0x80B2116F,0x80B21170,0x80B2100D,0x80B2100E };
   for(size_t i = 0; i < sizeof known / sizeof *known; i++) {
     describe_native((int)known[i], b, sizeof b);
     char num[32]; snprintf(num, sizeof num, "(Fehler 0x%08X).", known[i]);
@@ -30,6 +30,7 @@ int main(void) {
   /* sample texts */
   describe_native((int)0x80A3000Cu, b, sizeof b); CHECK(strstr(b, "läuft gerade"), "running");
   describe_native((int)0x80A30016u, b, sizeof b); CHECK(strstr(b, "schon installiert"), "already");
+  describe_native((int)0x80B2116Cu, b, sizeof b); CHECK(strstr(b, "nur einen Lizenzschlüssel"), "a DLC package without an image");
   /* tiny buffer: must not overflow (ASan) and stay terminated */
   char s[8]; describe_native((int)0x80A3000Du, s, sizeof s); CHECK(strlen(s) < sizeof s, "truncates");
   puts(fails ? "FAILED" : "pkgerr_test: ok");

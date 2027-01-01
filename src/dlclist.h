@@ -12,7 +12,9 @@
  *   - "key = value" (key in any case) inside a section: the first content_id, download_status ("INSTALLED" when unset or
  *     empty) and mount_point count;
  *   - a section counts only with a valid content id ("XX0000-XXXX00000_00-" + 16 upper-case letters or digits, "-ac" at the
- *     end allowed and dropped); the first section of a repeated id is kept.
+ *     end allowed and dropped); the first section of a repeated id is kept;
+ *   - the first entitlement_key of a section is its licence key, as it stands (Dump Forge refuses one that is not 32 hex digits). Without it the
+ *     line "<last 16 characters of the id> <32 hex digits>" of the game's entitlements.txt counts (package.rs, entitlements_key).
  *
  * Whether a [PSAC] entry has data: download_status is not NO_EXTRA_DATA and mount_point is "/app0/<folder>" with sane parts;
  * whether that folder really holds files is for the caller to look (the game folder or the image). */
@@ -25,6 +27,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #define PS5TM_DLC_MAX      64                 /* more is not offered (Dump Forge takes any number; the dialog would not show them) */
 #define PS5TM_DLC_ID_LEN   36
@@ -35,6 +38,8 @@ typedef struct {
   char name[96];                              /* the comment above the section, "" when none */
   char section[5];                            /* "PSAC" or "PSAL" */
   char status[32];                            /* download_status */
+  char key[72];                               /* entitlement_key as written (a longer one is cut: no key either way) */
+  unsigned char has_key;                      /* the section has an entitlement_key line, an empty one too */
   char folder[256];                           /* the data folder ("<folder>" of mount_point "/app0/<folder>"), "" when the entry has none
                                                  (or a longer one: the dialog then shows the DLC without data) */
 } ps5tm_dlc_t;
@@ -245,6 +250,9 @@ ps5tm_dlc_parse(const char *text, size_t len, ps5tm_dlc_t *out, int max) {
       status_seen = 1;
       no_extra = ps5tm_dlc__is(v, vn, "NO_EXTRA_DATA");   /* the whole value (a NUL in it: something else) */
       if(vn) ps5tm_dlc__copy_trim(cur.status, sizeof(cur.status), v, vn);   /* a longer one is no status the emulator knows: cut */
+    } else if(ps5tm_dlc__is(ks, kn, "entitlement_key") && !cur.has_key) {
+      cur.has_key = 1;
+      ps5tm_dlc__copy_trim(cur.key, sizeof(cur.key), v, vn);
     } else if(ps5tm_dlc__is(ks, kn, "mount_point") && !mount_seen) {
       mount_seen = 1;
       if(vn < sizeof(mount) && !memchr(v, 0, vn)) {   /* longer, or with a NUL: no folder this side can name (shown without data) */
@@ -254,6 +262,58 @@ ps5tm_dlc_parse(const char *text, size_t len, ps5tm_dlc_t *out, int max) {
     }
   }
   return n;
+}
+
+/* The licence key the game's entitlements.txt names for the content id: the second word of the first line whose first word is the id's last 16
+   characters, any case. 1 when there is such a line (key "" when it holds no second word, so that Dump Forge refuses it as it does on its own). */
+static inline int
+ps5tm_dlc_txt_key(const char *text, size_t len, const char *content_id, char *out, size_t out_len) {
+  const char *label = strlen(content_id) == PS5TM_DLC_ID_LEN ? content_id + 20 : content_id;
+  while(len >= 3 && !memcmp(text, "\xEF\xBB\xBF", 3)) { text += 3; len -= 3; }
+  for(size_t i = 0; i < len;) {
+    size_t b = i;
+    while(b < len && text[b] != '\n') b++;
+    const char *w = text + i;
+    size_t n = b - i;
+    i = b + 1;
+    ps5tm_dlc__trim(&w, &n);
+    size_t k = 0;
+    while(k < n && !isspace((unsigned char)w[k])) k++;
+    if(!ps5tm_dlc__is(w, k, label)) continue;
+    ps5tm_dlc__copy_trim(out, out_len, w + k, n - k);
+    return 1;
+  }
+  return 0;
+}
+
+/* The section for one DLC without data in the dlc_emu.ini of the app's helper folder (gameconvert.c, dlc_helper_make), written at out. With a
+   licence key it gets folder, a folder of the helper with one small file, as its data: Dump Forge 0.7.4 builds a key without data as a package without
+   an image, and the console refuses to install that (0x80B2116C: on a Slim, 01.01.2027, and quer3q/ps5-dump-forge#142); with data it gets an image, as
+   every DLC package had before. Without a key the package has an image anyway: no data then. Returns the length, -1 when it does not fit. */
+static inline int
+ps5tm_dlc_helper_section(char *out, size_t out_len, const ps5tm_dlc_t *e, const char *key, const char *folder) {
+  const int n = key ? snprintf(out, out_len, "%s%s%s[PSAC]\ncontent_id=%s\nentitlement_key=%s\nmount_point=/app0/%s\n\n", e->name[0] ? "# " : "", e->name,
+                               e->name[0] ? "\n" : "", e->content_id, key, folder)
+                    : snprintf(out, out_len, "%s%s%s[%s]\ncontent_id=%s\ndownload_status=NO_EXTRA_DATA\n\n", e->name[0] ? "# " : "", e->name,
+                               e->name[0] ? "\n" : "", e->section, e->content_id);
+  return n > 0 && (size_t)n < out_len ? n : -1;
+}
+
+/* Whether the console has the DLC installed: <root>/addcont/<title id>/<last 16 characters of the content id>/ac.pkg under one of the roots (NULL ends
+   them). Until 01.01.2027 the app looked for a folder with the whole content id, which the console never makes: every DLC installed from the
+   Packages page waited a minute and a half and then ended with "steht noch nicht in ihrer Liste" (seen on a Slim). */
+static inline int
+ps5tm_dlc_on_console(const char *const *roots, const char *title_id, const char *content_id) {
+  if(strlen(content_id) != PS5TM_DLC_ID_LEN) return 0;
+  for(const char *c = title_id; *c; c++) if(!isalnum((unsigned char)*c)) return 0;          /* both go into a path */
+  for(const char *c = content_id + 20; *c; c++) if(!isalnum((unsigned char)*c)) return 0;
+  for(; title_id[0] && *roots; roots++) {
+    char p[240];
+    struct stat st;
+    const int k = snprintf(p, sizeof(p), "%s/addcont/%s/%s/ac.pkg", *roots, title_id, content_id + 20);
+    if(k > 0 && (size_t)k < sizeof(p) && stat(p, &st) == 0 && S_ISREG(st.st_mode)) return 1;
+  }
+  return 0;
 }
 
 #endif

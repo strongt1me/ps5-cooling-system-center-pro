@@ -1,6 +1,9 @@
 /* Host test of src/dlclist.h: the DLC a game's dlc_emu.ini lists, read as Dump Forge 0.6.1 reads it (30.11.2026). */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
 
 #include "dlclist.h"
 
@@ -136,6 +139,59 @@ main(void) {
   CHECK(n == 1 && !d[0].name[0], "invalid UTF-8 alone is no name");
   n = parse("# \xE0\x82\xAA \xED\xA0\x80 \xF4\x90\x80\x80 \xEF\xBB\xBF \xE2\x98\x85 \xE2\x82\xAC \xF0\x9F\x98\x80\n[PSAL]\ncontent_id = EP9000-PPSA01325_00-AAAAAAAAAAAAAAA1\n", d, PS5TM_DLC_MAX);
   CHECK(n == 1 && !d[0].name[0], "overlong, surrogate, past U+10FFFF, BOM, star, euro, emoji: no name, got '%s'", n ? d[0].name : "");
+
+  /* the licence key: of the section, else of entitlements.txt (01.01.2027) */
+  n = parse("[PSAL]\ncontent_id = EP9000-PPSA01325_00-AAAAAAAAAAAAAAA1\nEntitlement_Key = 00112233445566778899AABBCCDDEEFF\nentitlement_key = x\n"
+            "[PSAC]\ncontent_id = EP9000-PPSA01325_00-AAAAAAAAAAAAAAA2\nentitlement_key =\n[PSAC]\ncontent_id = EP9000-PPSA01325_00-AAAAAAAAAAAAAAA3\n", d, PS5TM_DLC_MAX);
+  CHECK(n == 3 && d[0].has_key && !strcmp(d[0].key, "00112233445566778899AABBCCDDEEFF"), "the first key of a section, got %d '%s'", n, n ? d[0].key : "");
+  CHECK(n == 3 && d[1].has_key && !d[1].key[0] && !d[2].has_key, "an empty key line is one, none is none");
+  {
+    static const char ent[] = "\xEF\xBB\xBF" "aaaaaaaaaaaaaaa1  00112233445566778899aabbccddeeff \r\nAAAAAAAAAAAAAAA11 1\nAAAAAAAAAAAAAAA2\nAAAAAAAAAAAAAAA3\tAB";
+    char k[72] = "-";
+    CHECK(ps5tm_dlc_txt_key(ent, sizeof(ent) - 1, "EP9000-PPSA01325_00-AAAAAAAAAAAAAAA1", k, sizeof k) && !strcmp(k, "00112233445566778899aabbccddeeff"), "a key of entitlements.txt, got '%s'", k);
+    CHECK(ps5tm_dlc_txt_key(ent, sizeof(ent) - 1, "EP9000-PPSA01325_00-AAAAAAAAAAAAAAA2", k, sizeof k) && !k[0], "a line without a key, got '%s'", k);
+    CHECK(ps5tm_dlc_txt_key(ent, sizeof(ent) - 1, "EP9000-PPSA01325_00-AAAAAAAAAAAAAAA3", k, sizeof k) && !strcmp(k, "AB"), "the last line without an end, got '%s'", k);
+    CHECK(!ps5tm_dlc_txt_key(ent, sizeof(ent) - 1, "EP9000-PPSA01325_00-AAAAAAAAAAAAAAA4", k, sizeof k), "no line for it");
+    CHECK(!ps5tm_dlc_txt_key("", 0, "EP9000-PPSA01325_00-AAAAAAAAAAAAAAA4", k, sizeof k), "an empty file");
+  }
+  /* the section of the helper folder's own list: read back as Dump Forge would read it */
+  n = parse("# Gold\n[PSAL]\ncontent_id = EP9000-PPSA01325_00-AAAAAAAAAAAAAAA1\n", d, PS5TM_DLC_MAX);
+  {
+    char o[400];
+    ps5tm_dlc_t b[2];
+    int w = ps5tm_dlc_helper_section(o, sizeof o, &d[0], "00112233445566778899AABBCCDDEEFF", "licence");
+    CHECK(w == (int)strlen(o) && parse(o, b, 2) == 1 && !strcmp(b[0].section, "PSAC") && !strcmp(b[0].folder, "licence") && !strcmp(b[0].name, "Gold") &&
+          !strcmp(b[0].key, "00112233445566778899AABBCCDDEEFF") && !strcmp(b[0].content_id, d[0].content_id), "with a key: the small file as its data, got '%s'", o);
+    w = ps5tm_dlc_helper_section(o, sizeof o, &d[0], NULL, "licence");
+    CHECK(w > 0 && parse(o, b, 2) == 1 && !strcmp(b[0].section, "PSAL") && !b[0].folder[0] && !b[0].has_key, "without a key: as it was, got '%s'", o);
+    CHECK(ps5tm_dlc_helper_section(o, 60, &d[0], NULL, "licence") == -1 && ps5tm_dlc_helper_section(o, 60, &d[0], "x", "licence") == -1, "too small a buffer");
+    memset(d[0].name, 'a', sizeof(d[0].name) - 1);
+    memset(d[0].key, 'b', sizeof(d[0].key) - 1);
+    CHECK(ps5tm_dlc_helper_section(o, sizeof o, &d[0], d[0].key, "licence") < 300, "the longest section fits the room gameconvert.c takes for one");
+  }
+
+  /* where the console keeps an installed DLC (as seen on a Slim, 01.01.2027) */
+  {
+    char top[] = "/tmp/dlclistXXXXXX", a[200], b[200];
+    CHECK(mkdtemp(top) != NULL, "a folder for the test");
+    static const char *const parts[] = { "a", "b", "b/addcont", "b/addcont/PPSA01325", "b/addcont/PPSA01325/AAAAAAAAAAAAAAA1", "b/addcont/PPSA01325/AAAAAAAAAAAAAAA2" };
+    for(size_t i = 0; i < sizeof parts / sizeof *parts; i++) { snprintf(a, sizeof a, "%s/%s", top, parts[i]); mkdir(a, 0755); }
+    snprintf(a, sizeof a, "%s/b/addcont/PPSA01325/AAAAAAAAAAAAAAA1/ac.pkg", top);
+    FILE *fp = fopen(a, "w");
+    if(fp) fclose(fp);
+    char r1[100], r2[100];
+    snprintf(r1, sizeof r1, "%s/a", top);
+    snprintf(r2, sizeof r2, "%s/b", top);
+    const char *roots[] = { r1, r2, NULL };
+    CHECK(ps5tm_dlc_on_console(roots, "PPSA01325", "EP9000-PPSA01325_00-AAAAAAAAAAAAAAA1"), "found by its label, under the second root");
+    CHECK(!ps5tm_dlc_on_console(roots, "PPSA01325", "EP9000-PPSA01325_00-AAAAAAAAAAAAAAA2"), "a folder without the package is no installed DLC");
+    CHECK(!ps5tm_dlc_on_console(roots, "PPSA01326", "EP9000-PPSA01325_00-AAAAAAAAAAAAAAA1"), "another game");
+    CHECK(!ps5tm_dlc_on_console(roots, "", "EP9000-PPSA01325_00-AAAAAAAAAAAAAAA1") && !ps5tm_dlc_on_console(roots, "PPSA01325", "AAAAAAAAAAAAAAA1") &&
+          !ps5tm_dlc_on_console(roots, "../PPSA01325", "EP9000-PPSA01325_00-AAAAAAAAAAAAAAA1"), "no ids: no");
+    unlink(a);
+    for(size_t i = sizeof parts / sizeof *parts; i-- > 0;) { snprintf(b, sizeof b, "%s/%s", top, parts[i]); rmdir(b); }
+    rmdir(top);
+  }
 
   printf("dlclist: %d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
