@@ -7,11 +7,11 @@
  * progress like that of every other conversion (gameconvert.c). Nothing of Dump Forge's source is in this app.
  *
  * The program is part of the app since 21.11.2026 (wish of the user: whoever sends only the ELF fetches nothing): it (21.0 MiB) lies in
- * the ELF as a zstd frame (9.0 MiB, level 19: third_party/dump_forge, tools/gen_zstd_blob.py, tools/build-dumpforge-own.sh). At the start of a conversion
+ * the ELF as a zstd frame (9.0 MiB, level 19: third_party/dump_forge, tools/gen_zstd_blob.py, tools/pack-dumpforge.sh). At the start of a conversion
  * it is unpacked in memory, size and SHA-256 are compared with the ones built in, and it is handed to the loader from there.
  *
- * Only the built-in program is started (27.12.2026, wish of the user: a new release is worked into the app by us - the built-in one is our own build,
- * with the trophies in a PS4 package, and tested with the app). Until then a newer program won: one loaded on request from the releases of the project,
+ * Only the built-in program is started (27.12.2026, wish of the user: a new release is worked into the app by us
+ * and tested with it; it is the release again since 01.01.2027, v0.7.4, before that our own build with the trophies in a PS4 package). Until then a newer program won: one loaded on request from the releases of the project,
  * or put by hand into /data/PS5-Cooling-Center/dumpforge or the folder dumpforge/ of a tile. The download is gone and those folders are no longer read
  * (files an earlier version of the app left there stay where they are). */
 #include <pthread.h>
@@ -163,10 +163,10 @@ ps5tm_dumpforge_lacks_image_pack(int probe_running, char *ver, size_t vn) {
   return ps5tm_dumpforge_older_than("0.5.6", probe_running, ver, vn);
 }
 
-/* Whether the Dump Forge a job would use builds the PS4 package of a PS4 game with its trophies (op "ps4pkg", 14.12.2026). The built-in one does (our
-   build of 0.7.3 with the trophy entries, 28.12.2026; its /api/session says "ps4_pkg": true). One that runs says so itself (probe_running): a person's
-   own official 0.7.3 has the same version and writes PS4 packages without the trophies (the game then stops at start with NP-103284-8), older ones
-   none; their session has no such field. When none runs the built-in one is started, which does. ver gets the version.
+/* Whether the Dump Forge a job would use builds the PS4 package of a PS4 game with its trophies (op "ps4pkg", 14.12.2026). Every one from 0.7.4 on does, so
+   the built-in one too (the release itself since 01.01.2027). Of those before, only our own builds (14.12. to 31.12.2026) did and say so in /api/session
+   ("ps4_pkg": true); an official 0.7.3 a person started writes the package without the trophies (the game then stops at start with NP-103284-8), older ones
+   none. When none runs the built-in one is started. ver gets the version.
    1 yes, 0 no, -1 one runs that does not answer in time (busy): not known, and not taken for a yes (review 22.12.2026: it was, and the job went to
    a Dump Forge that may write the package without the trophies). */
 int
@@ -185,7 +185,8 @@ ps5tm_dumpforge_builds_ps4pkg(int probe_running, char *ver, size_t vn) {
       cJSON *j = cJSON_Parse((char *)body);
       const cJSON *app = j ? cJSON_GetObjectItem(j, "app") : NULL, *v = j ? cJSON_GetObjectItem(j, "version") : NULL;
       if(cJSON_IsString(app) && !strcmp(app->valuestring, "ps5-dump-forge")) {
-        said = cJSON_IsTrue(cJSON_GetObjectItem(j, "ps4_pkg"));
+        const char *rv = cJSON_IsString(v) ? v->valuestring : "";
+        said = cJSON_IsTrue(cJSON_GetObjectItem(j, "ps4_pkg")) || (ps5tm_ver_known(rv) && !ver_newer("0.7.4", rv));
         if(ver && vn) snprintf(ver, vn, "%s", cJSON_IsString(v) ? v->valuestring : "");
       }
       cJSON_Delete(j);

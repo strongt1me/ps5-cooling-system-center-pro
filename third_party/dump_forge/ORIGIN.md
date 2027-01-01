@@ -1,20 +1,20 @@
 # Dump Forge
 
-**Version:** v0.7.3 (27.12.2026; davor v0.7.2 vom 23.12.2026, v0.7.1 vom 22.12.2026, v0.7.0 vom 19.12.2026, v0.6.4 vom 12.12.2026, v0.6.3 vom 09.12.2026, v0.6.2 vom 05.12.2026, v0.6.1 vom 29.11.2026)
+**Version:** v0.7.4 (01.01.2027; davor v0.7.3 vom 27.12.2026, v0.7.2 vom 23.12.2026, v0.7.1 vom 22.12.2026, v0.7.0 vom 19.12.2026, v0.6.4 vom 12.12.2026, v0.6.3 vom 09.12.2026, v0.6.2 vom 05.12.2026, v0.6.1 vom 29.11.2026)
 **Autor:** quer3q
-**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.7.3`, Commit `66e78f6`)
+**Quelle:** https://github.com/quer3q/ps5-dump-forge (Tag `v0.7.4`, Commit `519b13a`)
 **Lizenz:** GPL-3.0-or-later (Lizenztext im Quellprojekt)
 
-> **Seit 14.12.2026 ein eigener Bau, nicht die Veröffentlichung** (Abschnitt „Eigener Bau: PS4-Pakete mit Trophäen“ unten): seit 28.12.2026 v0.7.3 plus die
-> Trophäen-Einträge im PS4-Schreiber (Zweig `ps4-pkg-trophies-073` von strongt1me/ps5-dump-forge, ab Tag `v0.7.3`, Stand Commit `b41afc2`, drei Commits: `43b650e` Trophäen-Einträge, `3fa9365` Prüfung des Eintrags, `b41afc2` Vergleich nur für den Trophäen-Eintrag; das Fake-Signieren der PS4-Programmdateien und das Auslassen der Kopien eines Dumps, bis v0.7.2 zwei weitere eigene Commits, stecken seit v0.7.3 in der Veröffentlichung); AMPR EMU NG 0.5.4 bringt v0.7.3 selbst mit), gebaut mit dem PS5-Payload-SDK v0.52. Eingebettet ist `ps5-dump-forge-0.7.3-ps5.elf` aus diesem Bau,
-> SHA-256 des Baus `28a80bf8423f4d31bb43d288fa0c0f0ff7a8f326354d44bbfc927a734d52e63b`, nach `tools/patch_dumpforge.py` `db17e81402dea14c33e698e3c49119a9f87d715761fef7bc59cc5f5f0833e78f`
-> (steht in der `.sha256`), 21 974 896 Bytes, zstd-Rahmen 9 461 449 Bytes. Die Angaben zur Veröffentlichung darunter gelten für deren Datei. **`tools/pack-dumpforge.sh` nicht laufen lassen,
-> solange keine Veröffentlichung die Trophäen-Einträge enthält:** es lädt die offizielle Datei und ersetzt den Bau; deren PS4-Pakete hätten keine Trophäen (Start bleibt mit NP-103284-8 stehen).
-**Datei der Veröffentlichung:** `ps5-dump-forge-0.7.3-ps5.elf` (PS5-ELF, 21 925 672 Bytes; die Angaben bis zum Ende dieses Absatzes gelten noch für die zuletzt eingebettete offizielle Datei 0.6.4, 20 581 568 Bytes), **in seinen Texten geändert: der Name des Konsolenherstellers
+> **Seit 01.01.2027 wieder die Veröffentlichung**, mit geänderten Texten: v0.7.4 schreibt die Trophäen-Einträge eines PS4-Pakets selbst (Vendor-Patches 0038 und 0040
+> von quer3q) und trägt den Startcode für Firmware 1.00 bis 14.42 (`tools/check_sdk_firmware.py`). Vom 14.12. bis 31.12.2026 steckte ein eigener Bau in der App (Abschnitt „Eigener Bau“ unten).
+> Datei der Veröffentlichung `ps5-dump-forge-0.7.4-ps5.elf`, 22 073 128 Bytes, SHA-256 `fd1e790fe693349f082da0985e7df93c4ab446002007ecebde8cc577967cfc88`; nach `tools/patch_dumpforge.py`
+> `41c77812e146984cca85403740e5e8d4b4c5a1085508a124e56ec4b968f65e7f` (steht in der `.sha256`), zstd-Rahmen `ps5-dump-forge-0.7.4-ps5.elf.zst` 9 500 791 Bytes. Sie bringt AMPR EMU NG 0.5.4 mit.
+> Der nächste Absatz nennt noch die Angaben zu 0.6.4, der letzten offiziellen Datei vor dem eigenen Bau.
+**Datei der Veröffentlichung 0.6.4:** `ps5-dump-forge-0.6.4-ps5.elf` (PS5-ELF, 20 581 568 Bytes), **in seinen Texten geändert: der Name des Konsolenherstellers
 steht nicht mehr darin** (seit 03.12.2026, siehe „Änderung an der Kopie“ unten; gleiche Länge, jede andere Stelle bleibt, `tools/patch_dumpforge.py`). Seit dem 21.11.2026 **in der App eingebettet**, als zstd-Rahmen
 `ps5-dump-forge-0.6.4-ps5.elf.zst` (Stufe 19, 8 839 126 Bytes, mit der Größe im Rahmenkopf und der XXH64-Prüfsumme des Rahmens) in diesem Ordner; die ELF selbst liegt nicht im Quellbaum.
 **SHA-256:** der **geänderten** entpackten ELF `028f5f9a5a4ddda02cbdbb3c823b14a3f8b0c702a81575249fe3f1f9c0e08c68` (steht in `ps5-dump-forge-0.6.4-ps5.elf.sha256`; die App vergleicht das entpackte Programm
-damit, bis 27.12.2026 auch Dateien in ihren Ordnern); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): 0.6.4 `033ae5e174f536ca416ab74c3bd0142d80bcc275fe9f128eaaf5c0a166795883`, 0.7.0 `f7d33b34ae368b5b9b5d4ab778d300d9230d6e62fcf9ae53e2c76bac6f547824`, 0.7.1 `c9147264f53b60c573c457e646c23573969280680a481a0cb7dfce1ef904a632`, 0.7.2 `43a309b0bd4494b31333f827d0f9442b49ad756e2beb5dede4d25400394bff14`, 0.7.3 `a68ceb3d5f9774c907e95bea5aff601c6c438669f9ebcdf4a7f7ddb1c1e914c8`
+damit, bis 27.12.2026 auch Dateien in ihren Ordnern); die der **Veröffentlichung** (`SHA256SUMS`, festgelegt in `tools/fetch-dumpforge.sh`, Eingabe von `tools/pack-dumpforge.sh`): 0.6.4 `033ae5e174f536ca416ab74c3bd0142d80bcc275fe9f128eaaf5c0a166795883`, 0.7.0 `f7d33b34ae368b5b9b5d4ab778d300d9230d6e62fcf9ae53e2c76bac6f547824`, 0.7.1 `c9147264f53b60c573c457e646c23573969280680a481a0cb7dfce1ef904a632`, 0.7.2 `43a309b0bd4494b31333f827d0f9442b49ad756e2beb5dede4d25400394bff14`, 0.7.3 `a68ceb3d5f9774c907e95bea5aff601c6c438669f9ebcdf4a7f7ddb1c1e914c8`, 0.7.4 `fd1e790fe693349f082da0985e7df93c4ab446002007ecebde8cc577967cfc88`
 
 ## Verwendung
 
@@ -145,7 +145,9 @@ rief den mitgebrachten PS4-Schreiber von ps5upload nie auf; dieser hatte in der 
   SHA-256 `9abc336b…`, geändert `2600ed71…`.
 - **Bau ohne die Pfade des Bau-Rechners (22.12.2026):** `tools/lib/dumpforge-own-wsl.sh` gibt rustc `--remap-path-prefix` für den Heimordner (`/build`) und den Baum (`/work`) mit; vorher standen 290 Pfade der
   Form `/home/<Name>/.cargo/…` und `/home/<Name>/.rustup/…` in den Meldungen des Programms. Geprüft: kein solcher Pfad mehr im Bau, das Skript meldet einen Rest.
-- Rückweg: Sobald eine Veröffentlichung die Trophäen-Einträge enthält (und `GET /api/session` das passend meldet), wieder die offizielle Datei mit `tools/pack-dumpforge.sh` einbetten und diesen Abschnitt streichen. Bringt sie eine ältere NG mit als die neueste, bleibt der eigene Bau (nur mit `swap`).
+- **Beendet am 01.01.2027:** v0.7.4 schreibt die Einträge `trophy/trophyNN.trp` (0x1400 ff.) selbst, lässt die überzählige `trophy00.trp` eines Dumps weg und behält die PlayGo-Abschnitte des
+  Spiels (Vergleich `v0.7.3...v0.7.4`). Unterschied zum eigenen Bau: Ein Ordner, der die Trophäen in anderer Schreibweise nennt (`sce_sys/TROPHY/`), bekommt dort keinen Eintrag; `/api/session` hat
+  kein Feld `ps4_pkg`, die App nimmt dafür jede Fassung ab 0.7.4 (`ps5tm_dumpforge_builds_ps4pkg`).
 
 ## Änderung an der Kopie (03.12.2026)
 

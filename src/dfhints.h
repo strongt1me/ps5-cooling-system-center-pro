@@ -62,6 +62,8 @@ ps5tm_dfhint_stop(char *s, size_t len) {
 static inline int
 ps5tm_dfhint_of(const char *line, char *out, size_t out_len) {
   static const char kept[] = "PlayGo: the game's own layout is not kept (";
+  static const char lic[] = "licence-only package: ";
+  static const char nodata[] = ": a licence only: ";
   static const char png[] = " is not an 8-bit RGBA PNG, as the console expects";
   char part[200];
   const char *p;
@@ -84,6 +86,20 @@ ps5tm_dfhint_of(const char *line, char *out, size_t out_len) {
     if(n > sizeof(png) - 1 && !strcmp(p + n - (sizeof(png) - 1), png)) {
       ps5tm_dfhint_copy(part, sizeof(part), p, n - (sizeof(png) - 1));
       snprintf(out, out_len, "%s ist kein 8-Bit-RGBA-PNG, wie es die Konsole erwartet.", part);
+    } else if(!strncmp(p, lic, sizeof(lic) - 1)) {
+      /* a DLC that is a key alone (0.7.4). What it says of the firmware comes with every such DLC (its param.json is a generated one) and nobody can do
+         anything about it: no hint. */
+      p += sizeof(lic) - 1;
+      if(strstr(p, "sce_sys/icon0.png is not a 512x512"))
+        snprintf(out, out_len, "Das Symbolbild des Spiels ist kein RGB-PNG mit 512 x 512 Punkten ohne Transparenz. Das DLC-Paket nur mit Lizenzschlüssel enthält es trotzdem so.");
+      else if(strstr(p, "has no conceptId"))
+        snprintf(out, out_len, "Die param.json des Spiels nennt keine conceptId, deshalb fehlt sie auch im DLC-Paket nur mit Lizenzschlüssel.");
+      else return 0;
+    } else if(!strncmp(p, "dlc: ", 5) && strstr(p, nodata) != NULL) {
+      /* a DLC the game's dlc_emu.ini lists with data, and the dump has none (seen in English in the first console test of 0.7.4, 01.01.2027) */
+      p += 5;
+      ps5tm_dfhint_copy(part, 64, p, (size_t)(strstr(p, nodata) - p));
+      snprintf(out, out_len, "Im Spielordner liegen keine Daten für das DLC %s, sein Paket enthält nur den Lizenzschlüssel.", part);
     } else if(sscanf(p, "the game uses %u PlayGo chunks; the package gets %u", &a, &b) == 2) {
       snprintf(out, out_len, "Das Spiel nutzt %u PlayGo-Chunks, das Paket bekommt %u.", a, b);
     } else {

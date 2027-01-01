@@ -518,7 +518,7 @@ nennt es im Hinweis. Eine `.pkg` hat keine Laufzeit (die gibt Kraken Mount, auch
 ### Debug-FPKG mit Dump Forge
 
 Das Format **FPKG (Debug-.pkg)** schreibt **Dump Forge** (quer3q, GPL-3.0-or-later), ein eigenes PS5-Programm, das in der App steckt
-(Fassung 0.7.3, eigener Bau mit den Trophäen-Einträgen für PS4-Pakete, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
+(Veröffentlichung 0.7.4 mit geänderten Texten, zstd-gepackt in der ELF und damit auch in beiden Kacheln). Die App entpackt es für jeden Auftrag im Speicher,
 prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schritte und beendet es danach.
 
 - **Stufen:** **Schnell** (Kraken, empfohlen), **Ausgewogen** und **Kleinste** (rund 2,6 % kleiner, aber etwa 6- bzw.
@@ -544,11 +544,17 @@ prüft Größe und SHA-256, startet es über den Payload-Lader, zeigt seine Schr
   gedacht zum Installieren über „Pakete“. Ein gescheitertes DLC-Paket ändert nichts am fertigen Paket des Spiels. Nicht bei
   Spielen mit AMPR-Packs (Dump Forge packt in diesem Auftrag nicht aus). Ein DLC nur mit Lizenz eines Spiels mit Symbolbild
   (`sce_sys/icon0.png` oder `.dds`) baut Dump Forge 0.6.1 aus dem Spielordner nicht: Es packt das Symbolbild mit ein und verwirft das
-  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 28.12.2026 die Fassung 0.7.3 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
+  Paket bei seiner eigenen Prüfung (an der Slim erprobt, 30.11.2026; behoben in quer3q/ps5-dump-forge#86, enthalten ab 0.6.2; die App bringt seit dem 01.01.2027 die Fassung 0.7.4 mit). Solange ein selbst gestartetes Dump Forge 0.6.1
   oder älter läuft, baut die App ein solches DLC in einem zweiten Auftrag aus einem Hilfsordner
   `/data/PS5-Cooling-Center/dlc-licence/<Titel-ID>/`, der nur die `dlc_emu.ini` und `sce_sys/param.json` des Spiels enthält (aus dem
   Ordner oder dem Abbild kopiert), und entfernt ihn danach; am PC mit der CLI von 0.6.1 geprüft: aus dem Spielordner „unexpected:
   sce_sys/icon0.png“, aus dem Hilfsordner ein Paket mit `param.json` und Lizenzschlüssel.
+  Hat ein DLC einen Lizenzschlüssel (aus `entitlements.txt` oder `entitlement_key.dat` des Spiels) und keine Daten, schreibt Dump Forge seit 0.7.4
+  ein Paket ohne Abbild (Inhaltstyp 0x22). Frühere enthielten ein leeres Abbild, das die Konsole einhängte; ein Spiel stürzte daran ab
+  (quer3q/ps5-dump-forge#142). Solche Pakete neu bauen. Das Paket braucht `sce_sys/icon0.png` des Spiels; fehlt die Datei, baut Dump Forge dieses DLC
+  nicht und die App sagt es.
+- **PS4-PKG ab 0.7.4:** Das Paket behält alle PlayGo-Abschnitte des Spiels (aus `playgo-chunk.dat`). Vorher hatte es nur einen, und ein Spiel, das auf
+  die übrigen wartet, blieb bei 99 % stehen (quer3q/ps5-dump-forge#139): das Paket dafür neu bauen.
 
 ### Wenn sich das Laufwerk abmeldet
 

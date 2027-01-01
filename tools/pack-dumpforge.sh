@@ -3,9 +3,9 @@
 #
 #   tools/pack-dumpforge.sh
 #
-# ⚠ Since 14.12.2026 the app embeds its OWN build of Dump Forge (since 28.12.2026 v0.7.3 plus the trophy entries of the PS4 writer; third_party/dump_forge/ORIGIN.md).
-#   This script would put the release back and lose the format "PS4-PKG": use tools/build-dumpforge-own.sh instead, unless the PS4 writer
-#   has reached a release of quer3q.
+# Since 01.01.2027 the app embeds the release again: v0.7.4 writes the trophy entries of a PS4 package itself. From 14.12. to 31.12.2026 it was an own
+# build with them (tools/build-dumpforge-own.sh, third_party/dump_forge/ORIGIN.md); never pack a release older than 0.7.4 with this script.
+# The start-up code of the release must know every firmware the app supports: tools/check_sdk_firmware.py elf <file> $FW_NEED (step 2 below does it).
 #
 # 1. tools/fetch-dumpforge.sh downloads the pinned release file (ps5-dump-forge-<version>-ps5.elf) and checks its SHA-256 against the pin.
 # 2. tools/patch_dumpforge.py takes the name of the console maker out of its texts (since 03.12.2026; same length, gen/dumpforge/<name>-patched.elf).
@@ -24,6 +24,9 @@ command -v zstd >/dev/null || { echo "pack-dumpforge: the zstd tool is missing" 
 elf="$(bash "$root/tools/fetch-dumpforge.sh")"
 name="$(basename "$elf")"
 patched="${elf%.elf}-patched.elf"
+need="$(sed -n 's/^FW_NEED ?= *//p' "$root/Makefile")"
+# shellcheck disable=SC2086  # a list of versions
+"${PYTHON:-python3}" "$root/tools/check_sdk_firmware.py" elf "$elf" $need >/dev/null || { echo "pack-dumpforge: built with an SDK that is too old" >&2; exit 2; }
 "${PYTHON:-python3}" "$root/tools/patch_dumpforge.py" "$elf" "$patched" >&2
 pin="$(sha256sum "$patched" | cut -d' ' -f1)"
 dest="$root/third_party/dump_forge/$name.zst"

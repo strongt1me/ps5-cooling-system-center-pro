@@ -32,6 +32,7 @@ word is left (in the program and in its compressed copy) and exits with 1 when o
 Dump Forge is GPL-3.0-or-later (quer3q); the result is a modified copy: see third_party/dump_forge/ORIGIN.md. A newer Dump Forge needs its texts
 looked at again: a dictionary with a phrase not in RULES stops the run with the text in question.
 """
+import functools
 import hashlib
 import re
 import struct
@@ -165,6 +166,8 @@ PLAIN = [
     # 0.7.0: a PS4 source refuses the metadata (core's metadata.rs), the help of the command line on a DLC's licence
     ("Sony's metadata is for PS5 games only", "online metadata is for PS5 games only"),
     ("licence as Sony's additional content", "licence as retail additional content"),
+    # 0.7.4: what it says of a DLC that is a licence key alone (licence_only.rs, three messages)
+    ("(Sony's tools refuse ", "(retail tools refuse "),
 ]
 
 GZ_MAGIC = re.compile(rb"\x1f\x8b\x08[\x00\x08]\x00\x00\x00\x00\x02\xff")   # as Dump Forge writes it (and as this tool writes it back)
@@ -300,6 +303,7 @@ def streams(buf, skip=()):
         i = j + 3
 
 
+@functools.lru_cache(maxsize=None)                                            # the program and its compressed copy hold the same dictionaries
 def deflate(raw):
     """The raw deflate data of `raw`, as small as zopfli makes it."""
     try:

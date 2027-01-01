@@ -2,6 +2,17 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Fremdbausteine: Dump Forge 0.7.4, 01.01.2027
+
+- **Dump Forge 0.7.4** (quer3q) statt 0.7.3. Eingebaut ist wieder die Veröffentlichung: Sie schreibt die Trophäen eines PS4-Pakets jetzt selbst, der eigene Bau dafür entfällt.
+- **DLC nur mit Lizenzschlüssel:** Ihr Paket enthält kein leeres Abbild mehr. Die Konsole hängte es ein, und ein Spiel konnte daran abstürzen. Wer solche Pakete schon gebaut hat, baut sie neu.
+- **PS4-PKG:** Das Paket behält alle PlayGo-Abschnitte des Spiels. Vorher hatte es nur einen, und manche Spiele blieben bei 99 % stehen; das Paket dafür neu bauen. Eine überzählige Trophäen-Datei, die manche Dump-Programme dazulegen, bleibt draußen.
+- **Angepasst in der App:** Die Paketsuche erkennt die neuen DLC-Pakete als DLC für PS5. Fehlt dem Spiel das Symbolbild, das ein solches Paket braucht, sagt die App es mit eigenen Worten. Führt die `dlc_emu.ini` ein DLC auf, dessen Daten im Spielordner fehlen, steht der Hinweis dazu jetzt in der Sprache der Oberfläche statt auf Englisch. Ein selbst gestartetes Dump Forge ab 0.7.4 darf PS4-Pakete bauen.
+- **Tests:** `test/pkgindex` und `test/dfhints` prüfen das neue Paket und die neuen Meldungen. `test/savebackup` erwartete das Jahr 2026 in einem Dateinamen und scheiterte ab dem 01.01.2027; die App selbst war nicht betroffen.
+- **An einer PS5 Slim getestet (01.01.2027):** ein PS4-Paket aus einem Abbild (die Trophäen-Datei gleicht Byte für Byte der des Originalpakets), ein FPKG, zwei DLC-Pakete nur mit Lizenzschlüssel und eines mit Daten, der Bau ohne Symbolbild und die Paketsuche. Nicht geprüft: das Installieren dieser Pakete und ein PS4-Spiel mit mehreren PlayGo-Abschnitten.
+
 ## v2.17.8 – 31.12.2026
 
 ### Spielstände übertragen: die zweite Titel-ID, 31.12.2026

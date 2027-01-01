@@ -565,7 +565,8 @@ parse_container(const pkg_src_t *src, const uint8_t *hdr, size_t hr, ps5tm_pkg_t
   /* ShadowMountPlus 1.7beta11 (sm_pkg.c): content types 0x1B, 0x1C and 0x21 are add-ons; a PS5 media app (0x26) with both
      flags 0x40400000 is a full remaster, a base package although it carries the patch flag 0x40000000. */
   uint32_t content_type = be32(ch + 0x74);
-  int addon_type = content_type == 0x1B || content_type == 0x1C || content_type == 0x21;
+  /* 0x22: a PS5 DLC that is a licence key alone (Dump Forge since 0.7.4): a bare container as a PS4 package is one, without an image. */
+  int addon_type = content_type == 0x1B || content_type == 0x1C || content_type == 0x21 || content_type == 0x22;
   int media_remaster = content_type == 0x26 && (content_flags & 0x40400000) == 0x40400000;
   const char *c = m.category;
   const char *kind;

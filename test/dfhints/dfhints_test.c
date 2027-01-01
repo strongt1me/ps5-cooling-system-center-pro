@@ -43,6 +43,16 @@ main(void) {
   s = of("fpkg: PlayGo: the localized images are too large for the container; they stay in the image");
   CHECK(s && !strcmp(s, "Dump Forge meldet: PlayGo: the localized images are too large for the container; they stay in the image."), "a line without words of the app");
   CHECK(!of("fpkg: warning: "), "an empty warning is none");
+  /* a DLC that is a key alone (Dump Forge 0.7.4, licence_only.rs) */
+  CHECK(!of("dlc: licence-only package: an entitlement key and no data, so no image to mount"), "the kind of package is ordinary");
+  CHECK(!of("dlc: warning: licence-only package: param.json's requiredSystemSoftwareVersion is under 5.00 (the tools refuse that); kept"), "every such DLC says this");
+  s = of("dlc: warning: licence-only package: sce_sys/icon0.png is not a 512x512 RGB PNG without alpha (the tools refuse any other); written as it is");
+  CHECK(s && !strncmp(s, "Das Symbolbild des Spiels ist kein RGB-PNG mit 512 x 512 Punkten", 64) && strstr(s, " so."), "the icon of a key alone");
+  s = of("dlc: warning: licence-only package: param.json has no conceptId (the tools refuse a package without one); none is written");
+  CHECK(s && strstr(s, "nennt keine conceptId, deshalb"), "no conceptId");
+  s = of("dlc: warning: dlc: EP0000-PPSA01234_00-DLC0000000000001: a licence only: no mount_point holds no files, so no data of its own is packaged, the game's conceptId, the game's icon0.png");
+  CHECK(s && !strcmp(s, "Im Spielordner liegen keine Daten für das DLC EP0000-PPSA01234_00-DLC0000000000001, sein Paket enthält nur den Lizenzschlüssel."), "a DLC without its data");
+  CHECK(!of("dlc: dlc: EP0000-PPSA01234_00-DLC0000000000001: a licence only (PSAC, NO_EXTRA_DATA): a generated param.json"), "a DLC without data of its own is ordinary");
 
   /* names of the game's files: no control characters, cut at a whole character */
   s = of("fpkg: warning: a\tb\nc\x7f" "d is odd");

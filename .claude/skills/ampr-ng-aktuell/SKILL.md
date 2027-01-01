@@ -14,7 +14,7 @@ an eine Konsole senden ohne neues „Ja“ des Users. Kein „Sony“ in Texten.
 | Stelle | Woher | Wie aktualisieren |
 |---|---|---|
 | App: zwei eingebettete Fassungen (die zwei neuesten, je normal + debug) | `third_party/ampr_emu/libSceAmpr.sprx-<v>-ng[-debug]`, `tools/gen_emu_blob.py` | Schritt 2 |
-| Dump Forge: die Laufzeit, die es in Abbilder und Ordner mit Packs legt | eigener Bau, Zweig `ps4-pkg-trophies-073` (Fork `strongt1me/ps5-dump-forge`), `vendor/ampr-emu-ng/` | Schritt 3 |
+| Dump Forge: die Laufzeit, die es in Abbilder und Ordner mit Packs legt | seit 01.01.2027 die Veröffentlichung von quer3q, `vendor/ampr-emu-ng/` | mit der nächsten Veröffentlichung (Skill `upstream-update`); bis dahin setzt `cv_ng_upgrade` die neuere ein. Schritt 3 nur, wenn wieder ein eigener Bau gebraucht wird |
 | Abbilder, die Dump Forge schreibt | `cv_ng_upgrade` in `src/gameconvert.c` setzt danach die neueste NG der App ein, wenn Dump Forge eine ältere mitbringt | nichts zu tun: wirkt von selbst |
 | Kraken Mount: bringt selbst eine NG mit (0.6.5: 0.5.4, gleich der App; frühere Fassungen eine ältere) | `seed_ampr` in `src/kraken.c` legt vor jedem Start die neueste NG der App nach `/data/krakenmount/ampr` (`src/krakenampr.h`: nie über eine eigene oder neuere) | nichts zu tun, solange `check` „ja (seed_ampr)“ zeigt; ein schon laufendes Kraken Mount nimmt sie erst nach seinem Neustart |
 
@@ -48,7 +48,7 @@ Ein neues Kraken Mount oder ein neues Dump Forge selbst arbeitet der Skill `upst
      - `tools/upstream.json` (`current` des Eintrags `ampr-emu-ng`)
    - Vollbild-Tests im WSL-Baum laufen lassen, wenn `tvapp/` geändert ist.
 
-3. **Neue NG in den eigenen Dump-Forge-Bau** (wenn „swap“ in der Liste steht):
+3. **Neue NG in einen eigenen Dump-Forge-Bau** (seit 01.01.2027 nicht nötig: die App enthält die Veröffentlichung; nur wenn wieder ein eigener Bau gebraucht wird, dann den Zweig zuerst auf die neueste Veröffentlichung setzen):
    - Im WSL-Klon des Zweigs (`~/df070`, sonst neu klonen: `git clone --branch ps4-pkg-trophies-073 https://github.com/strongt1me/ps5-dump-forge.git ~/df070`):
      ```
      python3 "/mnt/c/…/PS5_Temperature_Manager_src/tools/dumpforge_ng.py" swap --fork ~/df070
@@ -79,7 +79,7 @@ Ein neues Kraken Mount oder ein neues Dump Forge selbst arbeitet der Skill `upst
      Beide Pfade als WSL-Pfade ausschreiben: In Git Bash zeigen `~` und `$HOME` auf den Windows-Ordner. Der Bau ersetzt den Rahmen in `third_party/dump_forge/` und nimmt mit
      `tools/patch_dumpforge.py` den Herstellernamen heraus. Danach nennt er die Angaben, die noch nicht stimmen: in `Makefile`,
      `third_party/dump_forge/ORIGIN.md` (Bau-SHA, nach Patch, Rahmengröße) und `THIRD_PARTY_NOTICES.md`.
-     **Nie `tools/pack-dumpforge.sh`**: Das setzt die Veröffentlichung ohne Trophäen-Einträge ein.
+     `tools/pack-dumpforge.sh` setzt wieder die Veröffentlichung ein (seit v0.7.4 mit Trophäen-Einträgen).
    - `python -X utf8 tools/dumpforge_ng.py check` muss jetzt die neue NG im Dump Forge der App zeigen.
    - Texte, die die NG von Dump Forge nennen, nachziehen:
      - der Kommentar über `cv_ng_upgrade` in `src/gameconvert.c`

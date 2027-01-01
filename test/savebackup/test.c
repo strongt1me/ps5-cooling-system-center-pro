@@ -369,7 +369,7 @@ main(int argc, char **argv) {
     CHECK(ps5tm_saves_import_start("hk_SAVE0.zip", NULL, UID, NULL, 0, err, sizeof(err)) == 200);
     wait_job(state, sizeof(state), jerr, sizeof(jerr));
     CHECK(!strcmp(state, "done"));
-    CHECK(count_prefix(d, "savedata-18161531-2026") == 11);                                  /* 10 kept of 13, and the copy this put-in made */
+    CHECK(count_prefix(d, "savedata-18161531-20") == 11);                                    /* 10 kept of 13, and the copy this put-in made (of any year) */
     snprintf(p, sizeof(p), "%s/savedata-18161531-20261119-120012-SAVE0.db", d); CHECK(exists(p));           /* the newest of the old ones stay ... */
     snprintf(p, sizeof(p), "%s/savedata-18161531-20261119-120003-SAVE0.db", d); CHECK(exists(p));
     snprintf(p, sizeof(p), "%s/savedata-18161531-20261119-120002-SAVE0.db", d); CHECK(!exists(p));           /* ... the oldest three go */

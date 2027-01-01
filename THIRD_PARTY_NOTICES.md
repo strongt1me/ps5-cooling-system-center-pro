@@ -96,19 +96,17 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
   pgo_stub 0.6 von drakmor (dlc_emu GPL-3.0-or-later, pgo_stub GPL-3.0; Quelltext: <https://github.com/drakmor/dlc_emu/tree/0.3>, <https://github.com/drakmor/pgo_stub/tree/0.6>)
   sowie die Fremdbausteine, die Kraken Mount in seiner Datei `THIRD_PARTY_NOTICES` nennt (unter anderem SQLite, gemeinfrei, ab v0.4.2 die Abbild-Leser aus Dump Forge und ab v0.6.0 die Netzwerk-Bausteine ps5-dump-forge-smb, -ftp, -nfs und -flink, GPL-3.0-or-later, den Plattenzugriff von PS5-NTFS-BROWSER (abcde6543, GPL-3.0) und libntfs-3g (Tuxera und die Mitwirkenden von NTFS-3G, GPL-2.0-or-later, dort unter GPL-3.0 genutzt; Quelltext: <https://github.com/tuxera/ntfs-3g>)). Seit 27.12.2026 lädt die
   App keine neuere Veröffentlichung mehr von dort: Sie startet nur die eingebettete.
-- **Dump Forge** (quer3q, GPL-3.0-or-later, Version 0.7.3 als eigener Bau, siehe unten; <https://github.com/quer3q/ps5-dump-forge>, Tag `v0.7.3`): Motor des
-  Konvertierformats „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren in exFAT/ffpkg. Die zuletzt eingebettete Veröffentlichung, das PS5-Programm `ps5-dump-forge-0.6.4-ps5.elf` (20 581 568 Bytes, SHA-256
-  `033ae5e174f536ca416ab74c3bd0142d80bcc275fe9f128eaaf5c0a166795883`, gleich der `SHA256SUMS` der Veröffentlichung) ist seit dem 21.11.2026 in der App
-  eingebettet, seit dem 03.12.2026 **mit geänderten Texten** (der Name des Konsolenherstellers steht in keinem Text der Weboberfläche und der Kommandozeile mehr, gleiche Länge,
-  `tools/patch_dumpforge.py`; SHA-256 der geänderten Datei `028f5f9a5a4ddda02cbdbb3c823b14a3f8b0c702a81575249fe3f1f9c0e08c68`), als zstd-Rahmen (Stufe 19, 8 839 126 Bytes: `third_party/dump_forge/ps5-dump-forge-0.6.4-ps5.elf.zst`, `tools/gen_zstd_blob.py`,
+- **Dump Forge** (quer3q, GPL-3.0-or-later, Version 0.7.4; <https://github.com/quer3q/ps5-dump-forge>, Tag `v0.7.4`): Motor des
+  Konvertierformats „FPKG (Debug-.pkg)“ und des Packens beim Konvertieren in exFAT/ffpkg. Das PS5-Programm `ps5-dump-forge-0.7.4-ps5.elf` (22 073 128 Bytes, SHA-256
+  `fd1e790fe693349f082da0985e7df93c4ab446002007ecebde8cc577967cfc88`, gleich der `SHA256SUMS` der Veröffentlichung) ist in der App
+  eingebettet (seit dem 21.11.2026), seit dem 03.12.2026 **mit geänderten Texten** (der Name des Konsolenherstellers steht in keinem Text der Weboberfläche und der Kommandozeile mehr, gleiche Länge,
+  `tools/patch_dumpforge.py`; SHA-256 der geänderten Datei `41c77812e146984cca85403740e5e8d4b4c5a1085508a124e56ec4b968f65e7f`), als zstd-Rahmen (Stufe 19, 9 500 791 Bytes: `third_party/dump_forge/ps5-dump-forge-0.7.4-ps5.elf.zst`, `tools/gen_zstd_blob.py`,
   `tools/pack-dumpforge.sh`). Die App entpackt es für jeden Auftrag im Speicher, vergleicht Größe und SHA-256, startet es über den ELF-Lader und gibt ihm die
   Aufträge über seine Schnittstelle (Port 8095; `src/dumpforge.c`, `src/gameconvert.c`); seit 27.12.2026 nutzt die App nur noch
   diese eingebaute Fassung und lädt keine mehr von GitHub. Aus seinem Quelltext (Rust) ist nichts übernommen:
   Es bleibt ein eigenes Programm (die geänderte Kopie ist ein Werk unter derselben Lizenz, GPL-3.0-or-later), das mit der App nur zusammen ausgeliefert wird; der Quelltext der Fassung steht unter der genannten Adresse (GPL-3.0-or-later).
-  **Seit dem 14.12.2026 ist eingebettet ein eigener Bau**, seit dem 28.12.2026 von v0.7.3 mit den Trophäen-Einträgen für PS4-Pakete (Zweig `ps4-pkg-trophies-073` von
-  <https://github.com/strongt1me/ps5-dump-forge>, ab Tag `v0.7.3`, Commit `b41afc2`; AMPR EMU NG 0.5.4 wie in der Veröffentlichung, GPL-3.0-or-later, Quellarchiv im Zweig unter `vendor/ampr-emu-ng/`; 21 974 896 Bytes, nach `tools/patch_dumpforge.py` SHA-256
-  `db17e81402dea14c33e698e3c49119a9f87d715761fef7bc59cc5f5f0833e78f`, zstd-Rahmen 9 461 449 Bytes); sein Quelltext steht in diesem Zweig (GPL-3.0-or-later).
-  Vorher v0.7.2 (Zweig `ps4-pkg-trophies-072`, mit zwei Korrekturen des Hauptzweigs zu unsignierten PS4-Programmdateien, die v0.7.3 enthält), v0.7.1 (Zweig `ps4-pkg-trophies-071`), v0.7.0 (Zweig `ps4-pkg-trophies-070`) und v0.6.4 mit der Weiche für PS4-Pakete (Zweig `ps4-pkg-trophies`).
+  Es bringt AMPR EMU NG 0.5.4 mit (GPL-3.0-or-later, Quellarchiv im Projekt unter `vendor/ampr-emu-ng/`). Vom 14.12. bis 31.12.2026 (Versionen 2.15.0 bis 2.17.8 der App) war ein eigener Bau mit den
+  Trophäen-Einträgen für PS4-Pakete eingebettet; sein Quelltext bleibt in den Zweigen `ps4-pkg-trophies*` von <https://github.com/strongt1me/ps5-dump-forge> (GPL-3.0-or-later).
   Herkunft: `third_party/dump_forge/ORIGIN.md`.
 - **PatchDL** (Knutwurst, GPL-3.0) – <https://github.com/knutwurst/ps5-patchdl>. Aus 0.3.0 stammen die eigene Namensauflösung
   (`src/upd_dns.c`, aus `patchdl_dns.c`), der HTTPS-Abruf (`src/upd_http.c`) und die Stammzertifikate (`src/upd_ca.h`); der

@@ -6,6 +6,7 @@ int  ps5tm_drive_enter(const char *path) { (void)path; return 1; }
 void ps5tm_drive_leave(int gate) { (void)gate; }
 
 static uint64_t g_cnt, g_end, g_img_at, g_img_len;
+static uint32_t g_type;
 static const char *g_magic;
 
 static void
@@ -27,6 +28,12 @@ rd(void *ctx, void *buf, size_t n, uint64_t off) {
   put_be(cnt + 0x428, g_end, 8);
   put_be(cnt + 0x410, g_img_at, 8);
   put_be(cnt + 0x418, g_img_len, 8);
+  put_be(cnt + 0x74, g_type, 4);
+  if(g_type) {                                                      /* the head Dump Forge 0.7.4 writes for a DLC that is a licence key alone */
+    put_be(cnt + 4, 0x20001, 4);
+    put_be(cnt + 0x78, 0x08000000, 4);
+    memcpy(cnt + 0x40, "EP0000-PPSA01234_00-UNLOCK0000000000", 36);
+  }
   if(!strcmp(g_magic, "\x7f" "CNT")) memcpy(head, cnt, sizeof(head));
   for(size_t i = 0; i < n; i++) {
     const uint64_t at = off + i;
@@ -81,6 +88,15 @@ main(void) {
   image("an image inside the head is nonsense", ps4, 0x20000u, 0, 0x80u, 0x50000000u, 0);
   image("a length no file has is nonsense", ps4, 0x20000u, 0, 0x80000u, UINT64_MAX - 0x1000, 0);
   image("a PS5 package: its container's field is not looked at", fih, 107544576u, 81854464u, 0x80000u, 0x50000000u, 0);
+  {
+    static ps5tm_pkg_t p;
+    uint64_t total = 0x20000u;
+    g_magic = ps4; g_cnt = 0; g_end = 0; g_type = 0x22;
+    const int rc = ps5tm_pkg_parse_reader(rd, &total, total, "a.pkg", &p);
+    const int good = rc == 0 && p.valid && !strcmp(p.kind, "dlc") && !strcmp(p.title_id, "PPSA01234") && p.plat == platform_of("PPSA01234", 5) &&
+                     p.sfo_bad == SFOSAFE_OK && p.image_end == 0;
+    if(good) g_ok++; else { g_fail++; printf("FAIL a PS5 licence key alone: rc %d kind %s title %s sfo %d\n", rc, p.kind, p.title_id, p.sfo_bad); }
+  }
   printf("pkgindex: %d ok, %d failed\n", g_ok, g_fail);
   return g_fail != 0;
 }

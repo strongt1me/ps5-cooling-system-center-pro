@@ -1239,8 +1239,8 @@ class MockSource final : public Source
         if (fpkg || packing)
         {
             add("engine", "ok",
-                packing ? "Dump Forge 0.7.3 schreibt das Abbild"
-                        : "Dump Forge 0.7.3 schreibt das Paket");
+                packing ? "Dump Forge 0.7.4 schreibt das Abbild"
+                        : "Dump Forge 0.7.4 schreibt das Paket");
         }
         if (drive == nullptr)
             add("drive", "error", "Dieses Ziel gibt es nicht.");
@@ -3967,7 +3967,7 @@ class MockSource final : public Source
             }
             cJSON *engine = cJSON_AddObjectToObject(root, "dumpforge");
             cJSON_AddBoolToObject(engine, "installed", 1);
-            cJSON_AddStringToObject(engine, "version", "0.7.3");
+            cJSON_AddStringToObject(engine, "version", "0.7.4");
             cJSON_AddBoolToObject(engine, "running", 0);
             cJSON_AddBoolToObject(root, "busy", job_active(JobKind::convert));
             cJSON_AddBoolToObject(root, "other_busy", 0);

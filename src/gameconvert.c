@@ -1093,6 +1093,9 @@ cv_run_dlc(const cv_args_t *a) {
     g_job.dlc_state = 3;
     if(err[0] && (not_started || !helper[0])) snprintf(g_job.dlc_msg, sizeof(g_job.dlc_msg), "%s", err);
     else if(final == 3) snprintf(g_job.dlc_msg, sizeof(g_job.dlc_msg), "Dump Forge antwortet nicht mehr.");
+    /* since 0.7.4 a key without data becomes a package without an image, and that one needs the game's icon */
+    else if(strstr(jb.error, "needs sce_sys/icon0.png"))
+      snprintf(g_job.dlc_msg, sizeof(g_job.dlc_msg), "Für ein DLC nur mit Lizenzschlüssel braucht Dump Forge das Symbolbild des Spiels (sce_sys/icon0.png), und das fehlt.");
     else if(jb.error[0]) snprintf(g_job.dlc_msg, sizeof(g_job.dlc_msg), "Dump Forge: %s", jb.error);
     else if(final == 1) snprintf(g_job.dlc_msg, sizeof(g_job.dlc_msg), "Dump Forge meldete „fertig“, aber es liegen nur %d von %d Paketen im Ordner.", built, a->ndlc);
     else snprintf(g_job.dlc_msg, sizeof(g_job.dlc_msg), "Dump Forge hat den Auftrag ohne Angabe eines Grundes beendet.");
@@ -1525,7 +1528,7 @@ cv_run_dumpforge(const cv_args_t *a) {
     cv_state(CV_CANCELLED);
     return NULL;
   }
-  /* A Dump Forge of the person's own that runs already (the official 0.7.3 has the same version as the built-in one) says only itself whether it writes the
+  /* A Dump Forge of the person's own that runs already (an official one before 0.7.4) may not write the
      trophies: without them the game stops at start with NP-103284-8, so no package is made of it (22.12.2026; the check before the start asks it too) */
   char p4v[40] = "";
   int p4ok = ps4pkg ? ps5tm_dumpforge_builds_ps4pkg(1, p4v, sizeof(p4v)) : 1;

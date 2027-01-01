@@ -61,7 +61,7 @@ mehrere Speicherseiten über das Ende des Puffers hinaus schreiben, und beim Sch
 Speicher stehen. Verglichen am 24.12.2026: Von 2926 Dateien ist nur `target/lib/crt1.o` anders; aus dem Quelltext mit clang 22.1.2
 nachgebaut ist sie bitgleich. 14.30 fehlt weiter. v0.50 und v0.52 liegen als Sicherung neben dem Projekt (`PS5_PAYLOAD_SDK-v0.52-Sicherung`).
 
-Jedes Programm trägt den Startcode **seines** SDK, auch die eingebauten. Dump Forge baut dieses Projekt selbst, ebenfalls mit v0.52 und diesem Startcode
+Jedes Programm trägt den Startcode **seines** SDK, auch die eingebauten. Dump Forge ist seit 01.01.2027 wieder die Veröffentlichung von quer3q (v0.7.4: 1.00 bis 14.42); vom 14.12. bis 31.12.2026 baute dieses Projekt es selbst
 (`tools/build-dumpforge-own.sh`; bis 23.12.2026 mit v0.43, dessen Startcode bei 13.60 endet). Kraken Mount ist die Veröffentlichung
 von quer3q: v0.6.2 bis v0.6.5 kennen 1.00 bis 14.42 (v0.6.1 endete bei 14.22). Der Bau prüft beide gegen `FW_NEED`.
 
@@ -644,7 +644,7 @@ tools/patch_kraken.py          die sechs Änderungen an Kraken Mount: kein Warte
                                kein Zugriff auf den Lüfter (/dev/icc_faX), eigene Einstellungsdatei appcfg.toml statt config.toml,
                                keine NTFS-Laufwerke (die bleiben beim Dateimanager der App)
 tools/fetch-dumpforge.sh       lädt die festgelegte Fassung von Dump Forge und prüft die SHA-256; tools/patch_dumpforge.py nimmt den Namen des Konsolenherstellers aus ihren Texten (gleiche Länge, auch in der gepackten Selbstkopie des Programms; braucht zopfli und zstandard); tools/pack-dumpforge.sh legt sie so geändert als zstd-Rahmen nach third_party/dump_forge
-tools/build-dumpforge-own.sh   seit 15.12.2026 der Weg für den eigenen Bau (Fork strongt1me/ps5-dump-forge, Zweig ps4-pkg-trophies): baut in WSL (tools/lib/dumpforge-own-wsl.sh), ändert die Texte, packt nach third_party/dump_forge und nennt, was in Makefile, ORIGIN.md und THIRD_PARTY_NOTICES.md noch nicht passt; --no-pack baut nur zum Vergleich. pack-dumpforge.sh würde den eigenen Bau durch die Veröffentlichung ersetzen
+tools/build-dumpforge-own.sh   zurzeit nicht gebraucht (seit 01.01.2027 steckt die Veröffentlichung in der App: fetch-dumpforge.sh und pack-dumpforge.sh); der Weg für einen eigenen Bau (Fork strongt1me/ps5-dump-forge, Zweig ps4-pkg-trophies): baut in WSL (tools/lib/dumpforge-own-wsl.sh), ändert die Texte, packt nach third_party/dump_forge und nennt, was in Makefile, ORIGIN.md und THIRD_PARTY_NOTICES.md noch nicht passt; --no-pack baut nur zum Vergleich.
 tools/mk_upd_ta.py             schreibt src/upd_ca.h (BearSSL-Vertrauensanker)
 tools/gen_theme_hell.py        Textfarben des hellen Designs in web/style.css
 tools/build_avatars.py         die 30 eingebauten Profilbilder (web/avatars); tools/build_avatar_thumbs.py ihre Vorschauen
