@@ -460,7 +460,10 @@ kraken_plays(const char *title_id) {
   for(size_t i = 0; i < sizeof(app) / sizeof(app[0]); i++) {
     char p[64];
     snprintf(p, sizeof(p), app[i], title_id);
-    if(lstat(p, &st) == 0 && (i != 0 || S_ISREG(st.st_mode))) return 0;   /* a link there is Kraken Mount's PS4 fake install (review 14.12.2026) */
+    const int gate = ps5tm_drive_enter(p);                   /* /mnt/ext0 is a removable drive: not touched while it is being ejected */
+    const int there = gate != 0 && lstat(p, &st) == 0;
+    ps5tm_drive_leave(gate);
+    if(there && (i != 0 || S_ISREG(st.st_mode))) return 0;   /* a link there is Kraken Mount's PS4 fake install (review 14.12.2026) */
   }
   ps5tm_kraken_game_t *kg = calloc(PS5TM_KRAKEN_MAX, sizeof(*kg));
   if(!kg) return 0;
@@ -519,9 +522,16 @@ installed_state(const char *title_id, char *ver, size_t ver_len) {
 /* A DLC: its package lies where the console keeps it (its own drive, an extended-storage drive), or it is listed in the app database. */
 static int
 dlc_installed(const char *title_id, const char *content_id) {
-  static const char *const roots[] = { "/user", "/mnt/ext1/user", "/mnt/ext0/user", NULL };
-  if(ps5tm_dlc_on_console(roots, title_id, content_id)) return 1;
-  return ps5tm_library_content_listed(content_id);           /* 1, 0, -1 when that cannot be told */
+  static const char *const fixed[] = { "/user", "/mnt/ext1/user", NULL };
+  static const char *const usb[] = { "/mnt/ext0/user", NULL };
+  if(ps5tm_dlc_on_console(fixed, title_id, content_id)) return 1;
+  /* /mnt/ext0 is a removable drive: looked at inside the drive gate, and not at all while it is being ejected */
+  const int gate = ps5tm_drive_enter(usb[0]);
+  const int there = gate != 0 && ps5tm_dlc_on_console(usb, title_id, content_id);
+  ps5tm_drive_leave(gate);
+  if(there) return 1;
+  const int listed = ps5tm_library_content_listed(content_id);   /* 1, 0, -1 when that cannot be told */
+  return listed == 0 && gate == 0 ? -1 : listed;
 }
 
 /* Has the package's content arrived? 1 yes, 0 not yet, -1 cannot be told. */
