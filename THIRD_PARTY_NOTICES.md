@@ -133,7 +133,7 @@ alle FPKG-Werkzeuge selbst gebaute Test-Pakete schreiben (öffentliche RSA-Modul
 - **SQLite** 3.54.1 (D. Richard Hipp und Mitarbeiter, gemeinfrei): `src/third_party/sqlite3/` (`sqlite3.c`, `sqlite3.h`, die Gesamtquelle unverändert), gebaut nur
   für den Eintrag eines eingespielten Spielstands in `savedata.db` (`src/savedb.c`: ohne Erweiterungen, ohne WAL, ein Faden). Gelesen wird die Datenbank sonst
   weiter mit dem eigenen Leser `sqlite_ro.c`.
-- **Garlic SaveMgr** (earthonion u. a., verglichen von 1.15-beta23 bis v2.0.12; bis zum 21.12.2026 ohne Lizenzangabe, seitdem GPL-3.0, <https://github.com/earthonion/garlic-savemgr>): Vorbild und Wissen für das Übertragen von
+- **Garlic SaveMgr** (earthonion u. a., verglichen von 1.15-beta23 bis v2.0.24; bis zum 21.12.2026 ohne Lizenzangabe, seitdem GPL-3.0, <https://github.com/earthonion/garlic-savemgr>): Vorbild und Wissen für das Übertragen von
   Spielständen, **kein Quelltext ist übernommen**: wie die Konsole ein Spielstand-Abbild einhängt (`libSceFsInternalForVsh`, Schlüssel über `/dev/pfsmgr`), wie ein neues
   angelegt wird (`sceFsUfsAllocateSaveData`, `sceFsCreatePprPfsSaveDataImage`), welche Felder im `param.sfo` den Besitzer tragen, der Aufbau der Zeile in `savedata.db` und
   das Format der Beschreibung `chives.json` (so dass ZIP-Dateien beider Werkzeuge in beide Richtungen taugen). Die ZIP-Dateien, der Leser und Schreiber, die Prüfung,

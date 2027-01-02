@@ -17,6 +17,7 @@
 #include "sqlite3/sqlite3.h"
 
 extern const char *ps5tm_savemnt_test_tree, *ps5tm_savemnt_test_store;
+extern uint64_t ps5tm_saveimport_test_full_below;
 extern int ps5tm_savemnt_test_fail, ps5tm_savemnt_test_opened, ps5tm_savemnt_test_closed, ps5tm_savemnt_test_geom_bad;
 extern void (*ps5tm_savemnt_test_on_open)(const char *mount_dir, int nth);
 
@@ -1081,7 +1082,68 @@ main(int argc, char **argv) {
   CHECK(saveimport_inspect(ZIP, &info, err, sizeof(err)) == 0 && info.importable && info.converted == 0);
   a = args();
   rc = saveimport_run(&a, hooks(&pr), &res, err, sizeof(err));
-  CHECK(rc == 0 && !strstr(res.note, "Abbildformat"));
+  CHECK(rc == 0 && !strstr(res.note, "Abbildformat") && !strstr(res.note, "passten nicht"));
+
+  /* ---- the image is full before all files are in (a save of 4 blocks whose files take 6): it is made once more with the room they need, and SAVEDATA_BLOCKS, the database and the
+     note say so. The raw image some tools put into the ZIP (PS5IMAGE) is not counted. */
+  for(int foreign = 0; foreign < 2; foreign++) {
+    reset();
+    sp = good(); sp.blocks = 4; sp.foreign = foreign;
+    make_zip(ZIP, &sp);
+    a = args();
+    memset(&pr, 0, sizeof(pr));
+    ps5tm_savemnt_test_opened = ps5tm_savemnt_test_closed = 0;
+    ps5tm_saveimport_test_full_below = 5ull * 65536;
+    rc = saveimport_run(&a, hooks(&pr), &res, err, sizeof(err));
+    ps5tm_saveimport_test_full_below = 0;
+    if(rc) printf("  err: %s\n", err);
+    CHECK(rc == 0 && res.files == 5 && res.db_inserted == 1 && strstr(res.note, "passten nicht") && strstr(res.note, "mit 32 statt 4 Blöcken"));
+    CHECK(exists(IMG) && fsize(IMG) == 32ll * 65536);                  /* 6 blocks of files + 1 + 16 = 23, in steps of 16 */
+    CHECK(scalar(DBP, "select blocks from savedata") == 32 && scalar(DBP, "select size_kib from savedata") == 2048 && scalar(DBP, "select system_blocks from savedata") == 0);
+    CHECK(ps5tm_savemnt_test_opened == 3 && ps5tm_savemnt_test_closed == 3 && count_dir(WORK) == 0 && pr.no_return_calls == 1);
+    uint8_t buf[200000];
+    char p[700];
+    uint8_t b8[8];
+    snprintf(p, sizeof(p), "%s/sce_sys/param.sfo", STORED);
+    const size_t n = slurp(p, buf, sizeof(buf));
+    CHECK(n > 100 && savesfo_valid(buf, n) && savesfo_get_raw(buf, n, "SAVEDATA_BLOCKS", b8, 8) == 8 && b8[0] == 32 && !b8[1]);
+    snprintf(p, sizeof(p), "%s/data.bin", STORED);
+    CHECK(slurp(p, buf, sizeof(buf)) == sizeof(DATA) && !memcmp(buf, DATA, sizeof(DATA)));
+  }
+
+  /* ... still full then: an error, not a third try (the first of the three mounts reads the owner of the old save), and the console is as it was */
+  reset();
+  sp = good();
+  make_zip(ZIP, &sp);
+  wfile(IMG, "OLD IMAGE", 9);
+  a = args();
+  memset(&pr, 0, sizeof(pr));
+  ps5tm_savemnt_test_opened = ps5tm_savemnt_test_closed = 0;
+  ps5tm_saveimport_test_full_below = UINT64_MAX;
+  rc = saveimport_run(&a, hooks(&pr), &res, err, sizeof(err));
+  CHECK(rc != 0 && strstr(err, "nicht anlegen") && ps5tm_savemnt_test_opened == 3 && ps5tm_savemnt_test_closed == 3);
+  CHECK(fsize(IMG) == 9 && !exists(DBP) && count_dir(WORK) == 0 && pr.no_return_calls == 0);
+
+  /* ... the full image does not let go: nothing new is begun on top of it */
+  reset();
+  make_zip(ZIP, &sp);
+  a = args();
+  ps5tm_savemnt_test_opened = 0;
+  ps5tm_savemnt_test_fail = 2;
+  rc = saveimport_run(&a, hooks(&pr), &res, err, sizeof(err));
+  CHECK(rc != 0 && strstr(err, "neu starten") && ps5tm_savemnt_test_opened == 1 && !exists(IMG));
+  ps5tm_savemnt_test_fail = 0;
+
+  /* ... a PS4 save: its image is an estimate, it grows the same way and gets a key of its own again */
+  reset4();
+  make_ps4_zip(ZIP, "CUSA12345", "SLOT0");
+  make_donor("CUSA00099", "DON", ACC, UIDN);
+  a = args();
+  ps5tm_saveimport_test_full_below = (32ull << 20) + 1;
+  rc = saveimport_run(&a, hooks(&pr), &res, err, sizeof(err));
+  ps5tm_saveimport_test_full_below = 0;
+  if(rc) printf("  err: %s\n", err);
+  CHECK(rc == 0 && strstr(res.note, "mit 1040 statt 1024 Blöcken") && fsize(IMG4) == 1040ll * 32768 && exists(BIN4) && fsize(BIN4) == 96 && count_dir(WORK) == 0);
 
   /* ---- the owner of a PS5 save is made right from a save of the same user as well: bytes 4..40 of a donor (another title: rank 2) */
   reset();

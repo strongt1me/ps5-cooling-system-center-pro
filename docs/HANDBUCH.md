@@ -1244,6 +1244,9 @@ zeigt Titel, Dateien und Größe, **ohne etwas zu ändern**. Dann den Benutzer w
 - **Neueres Abbildformat:** Ein PS5-Spielstand mit `fs_ext` ungleich 0 wird als klassisches Abbild aus seinen Datenblöcken
   angelegt; ob das Spiel ihn annimmt, zeigt erst ein Start. Nicht unterstützt: andere neuere Abbildformate und ZIP-Dateien
   ohne `chives.json` (PS5) oder mit mehreren Spielständen; gepackte Einträge über 64 MB lehnt die App vorher ab.
+- **Zu kleines Abbild:** Passen die Dateien nicht in ein Abbild der ursprünglichen Größe, legt die App es einmal größer an
+  (Platz der Dateien, ein Viertel mehr und 16 Blöcke) und trägt die neue Größe in der
+  Spielstand-Datenbank und bei PS5-Spielständen in der `param.sfo` ein. Der Auftrag nennt beide Blockzahlen.
 - **PS4-Spielstände** (`CUSA…`, Ordner `savedata`): Der versiegelte Schlüssel liegt in `<Spielstand>.bin` neben dem Abbild
   (ohne ihn kein Auslesen); die ZIP-Datei hat kein `chives.json`. Beim Einspielen berechnet die App die Größe selbst, und die
   Konsole legt das Abbild mit einem **neuen, für sie versiegelten Schlüssel** an.

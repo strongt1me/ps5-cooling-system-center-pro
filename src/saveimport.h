@@ -17,6 +17,7 @@
  * Order, so that the console changes as late and as little as possible:
  *   1. the ZIP is read through and checked (nothing is written);
  *   2. a new image is made in the work folder and formatted; its geometry must be the one the ZIP says;
+ *      (when the files then do not fit - step 3 finds the image full - it is made once more, larger, and SAVEDATA_BLOCKS says so; the result note tells the user);
  *   3. it is mounted (identity and Sony lock held, as in savexport), the files are written with their modes and owners, param.sfo gets the user's account and id; unmounted;
  *   4. it is mounted a second time and every file is read back and compared with the ZIP (checksum and size) - nothing of the console is touched until this passes;
  *   5. the caller's "no way back" hook is called, then: the image goes beside the old one as ".ps5cc-neu" and replaces it by rename (the old one is kept as ".ps5cc-alt"

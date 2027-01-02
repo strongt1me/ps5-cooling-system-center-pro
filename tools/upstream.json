@@ -51,7 +51,7 @@
      "where": "src/third_party/cJSON.c/.h", "how": "Dateien tauschen"},
     {"id": "ps5upload", "repo": "phantomptr/ps5upload", "current": "v14.0.21", "prereleases": false, "watch": true,
      "where": "nur Wissen (Starten über eine Meldung, caller-pid-Prüfung); wird nicht ausgeliefert", "how": "Nur lesen, bei sicherheits- oder startrelevanten Änderungen melden"},
-    {"id": "garlic-savemgr", "repo": "earthonion/garlic-savemgr", "current": "v2.0.16", "prereleases": false, "watch": true,
+    {"id": "garlic-savemgr", "repo": "earthonion/garlic-savemgr", "current": "v2.0.24", "prereleases": false, "watch": true,
      "where": "Vorbild für das Übertragen von Spielständen (src/chives.c, saveimport.c, savexport.c, savemnt.c); GPL-3.0 seit 22.12.2026, wird nicht ausgeliefert",
      "how": "gh api compare lesen: Format der ZIP-Dateien und der chives.json (Felder, Obergrenze), Namen neben den Dateien eines Spielstands, Rechte und Besitzer, Blockzahlen im param.sfo; test/chives und test/saveimport nachziehen"}
   ]

@@ -507,7 +507,31 @@ typedef struct {
   run_t *r;
   int chmod_failed;
   int ps4;                                                /* no sidecar: the modes come from the ZIP entries */
+  int may_grow;                                           /* 1: a full image is not an error yet, the caller makes a larger one (fill returns ENOSPC) */
 } fill_t;
+
+#ifdef PS5TM_HOST_TEST
+uint64_t ps5tm_saveimport_test_full_below;                /* an image smaller than this is full when the third file is made (0: never) */
+#endif
+
+/* The blocks an image needs for the files of the ZIP when it has to be larger than the one they came from: every file and folder takes whole blocks, the file system wants
+   room of its own (a quarter and 16 blocks, the measure Garlic SaveMgr 2.0.17 uses), in steps of 16 and never less than 16 more than now. 0: larger than any save can be. */
+static uint64_t
+grown_blocks(szr_t *z, const saveimport_info_t *info) {
+  const uint32_t bs = info->block_size;
+  const size_t pl = strlen(info->prefix);
+  uint64_t used = 0;
+  for(unsigned i = 0; i < szr_count(z); i++) {
+    const szr_entry_t *e = szr_at(z, i);
+    if(strlen(e->name) <= pl || chives_is_sidecar(e->name + pl) || is_foreign_sidecar(e->name + pl)) continue;      /* not written into the image */
+    used += e->is_dir || !e->usize ? 1 : (e->usize - 1) / bs + 1;
+    if(used > CHIVES_MAX_IMAGE / bs) return 0;
+  }
+  uint64_t blocks = used + used / 4 + 16;
+  if(blocks < info->block_count + 16) blocks = info->block_count + 16;
+  blocks = (blocks + 15) / 16 * 16;
+  return blocks > CHIVES_MAX_IMAGE / bs ? 0 : blocks;
+}
 
 static void
 own_apply(fill_t *f, const char *rel) {
@@ -563,24 +587,30 @@ fill(fill_t *f, uint64_t *done_files) {
       char dir[PATH_MAX];
       snprintf(dir, sizeof(dir), "%s", p);
       char *sl = strrchr(dir, '/');
-      if(sl) { *sl = 0; if(strlen(dir) > strlen(f->mnt)) { const int me = mkdir_like_parent(dir); if(me) { fail(r, "Ein Ordner des Spielstands ließ sich nicht anlegen (%s): %s", rel, ps5tm_io_strerror(me)); return -1; } } }
+      if(sl) { *sl = 0; if(strlen(dir) > strlen(f->mnt)) { const int me = mkdir_like_parent(dir); if(me == ENOSPC && f->may_grow) return ENOSPC; if(me) { fail(r, "Ein Ordner des Spielstands ließ sich nicht anlegen (%s): %s", rel, ps5tm_io_strerror(me)); return -1; } } }
     }
     current(r, rel);
-    const int fd = open(p, O_WRONLY | O_CREAT | O_EXCL, 0644);
+    int fd = open(p, O_WRONLY | O_CREAT | O_EXCL, 0644);
+#ifdef PS5TM_HOST_TEST
+    if(fd >= 0 && *done_files == 2 && f->info->image_size < ps5tm_saveimport_test_full_below) { close(fd); fd = -1; errno = ENOSPC; }
+#endif
+    if(fd < 0 && errno == ENOSPC && f->may_grow) return ENOSPC;
     if(fd < 0) { fail(r, "Eine Datei ließ sich im neuen Abbild nicht anlegen (%s): %s", rel, ps5tm_io_strerror(errno ? errno : EIO)); return -1; }
     int rc;
+    errno = 0;
     if(!strcmp(rel, "sce_sys/param.sfo")) {
       rc = write_all(fd, f->sfo, f->sfo_len) == 0 ? SZ_OK : SZ_E_IO;
       if(rc == SZ_OK) work(r, f->sfo_len);
     } else {
       rc = szr_extract(f->z, i, fd, SI_MEM_MAX, tick, r);
     }
-    const int wrote_errno = errno;
-    if(rc == SZ_OK && fsync(fd) != 0) rc = SZ_E_IO;
-    if(close(fd) != 0 && rc == SZ_OK) rc = SZ_E_IO;
+    int wrote_errno = errno;
+    if(rc == SZ_OK && fsync(fd) != 0) { wrote_errno = errno; rc = SZ_E_IO; }
+    if(close(fd) != 0 && rc == SZ_OK) { wrote_errno = errno; rc = SZ_E_IO; }
     if(rc == SZ_E_STOP) return ECANCELED;
     if(rc == SZ_E_CRC) { fail(r, "Eine Datei in der ZIP-Datei ist beschädigt (%s): Die Prüfsumme stimmt nicht.", rel); return -1; }
     if(rc == SZ_E_TOO_BIG) { fail(r, "Eine Datei in der ZIP-Datei ist zu groß (%s).", rel); return -1; }
+    if(rc == SZ_E_IO && wrote_errno == ENOSPC && f->may_grow) return ENOSPC;
     if(rc != SZ_OK) { fail(r, "Eine Datei ließ sich nicht in das neue Abbild schreiben (%s): %s", rel, ps5tm_io_strerror(wrote_errno ? wrote_errno : EIO)); return -1; }
     const unsigned mode = f->ps4 ? (e->attr >> 16) & 01777 : 0;
     if(mode && chmod(p, mode) != 0) f->chmod_failed++;
@@ -1164,7 +1194,9 @@ saveimport_run(const saveimport_args_t *a, const saveimport_hooks_t *h, saveimpo
     if(stopped(r)) { rc = ECANCELED; goto done; }
   }
 
-  /* 2. the new image */
+  /* 2. the new image (made a second time, larger, when the files do not fit into the first one) */
+  uint64_t small_blocks = 0;                                        /* the blocks of the image that was too small; 0: the first one is in use */
+make_image:
   phase(r, "Abbild anlegen", 0);
   current(r, base_name(img));
   {
@@ -1216,6 +1248,7 @@ saveimport_run(const saveimport_args_t *a, const saveimport_hooks_t *h, saveimpo
   f.pl = strlen(info.prefix);
   f.r = r;
   f.ps4 = ps4;
+  f.may_grow = small_blocks == 0;
   snprintf(f.mnt, sizeof(f.mnt), "%s", mnt);
   phase(r, "Spielstand einhängen", 0);
   current(r, "");
@@ -1231,6 +1264,31 @@ saveimport_run(const saveimport_args_t *a, const saveimport_hooks_t *h, saveimpo
     uint64_t files_done = 0;
     const int fr = fill(&f, &files_done);
     if(fr == ECANCELED) { rc = ECANCELED; goto done; }
+    if(fr == ENOSPC) {
+      /* the image is full before all files are in: it goes, and a larger one is made. Nothing of the console was touched yet. */
+      char e2[400];
+      const int ce = savemnt_close(&mt, e2, sizeof(e2));
+      mounted = 0;
+      if(ce != 0) { stuck = 1; fail(r, "%s Auf der Konsole wurde nichts verändert; bitte die Konsole neu starten, bevor es noch einmal versucht wird.", e2); goto done; }
+      rmdir(mnt);
+      unlink(img);
+      unlink(bin_tmp);
+      have_img = 0;
+      const uint64_t blocks = grown_blocks(z, &info);
+      if(!blocks) { fail(r, "Die Dateien passen nicht in das Abbild, und ein größeres kann die App nicht anlegen. Es wurde nichts verändert."); goto done; }
+      small_blocks = info.block_count;
+      geo.block_count = info.block_count = blocks;
+      geo.image_size = info.image_size = blocks * (uint64_t)info.block_size;
+      if(!ps4 && sfo_set_num(sfo, sfo_len, "SAVEDATA_BLOCKS", blocks) != 0) { fail(r, "Im param.sfo lässt sich die Größe des neuen Abbilds nicht eintragen. Es wurde nichts verändert."); goto done; }
+      uint64_t avail = 0;
+      const uint64_t need = 2 * info.image_size + SI_MIN_FREE;
+      if(free_space(a->work_dir, &avail) != 0) { fail(r, "Der freie Platz ließ sich nicht ermitteln."); goto done; }
+      if(avail < need) {
+        fail(r, "Auf der internen Platte ist zu wenig Platz: gebraucht werden etwa %llu MB, frei sind %llu MB.", (unsigned long long)(need >> 20), (unsigned long long)(avail >> 20));
+        goto done;
+      }
+      goto make_image;
+    }
     if(fr != 0) goto done;
     struct statvfs sv;
     if(statvfs(mnt, &sv) == 0 && sv.f_frsize && sv.f_blocks && (uint64_t)sv.f_blocks * (uint64_t)sv.f_frsize <= info.image_size * 2)
@@ -1540,6 +1598,11 @@ saveimport_run(const saveimport_args_t *a, const saveimport_hooks_t *h, saveimpo
   if(info.converted)
     snprintf(res->note, sizeof(res->note), "Der Spielstand lag im neueren Abbildformat (mit %llu Systemblöcken) und wurde als klassisches Abbild mit %llu Blöcken angelegt. "
              "Ob das Spiel ihn annimmt, zeigt erst ein Start des Spiels.", (unsigned long long)info.src_system_blocks, (unsigned long long)info.block_count);
+  if(small_blocks) {
+    const size_t gn = strlen(res->note);
+    snprintf(res->note + gn, sizeof(res->note) - gn, "%sDie Dateien passten nicht in ein Abbild der ursprünglichen Größe. Es wurde mit %llu statt %llu Blöcken angelegt.", gn ? " " : "",
+             (unsigned long long)info.block_count, (unsigned long long)small_blocks);
+  }
   if(f.chmod_failed && !res->note[0]) snprintf(res->note, sizeof(res->note), "Bei %d Dateien ließen sich die Zugriffsrechte der Quelle nicht übernehmen.", f.chmod_failed);
   if(owner_note[0]) {
     const size_t on = strlen(res->note);

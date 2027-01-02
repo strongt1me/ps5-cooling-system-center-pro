@@ -2,6 +2,15 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
+## Unveröffentlicht
+
+### Spielstände einspielen: zu kleines Abbild, 02.01.2027
+
+- **Zu kleines Abbild:** Passten die Dateien eines Spielstands nicht in ein Abbild der ursprünglichen Größe, brach das Einspielen mit „kein Platz mehr frei“ ab. Jetzt legt die App das Abbild einmal größer an und trägt die neue Größe in der Spielstand-Datenbank und bei PS5-Spielständen in der `param.sfo` ein; der Auftrag nennt beide Blockzahlen. Das gilt auch für PS4-Spielstände, deren Größe die App schätzt. An der Konsole wird wie bisher erst etwas geändert, wenn alle Dateien im neuen Abbild stehen und verglichen sind.
+- **Garlic SaveMgr v2.0.24** (earthonion) abgeglichen (bisher v2.0.16): Der Anstoß kam von dort (v2.0.17); der Code ist eigener. Nicht übernommen: Erweiterungen in JavaScript und das Bearbeiten einzelner Spielstände, die Cloud und die Android-App. Die übrigen Korrekturen (Auslesen ohne Schreiben in den Spielstand, Reste eines früheren Einhängens lösen, Auswahl über den Pfad statt über eine Nummer) betreffen die App nicht, sie arbeitet schon so.
+- **Tests:** `test/saveimport` prüft das größere Abbild für PS5 und PS4, ein auch dann zu kleines Abbild und ein Abbild, das sich nicht aushängen lässt (16 Prüfungen mehr).
+- **An einer PS5 Slim getestet (02.01.2027):** zwei PS5-Spielstände (klassisches und neueres Abbildformat) und ein PS4-Spielstand mit 1.304 Dateien, alle zu knapp: größer angelegt, wieder ausgelesen, alle Dateien gleich. Ein passender Spielstand behielt seine Größe. Ein PS5-Spiel hat den vergrößerten Spielstand geöffnet. Nicht geprüft: ein PS4-Spiel mit einem vergrößerten Spielstand.
+
 ## v2.17.9 – 02.01.2027
 
 ### Fremdbausteine: Dump Forge 0.7.4, 01.01.2027
