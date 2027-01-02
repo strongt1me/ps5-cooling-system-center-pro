@@ -2,7 +2,7 @@
 
 > **This changelog is in German.** The release notes on the [Releases page](https://github.com/strongt1me/ps5-cooling-system-center-pro/releases) are in English, with the German version folded below them.
 
-## Unveröffentlicht
+## v2.17.9 – 02.01.2027
 
 ### Fremdbausteine: Dump Forge 0.7.4, 01.01.2027
 
@@ -10,8 +10,8 @@
 - **DLC nur mit Lizenzschlüssel:** Solche Pakete hatten bisher ein leeres Abbild, und ein Spiel konnte daran abstürzen: neu bauen. Dump Forge 0.7.4 baut sie von sich aus ganz ohne Abbild, und das nimmt die Konsole nicht an (`0x80B2116C`, an einer PS5 Slim nachgestellt; quer3q/ps5-dump-forge#142, dort noch offen). Die App baut DLC ohne Daten deshalb aus einem kleinen Hilfsordner und legt denen mit Schlüssel eine kleine Textdatei bei; diese Pakete lassen sich installieren. Für ein mit Dump Forge 0.7.4 selbst gebautes Paket erklärt die App den Fehler jetzt.
 - **PS4-PKG:** Das Paket behält alle PlayGo-Abschnitte des Spiels. Vorher hatte es nur einen, und manche Spiele blieben bei 99 % stehen; das Paket dafür neu bauen. Eine überzählige Trophäen-Datei, die manche Dump-Programme dazulegen, bleibt draußen.
 - **Angepasst in der App:** Die Paketsuche erkennt die neuen DLC-Pakete als DLC für PS5. Führt die `dlc_emu.ini` ein DLC auf, dessen Daten im Spielordner fehlen, steht der Hinweis dazu jetzt in der Sprache der Oberfläche statt auf Englisch. Ein selbst gestartetes Dump Forge ab 0.7.4 darf PS4-Pakete bauen.
-- **Installierte DLC erkennen:** Die App suchte ein installiertes DLC unter einem Ordnernamen, den die Konsole nie anlegt. Jede DLC-Installation wartete deshalb rund 90 Sekunden und endete mit „steht noch nicht in ihrer Liste“. Jetzt findet sie es, auch auf der M.2-Erweiterung, und sagt vor dem Installieren, wenn es schon da ist.
-- **Tests:** `test/dlclist` prüft Schlüssel, Hilfsordner und installierte DLC, `test/pkgindex` und `test/dfhints` prüfen das neue Paket und die neuen Meldungen. `test/savebackup` erwartete das Jahr 2026 in einem Dateinamen und scheiterte ab dem 01.01.2027; die App selbst war nicht betroffen.
+- **Installierte DLC erkennen:** Die App suchte ein installiertes DLC unter einem Ordnernamen, den die Konsole nie anlegt. Jede DLC-Installation wartete deshalb rund 90 Sekunden und endete mit „steht noch nicht in ihrer Liste“. Jetzt findet sie es, auch auf der M.2-Erweiterung, und sagt vor dem Installieren, wenn es schon da ist. Auf dem erweiterten USB-Speicher sieht sie nur nach, solange er nicht ausgeworfen wird.
+- **Tests:** `test/dlclist` prüft Schlüssel, Hilfsordner, installierte DLC und den Schutz beim Auswerfen, `test/pkgindex` und `test/dfhints` prüfen das neue Paket und die neuen Meldungen. `test/savebackup` erwartete das Jahr 2026 in einem Dateinamen und scheiterte ab dem 01.01.2027; die App selbst war nicht betroffen.
 - **An einer PS5 Slim getestet (01.01.2027):** ein PS4-Paket aus einem Abbild (die Trophäen-Datei gleicht Byte für Byte der des Originalpakets); ein PS4-Spiel mit 88 PlayGo-Abschnitten (das Paket hat wieder alle 88, ist installiert und startet); ein FPKG mit fünf DLC-Paketen (Lizenz mit Schlüssel, Schlüssel ohne Daten, ohne Schlüssel, fehlender Datenordner, mit Daten): alle installiert, das Spiel startet. Nicht geprüft: ob ein Spiel den Inhalt eines DLC nur mit Schlüssel freischaltet.
 
 ## v2.17.8 – 31.12.2026
